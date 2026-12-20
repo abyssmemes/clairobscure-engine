@@ -947,9 +947,26 @@ static func checkpoint_menu(world:GammaR4World,saves:GammaR4Save,marker:GammaR4S
     var regions:=await prepare_regions(world)
     if regions.is_empty() or not saves.save_world(47):return false
     while saves.is_busy():await tree.process_frame
+    var unchanged:GammaR4Save.RegionArchive
+    if not failed.is_empty() or not saves.save_world(47):return false
+    while saves.is_busy():
+        if saves._archive:unchanged=saves._archive
+        await tree.process_frame
+    if not unchanged or not unchanged.created.is_empty() or not unchanged.obsolete.is_empty():return false
+    print("REGION NO CHANGE writes ",unchanged.created.size())
     var prior:=saves.progress._read_slot(47)
     if not failed.is_empty() or not saves._read_regions(47,prior) or not prior.has("region_sha256"):return false
     var prior_path:=saves._archive_path(47,prior.world_tag)
+    var storage:=GammaR4Save.RegionArchive
+    if not regions.a.has_deferred_page() or regions.b.has_deferred_page():return false
+    var old_index:=storage.read(prior_path,prior.world_tag,prior.region_sha256)
+    if old_index.is_empty():return false
+    var west_path:String=storage.location(old_index.entries[&"west"].page)
+    var east_path:String=storage.location(old_index.entries[&"east"].page)
+    var stamp:=FileAccess.get_modified_time(west_path)
+    # Only the active eastern scene changes. A failed manifest may neither
+    # replace its committed data nor leave an orphan page.
+    regions.b.get_content().get_node("Point6199").position=Vector3(1,2,3)
     # An oversized graph must not replace the paired native/region generation.
     for index in 9000:
         saves.progress.set_flag(str(index)+"q".repeat(117),true)
@@ -961,12 +978,17 @@ static func checkpoint_menu(world:GammaR4World,saves:GammaR4Save,marker:GammaR4S
     var retained:=saves.progress._read_slot(47)
     if retained.get("world_tag")!=prior.world_tag or not saves._read_regions(47,retained):return false
     if FileAccess.file_exists(saves._archive_path(47,"1" if prior.world_tag.begins_with("0") else "0")):return false
+    if not FileAccess.file_exists(east_path) or DirAccess.get_files_at(storage.directory(prior_path)).size()!=2:return false
     print("REGION ROLLBACK generation ",prior.world_tag.left(1))
     failed.clear()
     if not arm_fall(world,saves):return false
     saves.progress.add_to_counter("visits",9)
     if original<=0 or item<=0 or not saves.save_world(47):return false
-    while saves.is_busy():await tree.process_frame
+    var batch:GammaR4Save.RegionArchive
+    while saves.is_busy():
+        if saves._archive:batch=saves._archive
+        await tree.process_frame
+    if not batch or batch.created.size()!=1 or FileAccess.file_exists(east_path) or stamp!=FileAccess.get_modified_time(west_path):return false
     if not failed.is_empty() or not saves.checkpoint_slots().has(47):
         print("SAVE REJECTED ",failed)
         return false
@@ -974,17 +996,19 @@ static func checkpoint_menu(world:GammaR4World,saves:GammaR4Save,marker:GammaR4S
     var slot_meta:=saves.progress._read_slot(47)
     if slot_meta.has("regions") or not slot_meta.has("region_sha256") or not saves._read_regions(47,slot_meta):return false
     var frozen:Dictionary=slot_meta.regions
-    var raw_bytes:=0
-    for key in [&"west",&"east"]:
-        var page:PackedByteArray=frozen.entries[key].objects
-        var entries:Dictionary=bytes_to_var(page)
-        if not entries[NodePath(".")].sleeping or entries.size()!=6201:return false
-        raw_bytes+=page.size()
+    var west:Dictionary=frozen.entries[&"west"]
+    var east:Dictionary=frozen.entries[&"east"]
+    if west.has("objects") or not west.has("page") or not east.has("objects") or east.has("page"):return false
+    if storage.location(west.page)!=west_path or not regions.a.has_deferred_page():return false
+    var entries:Dictionary=bytes_to_var(east.objects)
+    if not entries[NodePath(".")].sleeping or entries.size()!=6201:return false
+    var raw_bytes:int=west.page.raw+east.objects.size()
     var pack_path:=saves._archive_path(47,slot_meta.world_tag)
     if pack_path==prior_path or FileAccess.file_exists(prior_path):return false
     var packed:=FileAccess.get_file_as_bytes(pack_path)
-    print("REGION ARCHIVE raw ",raw_bytes," packed ",packed.size()," manifest ",var_to_bytes(saves.progress._read_slot(47)).size())
-    if raw_bytes<=GammaProgress.MAX_BYTES or packed.is_empty() or packed.size()>=raw_bytes:return false
+    print("REGION ARCHIVE raw ",raw_bytes," index ",packed.size()," writes ",batch.created.size()," deferred ",west.page.raw)
+    if raw_bytes<=GammaProgress.MAX_BYTES or packed.is_empty() or packed.size()>1024 or DirAccess.get_files_at(storage.directory(pack_path)).size()!=2:return false
+    regions.west_path=west_path
     regions.shared.reset_regions()
     if not regions.b.get_content().position.is_zero_approx():return false
     saves.progress.add_to_counter("visits",2)
@@ -1381,7 +1405,7 @@ static func prepare_regions(world:GammaR4World) -> Dictionary:
     if not await wait_region_pair(b,a):return {}
     var two:=b.get_content() as RigidBody3D
     two.position=Vector3(-.4,.1,.2)
-    two.get_node("Point6199").position=Vector3(1,2,3)
+    two.get_node("Point6199").position=Vector3(7,8,9)
     two.force_update_transform()
     two.sleeping=true
     for tick in 3:await world.get_tree().physics_frame
@@ -1401,13 +1425,34 @@ static func verify_regions(state:Dictionary) -> bool:
     if a.get_content() or not two or not two.sleeping or not two.position.is_equal_approx(Vector3(-.4,.1,.2)):return false
     if two.get_node("Point6199").position!=Vector3(1,2,3):return false
     var pos:=two.position
+    if not a.has_deferred_page() or a.is_page_loading():return false
+    var failed:=[]
+    a.load_failed.connect(func(path):failed.append(path))
+    var page:=FileAccess.open(state.west_path,FileAccess.READ_WRITE)
+    if not page:return false
+    page.seek_end(-1)
+    var last:=page.get_8()
+    page.seek_end(-1)
+    page.store_8(last^1)
+    page.close()
     state.focus.global_position=a.global_position
+    for tick in 120:
+        if failed or a.get_content():break
+        await a.get_tree().physics_frame
+    page=FileAccess.open(state.west_path,FileAccess.READ_WRITE)
+    if not page:return false
+    page.seek_end(-1)
+    page.store_8(last)
+    page.close()
+    if failed!=[a.scene_path] or a.get_content() or not a.has_deferred_page():return false
+    print("DEFERRED REGION REJECTED ",failed)
+    a.retry()
     if not await wait_region_pair(a,b):return false
     var one:=a.get_content() as RigidBody3D
     for tick in 3:await a.get_tree().physics_frame
     print("REGION WEST ",one.position if one else null," sleep ",one.sleeping if one else null)
     if not one or not one.sleeping or not one.position.is_equal_approx(Vector3(.13,.15,-.22)):return false
-    if one.get_node("Point6199").position!=Vector3(4,5,6):return false
+    if one.get_node("Point6199").position!=Vector3(4,5,6) or a.has_deferred_page() or a.is_page_loading():return false
     print("REGIONS RESTORED resident ",pos," unloaded ",one.position," sleeping ",one.sleeping)
     state.shared.observer_path=state.old
     state.shared.lookahead=state.ahead

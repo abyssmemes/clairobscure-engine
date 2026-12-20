@@ -30,64 +30,143 @@ var _previous_hash := ""
 # The .sav holds just the hash of this generation. Never read paths from it.
 # Each page is a self-contained object table for one named scene.
 class RegionArchive:
-    const MAGIC := 0x31505247 # GRP1
+    const MAGIC := 0x32505247 # GRP2, an index of immutable, slot-local pages
     const MAX_REGIONS := 65536
     const MAX_PAGE := 64*1024*1024
     const MAX_TOTAL := 512*1024*1024
     const MAX_DESCRIPTOR := 16384
+    const MAX_INDEX := 64*1024*1024
 
-    static func write(path:String, tag:String, entries:Dictionary) -> String:
-        if entries.is_empty() or entries.size()>MAX_REGIONS:return ""
+    # Written only by the worker, consumed after wait_to_finish().
+    var entries:={}
+    var created:=PackedStringArray()
+    var obsolete:={}
+    var captured:Dictionary
+
+    static func directory(path:String) -> String:
+        return path.get_basename().get_basename()+".pages"
+
+    static func location(page:Dictionary) -> String:
+        return page.directory.path_join(page.digest+".grb")
+
+    static func checksum(bytes:PackedByteArray) -> String:
+        var h:=HashingContext.new()
+        if h.start(HashingContext.HASH_SHA256)!=OK or h.update(bytes)!=OK:return ""
+        return h.finish().hex_encode()
+
+    static func valid_hash(value:Variant) -> bool:
+        return value is String and value.length()==64 and value.is_valid_hex_number(false) and not value.begins_with("-") and not value.begins_with("+") and value==value.to_lower()
+
+    static func payload(page:Dictionary) -> PackedByteArray:
+        var f:=FileAccess.open(location(page),FileAccess.READ)
+        if not f or f.get_length()!=page.stored:return PackedByteArray()
+        var bytes:=f.get_buffer(page.stored)
+        if bytes.size()!=page.stored or checksum(bytes)!=page.digest:return PackedByteArray()
+        return bytes
+
+    static func unpack(page:Dictionary) -> PackedByteArray:
+        var bytes:=payload(page)
+        if bytes.is_empty():return bytes
+        if page.raw>page.stored:bytes=bytes.decompress(page.raw,FileAccess.COMPRESSION_ZSTD)
+        if bytes.size()!=page.raw or checksum(bytes)!=page.source:return PackedByteArray()
+        return bytes
+
+    static func read(path:String, tag:String, digest:String) -> Dictionary:
+        if not valid_hash(digest) or not FileAccess.file_exists(path):return {}
+        var file:=FileAccess.open(path,FileAccess.READ)
+        if not file or file.get_length()<25 or file.get_length()>MAX_INDEX:return {}
+        if file.get_32()!=MAGIC or file.get_buffer(17)!=tag.to_ascii_buffer():return {}
+        var count:=file.get_32()
+        if count<1 or count>MAX_REGIONS or FileAccess.get_sha256(path)!=digest:return {}
+        var total:=0
+        var result:={}
+        for i in count:
+            if file.get_length()-file.get_position()<4:return {}
+            var size:=file.get_32()
+            if size<1 or size>MAX_DESCRIPTOR or size>file.get_length()-file.get_position():return {}
+            var info:Variant=bytes_to_var(file.get_buffer(size))
+            if not info is Array or info.size()!=6 or not info[0] is StringName or not info[1] is String or result.has(info[0]):return {}
+            if not info[2] is int or not info[3] is int or not valid_hash(info[4]) or not valid_hash(info[5]):return {}
+            if info[2]<1 or info[2]>MAX_PAGE or info[3]<1 or info[3]>info[2]:return {}
+            total+=info[2]
+            if total>MAX_TOTAL:return {}
+            var page:={"directory":directory(path),"raw":info[2],"stored":info[3],"digest":info[4],"source":info[5]}
+            result[info[0]]={"region":info[0],"path":info[1],"page":page}
+        if file.get_position()!=file.get_length():return {}
+        return {"version":3,"entries":result}
+
+    func _store(folder:String, entry:Dictionary, old:Dictionary) -> Dictionary:
+        var page:Dictionary=entry.get("page",{})
+        var blob:PackedByteArray
+        if page.is_empty():
+            var raw:PackedByteArray=entry.objects
+            if raw.is_empty() or raw.size()>MAX_PAGE:return {}
+            var source:=checksum(raw)
+            if source.is_empty():return {}
+            if old.get("source")==source and FileAccess.file_exists(location(old)):
+                return old if FileAccess.get_sha256(location(old))==old.digest else {}
+            blob=raw.compress(FileAccess.COMPRESSION_ZSTD)
+            if blob.is_empty():return {}
+            if blob.size()>=raw.size():blob=raw
+            var digest:=checksum(blob)
+            if digest.is_empty():return {}
+            page={"directory":folder,"raw":raw.size(),"stored":blob.size(),"digest":digest,"source":source}
+        elif page.directory==folder:
+            return page if FileAccess.file_exists(location(page)) else {}
+        else:
+            # A different save slot must survive deletion of the source slot.
+            blob=payload(page)
+            if blob.is_empty():return {}
+            page=page.duplicate()
+            page.directory=folder
+        var target:=location(page)
+        if FileAccess.file_exists(target):
+            return page if FileAccess.get_sha256(target)==page.digest else {}
+        var out:=FileAccess.open(target,FileAccess.WRITE)
+        if not out:return {}
+        created.append(target)
+        if not out.store_buffer(blob):return {}
+        out.flush()
+        if out.get_error()!=OK:return {}
+        out.close()
+        return page
+
+    func write(path:String, tag:String, old_path:String, old_tag:String, old_hash:String) -> String:
+        if captured.is_empty() or captured.size()>MAX_REGIONS:return ""
+        var folder:=directory(path)
+        if DirAccess.make_dir_recursive_absolute(folder)!=OK:return ""
+        var previous:Dictionary={}
+        if old_path and old_hash:
+            previous=read(old_path,old_tag,old_hash).get("entries",{})
+            for entry in previous.values():obsolete[location(entry.page)]=true
         var file:=FileAccess.open(path,FileAccess.WRITE)
         if not file:return ""
-        file.store_32(MAGIC)
-        file.store_buffer(tag.to_ascii_buffer())
-        file.store_32(entries.size())
+        if not file.store_32(MAGIC) or not file.store_buffer(tag.to_ascii_buffer()) or not file.store_32(captured.size()):return ""
         var total:=0
-        for key in entries:
-            var entry:Dictionary=entries[key]
-            var raw:PackedByteArray=entry.objects
-            var descriptor:=var_to_bytes([key,entry.path])
-            total+=raw.size()+descriptor.size()
-            if descriptor.size()>MAX_DESCRIPTOR or raw.is_empty() or raw.size()>MAX_PAGE or total>MAX_TOTAL:return ""
-            var blob:=raw.compress(FileAccess.COMPRESSION_ZSTD)
-            if blob.is_empty():return ""
-            # Equal lengths mean a raw page, including incompressible data.
-            if blob.size()>=raw.size():blob=raw
-            if not file.store_32(descriptor.size()) or not file.store_32(raw.size()) or not file.store_32(blob.size()):return ""
-            if not file.store_buffer(descriptor) or not file.store_buffer(blob):return ""
+        for key in captured:
+            var entry:Dictionary=captured[key]
+            var page:=_store(folder,entry,previous.get(key,{}).get("page",{}))
+            if page.is_empty():return ""
+            total+=page.raw
+            var descriptor:=var_to_bytes([key,entry.path,page.raw,page.stored,page.digest,page.source])
+            if descriptor.size()>MAX_DESCRIPTOR or total>MAX_TOTAL or file.get_position()+4+descriptor.size()>MAX_INDEX:return ""
+            if not file.store_32(descriptor.size()) or not file.store_buffer(descriptor):return ""
+            obsolete.erase(location(page))
+            entries[key]={"region":key,"path":entry.path,"page":page}
         file.flush()
         if file.get_error()!=OK:return ""
         file.close()
         return FileAccess.get_sha256(path)
 
-    static func read(path:String, tag:String, digest:String) -> Dictionary:
-        if digest.length()!=64 or not FileAccess.file_exists(path):return {}
-        var file:=FileAccess.open(path,FileAccess.READ)
-        if not file or file.get_length()<25 or file.get_length()>25+MAX_REGIONS*12+MAX_TOTAL:return {}
-        if file.get_32()!=MAGIC or file.get_buffer(17)!=tag.to_ascii_buffer():return {}
-        var count:=file.get_32()
-        if count<1 or count>MAX_REGIONS or FileAccess.get_sha256(path)!=digest:return {}
-        var total:=0
-        var entries:={}
-        for i in count:
-            if file.get_length()-file.get_position()<12:return {}
-            var size:=file.get_32()
-            var raw_size:=file.get_32()
-            var packed_size:=file.get_32()
-            total+=raw_size+size
-            if total>MAX_TOTAL or size<1 or size>MAX_DESCRIPTOR or raw_size<1 or raw_size>MAX_PAGE or packed_size<1 or packed_size>raw_size:return {}
-            if size+packed_size>file.get_length()-file.get_position():return {}
-            var info:Variant=bytes_to_var(file.get_buffer(size))
-            if not info is Array or info.size()!=2 or not info[0] is StringName or not info[1] is String or entries.has(info[0]):return {}
-            var bytes:=file.get_buffer(packed_size)
-            if bytes.size()!=packed_size:return {}
-            if packed_size<raw_size:bytes=bytes.decompress(raw_size,FileAccess.COMPRESSION_ZSTD)
-            if bytes.size()!=raw_size:return {}
-            entries[info[0]]={"region":info[0],"path":info[1],"objects":bytes}
-        if file.get_position()!=file.get_length():return {}
-        return {"version":2,"entries":entries}
+    func close(committed:bool):
+        if committed:
+            for name in obsolete:DirAccess.remove_absolute(name)
+        else:
+            for name in created:DirAccess.remove_absolute(name)
 
+var _archive:RegionArchive
+var _old_tag:=""
+var _old_hash:=""
 var _writer:Thread
 var _writing_path:=""
 var _old_archive:=""
@@ -100,6 +179,22 @@ func _read_regions(slot:int,saved:Dictionary) -> bool:
     if saved.has("regions") or not saved.region_sha256 is String:return false
     var pages:=RegionArchive.read(_archive_path(slot,saved.world_tag),saved.world_tag,saved.region_sha256)
     if pages.is_empty():return false
+    # Validate active bodies before retiring the current world. Distant
+    # regions read their immutable page on the native worker at first entry.
+    # One directory enumeration keeps preflight from opening thousands of
+    # files on the main thread. Only resident payloads need decoding here.
+    var available:={}
+    for name in DirAccess.get_files_at(RegionArchive.directory(_archive_path(slot,saved.world_tag))):
+        available[name]=true
+    for key in pages.entries:
+        var entry:Dictionary=pages.entries[key]
+        if world._world_root.get_entity(key):
+            var data:=RegionArchive.unpack(entry.page)
+            if data.is_empty():return false
+            entry.objects=data
+            entry.erase("page")
+        elif not available.has(entry.page.digest+".grb"):
+            return false
     saved.regions=pages
     return _paired(saved)
 
@@ -107,6 +202,13 @@ func _close_writer(committed:bool):
     if _writer:
         _writer.wait_to_finish()
         _writer=null
+    if _archive:
+        if committed and is_instance_valid(world) and is_instance_valid(world._world_root):
+            world._world_root._commit_region_pages(_archive.captured,_archive.entries)
+        _archive.close(committed)
+        _archive=null
+    _old_tag=""
+    _old_hash=""
     var obsolete:=_old_archive if committed else _writing_path
     if not obsolete.is_empty() and FileAccess.file_exists(obsolete):
         DirAccess.remove_absolute(obsolete)
@@ -262,6 +364,8 @@ func _begin(slot: int, loading: bool) -> bool:
     _tag = ("1" if prev.begins_with("0") else "0")+Crypto.new().generate_random_bytes(8).hex_encode()
     if prev.left(1) in ["0","1"] and old.has("region_sha256"):
         _old_archive=_archive_path(slot,prev)
+        _old_tag=prev
+        if old.region_sha256 is String:_old_hash=old.region_sha256
     _name = prefix+_tag.left(1)
     return _send("prepare",_resolve())
 
@@ -290,14 +394,16 @@ func _capture_step(basename:String, tick:int, frame:int):
     captured.markers=world._marker_snapshot()
     captured.squads=squads
     if is_instance_valid(world._world_root):
-        var regions:=world._world_root.snapshot_region_pages()
+        var regions:=world._world_root.checkpoint_region_pages()
         if regions.is_empty():
             _finish("Invalid region state or duplicate region ID")
             return
         if not regions.entries.is_empty():
             _writing_path=_archive_path(_slot,_tag)
+            _archive=RegionArchive.new()
+            _archive.captured=regions.entries
             _writer=Thread.new()
-            if _writer.start(RegionArchive.write.bind(_writing_path,_tag,regions.entries))!=OK:
+            if _writer.start(_archive.write.bind(_writing_path,_tag,_old_archive,_old_tag,_old_hash))!=OK:
                 _writer=null
                 _finish("Cannot start region writer")
                 return
