@@ -201,7 +201,11 @@ static bool GammaPlayBody(unsigned id,GammaPlay::Body* out,float x,float y,float
 static void GammaPlayCommand(const GammaPlay::Command& request,const CALifeSimulator* sim,lua_State* vm,GammaPlay::Reply* immediate=nullptr){
     GammaPlay::Reply out{};
     out.token=request.token;
-    if(request.lookup==GammaPlay::inventoryRequest){
+    if(request.lookup==GammaPlay::taskRequest){
+        GammaPlay::TaskOrder order{};
+        memcpy(&order,request.code,sizeof(order));
+        if(const char* reason=GammaTaskCommand(order,out)){out.status=-1;strcpy_s(out.text,reason);}
+    }else if(request.lookup==GammaPlay::inventoryRequest){
         GammaPlay::InventoryOrder order{};
         memcpy(&order,request.code,sizeof(order));
         if(immediate){out.status=-1;strcpy_s(out.text,"Inventory requires the gameplay queue");}

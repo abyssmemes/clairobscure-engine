@@ -6,6 +6,8 @@ namespace GammaRegistry {
     void release(u16 slot);
     u64 identity(u16 slot);
     u16 resolve(u64 id);
+    // Valid only for the object table being serialized or deserialized.
+    u64 checkpointIdentity(u16 slot);
     bool use();
     void gateScript();
     void replayFrame();

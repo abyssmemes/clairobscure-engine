@@ -19,6 +19,10 @@ $null=New-Item -ItemType Directory -Path "$lab/addons/gamma_core" -Force
 "config_version=5`n[physics]`n3d/physics_engine=`"Jolt Physics`"`njolt_physics_3d/queries/enable_ray_cast_face_index=true"|Set-Content "$lab/project.godot"
 Copy-Item "$root/sdk/addons/gamma_core/*" "$lab/addons/gamma_core" -Recurse -Force
 Copy-Item -LiteralPath "$root/tools/godot-mcp/step-test.gd" -Destination $lab
+if($RegistryScale){
+    & "$PSScriptRoot/install-gre-orchestrator.ps1" -Target $lab
+    Copy-Item -LiteralPath "$root/tools/godot-mcp/task-target-test.torch" -Destination $lab
+}
 $scenario=if($RegistryScale){'gre-registry-scale-test.gd'}elseif($Cycle){'gre-cycle-test.gd'}elseif($NpcBudget){'gre-npc-budget-test.gd'}elseif($SpawnFallback){'gre-spawn-fallback-test.gd'}else{'gre-world-r4-test.gd'}
 Copy-Item -LiteralPath "$root/tools/godot-mcp/$scenario" -Destination "$lab/test.gd"
 function Invoke-GreLab([string]$label,[string]$options){

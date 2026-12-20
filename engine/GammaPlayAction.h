@@ -3,6 +3,14 @@ namespace GammaPlay {
 // One discriminated, fixed-size request in the same FIFO as scripts and A-Life.
 constexpr int nativeRequest=-2;
 constexpr int inventoryRequest=-3;
+constexpr int taskRequest=-4;
+enum class TaskOp:unsigned { At, Read, Bind, Clear };
+struct TaskOrder {
+    TaskOp op;
+    unsigned index=0;
+    unsigned long long playerKey=0,targetKey=0;
+    char name[128]={};
+};
 enum class InventoryOp:unsigned { Find, Give, Equip, Buy, Sell };
 struct InventoryOrder {
     InventoryOp op;

@@ -22,6 +22,7 @@ func run():
     game.object_updates=5
     game.filesystem=OS.get_cmdline_user_args()[0]
     var progress:=GammaProgress.new()
+    progress.name="Progress"
     progress.campaign="gre_registry_scale"
     var saves:=GammaR4Save.new()
     saves.progress=progress
@@ -45,6 +46,15 @@ func batch(game:GammaR4World,section:String) -> Array[int]:
         ids.append(s.to_int())
     return ids
 
+var task_replies:={}
+
+func read_task(token:int) -> Array:
+    if token:
+        for frame in 150:
+            if task_replies.has(token):return task_replies[token]
+            await get_tree().process_frame
+    return []
+
 func verify(game:GammaR4World,saves:GammaR4Save) -> bool:
     var errors:=[]
     var loaded:=[]
@@ -52,6 +62,14 @@ func verify(game:GammaR4World,saves:GammaR4Save) -> bool:
     saves.world_loaded.connect(func(slot):loaded.append(slot))
     var actor:=game.persistent_id(0)
     await game.simulation_advanced
+    var pda:=GammaR4Gameplay.new()
+    pda.name="PDA"
+    game.add_child(pda)
+    pda.task_received.connect(func(token,name,key,slot,count):task_replies[token]=[name,key,slot,count])
+    while game.is_loading():await get_tree().process_frame
+    var initial:=await read_task(pda.inspect_task_at(0))
+    print("NATIVE TASK ",initial)
+    if initial.size()!=4 or initial[3]==0:return false
     var progress:=saves.progress
     if actor<=0 or not progress.start_target_objective("return",1,actor) or not progress.bind_reference("owner",actor):return false
     if not saves.save_world(61):return false
@@ -95,15 +113,33 @@ func verify(game:GammaR4World,saves:GammaR4Save) -> bool:
     var original:int=issued.values().front()
     if not story.bind_reference("supply",original):return false
     if not progress.set_objective_target("return",original) or not progress.bind_reference("owner",original):return false
+    # The actual Orchestrator graph passes a 64-bit objective key to the PDA.
+    task_replies.clear()
+    var graph:=Node.new()
+    graph.set_script(load("res://task-target-test.torch"))
+    game.add_child(graph)
+    for frame in 150:
+        if task_replies:break
+        await get_tree().process_frame
+    graph.queue_free()
+    if task_replies.size()!=1:return false
+    var assigned:Array=task_replies.values().front()
+    print("PDA GRAPH ",assigned)
+    if assigned[0]!=initial[0]:return false
+    if assigned.size()!=4 or assigned[1]!=original:return false
     if not saves.load_world(61):return false
     while saves.is_busy():await get_tree().process_frame
     for frame in 90:
-        if retired.size()==64 and cleared:break
+        # The scan may start anywhere after the queued marker change.
+        if retired.size()==64 and cleared and lost.size()==80 and not game.is_loading():break
         await get_tree().physics_frame
     if errors or loaded!=[61] or retired.size()!=64 or game.persistent_id(0)!=actor:return false
     if progress.objective_target("return")!=actor or progress.reference_identity("owner")!=actor or progress.objective_slot("return")!=0:return false
     print("STORY RETIREMENTS ",lost.size()," cleared ",cleared," restored actor ",progress.reference_identity("owner"))
     if lost.size()!=80 or cleared!=[original] or story.reference_identity("supply")!=0:return false
+    var restored:=await read_task(pda.inspect_task(initial[0]))
+    print("RESTORED TASK ",restored," discarded ",assigned)
+    if restored.size()!=4 or restored[1]!=initial[1] or restored[2]!=initial[2]:return false
     for key in lost:
         if lost[key]!=issued[key.to_int()] or story.objective_target(key)!=0 or story.advance_objective(key,1):return false
     for pair in retired:
@@ -125,6 +161,12 @@ func verify(game:GammaR4World,saves:GammaR4Save) -> bool:
             print("SLOT REISSUE ",slot," old ",old," new ",fresh," retired ",retired.size())
             var quest:String=lost.keys().front()
             if story.advance_target_objective(quest,1,fresh) or story.set_objective_target(quest,old) or story.bind_reference("supply",old):return false
+            if pda.set_task_target(initial[0],old):return false
+            var replacement:=await read_task(pda.set_task_target(initial[0],fresh))
+            if replacement.size()!=4 or replacement[1]!=fresh or replacement[2]!=slot:return false
+            var removed:=await read_task(pda.clear_task_target(initial[0]))
+            print("PDA SLOT REUSE ",replacement," cleared ",removed)
+            if removed.size()!=4 or removed[1]!=0 or removed[2]!=-1:return false
             if game.execute_for_resident(old,"return gre_id"):return false
             if not story.set_objective_target(quest,fresh) or not story.advance_target_objective(quest,1,fresh):return false
             var replies:={}

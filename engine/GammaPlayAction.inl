@@ -10,6 +10,9 @@
 #include "date_time.h"
 
 #include "GammaRegistry.h"
+#include "GameTaskManager.h"
+#include "GameTask.h"
+#include "map_location.h"
 #include "ai_object_location.h"
 
 // Native online spawn path used by CALifeSimulator. It submits M_SPAWN to
@@ -336,4 +339,41 @@ static const char* GammaAction(const GammaPlay::Intent& in,GammaPlay::Reply& out
     }
     default:return "Unknown action";
     }
+}
+
+static const char* GammaTaskCommand(const GammaPlay::TaskOrder& order,GammaPlay::Reply& out){
+    using Op=GammaPlay::TaskOp;
+    if(!g_pGameLevel||!order.playerKey||GammaRegistry::identity(0)!=order.playerKey)return "Player changed";
+    auto& manager=Level().GameTaskManager();
+    CGameTask* task=nullptr;
+    unsigned count=0;
+    for(const auto& row:manager.GetGameTasks()){
+        if(!row.game_task||!row.task_id.size()||row.game_task->GetTaskState()!=eTaskStateInProgress)continue;
+        if(order.op==Op::At?count==order.index:!strcmp(*row.task_id,order.name))task=row.game_task;
+        ++count;
+    }
+    if(!task){
+        if(order.op!=Op::At)return "Task is not active";
+        sprintf_s(out.text,"%u||0000000000000000|-1",count);
+        return nullptr;
+    }
+    const shared_str taskName=task->m_ID;
+    const char* name=*taskName;
+    if(!name||!*name||strlen(name)>=sizeof(order.name)||strchr(name,'|'))return "Unsupported task ID";
+    if(order.op==Op::Bind){
+        const auto slot=GammaRegistry::resolve(order.targetKey);
+        if(!order.targetKey||slot==u16(-1)||GammaRegistry::identity(slot)!=order.targetKey)return "Task target removed";
+        if(task->GetMapObjectID()!=slot||!task->LinkedMapLocation()){
+            const shared_str type=task->m_map_location.size()?task->m_map_location:shared_str("secondary_task_location");
+            task->ChangeMapLocation(*type,slot);
+        }
+    }else if(order.op==Op::Clear){
+        task->RemoveMapLocations(false);
+    }
+    const u16 slot=task->GetMapObjectID();
+    const auto key=GammaRegistry::identity(slot);
+    if(order.op==Op::Bind&&(key!=order.targetKey||!task->LinkedMapLocation()||
+        task->LinkedMapLocation()->ObjectID()!=slot))return "Task marker not attached";
+    sprintf_s(out.text,"%u|%s|%016llx|%d",count,name,key,slot==u16(-1)?-1:int(slot));
+    return nullptr;
 }

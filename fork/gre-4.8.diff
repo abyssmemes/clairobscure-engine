@@ -106,10 +106,10 @@ index 0000000..d22f945
 +    pass
 diff --git a/modules/gamma_ray/register_types.cpp b/modules/gamma_ray/register_types.cpp
 new file mode 100644
-index 0000000..882c30b
+index 0000000..7b9c3ac
 --- /dev/null
 +++ b/modules/gamma_ray/register_types.cpp
-@@ -0,0 +1,1122 @@
+@@ -0,0 +1,1147 @@
 +#include "register_types.h"
 +#include "core/object/class_db.h"
 +#include "core/object/ref_counted.h"
@@ -275,6 +275,10 @@ index 0000000..882c30b
 +        ClassDB::bind_method(D_METHOD("check_item","section"),&GammaR4Runtime::check_item);
 +        ClassDB::bind_method(D_METHOD("give_item","section"),&GammaR4Runtime::give_item);
 +        ClassDB::bind_method(D_METHOD("equip_player_slot","slot"),&GammaR4Runtime::equip_player_slot);
++        ClassDB::bind_method(D_METHOD("inspect_task_at","index"),&GammaR4Runtime::inspect_task_at);
++        ClassDB::bind_method(D_METHOD("inspect_task","task_id"),&GammaR4Runtime::inspect_task);
++        ClassDB::bind_method(D_METHOD("set_task_target","task_id","identity"),&GammaR4Runtime::set_task_target);
++        ClassDB::bind_method(D_METHOD("clear_task_target","task_id"),&GammaR4Runtime::clear_task_target);
 +        ClassDB::bind_method(D_METHOD("trade_item","stalker_id","item_id","buy_from_npc","price"),&GammaR4Runtime::trade_item);
 +        ClassDB::bind_method(D_METHOD("request_inventory","owner","first"),&GammaR4Runtime::request_inventory);
 +        ClassDB::bind_method(D_METHOD("change_health","id","delta"),&GammaR4Runtime::change_health);
@@ -607,6 +611,27 @@ index 0000000..882c30b
 +        GammaPlay::InventoryOrder order{GammaPlay::InventoryOp::Equip};
 +        order.slot=unsigned(slot);
 +        return GammaR4::submit_inventory(session,order);
++    }
++    unsigned inspect_task_at(int64_t index){
++        if(index<0||index>0xffffffffLL)return 0;
++        GammaPlay::TaskOrder order{GammaPlay::TaskOp::At};
++        order.index=unsigned(index);
++        return GammaR4::submit_task(session,order);
++    }
++    unsigned task_order(const String &id,GammaPlay::TaskOp op,int64_t key=0){
++        GammaPlay::TaskOrder order{op};
++        if(id.is_empty()||id.length()>=int(sizeof(order.name)))return 0;
++        for(int i=0;i<id.length();++i){
++            if(id[i]<32||id[i]>126||id[i]=='|')return 0;
++            order.name[i]=char(id[i]);
++        }
++        order.targetKey=key;
++        return GammaR4::submit_task(session,order);
++    }
++    unsigned inspect_task(const String &id){return task_order(id,GammaPlay::TaskOp::Read);}
++    unsigned clear_task_target(const String &id){return task_order(id,GammaPlay::TaskOp::Clear);}
++    unsigned set_task_target(const String &id,int64_t key){
++        return key>0?task_order(id,GammaPlay::TaskOp::Bind,key):0;
 +    }
 +    unsigned trade_item(int64_t npc,int64_t item,bool buy,int64_t price){
 +        if(npc<1||npc>=65535||item<1||item>=65535||npc==item||price<0||price>2147483647)return 0;

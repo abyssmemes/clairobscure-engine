@@ -7,6 +7,22 @@ var started := 0
 var restored := -1
 var spawned := 0
 var bound := -1
+var tasks:={}
+
+func read_task(token:int) -> Array:
+    if token:
+        for frame in 150:
+            if tasks.has(token):return tasks[token]
+            await process_frame
+    return []
+
+func check_pda(world:GammaR4World, game:GammaR4Gameplay, identity:int) -> bool:
+    var task:=await read_task(game.inspect_task_at(0))
+    print("PDA SNAPSHOT ",task)
+    if task.size()!=4 or task[1]!=identity or task[2]!=world.resolve_id(identity):return false
+    var lua:=world.invoke_lua("return level.gamma_id(db.actor:get_task('%s',true):get_map_object_id())"%task[0])
+    return lua.get("text","")=="%016x"%identity
+
 
 func _initialize():
     go.call_deferred()
@@ -47,6 +63,8 @@ func go():
     world.add_child(progress)
     world.add_child(saves)
     world.add_child(game)
+    game.task_received.connect(func(token,name,key,slot,count):tasks[token]=[name,key,slot,count])
+    game.command_failed.connect(func(token,action,why):print("PDA COMMAND ",token," ",action," ",why))
     game.wallet_changed.connect(func(_token,b): amount=b)
     progress.objective_completed.connect(func(_key): signals_seen+=1)
     saves.world_saved.connect(func(_slot): result="saved")
@@ -71,6 +89,7 @@ func go():
         var stable:=key>4294967296 and pinned.follow_identity(key) and pinned.tracked_id()==bound and world.resolve_id(key)==bound and key==link.tracked_identity() and key==marker.spawned_identity
         var lua_key:=world.invoke_lua("return level.gamma_id(%d)"%bound)
         stable=stable and lua_key.get("text","")=="%016x"%key and world.read_persistent(key)!=null
+        stable=stable and await check_pda(world,game,key)
         print("COLD KEY ","%016x"%key," slot ",bound," Lua ",lua_key," stable ",stable)
         print("SPAWN LINK ",link.tracked_id()," ",link.online," ",link.section)
         var ok := stable and link.tracked_id()==bound and link.online and link.section==marker.section and restored==58 and result=="loaded" and started==0 and spawned==0 and bound>0 and bound==marker.spawned_id and bound==progress.objective_slot("meet") and progress.objective_target("meet")==key and progress.reference_identity("npc")==key and progress.reference_slot("npc")==bound and progress.objective_progress("meet")==1 and amount==progress.counter("wallet") and signals_seen==0 and progress.objective_state("trader")==2 and world.active_object_section(bound)==marker.section
@@ -93,7 +112,15 @@ func go():
     progress.start_objective("trader",1)
     progress.advance_objective("trader",1)
     progress.add_to_counter("runs",3)
-    var targeted:=progress.start_target_objective("meet",2,npc_key) and progress.bind_reference("npc",npc_key)
+    var first:=await read_task(game.inspect_task_at(0))
+    print("PDA INITIAL ",first)
+    if first.size()!=4 or first[3]==0:
+        world.shutdown()
+        quit(2)
+        return
+    var target:=await read_task(game.set_task_target(first[0],npc_key))
+    print("PDA SET ",target)
+    var targeted:bool=target.size()==4 and target[1]==npc_key and progress.start_target_objective("meet",2,npc_key) and progress.bind_reference("npc",npc_key)
     targeted=targeted and not progress.advance_objective("meet",1) and not progress.advance_target_objective("meet",1,actor_key)
     targeted=targeted and progress.advance_target_objective("meet",1,npc_key)
     var dialogue:=GammaDialogue.new()
@@ -118,6 +145,8 @@ func go():
         game.change_money(15)
         await game.wallet_changed
         progress.add_to_counter("runs",1)
+        var cleared:=await read_task(game.clear_task_target(first[0]))
+        ok=ok and cleared.size()==4 and cleared[1]==0 and cleared[2]==-1
         ok=ok and progress.fail_objective("meet") and progress.clear_reference("npc") and not progress.objective_target("meet")
         var disturbed:=world.physics_body(progress.counter("moving_slot"),Vector3(2,0,0))
         print("PRELOAD ",saved," ",amount)
@@ -145,6 +174,7 @@ func go():
         ok=ok and accepted and closed and restored==58 and leaving==[1] and menus.is_empty() and started==1 and spawned==1 and same_core==world.runtime and world.last_step.get("load_cycle",-1)==cycle+1
         game.change_money(0)
         await game.wallet_changed
+        ok=ok and await check_pda(world,game,npc_key)
         ok=ok and progress.objective_target("meet")==npc_key and progress.reference_identity("npc")==npc_key and progress.objective_slot("meet")==bound and progress.objective_progress("meet")==1
         ok=ok and actor_key==world.persistent_id(0) and npc_key==marker.spawned_identity and world.resolve_id(npc_key)==bound
         ok=ok and await preload("res://step-test.gd").check_prop_save(world,progress)

@@ -88,6 +88,15 @@ Scripts can store named references through bind_reference. Read the key with ref
 
 For trusted Lua call GammaR4World.execute_for_resident(identity, code). Inside the command gre_key holds 16 hexadecimal digits and gre_id holds the slot resolved at execution. A zero ticket means submission failed. Check status in the reply signal. With arbitrary execute_lua code the author must preserve the key and verify the recipient.
 
+Active PDA quest markers
+~~~~~~~~~~~~~~~~~~~~~~~~
+
+GammaR4Gameplay addresses the same CGameTask as the player's PDA. Connect task_received(token, task_id, identity, slot, active_count) and command_failed. Call inspect_task_at(0), then enumerate the remaining indices below active_count. An empty name marks the end of the list. Priorities can reorder entries. Keep the task name and query it with inspect_task(task_id).
+
+Call set_task_target(task_id, identity) with a persistent A-Life key to move a marker. The command resolves the key again at execution. clear_task_target(task_id) removes the marker and leaves the quest active. An unbound quest returns identity 0 and slot −1. This interface accepts up to 127 printable ASCII characters excluding the vertical bar. Lua can read the current slot through get_map_object_id() on CGameTask and the key through level.gamma_id.
+
+These commands operate on existing quests. Completion conditions, rewards and authored scripts still run in xrGame. GammaProgress maintains separate objectives. The graph author decides how to connect them to PDA entries.
+
 Use save_checkpoint and load_checkpoint with slots 0–99 under user://. Assign Patrol to include the district simulation snapshot and closed gates. Incompatible routes and damaged data produce checkpoint_failed. Refresh the UI on checkpoint_loaded. Loading does not replay completion rewards. Player position, wallet, inventory, full X-Ray simulation and suspended graph execution remain outside these slots.
 
 Dialogue and gameplay actions

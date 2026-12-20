@@ -27,6 +27,8 @@ signal active_weapon(token: int, weapon_id: int, state: int, ready_to_fire: bool
 signal weapon_command(token: int, weapon_id: int, action: String)
 signal trace_result(token: int, hit: bool, point: Vector3, distance: float, object_id: int, element: int)
 signal hit_submitted(token: int, receiver_id: int)
+## Empty task_id marks the end of enumeration. A task without a marker has key 0.
+signal task_received(token:int, task_id:String, identity:int, slot:int, active_count:int)
 signal command_failed(token: int, action: String, reason: String)
 var _requests := {}
 const ACTOR := """
@@ -169,6 +171,10 @@ func _reply(token: int, response: Dictionary):
         return
     var fields := text.split("|")
     match req.action:
+        "task":
+            if fields.size()==4 and fields[0].is_valid_int() and fields[2].length()==16 and fields[2].is_valid_hex_number(false) and fields[3].is_valid_int():
+                task_received.emit(token,fields[1],fields[2].hex_to_int(),fields[3].to_int(),fields[0].to_int())
+                return
         "player":
             if fields.size()==6:
                 player_status.emit(token,fields[0].to_float(),fields[1].to_float(),fields[2].to_float(),fields[3].to_float(),fields[4].to_int(),fields[5]=="true")
@@ -519,3 +525,33 @@ func _relation(a: String, b: String, value: int, write: bool) -> int:
 
 func _exit_tree():
     _cancel()
+
+## Commands run on the same native task manager as the actor's PDA and Lua.
+func inspect_task_at(index:int) -> int:
+    if index<0:return _fail("task","Invalid task index")
+    return _task("at","",index)
+
+func inspect_task(task_id:String) -> int:
+    return _task("read",task_id)
+
+func set_task_target(task_id:String, identity:int) -> int:
+    if identity<=0:return _fail("task","Expected a persistent identity")
+    return _task("bind",task_id,identity)
+
+func clear_task_target(task_id:String) -> int:
+    return _task("clear",task_id)
+
+func _task(operation:String, task_id:String, value:int=0) -> int:
+    if not is_instance_valid(world) or not world.runtime or world.current.is_empty() or world._resuming or world._leaving or world.is_loading():
+        return _fail("task","World is not ready")
+    if operation in ["bind","clear"] and world.has_meta(&"gre_save_owner"):
+        return _fail("task","Checkpoint in progress")
+    var token:=0
+    match operation:
+        "at":token=world.runtime.inspect_task_at(value)
+        "read":token=world.runtime.inspect_task(task_id)
+        "bind":token=world.runtime.set_task_target(task_id,value)
+        "clear":token=world.runtime.clear_task_target(task_id)
+    if not token:return _fail("task","Invalid task, missing target or queue unavailable")
+    _requests[token]={"action":"task"}
+    return token

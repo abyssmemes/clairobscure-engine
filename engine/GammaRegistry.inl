@@ -51,9 +51,24 @@ static Index live;
 // any of those handles to a newly spawned object during the same session.
 static u64 nextUnused=first;
 static std::vector<Row> rows;
-static bool capturing=false;
+static bool capturing=false,saveTargets=false;
+// The native task and map records store a foreign key into this checkpoint's
+// GRI1 table. Never consult a recycled live slot to reconstruct a saved target.
+static std::vector<u64> checkpoint;
+u64 checkpointIdentity(u16 slot){
+    return slot<checkpoint.size()?checkpoint[slot]:0;
+}
+static void remember(u16 slot,u64 id){
+    if(slot==none)return;
+    if(checkpoint.size()<=slot)checkpoint.resize(size_t(slot)+1);
+    checkpoint[slot]=id;
+}
+static void finishReferences(){
+    checkpoint.clear();
+}
 void newGame(){
     GammaJoltSave::reset();
+    finishReferences();
     live=Index{};
     // Keep the campaign independent of transient network IDs. The high bits
     // distinguish new GRE games and the counter is restored from GRI1.
@@ -89,16 +104,20 @@ static u32 type(const char* section){
 }
 #include "GammaReplay.inl"
 static void begin(){
+    finishReferences();
     rows.clear();
     rows.reserve(live.bySlot.size());
     capturing=true;
+    saveTargets=strstr(Core.Params,"-gamma_gre")!=nullptr;
 }
 // Invoked only for objects actually serialized by the native recursive writer.
 // An owner's row precedes its children. Omitted transient objects stay omitted.
 void capture(u16 slot,u16 parent,const char* section){
     if(!capturing)return;
     const auto owner=identity(parent);
-    rows.push_back({slot,identity(slot),parent!=none&&!owner?u64(-1):owner,type(section)});
+    const auto key=identity(slot);
+    rows.push_back({slot,key,parent!=none&&!owner?u64(-1):owner,type(section)});
+    if(saveTargets)remember(slot,key);
 }
 struct Audit {
     u32 hash=2166136261u,links=0,inventory=0;
@@ -123,6 +142,7 @@ struct Audit {
 };
 static bool write(IWriter& stream,u64 clock){
     capturing=false;
+    finishReferences();
     Audit audit(live.next,clock);
     for(const auto& row:rows){
         if(!audit.add(row,live.next)){
@@ -186,6 +206,7 @@ static bool read(IReader& stream,const CALifeObjectRegistry::OBJECT_REGISTRY& ob
     if(strstr(Core.Params,"-gamma_gre")){
         if(restored.next<nextUnused)restored.next=nextUnused;
         nextUnused=restored.next;
+        for(const auto& entry:restored.bySlot)remember(entry.first,entry.second);
     }
     live=std::move(restored);
     if(Replay::enabled()&&!Replay::trace().write(objects,nullptr))Msg("! Gamma replay: invalid restore");

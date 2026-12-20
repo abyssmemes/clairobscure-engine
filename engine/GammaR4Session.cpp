@@ -451,6 +451,15 @@ unsigned submit(Session* s,int id,const char* code) noexcept{
     }
     return enqueue(s,id,code,strlen(code)+1);
 }
+unsigned submit_task(Session* s,GammaPlay::TaskOrder order) noexcept{
+    static_assert(sizeof(order)<=sizeof(GammaPlay::Command::code));
+    using Op=GammaPlay::TaskOp;
+    order.playerKey=identity(s,0);
+    if(!order.playerKey||order.name[sizeof(order.name)-1])return 0;
+    if(order.op!=Op::At&&!order.name[0])return 0;
+    if(order.op==Op::Bind&&resolve(s,order.targetKey)<0)return 0;
+    return enqueue(s,GammaPlay::taskRequest,&order,sizeof(order));
+}
 unsigned submit_inventory(Session* s,GammaPlay::InventoryOrder order) noexcept{
     static_assert(sizeof(order)<=sizeof(GammaPlay::Command::code));
     order.playerKey=identity(s,0);

@@ -16,6 +16,7 @@ $null=New-Item -ItemType Directory -Path "$src/addons",$dest -Force
 # Use the same scripts and resource UIDs as the project that authored the graphs.
 Copy-Item -LiteralPath "$Lab/addons/gamma_core" -Destination "$src/addons" -Recurse
 if($RegistryScale){
+    Copy-Item -LiteralPath "$Lab/task-target-test.torch" -Destination $src
     Copy-Item -LiteralPath "$Lab/test.gd" -Destination "$src/player.gd"
     $variant=""
 }else{

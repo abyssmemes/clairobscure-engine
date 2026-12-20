@@ -60,6 +60,9 @@ function patch(name,edits) {
   let src=git('show',revision+':'+source).toString('latin1');
   if(name==='../xrGame/Level.cpp'){
     edits=[...edits,
+      // Both jobs read the game-thread A-Life identity index. Run in order in GRE.
+      [/if \(g_mt_config.test\(mtMap\)\)\s*Device.seqParallel.push_back\s*\(fastdelegate::FastDelegate0<>\(m_map_manager,/,s=>s.replace('if (','if (!GammaPlayActive && ')],
+      [/if \(g_mt_config.test\(mtMap\)\)\s*Device.seqParallel.push_back\s*\(fastdelegate::FastDelegate0<>\(m_game_task_manager,/,s=>s.replace('if (','if (!GammaPlayActive && ')],
       [/CLevel::~CLevel\(\)\s*\{/,s=>s+'\n    extern void GammaPlayReleaseLights();GammaPlayReleaseLights();\n    extern void GammaPlayResetTrigger();GammaPlayResetTrigger();\n    extern void GammaReportRelease();GammaReportRelease();'+
         '\n    extern void GammaReportSounds();GammaReportSounds();'],
       [/#include "pch_script.h"/,s=>s+'\n#include "../xrEngine/GammaFrameProfile.h"'],
@@ -231,6 +234,41 @@ put('GammaResidents.inl',readFileSync('engine/GammaResidents.inl'));
 put('GammaSave.h',readFileSync('engine/GammaSave.h'));
 put('GammaSave.inl',readFileSync('engine/GammaSave.inl'));
 for(const name of ['GammaRegistry.h','GammaRegistry.inl','GammaRegistryLua.inl','GammaReplay.inl'])put('../xrGame/'+name,readFileSync('engine/'+name));
+// Map and task IDs index the same GRI1 table as the native save.
+put('../xrGame/GammaTaskTarget.inl',readFileSync('engine/GammaTaskTarget.inl'));
+patch('../xrGame/GameTask.h',[
+  [/u16\s+m_map_object_id;/,()=> 'u16 m_map_object_id = u16(-1);'],
+  [/void\s+CreateMapLocation\(bool on_load\);/,s=>s+'\n    u64 m_gamma_target = 0;\n    u16 SavedTarget();\n    void RestoreTarget();\n    void RefreshTarget();'],
+  [/void\s+SetMapObjectID_script\s*\(int _id\)\s*\{[^}]*\}/,()=> 'void SetMapObjectID_script(int id);'],
+  [/u16\s+GetMapObjectID\s*\(\)\s*\{[^}]*\}/,()=> 'u16 GetMapObjectID();']
+]);
+patch('../xrGame/GameTask.cpp',[
+  [/#include "ui\/uitexturemaster.h"/,s=>s+'\n#include "GammaTaskTarget.inl"'],
+  [/m_map_object_id\s*=\s*new_map_object_id;/,()=> 'SetMapObjectID_script(new_map_object_id);'],
+  [/m_map_object_id\s*=\s*u16\(-1\);/,s=>s+'\n    m_gamma_target = 0;'],
+  [/void CGameTask::CreateMapLocation\s*\( bool on_load \)\s*\{/,s=>s+'\n    m_map_object_id=GetMapObjectID();'],
+  [/VERIFY\( m_linked_map_location \);/,s=>'if(gammaTaskWorld()&&!m_linked_map_location){RemoveMapLocations(true);return;}\n    '+s],
+  [/ETaskState CGameTask::UpdateState\(\)\s*\{/,s=>s+'\n    RefreshTarget();'],
+  [/save_data\s*\(m_map_object_id,\s*stream\);/,()=> 'const u16 target=SavedTarget();\n    save_data(target,stream);'],
+  [/load_data\s*\(m_map_object_id,\s*stream\);/,s=>s+'\n    RestoreTarget();']
+]);
+patch('../xrGame/GameTask_script.cpp',[
+  [/\.def\("set_map_object_id",\s*&CGameTask::SetMapObjectID_script\s*\)/,s=>s+'\n                .def("get_map_object_id",&CGameTask::GetMapObjectID)']
+]);
+patch('../xrGame/map_location.h',[
+  [/u16\s+m_objectID;/,s=>s+'\n    u64 m_gamma_identity = 0;'],
+  [/bool\s+Serializable\s*\(\) const \{[^}]*\}/,()=> 'bool Serializable() const;']
+]);
+patch('../xrGame/map_location.cpp',[
+  [/#include "map_location.h"/,s=>s+'\n#include "GammaRegistry.h"'],
+  [/m_objectID\s*=\s*object_id;/,s=>s+'\n    if(strstr(Core.Params,"-gamma_gre"))m_gamma_identity=GammaRegistry::identity(object_id);'],
+  [/bool CMapLocation::Update\(\)[^\n]*\n\{/,s=>
+    'bool CMapLocation::Serializable() const {\n'+
+    '    if(!m_flags.test(eSerailizable))return false;\n'+
+    '    if(!strstr(Core.Params,"-gamma_gre"))return true;\n'+
+    '    return m_gamma_identity&&GammaRegistry::checkpointIdentity(m_objectID)==m_gamma_identity;\n'+
+    '}\n\n'+s+'\n    if(m_gamma_identity&&GammaRegistry::identity(m_objectID)!=m_gamma_identity){m_owner_se_object=nullptr;return false;}']
+]);
 patch('../xrGame/level_script.cpp',[
   [/void CLevel::script_register\(lua_State \*L\)/,s=>'#include "GammaRegistryLua.inl"\n'+s],
   [/def\("get_saves_lock_status",\s*get_saves_lock_status\)\s*\];/,s=>s+'\n    if(strstr(Core.Params,"-gamma_yanov"))GammaRegistry::exportScripts(L);else if(strstr(Core.Params,"-gamma_gre"))GammaRegistry::exportIdentity(L);']
@@ -318,6 +356,7 @@ patch('../xrGame/alife_storage_manager.cpp',[airHeader,
   [/xr_strcpy\s*\(g_last_saved_game,\s*save_name\);\s*string_path\s+save;/,()=> 'string_path save;'],
   [/g_ScriptVars\.save\s*\(stream\);/,s=>s+saveAir+'\n        if(((strstr(Core.Params,"-gamma_yanov")||strstr(Core.Params,"-gamma_gre"))&&!GammaRegistry::write(stream,time_manager().game_time()))||(strstr(Core.Params,"-gamma_yanov")&&!GammaSave::write(stream))){\n'+
     '            xr_strcpy(m_save_name,save);\n            return;\n        }\n        xr_strcpy(g_last_saved_game,save_name);'],
+  [/registry\(\)\.load\s*\(source\);/,s=>s+'\n    if(gammaGRE)GammaRegistry::finishReferences();'],
   [/g_ScriptVars\.load\s*\(source\);/,s=>s+loadAir+'\n    if(strstr(Core.Params,"-gamma_yanov"))GammaSave::read(source,gammaValid);']
 ]);
 // Keep the original return value, short circuit and order of all callbacks.
