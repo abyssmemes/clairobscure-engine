@@ -34,13 +34,19 @@ class GammaWorld3D : public Node3D {
     int remaining = 0;
     int budget = 2;
     int retire_limit = 2, load_limit = 8;
+    enum StreamPriority {Discard, Retire, Inside, Near, Ahead, Keep};
     struct RegionWork {
         ObjectID id;
         int priority;
         real_t distance;
+        StringName collision;
+        bool busy=false;
         bool operator<(const RegionWork &b) const {
             if(priority!=b.priority)return priority<b.priority;
-            return distance==b.distance?id<b.id:distance<b.distance;
+            if(distance!=b.distance)return distance<b.distance;
+            if(collision.is_empty()!=b.collision.is_empty())return !collision.is_empty();
+            if(id!=b.id)return id<b.id;
+            return StringName::AlphCompare()(collision,b.collision);
         }
     };
     LocalVector<RegionWork> work;
@@ -66,11 +72,34 @@ class GammaWorld3D : public Node3D {
     // body. Windows and bodies are owned by the atlas, with no extra shape.
     using Zones=HashMap<StringName,Zone>;
     HashMap<ObjectID,Zones> atlases;
+    ObjectID gathering;
+    LocalVector<ObjectID> atlas_ids;
+    // Called only during the read-only planning pass. No signal or worker
+    // launch until submissions from every atlas and scene have been sorted.
+    void queue_collision(Node3D *atlas,const StringName &key,Vector3 point,bool wanted,bool near_now,bool busy){
+        if(!atlas||atlas->get_instance_id()!=gathering||!point.is_finite())return;
+        const auto *areas=atlases.getptr(gathering);
+        const auto *zone=areas?areas->getptr(key):nullptr;
+        if(!zone)return;
+        const AABB &box=zone->bounds;
+        const Vector3 closest=point.clamp(box.position,box.get_end());
+        const real_t distance=atlas->get_global_basis().xform(closest-point).length_squared();
+        const int priority=!wanted?Retire:box.has_point(point)?Inside:near_now?Near:Ahead;
+        work.push_back(RegionWork{gathering,priority,wanted?distance:-distance,key,busy});
+    }
 #endif
 
 protected:
+    bool has_streams() const{
+#ifdef WINDOWS_ENABLED
+        if(!atlases.is_empty())return true;
+#endif
+        return !regions.is_empty();
+    }
     static void _bind_methods() {
 #ifdef WINDOWS_ENABLED
+        ClassDB::bind_method(D_METHOD("_queue_collision","atlas","region","point","wanted","near_now","busy"),
+                &GammaWorld3D::queue_collision);
         ClassDB::bind_method(D_METHOD("set_collision_atlas","atlas","areas"),&GammaWorld3D::set_collision_atlas);
         ClassDB::bind_method(D_METHOD("set_level_window","body","reader","cell","region","populated"),
                 &GammaWorld3D::set_level_window,DEFVAL(StringName()),DEFVAL(true));
@@ -118,7 +147,7 @@ protected:
             if(ballistics.count())ballistics.step(*this,get_physics_process_delta_time());
             // Flush after all node physics callbacks, before SceneTree drains
             // its deletion queue. Use the observer's pose from this same tick.
-            if(!regions.is_empty()&&!Engine::get_singleton()->is_editor_hint())
+            if(has_streams()&&!Engine::get_singleton()->is_editor_hint())
                 callable_mp(this,&GammaWorld3D::stream_regions).call_deferred();
             else if(!ballistics.count())set_physics_process_internal(false);
         }
@@ -169,6 +198,7 @@ public:
             next.insert(key,Zone{box,ObjectID()});
         }
         atlases.insert(id,std::move(next));
+        if(!Engine::get_singleton()->is_editor_hint())set_physics_process_internal(true);
         return true;
     }
     void set_level_window(CollisionObject3D *body,const Ref<GammaXRayLevel> &reader,Vector2i cell,
@@ -556,6 +586,7 @@ protected:
         ClassDB::bind_method(D_METHOD("get_radius"),&GammaRegion3D::get_radius);
         ClassDB::bind_method(D_METHOD("set_retention","metres"),&GammaRegion3D::set_retention);
         ClassDB::bind_method(D_METHOD("get_retention"),&GammaRegion3D::get_retention);
+        ClassDB::bind_method(D_METHOD("is_stream_pending"),&GammaRegion3D::pending_stream);
         ClassDB::bind_method(D_METHOD("get_content"),&GammaRegion3D::get_content);
         ClassDB::bind_method(D_METHOD("retry"),&GammaRegion3D::retry);
         ClassDB::bind_method(D_METHOD("has_deferred_page"),&GammaRegion3D::has_deferred_page);
@@ -715,25 +746,49 @@ public:
 };
 
 inline void GammaWorld3D::stream_regions(){
-    if(!is_inside_world()||is_queued_for_deletion()||!can_process()||regions.is_empty())return;
+    if(!is_inside_world()||is_queued_for_deletion()||!can_process()||!has_streams())return;
+    const uint64_t frame=Engine::get_singleton()->get_physics_frames();
+    if(tick==frame)return;
     auto *focus=get_observer();
-    if(!focus||focus->is_queued_for_deletion()||tick==Engine::get_singleton()->get_physics_frames())return;
     Vector3 now,future;
-    sample(focus,now,future);
-    if(!now.is_finite()||!future.is_finite())return;
-
-    // No callbacks while walking the registry. Every queued ID is resolved
-    // again after earlier regions have emitted their signals.
-    enum {Discard, Retire, Inside, Near, Ahead, Keep};
+    if(focus&&!focus->is_queued_for_deletion()){
+        sample(focus,now,future);
+    }else{
+        // An atlas can follow its own explicit target without a world camera.
+        focus=nullptr;
+        previous=ObjectID();tick=frame;remaining=budget;
+    }
+    const bool plan_scenes=focus&&now.is_finite()&&future.is_finite();
     work.clear();
     int pending=0;
+#ifdef WINDOWS_ENABLED
+    atlas_ids.clear();
+    for(const auto &item:atlases)atlas_ids.push_back(item.key);
+    for(ObjectID id:atlas_ids){
+        auto *atlas=Object::cast_to<Node3D>(ObjectDB::get_instance(id));
+        if(!atlas||!atlas->is_inside_tree()||atlas->is_queued_for_deletion()||
+           !atlases.has(id)||!atlas->has_method("_gather_collision_stream"))continue;
+        if(!atlas->can_process()||!atlas->is_physics_processing()){
+            pending+=int(atlas->call("pending_windows"));
+            continue;
+        }
+        gathering=id;
+        // A missing observer can leave previous reads waiting for a target.
+        pending+=int(atlas->call("_gather_collision_stream",get_physics_process_delta_time()));
+        gathering=ObjectID();
+    }
+    for(const auto &job:work)pending+=int(job.busy);
+#endif
+    // No callbacks while walking the registry. Every queued ID is resolved
+    // again after earlier regions have emitted their signals.
     for(const ObjectID &id:regions){
         auto *r=Object::cast_to<GammaRegion3D>(ObjectDB::get_instance(id));
-        if(!r||!r->can_process()||r->is_queued_for_deletion()||r->path.is_empty()||
+        if(!r||r->is_queued_for_deletion()||r->path.is_empty()||
            r->key==StringName()||r->failed)continue;
         auto *root=r->get_content();
         const bool busy=r->pending_stream();
         if(busy)++pending;
+        if(!plan_scenes||!r->can_process())continue;
         const AABB area=r->get_global_transform().xform(r->bounds);
         const AABB warm=area.grow(r->radius+(root?r->retention:0.0));
         const bool near_now=warm.has_point(now);
@@ -742,12 +797,29 @@ inline void GammaWorld3D::stream_regions(){
         if(wanted&&root&&get_entity(r->key)==root)continue;
         const auto distance=now.distance_squared_to(now.clamp(area.position,area.get_end()));
         const int priority=!wanted?(root?Retire:Discard):root?Keep:area.has_point(now)?Inside:near_now?Near:Ahead;
-        work.push_back(RegionWork{id,priority,priority==Retire?-distance:distance});
+        work.push_back(RegionWork{id,priority,priority==Retire?-distance:distance,StringName(),busy});
     }
     work.sort();
     int retire=retire_limit;
     for(const auto &job:work){
         if(!is_inside_world()||is_queued_for_deletion())break;
+#ifdef WINDOWS_ENABLED
+        if(!job.collision.is_empty()){
+            auto *atlas=Object::cast_to<Node3D>(ObjectDB::get_instance(job.id));
+            if(!atlas||!atlas->is_inside_tree()||!atlas->can_process()||!atlas->is_physics_processing()||
+                    atlas->is_queued_for_deletion()||!atlases.has(job.id))continue;
+            const bool wanted=job.priority!=Retire;
+            if(wanted?(!job.busy&&pending>=load_limit):!retire)continue;
+            // GammaXRayCollision.StreamResult. A finished read awaiting
+            // installation still holds its slot, including after a turn.
+            enum { Idle, Pending, Installed, Retired };
+            const int result=atlas->call("_advance_collision",job.collision,wanted,remaining>0);
+            pending+=int(result==Pending)-int(job.busy);
+            if(result==Installed)--remaining;
+            if(result==Retired)--retire;
+            continue;
+        }
+#endif
         auto *r=Object::cast_to<GammaRegion3D>(ObjectDB::get_instance(job.id));
         if(!r||!regions.has(job.id)||!r->is_inside_tree()||!r->can_process()||r->is_queued_for_deletion()||
            r->owner_world()!=this||r->failed||r->path.is_empty()||r->key==StringName())continue;

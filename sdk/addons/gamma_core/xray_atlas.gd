@@ -28,7 +28,7 @@ var _last := Vector3.INF
 var _focus_id := 0
 var _database: RefCounted
 var _registry: GammaWorld3D
-var _retiring := {}
+var _stream_focus: Node3D
 
 static func _point(parts: PackedStringArray, i: int) -> Vector3:
     return Vector3(parts[i].to_float(), parts[i+1].to_float(), -parts[i+2].to_float())
@@ -193,14 +193,27 @@ func _mount(id: String, focus: Node3D):
     body.window_changed.connect(func(cell): region_window.emit(id,cell))
     loaded[id] = body
     add_child(body,false,Node.INTERNAL_MODE_BACK)
+    body.set_physics_process(false)
     if is_instance_valid(_registry):
         _registry.track_entity(StringName("%s/cform/%s"%[_registry.get_path_to(self),id]),body)
 
 func _physics_process(delta: float):
+    if not is_instance_valid(_registry):
+        _gather_collision_stream(delta)
+
+func pending_windows() -> int:
+    var count := 0
+    for body in loaded.values():
+        if body.stream_pending():
+            count += 1
+    return count
+
+func _gather_collision_stream(delta: float) -> int:
     var focus := target if is_instance_valid(target) else (_registry.get_observer() if is_instance_valid(_registry) else get_viewport().get_camera_3d())
-    if not focus or not focus.is_inside_tree():
+    _stream_focus = focus
+    if not focus or not focus.is_inside_tree() or not focus.global_position.is_finite():
         _last = Vector3.INF
-        return
+        return pending_windows()
     var p := to_local(focus.global_position)
     var ahead := p
     if _focus_id==focus.get_instance_id() and _last.is_finite() and delta>0 and p.distance_to(_last)<8:
@@ -221,23 +234,39 @@ func _physics_process(delta: float):
         var pad := Vector3(prefetch+margin,24.0+margin,prefetch+margin)
         var bounds: AABB = regions[id].bounds
         var warm := AABB(bounds.position-pad,bounds.size+2*pad)
-        if linked.has(id) or warm.has_point(p) or (p!=ahead and warm.intersects_segment(p,ahead)!=null):
-            if not body:
-                _mount(id,focus)
-            else:
-                body.target = focus
-                if _retiring.erase(id):
-                    body.set_physics_process(true)
-        elif body:
-            # Never join an active reader on the physics tick.
-            if body.is_physics_processing():
-                _retiring[id] = true
-                body.set_physics_process(false)
-            if body.can_retire():
-                _retiring.erase(id)
-                loaded.erase(id)
-                body.queue_free()
-                region_unloaded.emit(id)
+        var near_now := linked.has(id) or warm.has_point(p)
+        var wanted := near_now or (p!=ahead and warm.intersects_segment(p,ahead)!=null)
+        var busy := body!=null and body.stream_pending()
+        if wanted:
+            if body and not busy and not body.needs_window(focus):
+                continue
+        elif not body:
+            continue
+        if is_instance_valid(_registry):
+            _registry.call("_queue_collision",self,StringName(id),p,wanted,near_now,busy)
+        else:
+            _advance_collision(StringName(id),wanted,true)
+    return 0
+
+func _advance_collision(key: StringName, wanted: bool, allow_install: bool) -> int:
+    var id := String(key)
+    var body: Collision = loaded.get(id)
+    if not wanted:
+        if not body:
+            return Collision.StreamResult.IDLE
+        if not body.can_retire():
+            return Collision.StreamResult.PENDING
+        loaded.erase(id)
+        body.queue_free()
+        region_unloaded.emit(id)
+        return Collision.StreamResult.RETIRED
+    if not is_instance_valid(_stream_focus) or not _stream_focus.is_inside_tree() or _stream_focus.is_queued_for_deletion():
+        return Collision.StreamResult.PENDING if body and body.stream_pending() else Collision.StreamResult.IDLE
+    if not body:
+        _mount(id,_stream_focus)
+        body = loaded[id]
+    body.target = _stream_focus
+    return body.advance_stream(_stream_focus,allow_install)
 
 func follow_observer(observer: Node3D, prefetch_m: float, retention_m: float, ahead_seconds: float) -> bool:
     if not Vector3(prefetch_m,retention_m,ahead_seconds).is_finite() or prefetch_m<0 or prefetch_m>256 or retention_m<0 or retention_m>128 or ahead_seconds<0 or ahead_seconds>5:
@@ -269,7 +298,7 @@ func _exit_tree():
     for body in loaded.values():
         if is_instance_valid(body):body.queue_free()
     loaded.clear()
-    _retiring.clear()
+    _stream_focus = null
     unavailable.clear()
     _database = null
     _registry = null

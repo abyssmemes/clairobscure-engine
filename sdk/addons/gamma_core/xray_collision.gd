@@ -143,21 +143,38 @@ func sync_runtime(point: Vector3):
     _install_window(data)
     live_window_changed.emit(cell,attributes.size())
 
+# Results consumed by GammaWorld3D::stream_regions.
+enum StreamResult { IDLE, PENDING, INSTALLED, RETIRED }
+
+func stream_pending() -> bool:
+    return _worker.is_started()
+
+func _cell_for(focus: Node3D) -> Vector2i:
+    var p := to_local(focus.global_position)
+    return Vector2i(floori(p.x/32),floori(p.z/32))
+
+func needs_window(focus: Node3D) -> bool:
+    return _previous!=_cell_for(focus)
+
 func _physics_process(_delta: float):
-    if _live or _worker.is_alive():
+    if _live or not atlas_region.is_empty() or _worker.is_alive():
         return
     var focus := target if is_instance_valid(target) else (_registry.get_observer() if is_instance_valid(_registry) else get_viewport().get_camera_3d())
     if not focus or not focus.is_inside_tree():
         return
-    var p := to_local(focus.global_position)
-    var cell := Vector2i(floori(p.x/32),floori(p.z/32))
+    advance_stream(focus,true)
+
+func advance_stream(focus: Node3D, allow_install: bool) -> int:
+    var cell := _cell_for(focus)
     if _worker.is_started():
+        if _worker.is_alive() or not allow_install:
+            return StreamResult.PENDING
         var data: Dictionary = _worker.wait_to_finish()
         if data.is_empty():
             set_physics_process(false)
             read_failed.emit()
             push_error("Invalid CFORM or excessive collision density")
-            return
+            return StreamResult.IDLE
         if data.count:
             source_faces = data.count
         if cell==data.cell:
@@ -166,6 +183,9 @@ func _physics_process(_delta: float):
             if is_instance_valid(_registry) and _registry.has_method("set_level_window"):
                 _registry.call("set_level_window",self,_reader,cell,atlas_region,_shape.shape!=null)
             window_changed.emit(cell)
+            return StreamResult.INSTALLED
+        # The world already ranked the new position this tick. Reuse the slot
+        # for its cell if still needed, without publishing the stale shape.
     if _previous!=cell:
         var path := level_file if not source_faces and archive_id.is_empty() else ""
         if path.begins_with("user://"):
@@ -175,6 +195,9 @@ func _physics_process(_delta: float):
             read_failed.emit()
             set_physics_process(false)
             push_error("Cannot start CFORM reader")
+            return StreamResult.IDLE
+        return StreamResult.PENDING
+    return StreamResult.IDLE
 
 func covers_point(world_point: Vector3) -> bool:
     if not _shape or not _shape.shape:

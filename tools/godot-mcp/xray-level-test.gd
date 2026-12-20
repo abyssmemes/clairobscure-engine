@@ -101,7 +101,41 @@ func check_atlas(directory:String,layout:String,archive:String) -> bool:
         await get_tree().physics_frame
         if expired:break
     if expired!=["unloaded"]:return false
+    # Both the scene and CFORM want the observer's position in the same tick.
+    world.streaming_limit=1
+    world.activation_budget=1
+    world.retirement_budget=1
+    var area:=GammaRegion3D.new()
+    area.region_id=&"terrain"
+    area.position=camera.position
+    area.bounds=AABB(-Vector3.ONE*2,Vector3.ONE*4)
+    area.radius=700
+    area.retention=0
+    area.scene_path="user://terrain.scn"
+    var scene:=PackedScene.new()
+    var root:=Node3D.new()
+    var packed:=scene.pack(root)
+    root.free()
+    if packed!=OK or ResourceSaver.save(scene,area.scene_path)!=OK:return false
+    var activated:=[]
+    var retired:=[]
+    var order:=[]
+    area.loaded.connect(func(_node):
+        activated.append(Engine.get_physics_frames())
+        order.append("scene"))
+    area.unloaded.connect(func():retired.append(Engine.get_physics_frames()))
+    atlas.region_window.connect(func(id,cell):
+        activated.append(Engine.get_physics_frames())
+        order.append([id,cell]))
+    atlas.region_unloaded.connect(func(_id):retired.append(Engine.get_physics_frames()))
+    world.add_child(area)
     atlas.set_physics_process(true)
+    camera.position.x+=128.0
+    for i in 5:
+        await get_tree().physics_frame
+        if atlas.pending_windows():break
+    if atlas.pending_windows()!=1 or area.is_stream_pending() or area.get_content():return false
+    camera.position.x-=128.0
     var old:WeakRef
     for step in [[3,"zaton"],[616,"zaton","jupiter"],[1283,"jupiter"],[3123,"pripyat"],[3,"zaton"]]:
         camera.position.z=atlas.position.z+step[0]
@@ -109,7 +143,8 @@ func check_atlas(directory:String,layout:String,archive:String) -> bool:
         var ready:=false
         for i in 480:
             await get_tree().physics_frame
-            ready=atlas.loaded.size()==step.size()-1
+            if atlas.pending_windows()+int(area.is_stream_pending())>world.streaming_limit:return false
+            ready=atlas.loaded.size()==step.size()-1 and (area.get_content()!=null)==(step[0]<=616)
             for id in step.slice(1):
                 var body:Collision=atlas.loaded.get(id)
                 if not body or body._previous!=Vector2i(0,floori((step[0]-body.position.z)/32.0)):
@@ -130,6 +165,9 @@ func check_atlas(directory:String,layout:String,archive:String) -> bool:
             if hit.is_empty() or hit.collider!=atlas.loaded[step[1]]:return false
             if is_instance_valid(player):
                 if player.is_waiting() or waits!=[true,false]:return false
+                if order.is_empty() or order[0]!=["zaton",Vector2i.ZERO] or not order.has("scene"):return false
+                # Prepare two windows together at the boundary. Install one per tick.
+                world.streaming_limit=2
                 player.global_position=hit.position+Vector3.UP*.5
                 player.velocity=Vector3.ZERO
                 for i in 90:
@@ -149,6 +187,12 @@ func check_atlas(directory:String,layout:String,archive:String) -> bool:
                 if expired!=["unloaded","range"]:return false
                 print("ATLAS JOLT WAIT ",waits," remote face ",distant.source_face," rounds ",expired)
         print("ATLAS OK ",step[0]," ",atlas.loaded.keys()," archive ",not archive.is_empty())
+    if activated.size()!=8 or retired.size()!=4:return false
+    for events in [activated,retired]:
+        for i in range(1,events.size()):
+            if events[i]<=events[i-1]:return false
+    print("ATLAS SHARED STREAM ",order," activation ",activated," retirement ",retired)
+    DirAccess.remove_absolute(ProjectSettings.globalize_path(area.scene_path))
     atlas.free()
     if not world.is_space_ready(crossing):return false
     world.free()
