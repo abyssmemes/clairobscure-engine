@@ -1,6 +1,7 @@
 #requires -Version 7.0
-param([string]$Exe, [string]$Filesystem, [switch]$SpawnFallback, [switch]$NpcBudget, [switch]$NpcDeath)
-if($NpcDeath){$NpcBudget=$true}
+param([string]$Exe, [string]$Filesystem, [switch]$SpawnFallback, [switch]$NpcBudget, [switch]$NpcDeath, [ValidatePattern('^[A-Za-z0-9_]+(,[A-Za-z0-9_]+)*$')][string]$Mutants)
+if($Mutants -and ($NpcDeath -or $NpcBudget)){throw 'Select a single world scenario'}
+if($NpcDeath -or $Mutants){$NpcBudget=$true}
 if($SpawnFallback -and $NpcBudget){throw 'Select a single world scenario'}
 $ErrorActionPreference='Stop'
 $root=Split-Path $PSScriptRoot
@@ -24,11 +25,11 @@ function Invoke-GreLab([string]$label,[string]$options){
     if(!$p.WaitForExit(160000)){$p.Kill($true);$p.WaitForExit();throw 'Timeout'}
     Get-Content $log -Tail 15
     Write-Host "Exit $($p.ExitCode)"
-    $expected=if($NpcDeath){'NPC DEATH true'}elseif($NpcBudget){'NPC BUDGET true'}elseif($SpawnFallback){'SPAWN FALLBACK true -> true'}else{'LIVE WORLD true'}
+    $expected=if($Mutants){'MUTANTS true'}elseif($NpcDeath){'NPC DEATH true'}elseif($NpcBudget){'NPC BUDGET true'}elseif($SpawnFallback){'SPAWN FALLBACK true -> true'}else{'LIVE WORLD true'}
     if($p.ExitCode -or (Select-String -Path $log -Pattern 'ERROR:') -or
         ($label -eq 'world-live' -and !(Select-String -Path $log -Pattern $expected))){throw "$label failed $($p.ExitCode)"}
 }
 Invoke-GreLab 'import' '--import'
-$mode=if($NpcDeath){' death'}else{''}
+$mode=if($Mutants){" mutants $Mutants"}elseif($NpcDeath){' death'}else{''}
 Invoke-GreLab 'world-live' ('--script res://test.gd -- "'+$Filesystem+'"'+$mode)
 }

@@ -91,6 +91,8 @@ To send another xrGame hit, call **GammaR4Gameplay.submit_rig_hit(source_id, rec
 
 Connect a graph to **GammaR4World.rig_hit(id, bone_id, impulse, torque, hits)** to read the applied linear impulse and angular impulse about the centre of mass. For a welded child, the signal identifies the physical ancestor receiving the hit. **hits** counts the hits combined for that body in this step. Leaving simulation coverage clears pending impulses.
 
+For ground mutants, set **GammaR4Spawn** to a section with a visual and species, such as **dog_normal**, **boar_normal**, **flesh_normal** or **gigant_normal**. Enable **Direct NPC Spawn** and **Characters and rigs**. When all slots are in use, the character follows the level graph. GRE creates a Jolt capsule once a slot becomes available within the configured radius. On death, GRE reads the physical root from the supported OGF skeleton. Call **rig_bone(-1)** on **GammaR4Object** in a graph to select the root regardless of its name. Flying mutants and phantoms are excluded.
+
 Lua can call **gre_character_backend(id)**. A result of **jolt** means GRE owns the controller and the old body is gone. **ode** indicates an xrGame body. **conflict** indicates a mismatch between controller state and the physical body. The function returns no values for a missing controller.
 
 In a graph, use **GammaR4World.floor_material(id)** or **GammaR4Object.floor_material()** to read the support material. **floor_material_changed(id, material)** reports changes during movement. A value of −1 means there is no mapped support. In automatic mode use **motion_left** to detect release.
@@ -110,7 +112,7 @@ Placing A-Life items
 
 Add **GammaR4Spawn** as a child of GammaR4World. Set Level Name and Section to names from the game configuration. To test on Zaton, use ``zaton``, ``bandage`` and local position (256.24, 20.01, -550.824). The marker and GammaR4Object follow translations and rotations of the world. Use unit scale.
 
-The marker creates one A-Life object per session. Supported sections include S_FOOD and AMMO_S with a visual, the firearms listed in r4_items.gd, and AI_STL_S stalkers such as sim_default_stalker_1. The spawned signal means server registration. Wait for activated before changing the attitude of an online character. For event-driven placement, disable Auto Spawn and call spawn() after world_ready. The spawned signal carries the network ID. Assign it to object_id on a GammaR4Object to track the item. The failed signal reports errors. You can correct the marker and retry after failure.
+The marker creates one A-Life object per session. Supported sections include S_FOOD and AMMO_S with a visual, the firearms listed in r4_items.gd, AI_STL_S stalkers such as sim_default_stalker_1 and ground mutants. The spawned signal means server registration. Wait for activated before changing the attitude of an online character. For event-driven placement, disable Auto Spawn and call spawn() after world_ready. The spawned signal carries the network ID. Assign it to object_id on a GammaR4Object to track the object. The failed signal reports errors. You can correct the marker and retry after failure.
 
 The engine checks the navigation cell beneath the marker and maps it to the game graph through the cross table. The height must be between −0.35 and 3 m relative to the navigation plane. Snap To Ground sets the initial height to 12 cm above that plane. Use manual height for tables and shelves. The scene stores the marker. The item belongs to the running A-Life session. The all.spawn file stays unchanged.
 

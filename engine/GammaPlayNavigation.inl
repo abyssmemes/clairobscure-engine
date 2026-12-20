@@ -1,8 +1,18 @@
 // Included inside GammaMotion. Online walking AI outside the Jolt budget still
 // advances its normal detail path. There is no second capsule or contact solver.
+static bool groundMonster(CEntityAlive* npc){
+    if(!npc||!npc->cast_base_monster()||npc->use_simplified_visual())return false;
+    const char* cls=pSettings->r_string(*npc->cNameSect(),"class");
+    // Flight and psychic phantoms do not follow the ground controller contract.
+    static const char* classes[]={"SM_DOG_S","SM_BOARW","SM_FLESH","SM_P_DOG","SM_BLOOD","SM_BURER",
+        "SM_CHIMS","SM_CONTR","SM_GIANT","SM_SNORK","SM_TUSHK","SM_DOG_P","SM_CAT_S","SM_IZLOM","SM_ZOMBI"};
+    for(auto name:classes)if(!xr_strcmp(cls,name))return true;
+    return false;
+}
 static bool walking(const Loan& loan){
-    return GammaPlayActive&&GammaPlayActive->spawnRadius>0.f&&loan.object->ID()!=0&&
-        smart_cast<CAI_Stalker*>(loan.object)!=nullptr&&ai().get_level_graph();
+    if(!GammaPlayActive||!(GammaPlayActive->spawnRadius>0.f)||loan.object->ID()==0||!ai().get_level_graph())return false;
+    auto* npc=smart_cast<CEntityAlive*>(loan.object);
+    return npc&&(npc->cast_stalker()||groundMonster(npc));
 }
 static bool useNavigation(Loan& loan){
     if(!walking(loan)||loan.object->getDestroy()||loan.object->H_Parent())return false;

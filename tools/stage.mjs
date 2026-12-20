@@ -409,7 +409,7 @@ const gammaRagdollStart=hit=>[
   '    extern bool GammaHasRagdoll(CPhysicsShellHolder*);',
   '    extern bool GammaStartRagdoll(CEntityAlive*,CPHMovementControl*,const SHit*);',
   '    if(GammaHasRagdoll(&m_EntityAlife))return;',
-  '    if(m_eType==etStalker&&!m_pPhysicsShell&&!m_physics_skeleton&&',
+  '    if((m_eType==etStalker||m_eType==etBitting)&&!m_pPhysicsShell&&!m_physics_skeleton&&',
   '       GammaStartRagdoll(&m_EntityAlife,get_movement(),'+hit+')){',
   '        xr_delete(m_collision_activating_delay);',
   '        xr_delete(m_interactive_animation);',

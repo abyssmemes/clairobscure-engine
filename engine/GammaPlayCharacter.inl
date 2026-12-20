@@ -356,7 +356,7 @@ bool GammaSpawnPlayer(CActor* actor,CPHMovementControl* m){
 bool GammaSpawnNPC(CEntityAlive* npc,CPHMovementControl* m){
     if(!GammaPlayActive||!g_pGameLevel||!npc->ID()||npc->ID()==u16(-1)||npc->getDestroy()||
        npc->H_Parent()||!npc->g_Alive()||GammaPlayActive->spawnRadius<=0.f)return false;
-    if(npc->cast_stalker()&&ai().get_level_graph()){
+    if((npc->cast_stalker()||GammaMotion::groundMonster(npc))&&ai().get_level_graph()){
         if(!GammaReserveCharacter(npc,m))return false;
         auto* loan=GammaMotion::managed(m);
         if(!loan||!GammaMotion::useNavigation(*loan)){

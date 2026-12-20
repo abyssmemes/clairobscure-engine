@@ -173,6 +173,9 @@ func _ready():
         var distant:=world.get_node("StalkerLink") as GammaR4Object
         ok=await preload("res://step-test.gd").check_dormant_death(world,distant.tracked_id())
         print("EXPORTED DORMANT RIG ",ok)
+    if ok:
+        ok=await preload("res://step-test.gd").check_mutants(world,Vector3(256.24,20.01,-550.824),PackedStringArray(["dog_normal","gigant_normal"]))
+        print("EXPORTED MUTANTS ",ok)
     var ending_actor := world.get_motion(0) as CharacterBody3D
     var shutdown_count := []
     world.stopped.connect(func():

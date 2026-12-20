@@ -588,3 +588,77 @@ static func check_dormant_death(world:GammaR4World,id:int) -> bool:
     for tick in 10:await world.get_tree().physics_frame
     data=world.read_entity(id)
     return actor==world.get_motion(0) and world.get_motion(id)!=null and data!=null and not data.has_shell() and data.has_native_rig()
+
+static func check_mutants(world:GammaR4World,center:Vector3,sections:PackedStringArray) -> bool:
+    if sections.is_empty() or sections.size()>12:return false
+    var tree:=world.get_tree()
+    var player:=world.get_motion(0)
+    var layer:=world.motion_layer
+    var mask:=world.motion_mask
+    var ok:=true
+    for index in sections.size():
+        var section:=sections[index]
+        if not section.is_valid_ascii_identifier():return false
+        var cls:=world.invoke_lua("local i=system_ini() if i:section_exist('%s') then return i:r_string('%s','class') end return 'missing'"%[section,section])
+        print("MUTANT SECTION ",section," ",cls)
+        if cls.get("text","missing")=="missing":
+            ok=false
+            continue
+        if not world.configure_motion(3,1,1.0,layer,mask):return false
+        for tick in 3:await tree.physics_frame
+        var marker:=GammaR4Spawn.new()
+        marker.auto_spawn=false
+        marker.section=section
+        marker.position=center+Vector3(2.65,0.0,0).rotated(Vector3.UP,TAU*index/sections.size())
+        var rejected:=[]
+        marker.failed.connect(func(why):rejected.append(why))
+        world.add_child(marker)
+        marker.spawn()
+        var id:=-1
+        for tick in 180:
+            await tree.physics_frame
+            if not rejected.is_empty():break
+            id=marker.spawned_id
+            if id>0 and world.read_entity(id):break
+        if id<=0 or not rejected.is_empty():
+            print("MUTANT SPAWN FAILED ",section," ",rejected)
+            ok=false
+            continue
+        var data:=world.read_entity(id)
+        var state:=world.invoke_lua("return gre_character_backend(%d)"%id)
+        print("MUTANT NAV ",id," ",state)
+        if not data or not data.is_monster() or not data.alive() or not data.uses_navigation() or state.get("text","")!="navigation":return false
+        if not world.navigation_step(id,world.global_basis*Vector3(.06,0,0)):return false
+        if not world.configure_motion(3,32,9.0,layer,mask):return false
+        for tick in 90:
+            await tree.physics_frame
+            if world.get_motion(id):break
+        var capsule:=world.get_motion(id) as CharacterBody3D
+        state=world.invoke_lua("local b,d=gre_character_backend(%d,true) return d and b or 'indirect'"%id)
+        print("MUTANT JOLT ",id," ",state," capsule ",capsule)
+        if not capsule or state.get("text","")!="jolt" or world.get_motion(0)!=player:return false
+        var command:=world.invoke_lua("local npc=level.object_by_id(%d) if npc and npc:alive() then npc:kill(npc) return 'sent' end"%id)
+        if command.get("text","")!="sent":return false
+        for tick in 120:
+            await tree.physics_frame
+            data=world.read_entity(id)
+            if data and not data.alive() and world.get_motion(id) and not (world.get_motion(id) is CharacterBody3D):break
+        if not data:return false
+        var rig:=world.get_motion(id)
+        print("MUTANT DEATH ",section," native ",data.has_native_rig()," shell ",data.has_shell()," holder ",rig)
+        if not rig or not data.has_native_rig() or data.has_shell() or data.alive():
+            ok=false
+            continue
+        var parts:=rig.get_children(true).filter(func(child):return child is RigidBody3D)
+        var joints:=rig.get_children(true).filter(func(child):return child is Joint3D)
+        if parts.size()<2 or joints.size()!=parts.size()-1:return false
+        var root:=world.rig_bone(id)
+        if not root or not world.apply_rig_impulse(id,Vector3.UP*root.mass):return false
+        var origin:=root.global_position
+        for tick in 24:
+            await tree.physics_frame
+            if world.get_motion(id)!=rig:return false
+            for body in parts:
+                if not is_instance_valid(body) or not body.global_position.is_finite() or body.global_position.distance_to(origin)>10:return false
+        print("MUTANT STABLE ",section," root ",root.get_meta("bone_id")," parts ",parts.size()," joints ",joints.size())
+    return ok and world.get_motion(0)==player

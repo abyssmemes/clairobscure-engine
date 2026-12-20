@@ -37,6 +37,9 @@ func exercise() -> bool:
     while Time.get_ticks_msec()<until and not game.get_motion(0):
         await physics_frame
     if not game.get_motion(0) or game.current.is_empty():return false
+    if OS.get_cmdline_user_args().has("mutants"):
+        var sections:=OS.get_cmdline_user_args()[-1].split(",")
+        return await preload("res://step-test.gd").check_mutants(game,center,sections)
     if OS.get_cmdline_user_args().has("death"):return await death_test()
     if not game.configure_motion(2,2,4.0,4,8):return false
     var a:=spawn_at(center+Vector3(1.8,0,0))
@@ -89,5 +92,6 @@ func run():
     game.shutdown()
     world.queue_free()
     await process_frame
-    print("NPC DEATH " if OS.get_cmdline_user_args().has("death") else "NPC BUDGET ",ok)
+    var label:="NPC DEATH " if OS.get_cmdline_user_args().has("death") else "NPC BUDGET "
+    print("MUTANTS " if OS.get_cmdline_user_args().has("mutants") else label,ok)
     quit(0 if ok else 3)

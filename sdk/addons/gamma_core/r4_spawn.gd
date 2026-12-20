@@ -22,12 +22,18 @@ const CREATE := """
 local section, target = '%s', '%s'
 if level.name() ~= target then error('Wrong active level') end
 """ + preload("res://addons/gamma_core/r4_items.gd").VALIDATE + """
-if cls ~= 'AI_STL_S' then validate_item() end
+local mutants={SM_DOG_S=true,SM_BOARW=true,SM_FLESH=true,SM_P_DOG=true,SM_BLOOD=true,
+    SM_BURER=true,SM_CHIMS=true,SM_CONTR=true,SM_GIANT=true,SM_SNORK=true,SM_TUSHK=true,
+    SM_DOG_P=true,SM_CAT_S=true,SM_IZLOM=true,SM_ZOMBI=true}
+local character=cls=='AI_STL_S' or mutants[cls]
+if mutants[cls] then
+    if not ini:line_exist(section,'visual') or not ini:line_exist(section,'species') then error('Incomplete mutant section') end
+elseif not character then validate_item() end
 local x,y,z = %.8f,%.8f,%.8f
 local node,ground = gre_level_vertex(x,y,z)
 local graph = cross_table():vertex(node):game_vertex_id()
 if not game_graph():valid_vertex_id(graph) then error('No game vertex') end
-if %s then y = ground + (cls == "AI_STL_S" and 0.03 or 0.12) end
+if %s then y = ground + (character and 0.03 or 0.12) end
 local item = alife():create(section,vector():set(x,y,z),node,graph)
 if not item then error('Item creation failed') end
 return item.id

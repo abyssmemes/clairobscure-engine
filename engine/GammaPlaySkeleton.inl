@@ -12,7 +12,7 @@ struct Pose {
     CPhysicsShellHolder* owner=nullptr;
     IKinematics* visual=nullptr;
     unsigned token=0;
-    Fmatrix pelvisInverse;
+    Fmatrix rootInverse;
     xr_vector<LinkPose> skin;
     xr_vector<GammaPlay::Dynamics> pieces;
     xr_vector<unsigned> bones;
@@ -166,7 +166,7 @@ static void impact(Pose& pose,const SHit& hit){
     unsigned part=0;
     Fvector point;point.set(0,0,0);
     // Non-physical children (e.g. fingers) deliver the hit to the physical
-    // ancestor. Untargeted impulses act at the pelvis centre of mass.
+    // ancestor. Untargeted impulses act at the root centre of mass.
     if(hit.bone()!=BI_NONE&&hit.bone()<pose.skin.size()){
         const auto& bind=pose.skin[hit.bone()];
         if(bind.part<pose.pieces.size()){
@@ -213,19 +213,22 @@ static bool begin(CEntityAlive* npc,CPHMovementControl* movement,const SHit* hit
     if(find(npc))return true;
     auto* k=npc->Visual()->dcast_PKinematics();
     if(!k||npc->animation_movement_controlled())return false;
-    const u16 pelvis=k->LL_BoneID("bip01_pelvis");
-    if(pelvis==BI_NONE||pelvis>=k->LL_BoneCount())return false;
+    // Humanoids have a separate animation root. Ground mutants are authored
+    // with a physical root of their own and need not use a humanoid bone name.
+    if(!npc->cast_stalker()&&!GammaMotion::groundMonster(npc))return false;
+    const u16 root=npc->cast_stalker()?k->LL_BoneID("bip01_pelvis"):k->LL_GetBoneRoot();
+    if(root==BI_NONE||root>=k->LL_BoneCount())return false;
     k->CalculateBones(TRUE);
     Pose candidate;
     candidate.owner=npc;candidate.visual=k;
     candidate.skin.resize(k->LL_BoneCount());
     for(auto& bone:candidate.skin){bone.part=unsigned(-1);bone.local.identity();}
-    candidate.pelvisInverse.invert(k->LL_GetTransform(pelvis));
+    candidate.rootInverse.invert(k->LL_GetTransform(root));
     // A dormant corpse has no solver. Discard locomotion and the killing
     // impulse instead of launching it when the observer returns much later.
     Fvector velocity=loan->sync.current.linear_vel;
     if(loan->navigation)velocity.set(0,0,0);
-    if(!collect(candidate,pelvis,unsigned(-1),velocity)||
+    if(!collect(candidate,root,unsigned(-1),velocity)||
        candidate.pieces.size()<2||candidate.joints.size()+1!=candidate.pieces.size())return false;
     for(const auto& part:candidate.pieces)if(!(part.mass>.001f))return false;
     if(hit&&!loan->navigation)impact(candidate,*hit);
@@ -267,7 +270,7 @@ static bool transfer(Pose& pose,GammaPlay::Ownership mode,GammaPlay::Rig& state)
         matrix(state.parts[i],world[i]);
         if(!_valid(world[i])||!Level().ObjectSpace.GetBoundingVolume().contains(world[i].c))return false;
     }
-    object.mul_43(world[0],pose.pelvisInverse);
+    object.mul_43(world[0],pose.rootInverse);
     if(!_valid(object))return false;
     inv.invert(object);
     for(unsigned i=0;i<state.count;++i)model[i].mul_43(inv,world[i]);
