@@ -21,6 +21,8 @@ func go():
     var world := GammaR4World.new()
     world.filesystem = OS.get_cmdline_user_args()[0]
     world.take_input = false
+    world.static_collision = 1
+    world.scene_body_limit = 0
     var progress := GammaProgress.new()
     progress.campaign = "gre_lab_pair"
     var saves := GammaR4Save.new()
@@ -71,6 +73,7 @@ func go():
         print("COLD KEY ","%016x"%key," slot ",bound," Lua ",lua_key," stable ",stable)
         print("SPAWN LINK ",link.tracked_id()," ",link.online," ",link.section)
         var ok := stable and link.tracked_id()==bound and link.online and link.section==marker.section and restored==58 and result=="loaded" and started==0 and spawned==0 and bound>0 and bound==marker.spawned_id and bound==progress.counter("npc") and amount==progress.counter("wallet") and signals_seen==0 and progress.objective_state("trader")==2 and world.active_object_section(bound)==marker.section
+        ok=ok and preload("res://step-test.gd").check_prop_save(world,progress)
         print("BOOT ",result," ",restored," starter ",started," spawned ",spawned," bound ",bound," stored ",progress.counter("npc")," balance ",amount," section ",world.active_object_section(bound))
         world.shutdown()
         if ok:
@@ -91,19 +94,25 @@ func go():
     progress.add_to_counter("runs",3)
     progress.add_to_counter("npc",marker.spawned_id)
     progress.add_to_counter("wallet",saved)
+    if not await preload("res://step-test.gd").prepare_prop_save(world,progress):
+        world.shutdown()
+        quit(2)
+        return
     saves.save_world(58)
     var ok := await wait_done(saves)=="saved" and npc_key>4294967296 and actor_key>4294967296 and npc_key!=actor_key
     if ok:
         game.change_money(15)
         await game.wallet_changed
         progress.add_to_counter("runs",1)
+        var disturbed:=world.physics_body(progress.counter("moving_slot"),Vector3(2,0,0))
         print("PRELOAD ",saved," ",amount)
-        ok = amount==saved+15 and not progress.load_checkpoint(58)
+        ok = not disturbed.is_empty() and amount==saved+15 and not progress.load_checkpoint(58)
         saves.load_world(58)
         var loaded := await wait_done(saves)
         game.change_money(0)
         await game.wallet_changed
         ok=ok and actor_key==world.persistent_id(0) and npc_key==marker.spawned_identity and world.resolve_id(npc_key)==bound
+        ok=ok and preload("res://step-test.gd").check_prop_save(world,progress)
         print("RESTORE IDS ","%016x"%world.persistent_id(0)," ","%016x"%marker.spawned_identity," ",ok)
         print("RESTORE ",amount," ",progress.counter("runs")," ",signals_seen)
         ok = ok and loaded=="loaded" and amount==saved and progress.counter("runs")==3 and signals_seen==1

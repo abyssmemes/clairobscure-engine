@@ -92,7 +92,7 @@ function patch(name,edits) {
   }
   put(name,Buffer.from(src,'latin1'));
 }
-for(const file of ['GammaPlay.h','GammaPlayEngine.inl','GammaPlayStep.inl','GammaPlayDynamics.inl','GammaPlayProps.inl','GammaPlayAssemblies.inl','GammaPlayCharacter.inl','GammaPlayNavigation.inl','GammaPlaySkeleton.inl','GammaPlayAction.h','GammaPlayAction.inl','GammaPlayEntity.inl','GammaPlayGeometry.inl','GammaPlayGame.inl','GammaPlayLights.inl','GammaPlayInput.inl','GammaPlayR4.inl','GammaDeviceR4.inl'])put(file,readFileSync('engine/'+file));
+for(const file of ['GammaPlay.h','GammaPlayEngine.inl','GammaPlayStep.inl','GammaPlayDynamics.inl','GammaPlayProps.inl','GammaPlayAssemblies.inl','GammaPlayJoltSave.inl','GammaPlayCharacter.inl','GammaPlayNavigation.inl','GammaPlaySkeleton.inl','GammaPlayAction.h','GammaPlayAction.inl','GammaPlayEntity.inl','GammaPlayGeometry.inl','GammaPlayGame.inl','GammaPlayLights.inl','GammaPlayInput.inl','GammaPlayR4.inl','GammaDeviceR4.inl'])put(file,readFileSync('engine/'+file));
 const r4Only=code=>'\n#if defined(R_R4) && RENDER == R_R4\n'+code+'\n#endif\n';
 for(const file of ['GammaRasterResources.inl','GammaRasterStreams.h'])
   put('../Layers/xrRender/'+file,readFileSync('engine/'+file));
@@ -609,6 +609,15 @@ const motionHooks=[
   [/Fvector previous_position \{ vPosition \};/,s=>gammaDrive('Fvector().mul(vAccel,0.1f)','jump')+s],
   [/m_character->SetAcceleration\(dir\);/,s=>gammaDrive('Fvector().mul(dir,speed)','0.f')+s]
 ];
+patch('../xrGame/PHSkeleton.cpp',[
+  [/bool CPHSkeleton::Spawn\s*\(/,s=>'namespace GammaJoltSave {void remember(CPhysicsShellHolder*); bool restore(CPhysicsShellHolder*);}\n'+s],
+  [/void\s+CPHSkeleton::SaveNetState\s*\(NET_Packet& P\)\s*\{/,s=>s+
+    '\n    GammaJoltSave::remember(PPhysicsShellHolder());'],
+  [/SpawnInitPhysics\(D\);\s*RestoreNetState\(po\);/,()=>
+    'SpawnInitPhysics(D);\n        if(GammaJoltSave::restore(obj)){\n'+
+    '            po->saved_bones.bones.clear();\n            po->_flags.set(CSE_PHSkeleton::flSavedData,FALSE);\n'+
+    '            m_flags.set(CSE_PHSkeleton::flSavedData,FALSE);\n        }else RestoreNetState(po);']
+]);
 const assemblySpawn='    extern bool GammaSpawnAssembly(CPhysicsShellHolder*,CInifile*,LPCSTR,bool,int,float,bool,int);\n';
 patch('../xrGame/HangingLamp.cpp',[
   [/#include "HangingLamp.h"/,s=>s+'\n#include "Level.h"'],

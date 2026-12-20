@@ -48,7 +48,9 @@ void PartSync::set_State(const SPHNetState& in){
     }
     record(true);
     // CPHSkeleton restores the ordered list before the first physics tick.
-    if(index+1!=pose->pieces.size())return;
+    if(index+1==pose->pieces.size())publish_pose();
+}
+void PartSync::publish_pose(){
     Fmatrix root,inv;matrix(pose->pieces[0],root);
     pose->owner->XFORM().mul_43(root,pose->rootInverse);
     inv.invert(pose->owner->XFORM());

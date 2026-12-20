@@ -13,6 +13,7 @@ param($scratch,$logDir)
 $lab=Join-Path $scratch 'project'
 Write-Host $logDir
 $null=New-Item -ItemType Directory -Force "$lab/addons/gamma_core","$lab/addons/probe"
+if(!$GraphsOnly){Copy-Item -LiteralPath "$root/tools/godot-mcp/step-test.gd" -Destination $lab}
 Copy-Item -LiteralPath "$root/sdk/branding" -Destination $lab -Recurse
 "config_version=5`n[physics]`n3d/physics_engine=`"Jolt Physics`"`njolt_physics_3d/queries/enable_ray_cast_face_index=true"|Set-Content "$lab/project.godot" -Encoding ascii
 Copy-Item -Path "$root/sdk/addons/gamma_core/*" -Destination "$lab/addons/gamma_core" -Recurse -Force

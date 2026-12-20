@@ -7,6 +7,12 @@
 #include <set>
 #include <vector>
 
+namespace GammaJoltSave {
+void reset();
+void erase(u64 key);
+bool write(IWriter&,u32,const std::set<u64>&);
+bool read(IReader&,u32,const std::set<u64>&);
+}
 namespace GammaRegistry {
 constexpr u32 chunk=0x47524931; // GRI1
 constexpr u64 first=1ull<<32; // disjoint from the authored 32-bit IDs
@@ -43,6 +49,7 @@ static Index live;
 static std::vector<Row> rows;
 static bool capturing=false;
 void newGame(){
+    GammaJoltSave::reset();
     live=Index{};
     // Keep the campaign independent of transient network IDs. The high bits
     // distinguish new GRE games and the counter is restored from GRI1.
@@ -57,7 +64,10 @@ void newGame(){
     capturing=false;
 }
 void bind(u16 slot){live.issue(slot);}
-void release(u16 slot){live.release(slot);}
+void release(u16 slot){
+    GammaJoltSave::erase(live.find(slot));
+    live.release(slot);
+}
 u64 identity(u16 slot){return live.find(slot);}
 u16 resolve(u64 id){return live.resolve(id);}
 
@@ -124,6 +134,7 @@ static bool write(IWriter& stream,u64 clock){
     }
     stream.w_u32(audit.hash);
     stream.close_chunk();
+    if(strstr(Core.Params,"-gamma_gre")&&!GammaJoltSave::write(stream,audit.hash,audit.seen))return false;
     audit.report("saved",clock);
     return true;
 }
@@ -160,6 +171,10 @@ static bool read(IReader& stream,const CALifeObjectRegistry::OBJECT_REGISTRY& ob
             if(probe.resolve(first+i)!=none)return false;
         }
         Msg("* Gamma registry: slot reuse 70000");
+    }
+    if(strstr(Core.Params,"-gamma_gre")&&!GammaJoltSave::read(stream,audit.hash,audit.seen)){
+        Msg("! GRE Jolt: invalid GJP1 chunk");
+        return false;
     }
     live=std::move(restored);
     if(Replay::enabled()&&!Replay::trace().write(objects,nullptr))Msg("! Gamma replay: invalid restore");

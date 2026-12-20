@@ -942,6 +942,7 @@ static func checkpoint_menu(world:GammaR4World,saves:GammaR4Save,marker:GammaR4S
     marker.spawned.connect(spawned)
     world.world_restored.connect(cb)
     saves.operation_failed.connect(fail)
+    if not await prepare_prop_save(world,saves.progress):return false
     saves.progress.add_to_counter("visits",9)
     if original<=0 or item<=0 or not saves.save_world(47):return false
     while saves.is_busy():await tree.process_frame
@@ -975,4 +976,61 @@ static func checkpoint_menu(world:GammaR4World,saves:GammaR4Save,marker:GammaR4S
     marker.spawned.disconnect(spawned)
     world.world_restored.disconnect(cb)
     saves.operation_failed.disconnect(fail)
+    if not check_prop_save(world,saves.progress):return false
     return world.runtime==core and replies==[47] and failed.is_empty() and left.is_empty() and saves.progress.counter("visits")==9 and world.persistent_id(0)==original and marker.spawned_identity==item and marker.spawned_id>0 and world.get_motion(0) is CharacterBody3D and world.last_step.load_cycle==cycle+1
+
+# Keep the active solver window out of the comparison. Release commits the
+# exact settled and moving poses at the boundary, before the native save.
+static func prepare_prop_save(world:GammaR4World,progress:GammaProgress) -> bool:
+    if not world.configure_scene_bodies(0,8,2,2):return false
+    var door:=-1
+    var prop:=-1
+    for slot in world.objects:
+        if door<0 and world.objects[slot].section=="freezer" and world.has_native_assembly(slot):door=slot
+        if prop<0 and world.inspect_body(slot).get("native_prop",false):prop=slot
+        if door>=0 and prop>=0:break
+    print("JOLT SAVE SELECTION ",door," ",prop)
+    if door<1 or prop<1 or not world.adopt_rig(door,0,0):return false
+    var leaf:=world.rig_bone(door,2)
+    if not leaf:return false
+    leaf.gravity_scale=0
+    leaf.sleeping=false
+    if not world.drive_joint(door,0,0,1.0,60.0):return false
+    for n in 16:await world.get_tree().physics_frame
+    if not world.drive_joint(door,0,0,0.0,0.0):return false
+    leaf.linear_velocity=Vector3.ZERO
+    leaf.angular_velocity=Vector3.ZERO
+    leaf.sleeping=true
+    var angle:float=world.joint_state(door,0).get("angle",0.0)
+    if angle<.04 or not world.release_motion(door):return false
+    var moving:=world.adopt_body(prop,0,0)
+    if not moving:return false
+    moving.sleeping=false
+    moving.linear_velocity=Vector3(.61,.22,-.73)
+    moving.angular_velocity=Vector3(.36,-1.12,.59)
+    if not world.release_body(prop):return false
+    progress.add_to_counter("rig_angle",roundi(angle*1000000))
+    for slot in [door,prop]:
+        var key:=world.persistent_id(slot)
+        if key<=0 or not progress.set_flag("prop_%016x"%key,true):return false
+    progress.add_to_counter("rig_slot",door)
+    progress.add_to_counter("moving_slot",prop)
+    print("JOLT SAVE ANGLE ",angle," velocity ",world.inspect_body(prop).get("linear_velocity"))
+    return true
+
+static func check_prop_save(world:GammaR4World,progress:GammaProgress) -> bool:
+    var door:=progress.counter("rig_slot")
+    var prop:=progress.counter("moving_slot")
+    for slot in [door,prop]:
+        if not progress.flag("prop_%016x"%world.persistent_id(slot)):return false
+    var info:=world.inspect_body(prop)
+    print("JOLT RESTORED VELOCITIES ",info.get("linear_velocity")," ",info.get("angular_velocity")," sleeping ",info.get("sleeping"))
+    if not info.get("native_prop",false) or info.sleeping or info.linear_velocity.distance_to(Vector3(.61,.22,-.73))>.0001 or info.angular_velocity.distance_to(Vector3(.36,-1.12,.59))>.0001:return false
+    if not world.adopt_rig(door,0,0):return false
+    var state:=world.joint_state(door,0)
+    var leaf:=world.rig_bone(door,2)
+    if not leaf or not state.has("angle"):return false
+    var drift:float=state.anchor_a.distance_to(state.anchor_b)
+    var diff:=absf(state.angle-progress.counter("rig_angle")*.000001)
+    print("JOLT RESTORED HINGE ",state.angle," error ",diff," drift ",drift," sleeping ",leaf.sleeping)
+    return leaf.sleeping and diff<.0001 and drift<.02 and world.release_motion(door)

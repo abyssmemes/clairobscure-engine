@@ -14,6 +14,7 @@ struct PartSync final:CPHSynchronize {
     unsigned index=0;
     SPHNetState state{};
     void record(bool reset);
+    void publish_pose();
     void get_State(SPHNetState& out) override{out=state;}
     void set_State(const SPHNetState& in) override;
     void cv2bone_Xfrom(const Fquaternion& q,const Fvector& pos,Fmatrix& out) override;

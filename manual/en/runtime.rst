@@ -73,6 +73,8 @@ In a **GammaR4Object** graph, call **drive_joint(0, 0, 1.0, 60.0)** to drive the
 
 GRE binds joints using the authored pose before restoring the latest pose and velocities. This preserves the original angular limits across activations. Fracture and scripts that require an X-Ray physics shell need separate support.
 
+When **GammaR4Save.save_world** runs, the engine writes direct Jolt bodies and articulated props to a **GJP1** chunk inside the world file. Each part retains position, orientation, linear and angular velocity, and sleep state. Joints retain their rest frames and anchors. Keep **Direct Prop Spawn** enabled and use the same models when loading. After **world_loaded**, reactivate the prop with **adopt_body** or **adopt_rig** and read **joint_state**. Reissue graph motor commands if needed. The snapshot represents the last committed physics step. Pending impulses, broken joints and character ragdolls are excluded.
+
 By default the observer activates up to 24 bodies within 8 m. Use **configure_scene_bodies(limit, radius, layer, mask)** to change the budget and collision filters. A limit of zero disables automatic activation. Outside the window, direct props keep their last pose and velocity until re-entry. They do not integrate motion at a distance.
 
 In a graph, call **has_native_prop()** on **GammaR4Object** or pass the ID to the same method on **GammaR4World**. Use **adopt_body** for manual activation. **get_body** returns the active Jolt body. Call **GammaR4Gameplay.submit_prop_hit** with the source and prop IDs, impulse and world direction. **hit_submitted** confirms submission of the xrGame event. Read the velocity after the next simulation step.

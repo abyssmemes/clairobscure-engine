@@ -282,6 +282,7 @@ static void GammaPlayCollision(CLevel& level){
     host->publishWindow(host->self,w,faces.data(),count);
 }
 #include "GammaRegistry.h"
+#include "GammaPlayJoltSave.inl"
 static unsigned GammaPlayObjects(GammaPlay::Object* rows,unsigned capacity){
     if(!g_pGameLevel||!Level().bReady)return 0;
     auto& list=Level().Objects;
