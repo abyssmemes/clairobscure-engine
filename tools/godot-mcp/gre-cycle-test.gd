@@ -42,7 +42,7 @@ func run():
         await physics_frame
     print("MARKER ",prior," to ",marker.spawned_identity," progress ",progress.counter("visits"))
     ok=ok and prior>0 and marker.spawned_identity>0 and marker.spawned_identity!=prior and progress.counter("visits")==0
-    if ok:ok=await preload("res://step-test.gd").checkpoint_menu(game,saves,marker)
+    if ok:ok=await preload("res://step-test.gd").checkpoint_menu(game,saves,marker,"dog_normal")
     if ok:
         ok=game.return_to_menu()
         for n in 4:await physics_frame

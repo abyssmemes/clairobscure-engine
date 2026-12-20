@@ -1,8 +1,9 @@
-// GJP2 stores level-space Jolt state and drives. Shapes, constraints and ownership
+// GJP3 stores direct props and dead characters. Shapes, constraints and ownership
 // tokens are rebuilt from the model. Bind frames are independent of the pose.
 #include <set>
 namespace GammaJoltSave {
-constexpr u32 chunk=0x474a5032;
+constexpr u32 chunk=0x474a5033;
+constexpr u32 driveChunk=0x474a5032;
 constexpr u32 poseChunk=0x474a5031;
 struct Motor {float speed[3],effort[3];};
 static_assert(sizeof(Motor)==24,"GJP2 motor layout");
@@ -13,11 +14,19 @@ struct Part {
     u32 sleeping;
 };
 static_assert(sizeof(Frame)==48&&sizeof(Part)==76,"GJP1 layout");
+struct Limits {float low[3],high[3];};
+static_assert(sizeof(Limits)==24,"GJP3 limits layout");
+constexpr unsigned maxSkin=1024;
 struct Entry {
     u32 model=0;
     xr_vector<Part> parts;
     xr_vector<Frame> rest,links;
     xr_vector<Motor> motors;
+    // Only dead characters need the frozen animation offsets. A level prop
+    // can rederive these from its static model.
+    Frame rootInverse{};
+    xr_vector<Frame> skin;
+    xr_vector<Limits> limits;
 };
 // Retain the exact pose when a server object leaves the client world.
 // Removing the A-Life identity permanently evicts its record.
@@ -43,6 +52,14 @@ static bool valid(const Entry& e){
         Fvector v,w;
         GammaDynamics::unpack(v,b.linear);GammaDynamics::unpack(w,b.angular);
         if(!valid(b.pose)||!_valid(v)||!_valid(w)||b.sleeping>1)return false;
+    }
+    if(!e.skin.empty()){
+        if(e.skin.size()>maxSkin||e.skin.size()<e.parts.size()||e.parts.size()<2||
+           e.links.size()+1!=e.parts.size()||e.limits.size()!=e.links.size()||
+           e.motors.size()!=e.links.size()||!valid(e.rootInverse))return false;
+        for(const auto& f:e.skin)if(!valid(f))return false;
+        for(const auto& v:e.limits)for(unsigned i=0;i<3;++i)
+            if(!_valid(v.low[i])||!_valid(v.high[i])||v.low[i]>v.high[i])return false;
     }
     if(!e.motors.empty()&&e.motors.size()!=e.links.size())return false;
     for(const auto& m:e.motors){
@@ -82,11 +99,27 @@ static void apply(const Part& b,GammaPlay::Dynamics& d){
 void remember(CPhysicsShellHolder* object){
     if(!object||!GammaPlayActive)return;
     auto* prop=GammaProps::find(object);
-    auto* rig=GammaSkeleton::assembly(object);
+    auto* rig=GammaSkeleton::find(object);
     if(!prop&&!rig)return;
     const u64 key=GammaRegistry::identity(object->ID());
     if(!key)return;
     Entry& e=records[key];e.model=model(object,rig);
+    if(rig&&!rig->prop){
+        // Copy offsets, never callback pointers, tokens, animation cycles or hits.
+        GammaSkeleton::axes(e.rootInverse.axis,rig->rootInverse);
+        GammaDynamics::pack(e.rootInverse.origin,rig->rootInverse.c);
+        e.skin.resize(rig->skin.size());
+        for(unsigned i=0;i<e.skin.size();++i){
+            const auto& local=rig->skin[i].local;
+            GammaSkeleton::axes(e.skin[i].axis,local);
+            GammaDynamics::pack(e.skin[i].origin,local.c);
+        }
+        e.limits.resize(rig->joints.size());
+        for(unsigned j=0;j<e.limits.size();++j){
+            std::copy_n(rig->joints[j].low,3,e.limits[j].low);
+            std::copy_n(rig->joints[j].high,3,e.limits[j].high);
+        }
+    }else{e.skin.clear();e.limits.clear();}
     if(prop){
         e.parts.resize(1);capture(e.parts[0],prop->data);
         e.rest.clear();e.links.clear();e.motors.clear();
@@ -105,6 +138,46 @@ void remember(CPhysicsShellHolder* object){
         std::copy_n(link.effort,3,e.motors[j].effort);
     }
 }
+bool restore_character(CEntityAlive* npc){
+    if(!GammaPlayActive||!npc||records.empty()||npc->g_Alive()||npc->getDestroy()||
+       npc->H_Parent()||npc->PPhysicsShell()||!npc->Visual()||GammaSkeleton::find(npc))return false;
+    const auto it=records.find(GammaRegistry::identity(npc->ID()));
+    if(it==records.end()||it->second.skin.empty())return false;
+    const auto& e=it->second;
+    auto* k=npc->Visual()->dcast_PKinematics();
+    if(!k||k->LL_BoneCount()!=e.skin.size())return false;
+    Fvector zero;zero.set(0,0,0);
+    GammaSkeleton::Pose candidate;
+    if(!GammaSkeleton::build_character(candidate,npc,zero,e.skin.data())||
+       candidate.pieces.size()!=e.parts.size()||candidate.joints.size()!=e.links.size()||
+       model(npc,&candidate)!=e.model){
+        Msg("! GRE Jolt: skeleton mismatch id=%u",unsigned(npc->ID()));
+        return false;
+    }
+    GammaSkeleton::matrix(e.rootInverse,candidate.rootInverse);
+    candidate.rest=e.rest;
+    for(unsigned i=0;i<e.parts.size();++i){
+        Fvector p;GammaDynamics::unpack(p,e.parts[i].pose.origin);
+        if(!Level().ObjectSpace.GetBoundingVolume().contains(p))return false;
+        apply(e.parts[i],candidate.pieces[i]);
+    }
+    for(unsigned j=0;j<e.links.size();++j){
+        if(!valid(e.links[j]))return false;
+        auto& link=candidate.joints[j];
+        std::copy_n(e.links[j].axis,9,link.axis);
+        std::copy_n(e.links[j].origin,3,link.anchor);
+        std::copy_n(e.motors[j].speed,3,link.speed);
+        std::copy_n(e.motors[j].effort,3,link.effort);
+        std::copy_n(e.limits[j].low,3,link.low);
+        std::copy_n(e.limits[j].high,3,link.high);
+    }
+    auto& live=GammaSkeleton::poses[npc->ID()];
+    live=std::move(candidate);
+    GammaSkeleton::publish(&live);
+    Msg("* GRE Jolt: restored ragdoll key=%llu parts=%u joints=%u",it->first,unsigned(live.pieces.size()),unsigned(live.joints.size()));
+    records.erase(it);
+    return true;
+}
 bool restore(CPhysicsShellHolder* object){
     if(!object||records.empty()||!GammaPlayActive)return false;
     const auto it=records.find(GammaRegistry::identity(object->ID()));
@@ -112,7 +185,7 @@ bool restore(CPhysicsShellHolder* object){
     const Entry& e=it->second;
     auto* prop=GammaProps::find(object);
     auto* rig=GammaSkeleton::assembly(object);
-    if((!prop&&!rig)||e.model!=model(object,rig)||bool(rig)!=!e.rest.empty()||
+    if(!e.skin.empty()||(!prop&&!rig)||e.model!=model(object,rig)||bool(rig)!=!e.rest.empty()||
        (rig&&(rig->pieces.size()!=e.parts.size()||rig->joints.size()!=e.links.size()))){
         Msg("! GRE Jolt: model mismatch id=%u",unsigned(object->ID()));
         records.erase(it);
@@ -156,7 +229,7 @@ bool restore(CPhysicsShellHolder* object){
 }
 bool write(IWriter& stream,u32 registry,const std::set<u64>& saved){
     for(auto& row:GammaProps::props)remember(row.second.object);
-    for(auto& row:GammaSkeleton::poses)if(row.second.prop)remember(row.second.owner);
+    for(auto& row:GammaSkeleton::poses)remember(row.second.owner);
     CMemoryWriter payload;
     u32 count=0;
     for(const auto& row:records){
@@ -169,12 +242,18 @@ bool write(IWriter& stream,u32 registry,const std::set<u64>& saved){
         payload.w_u64(row.first);payload.w_u32(e.model);
         // A previously unloaded GJP1 object may still have no drive override.
         // Bit 15 distinguishes this from a deliberate zero-effort command.
-        payload.w_u16(u16(e.parts.size()|(e.motors.empty()?0:0x8000)));
+        payload.w_u16(u16(e.parts.size()|(e.motors.empty()?0:0x8000)|(e.skin.empty()?0:0x4000)));
         payload.w_u8(u8(e.rest.size()));payload.w_u8(u8(e.links.size()));
         payload.w(e.parts.data(),u32(e.parts.size()*sizeof(Part)));
         if(!e.rest.empty())payload.w(e.rest.data(),u32(e.rest.size()*sizeof(Frame)));
         if(!e.links.empty())payload.w(e.links.data(),u32(e.links.size()*sizeof(Frame)));
         if(!e.motors.empty())payload.w(e.motors.data(),u32(e.motors.size()*sizeof(Motor)));
+        if(!e.skin.empty()){
+            payload.w_u16(u16(e.skin.size()));
+            payload.w(&e.rootInverse,sizeof(Frame));
+            payload.w(e.skin.data(),u32(e.skin.size()*sizeof(Frame)));
+            payload.w(e.limits.data(),u32(e.limits.size()*sizeof(Limits)));
+        }
         ++count;
     }
     stream.open_chunk(chunk);
@@ -182,11 +261,13 @@ bool write(IWriter& stream,u32 registry,const std::set<u64>& saved){
     stream.w_u32(count?crc32(payload.pointer(),payload.size()):0);
     if(count)stream.w(payload.pointer(),payload.size());
     stream.close_chunk();
-    Msg("* GRE Jolt: saved %u props %u bytes",count,payload.size());
+    Msg("* GRE Jolt: saved %u objects %u bytes",count,payload.size());
     return true;
 }
 bool read(IReader& stream,u32 registry,const std::set<u64>& saved){
     u32 bytes=stream.find_chunk(chunk);
+    const bool withCharacters=bytes!=0;
+    if(!bytes)bytes=stream.find_chunk(driveChunk);
     const bool withDrives=bytes!=0;
     if(!withDrives)bytes=stream.find_chunk(poseChunk);
     if(!bytes)return true; // Pre-GJP1 checkpoints carry no exact pose.
@@ -202,7 +283,9 @@ bool read(IReader& stream,u32 registry,const std::set<u64>& saved){
         Entry& e=pending[key];
         e.model=stream.r_u32();
         const unsigned raw=stream.r_u16(),r=stream.r_u8(),j=stream.r_u8();
-        const unsigned n=raw&0x7fff;
+        const unsigned n=raw&0x3fff;
+        const bool character=(raw&0x4000)!=0;
+        if(character&&(!withCharacters||j+1!=n||n!=r))return false;
         const bool motors=(raw&0x8000)!=0;
         if(!n||n>32||r>32||j>32||(motors&&(!withDrives||!j)))return false;
         const u32 size=u32(n*sizeof(Part)+(r+j)*sizeof(Frame)+(motors?j*sizeof(Motor):0));
@@ -215,12 +298,23 @@ bool read(IReader& stream,u32 registry,const std::set<u64>& saved){
             e.motors.resize(j);
             stream.r(e.motors.data(),u32(j*sizeof(Motor)));
         }
-        if(!valid(e))return false;
         left-=16+size;
+        if(character){
+            if(left<2)return false;
+            const unsigned skin=stream.r_u16();
+            const u32 tail=u32(2+(1+skin)*sizeof(Frame)+j*sizeof(Limits));
+            if(!skin||skin>maxSkin||tail>left)return false;
+            e.skin.resize(skin);e.limits.resize(j);
+            stream.r(&e.rootInverse,sizeof(Frame));
+            stream.r(e.skin.data(),u32(skin*sizeof(Frame)));
+            if(j)stream.r(e.limits.data(),u32(j*sizeof(Limits)));
+            left-=tail;
+        }
+        if(!valid(e))return false;
     }
     if(left)return false;
     records.swap(pending);
-    Msg("* GRE Jolt: loaded %u props %u bytes",count,bytes-12);
+    Msg("* GRE Jolt: loaded %u objects %u bytes",count,bytes-12);
     return true;
 }
 }

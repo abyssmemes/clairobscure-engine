@@ -3,7 +3,7 @@
 // boundary only. Neither side retains pointers into the other's object graph.
 namespace GammaFrame12 { struct Scene; }
 namespace GammaPlay {
-constexpr unsigned version=35;
+constexpr unsigned version=36;
 // Only the GRE tick boundary may request a level transition.
 enum class WorldPhase : unsigned { Running, Leave, Menu, Start };
 constexpr unsigned spawnCapacity=64;
@@ -84,13 +84,14 @@ struct RigImpact {
     float impulse[3],torque[3];
     unsigned hits;
 };
-// Jolt binds joints in their authored rest frames even when the prop
+// Jolt binds joints in their original frames even when a prop or ragdoll
 // returns to the collision window with an already bent pose.
 struct RigFrame { float axis[9],origin[3]; };
 constexpr unsigned worldAnchor=~0u;
+enum class RigSource : unsigned { Shell, Prop, Ragdoll };
 struct Rig {
     unsigned token,count,joints,fracture;
-    unsigned nativeProp;
+    RigSource source;
     RigFrame rest[32];
     unsigned hitMask;
     RigImpact impacts[32];

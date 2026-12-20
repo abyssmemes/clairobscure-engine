@@ -50,7 +50,7 @@ void PartSync::set_State(const SPHNetState& in){
     // CPHSkeleton restores the ordered list before the first physics tick.
     if(index+1==pose->pieces.size())publish_pose();
 }
-void PartSync::publish_pose(){
+static void publish(Pose* pose){
     Fmatrix root,inv;matrix(pose->pieces[0],root);
     pose->owner->XFORM().mul_43(root,pose->rootInverse);
     inv.invert(pose->owner->XFORM());
@@ -65,6 +65,7 @@ void PartSync::publish_pose(){
     }
     pose->visual->CalculateBones_Invalidate();
 }
+void PartSync::publish_pose(){publish(pose);}
 static bool chain(Pose& p,u16 id,unsigned parent,bool anchored){
     auto& k=*p.visual;
     if(id>=p.skin.size()||p.pieces.size()>=32||!k.LL_GetBoneVisible(id))return false;

@@ -926,7 +926,7 @@ static func pause_game(world:GammaR4World) -> bool:
     body.queue_free()
     return ok
 
-static func checkpoint_menu(world:GammaR4World,saves:GammaR4Save,marker:GammaR4Spawn) -> bool:
+static func checkpoint_menu(world:GammaR4World,saves:GammaR4Save,marker:GammaR4Spawn,section:String="sim_default_stalker_1") -> bool:
     var tree:=world.get_tree()
     var core=world.runtime
     var original:=world.persistent_id(0)
@@ -943,7 +943,7 @@ static func checkpoint_menu(world:GammaR4World,saves:GammaR4Save,marker:GammaR4S
     marker.spawned.connect(spawned)
     world.world_restored.connect(cb)
     saves.operation_failed.connect(fail)
-    if not await prepare_prop_save(world,saves.progress):return false
+    if not await prepare_prop_save(world,saves.progress,section):return false
     saves.progress.add_to_counter("visits",9)
     if original<=0 or item<=0 or not saves.save_world(47):return false
     while saves.is_busy():await tree.process_frame
@@ -982,8 +982,9 @@ static func checkpoint_menu(world:GammaR4World,saves:GammaR4Save,marker:GammaR4S
 
 # Keep the active solver window out of the comparison. Release commits the
 # exact settled and moving poses at the boundary, before the native save.
-static func prepare_prop_save(world:GammaR4World,progress:GammaProgress) -> bool:
+static func prepare_prop_save(world:GammaR4World,progress:GammaProgress,section:String="sim_default_stalker_1") -> bool:
     if not world.configure_scene_bodies(0,8,2,2):return false
+    if not await prepare_dead_save(world,progress,section):return false
     var door:=-1
     var prop:=-1
     var pail:=-1
@@ -1030,6 +1031,7 @@ static func prepare_prop_save(world:GammaR4World,progress:GammaProgress) -> bool
     return true
 
 static func check_prop_save(world:GammaR4World,progress:GammaProgress) -> bool:
+    if not await check_dead_save(world,progress):return false
     var door:=progress.counter("rig_slot")
     var prop:=progress.counter("moving_slot")
     var pail:=progress.counter("pail_slot")
@@ -1066,3 +1068,100 @@ static func check_prop_save(world:GammaR4World,progress:GammaProgress) -> bool:
     var off:=world.joint_state(pail,0)
     print("JOLT DISENGAGED ",off.get("motor_speeds")," effort ",off.get("motor_limits"))
     return off.get("motor_limits")==Vector3.ZERO and off.get("motor_speeds")==Vector3.ZERO and world.release_motion(pail)
+
+# Hash the complete dormant snapshot through the graph API. Only the digest
+# travels through GammaProgress. The bone data must come back from xrGame.
+static func rig_fingerprint(state:Dictionary) -> String:
+    var digest:=HashingContext.new()
+    digest.start(HashingContext.HASH_SHA256)
+    for field in ["bones","joint_parents","joint_children","joint_lower","joint_upper","motor_speeds","motor_limits","sleeping_bones","bone_poses","bone_linear_velocities","bone_angular_velocities"]:
+        if not state.has(field):return ""
+        digest.update(var_to_bytes(state[field]))
+    return digest.finish().hex_encode()
+
+static func prepare_dead_save(world:GammaR4World,progress:GammaProgress,section:String) -> bool:
+    var tree:=world.get_tree()
+    var limit:=world.motion_limit
+    var radius:=world.motion_radius
+    var layer:=world.motion_layer
+    var mask:=world.motion_mask
+    if not world.configure_motion(3,1,1.0,layer,mask):return false
+    for tick in 5:await tree.physics_frame
+    var mark:=GammaR4Spawn.new()
+    mark.auto_spawn=false
+    mark.section=section
+    mark.position=Vector3(253.8,20.01,-550.824)
+    world.add_child(mark)
+    mark.spawn()
+    var id:=-1
+    for tick in 150:
+        await tree.physics_frame
+        id=mark.spawned_id
+        if id>0 and world.read_entity(id):break
+    var data:=world.read_entity(id)
+    print("CHECKPOINT NPC ",id," ",section," navigation ",data!=null and data.uses_navigation())
+    if id<=0 or not data or not data.alive() or not data.uses_navigation():return false
+    var key:=world.persistent_id(id)
+    mark.queue_free()
+    var command:=world.invoke_lua("local npc=level.object_by_id(%d) if npc and npc:alive() then npc:kill(npc) return 'sent' end"%id)
+    if command.get("text","")!="sent":return false
+    for tick in 60:
+        await tree.physics_frame
+        data=world.read_entity(id)
+        if data and not data.alive() and data.has_native_rig():break
+    if not data or data.alive() or not data.has_native_rig() or data.has_shell():return false
+    if not world.configure_motion(1,limit,radius,layer,mask):return false
+    var initial:=world.inspect_motion(id,true)
+    if not initial.get("native_ragdoll",false) or initial.bones.size()<3:return false
+    var holder:=world.adopt_rig(id,0,0)
+    if not holder or not holder.get_meta("native_ragdoll",false):return false
+    var root:=world.rig_bone(id)
+    if not root:return false
+    root.sleeping=false
+    root.linear_velocity=Vector3(.75,.4,.1)
+    for tick in 9:await tree.physics_frame
+    if not is_instance_valid(root):return false
+    root.linear_velocity=Vector3(.27,-.54,.73)
+    root.angular_velocity=Vector3(-.3,1.03,.83)
+    if not world.release_motion(id):return false
+    var saved:=world.inspect_motion(id,true)
+    if saved.is_empty() or saved.position.distance_to(initial.position)<.001:return false
+    var hash_key:=rig_fingerprint(saved)
+    print("RIG SAVE ",id," bones ",saved.bones.size()," digest ",hash_key," velocity ",saved.bone_linear_velocities[0])
+    if hash_key.is_empty() or saved.bone_linear_velocities[0].distance_to(Vector3(.27,-.54,.73))>.0001:return false
+    return progress.add_to_counter("corpse",id) and progress.set_flag("ragdoll_%016x_"%key+hash_key,true)
+
+static func check_dead_save(world:GammaR4World,progress:GammaProgress) -> bool:
+    var id:=progress.counter("corpse")
+    var data:=world.read_entity(id)
+    var key:=world.persistent_id(id)
+    print("RIG LOAD ",id," key ",key," entity ",data!=null," native ",data!=null and data.has_native_rig()," shell ",data!=null and data.has_shell())
+    if not data or data.alive() or not data.has_native_rig() or data.has_shell() or world.get_motion(id):return false
+    var link:=GammaR4Object.new()
+    world.add_child(link)
+    if not link.follow_identity(key):return false
+    for tick in 30:
+        if link.online:break
+        await world.get_tree().physics_frame
+    var saved:=link.inspect_rig()
+    if not saved.get("native_ragdoll",false):return false
+    var hash_key:=rig_fingerprint(saved)
+    print("RIG RESTORED ",saved.bones.size()," digest ",hash_key)
+    if hash_key.is_empty() or not progress.flag("ragdoll_%016x_"%key+hash_key):return false
+    if not link.adopt_rig(0,0):return false
+    for i in saved.bones.size():
+        var part:=link.rig_bone(saved.bones[i])
+        if not part or not part.global_transform.is_equal_approx(saved.bone_poses[i]):return false
+        if not part.linear_velocity.is_equal_approx(saved.bone_linear_velocities[i]) or not part.angular_velocity.is_equal_approx(saved.bone_angular_velocities[i]):return false
+        if part.sleeping!=saved.sleeping_bones.has(saved.bones[i]):return false
+    var worst:=0.0
+    for tick in 6:
+        await world.get_tree().physics_frame
+        for j in saved.joints.size():
+            var pair:=link.joint_state(j)
+            if pair.is_empty():return false
+            worst=maxf(worst,pair.anchor_a.distance_to(pair.anchor_b))
+    print("RIG REACTIVATED ",id," joints ",saved.joints.size()," max separation ",worst)
+    var released:=link.release_motion()
+    link.queue_free()
+    return released and worst<.08

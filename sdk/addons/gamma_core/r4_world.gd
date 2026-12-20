@@ -815,6 +815,17 @@ func inspect_motion(id: int, rig: bool=false) -> Dictionary:
     if not state.is_empty():
         state.position=to_global(state.position)
         if state.has("velocity"):state.velocity=global_basis*state.velocity
+        if rig and not global_transform.is_equal_approx(Transform3D.IDENTITY):
+            var poses:Array=state.bone_poses
+            var linear:PackedVector3Array=state.bone_linear_velocities
+            var angular:PackedVector3Array=state.bone_angular_velocities
+            var transform_world:=global_transform
+            for i in poses.size():
+                poses[i]=transform_world*poses[i]
+                linear[i]=transform_world.basis*linear[i]
+                angular[i]=transform_world.basis*angular[i]
+            state.bone_linear_velocities=linear
+            state.bone_angular_velocities=angular
     return state
 
 func get_motion(id: int) -> Node3D:

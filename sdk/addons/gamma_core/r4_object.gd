@@ -237,6 +237,11 @@ func has_native_assembly() -> bool:
     var row:=read_entity()
     return row!=null and row.has_native_rig() and not row.is_living()
 
+## Read the last committed bone poses while the rig is outside the Jolt window.
+func inspect_rig() -> Dictionary:
+    if not _binding_matches():return {}
+    return world.inspect_motion(_id,true)
+
 func joint_state(index:int) -> Dictionary:
     if not is_instance_valid(world) or _id<0 or _id!=tracked_id():return {}
     return world.joint_state(_id,index)

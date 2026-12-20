@@ -58,7 +58,7 @@ static void retire(CPhysicsShellHolder* object){
 static void axes(float* dst,const Fmatrix& m){
     pack(dst,m.i);pack(dst+3,m.j);pack(dst+6,m.k,-1);
 }
-static void matrix(const GammaPlay::Dynamics& part,Fmatrix& m){
+template<class T> static void matrix(const T& part,Fmatrix& m){
     m.identity();
     unpack(m.i,part.axis);unpack(m.j,part.axis+3);unpack(m.k,part.axis+6,-1);
     unpack(m.c,part.origin);
@@ -168,7 +168,8 @@ static bool propJoint(const IBoneData& bone,const Fmatrix& world,IKinematics& vi
         for(unsigned i=0;i<a.type;++i)a.effort[i]=ik.friction;
     return true;
 }
-static bool collect(Pose& pose,u16 id,unsigned parent,const Fvector& velocity){
+static bool collect(Pose& pose,u16 id,unsigned parent,const Fvector& velocity,
+                    const GammaPlay::RigFrame* offsets=nullptr){
     auto& visual=*pose.visual;
     if(id>=pose.skin.size())return false;
     const auto& bone=visual.GetBoneData(id);
@@ -202,11 +203,14 @@ static bool collect(Pose& pose,u16 id,unsigned parent,const Fvector& velocity){
     if(index==unsigned(-1))return false;
     auto& skin=pose.skin[id];
     skin.part=index;
-    Fmatrix inv;inv.invert(visual.LL_GetTransform(u16(pose.bones[index])));
-    skin.local.mul_43(inv,local);
+    if(offsets)matrix(offsets[id],skin.local);
+    else{
+        Fmatrix inv;inv.invert(visual.LL_GetTransform(u16(pose.bones[index])));
+        skin.local.mul_43(inv,local);
+    }
     if(solid&&!shape(bone,skin.local,pose.pieces[index]))return false;
     for(u16 c=0;c<bone.GetNumChildren();++c)
-        if(!collect(pose,bone.GetChild(c).GetSelfID(),index,velocity))return false;
+        if(!collect(pose,bone.GetChild(c).GetSelfID(),index,velocity,offsets))return false;
     return true;
 }
 static void impact(Pose& pose,const SHit& hit){
@@ -255,11 +259,8 @@ static void deliver(Pose& pose,GammaPlay::Rig& rig){
     }
     pose.hitMask=0;
 }
-static bool begin(CEntityAlive* npc,CPHMovementControl* movement,const SHit* hit){
-    auto* loan=GammaMotion::managed(movement);
-    if(!loan||(!loan->token&&!loan->navigation)||loan->object!=npc||!GammaPlayActive->directRigs||
-       npc->getDestroy()||npc->H_Parent()||npc->PPhysicsShell()||!npc->Visual())return false;
-    if(find(npc))return true;
+static bool build_character(Pose& candidate,CEntityAlive* npc,const Fvector& velocity,
+                            const GammaPlay::RigFrame* offsets=nullptr){
     auto* k=npc->Visual()->dcast_PKinematics();
     if(!k||npc->animation_movement_controlled())return false;
     // Humanoids have a separate animation root. Ground mutants are authored
@@ -268,18 +269,33 @@ static bool begin(CEntityAlive* npc,CPHMovementControl* movement,const SHit* hit
     const u16 root=npc->cast_stalker()?k->LL_BoneID("bip01_pelvis"):k->LL_GetBoneRoot();
     if(root==BI_NONE||root>=k->LL_BoneCount())return false;
     k->CalculateBones(TRUE);
-    Pose candidate;
     candidate.owner=npc;candidate.visual=k;
     candidate.skin.resize(k->LL_BoneCount());
     for(auto& bone:candidate.skin){bone.part=unsigned(-1);bone.local.identity();}
     candidate.rootInverse.invert(k->LL_GetTransform(root));
+    if(!collect(candidate,root,unsigned(-1),velocity,offsets)||
+       candidate.pieces.size()<2||candidate.joints.size()+1!=candidate.pieces.size())return false;
+    candidate.rest.resize(candidate.pieces.size());
+    for(unsigned i=0;i<candidate.pieces.size();++i){
+        const auto& d=candidate.pieces[i];
+        if(!(d.mass>.001f))return false;
+        std::copy_n(d.axis,9,candidate.rest[i].axis);
+        std::copy_n(d.origin,3,candidate.rest[i].origin);
+    }
+    return true;
+}
+static bool begin(CEntityAlive* npc,CPHMovementControl* movement,const SHit* hit){
+    auto* loan=GammaMotion::managed(movement);
+    if(!loan||(!loan->token&&!loan->navigation)||loan->object!=npc||!GammaPlayActive->directRigs||
+       npc->getDestroy()||npc->H_Parent()||npc->PPhysicsShell()||!npc->Visual())return false;
+    if(find(npc))return true;
+    Pose candidate;
     // A dormant corpse has no solver. Discard locomotion and the killing
     // impulse instead of launching it when the observer returns much later.
     Fvector velocity=loan->sync.current.linear_vel;
     if(loan->navigation)velocity.set(0,0,0);
-    if(!collect(candidate,root,unsigned(-1),velocity)||
-       candidate.pieces.size()<2||candidate.joints.size()+1!=candidate.pieces.size())return false;
-    for(const auto& part:candidate.pieces)if(!(part.mass>.001f))return false;
+    if(!build_character(candidate,npc,velocity))return false;
+    auto* k=candidate.visual;
     if(hit&&!loan->navigation)impact(candidate,*hit);
     if(loan->navigation){
         for(u16 i=0;i<k->LL_BoneCount();++i)
@@ -297,10 +313,10 @@ static bool transfer(Pose& pose,GammaPlay::Ownership mode,GammaPlay::Rig& state)
     if(mode==GammaPlay::Acquire||mode==GammaPlay::Inspect){
         if(pose.token)return false;
         state.count=unsigned(pose.pieces.size());state.joints=unsigned(pose.joints.size());
-        state.fracture=0;state.nativeProp=pose.prop;
+        state.fracture=0;state.source=pose.prop?GammaPlay::RigSource::Prop:GammaPlay::RigSource::Ragdoll;
         for(unsigned i=0;i<state.count;++i){
             state.parts[i]=pose.pieces[i];state.bones[i]=pose.bones[i];state.fixed[i]=(pose.fixed>>i)&1u;
-            if(pose.prop)state.rest[i]=pose.rest[i];
+            state.rest[i]=pose.rest[i];
         }
         for(unsigned j=0;j<state.joints;++j)state.links[j]=pose.joints[j];
         if(mode==GammaPlay::Acquire){
@@ -315,7 +331,7 @@ static bool transfer(Pose& pose,GammaPlay::Ownership mode,GammaPlay::Rig& state)
     if(mode==GammaPlay::Cancel){pose.hitMask=0;pose.token=0;return true;}
     if((mode!=GammaPlay::Return&&mode!=GammaPlay::Commit)||state.count!=pose.pieces.size()||
        state.joints!=pose.joints.size()||state.fracture||pose.visual->LL_BoneCount()!=pose.skin.size())return false;
-    if(pose.prop)for(unsigned j=0;j<state.joints;++j){
+    for(unsigned j=0;j<state.joints;++j){
         const auto& src=state.links[j];
         const auto& dst=pose.joints[j];
         if(src.type!=dst.type||src.a!=dst.a||src.b!=dst.b)return false;
@@ -342,37 +358,32 @@ static bool transfer(Pose& pose,GammaPlay::Ownership mode,GammaPlay::Rig& state)
         bone.mTransform.mul_43(model[bind.part],bind.local);
     }
     visual->CalculateBones_Invalidate();
-    if(pose.prop){
-        // Keep authored limits, endpoints and axes. Only drive commands are mutable.
-        for(unsigned j=0;j<state.joints;++j){
-            const auto& src=state.links[j];
-            auto& dst=pose.joints[j];
-            std::copy_n(src.speed,3,dst.speed);
-            std::copy_n(src.effort,3,dst.effort);
-        }
-        for(unsigned i=0;i<state.count;++i){
-            pose.pieces[i]=state.parts[i];
-            pose.sync[i].record(false);
-        }
+    // The last completed Jolt step is also the state used by A-Life.
+    // Joint frames remain at acquisition, independently of the last pose.
+    for(unsigned j=0;j<state.joints;++j){
+        const auto& src=state.links[j];
+        auto& dst=pose.joints[j];
+        std::copy_n(src.speed,3,dst.speed);
+        std::copy_n(src.effort,3,dst.effort);
+    }
+    for(unsigned i=0;i<state.count;++i){
+        auto& part=pose.pieces[i];
+        const auto& input=state.parts[i];
+        std::copy_n(input.origin,3,part.origin);
+        std::copy_n(input.axis,9,part.axis);
+        std::copy_n(input.linear,3,part.linear);
+        std::copy_n(input.angular,3,part.angular);
+        part.sleeping=input.sleeping;
+        if(pose.prop)pose.sync[i].record(false);
     }
     if(mode==GammaPlay::Commit)deliver(pose,state);
-    if(mode==GammaPlay::Return){
-        pose.hitMask=0;
-        if(pose.prop){pose.token=0;return true;}
-        for(unsigned i=0;i<state.count;++i){
-            pose.pieces[i]=state.parts[i];
-            for(int d=0;d<3;++d)pose.pieces[i].linear[d]=pose.pieces[i].angular[d]=0;
-        }
-        for(auto& joint:pose.joints){
-            pack(joint.anchor,world[joint.b].c);
-            axes(joint.axis,world[joint.b]);
-        }
-        pose.token=0;
-    }
+    if(mode==GammaPlay::Return){pose.hitMask=0;pose.token=0;}
     return true;
 }
 }
+namespace GammaJoltSave { bool restore_character(CEntityAlive* npc); }
 bool GammaStartRagdoll(CEntityAlive* npc,CPHMovementControl* movement,const SHit* hit){
+    if(!hit&&GammaJoltSave::restore_character(npc))return true;
     return GammaSkeleton::begin(npc,movement,hit);
 }
 bool GammaHasRagdoll(CPhysicsShellHolder* npc){return GammaSkeleton::find(npc)!=nullptr;}

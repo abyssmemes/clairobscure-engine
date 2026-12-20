@@ -41,6 +41,7 @@ func go():
     world.world_ready.connect(func(): started+=1)
     world.world_restored.connect(func(slot): restored=slot)
     if cold:
+        world.motion_policy=1
         saves.resume_slot = 58
     var game := GammaR4Gameplay.new()
     world.add_child(progress)

@@ -289,7 +289,7 @@ class GammaMotionOwnership {
             auto *joint=lookup<Joint3D>(l.joints[j]);
             if(!joint||joint->is_queued_for_deletion()||joint->get_parent()!=holder)return false;
             auto& limit=r.links[j];
-            if(r.nativeProp&&!sample_drive(joint,limit))return false;
+            if(r.source!=GammaPlay::RigSource::Shell&&!sample_drive(joint,limit))return false;
             if(!closing&&!r.fracture&&(limit.maxForce>0||limit.maxTorque>0)){
                 Vector2 load=joint_load(joint);
                 if(load.x<0)return false;
@@ -517,7 +517,8 @@ public:
             auto r=std::make_unique<GammaPlay::Rig>();
             if(!GammaR4::rig(session,id,GammaPlay::Inspect,*r))return out;
             PackedInt32Array bones,types,fixed,parents,children;
-            out["native_prop"]=bool(r->nativeProp);
+            out["native_prop"]=r->source==GammaPlay::RigSource::Prop;
+            out["native_ragdoll"]=r->source==GammaPlay::RigSource::Ragdoll;
             for(unsigned i=0;i<r->count;++i)if(r->fixed[i])fixed.push_back(r->bones[i]);
             for(unsigned i=0;i<r->joints;++i){
                 const auto &link=r->links[i];
@@ -527,7 +528,21 @@ public:
             out["fixed_bones"]=fixed;
             out["joint_parents"]=parents;
             out["joint_children"]=children;
-            for(unsigned i=0;i<r->count;++i)bones.push_back(r->bones[i]);
+            Array poses;
+            PackedInt32Array sleeping;
+            PackedVector3Array linear,angular;
+            for(unsigned i=0;i<r->count;++i){
+                const auto& d=r->parts[i];
+                bones.push_back(r->bones[i]);
+                poses.push_back(B::pose(d));
+                linear.push_back(B::read(d.linear));
+                angular.push_back(B::read(d.angular));
+                if(d.sleeping)sleeping.push_back(r->bones[i]);
+            }
+            out["bone_poses"]=poses;
+            out["bone_linear_velocities"]=linear;
+            out["bone_angular_velocities"]=angular;
+            out["sleeping_bones"]=sleeping;
             for(unsigned i=0;i<r->joints;++i)types.push_back(r->links[i].type);
             PackedVector2Array limits;
             for(unsigned i=0;i<r->joints;++i)limits.push_back(Vector2(r->links[i].maxForce,r->links[i].maxTorque));
@@ -557,13 +572,15 @@ public:
             l.node=holder->get_instance_id();
             holder->set_name("Rig_"+String::num_int64(id));
             holder->set_meta("alife_id",id);
-            if(r.nativeProp)holder->set_meta("native_prop",true);
+            if(r.source==GammaPlay::RigSource::Prop)holder->set_meta("native_prop",true);
+            if(r.source==GammaPlay::RigSource::Ragdoll)holder->set_meta("native_ragdoll",true);
+            const bool has_rest=r.source!=GammaPlay::RigSource::Shell;
             for(unsigned i=0;i<r.count;++i){
                 auto* body=B::make_part(id,r.parts[i],layer,mask);
                 l.parts[i]=body->get_instance_id();
                 body->set_name("Bone_"+String::num_int64(r.bones[i]));
                 body->set_meta("bone_id",int(r.bones[i]));
-                if(r.nativeProp)body->set_transform(B::pose(r.rest[i]));
+                if(has_rest)body->set_transform(B::pose(r.rest[i]));
                 body->set_freeze_enabled(r.fixed[i]!=0);
                 holder->add_child(body);
             }
@@ -592,14 +609,14 @@ public:
                 if(!body){discard(session,id,l,true);return nullptr;}
                 // Joint3D has now captured the two rest frames during POST_ENTER_TREE.
                 // Return the bodies to their live pose before the first solver step.
-                if(r.nativeProp){
+                if(has_rest){
                     body->set_transform(B::pose(r.parts[i]));
                     body->reset_physics_interpolation();
                 }
                 if(r.fixed[i])continue;
                 body->set_linear_velocity(root->get_global_basis().xform(B::read(r.parts[i].linear)));
                 body->set_angular_velocity(root->get_global_basis().xform(B::read(r.parts[i].angular)));
-                if(r.nativeProp&&r.parts[i].sleeping)body->set_sleeping(true);
+                if(has_rest&&r.parts[i].sleeping)body->set_sleeping(true);
             }
             apply_hits(id,l,root);
         }else{
