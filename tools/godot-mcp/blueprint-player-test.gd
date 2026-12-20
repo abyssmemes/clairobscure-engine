@@ -146,8 +146,15 @@ func _ready():
     ok=ok and absf(carriage.position.x-.3)<.02 and world.load_fraction()==1.0
     if native_mode and ok:
         ok=await preload("res://shared-frame-test.gd").check(world)
+    var ending_actor := world.get_motion(0) as CharacterBody3D
+    var shutdown_count := []
+    world.stopped.connect(func():
+        shutdown_count.append(1)
+        world.shutdown())
     world.shutdown()
-    ok=ok and stream.resident_ids().is_empty()
+    ok=ok and stream.resident_ids().is_empty() and shutdown_count.size()==1
+    ok=ok and is_instance_valid(ending_actor) and ending_actor.is_queued_for_deletion()
+    ok=ok and ending_actor.collision_layer==0 and ending_actor.collision_mask==0
     if ok:
         print("GRE PLAYER OK ",items)
     get_tree().quit(0 if ok else 3)

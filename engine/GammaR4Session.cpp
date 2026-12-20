@@ -46,7 +46,7 @@ struct Session {
     }
     Run run=nullptr;
     char fs[240]{};
-    std::atomic<bool> quit{false},waiting{false};
+    std::atomic<bool> quit{false},waiting{false},retiring{false};
     std::atomic<float> sun{1},fog{1};
     std::mutex stateMutex,screenMutex,control;
     GammaPlay::Input keys{};
@@ -130,7 +130,10 @@ struct Session {
         s.finished=true;
         SwitchToFiber(s.hostStack);
     }
-    static bool stop(void* raw){return static_cast<Session*>(raw)->quit.load();}
+    static bool stop(void* raw){
+        auto* s=static_cast<Session*>(raw);
+        return s->retiring.load()||s->quit.load();
+    }
     static bool requested(void* raw){
         auto& s=*static_cast<Session*>(raw);
         return !s.quit && !s.waiting;
@@ -225,6 +228,10 @@ Session* open(const wchar_t* dll,const char* fs,unsigned* error,
     }
     return s.release();
 }
+// During the closing yield, allow the last pose transfer but never run another tick.
+void begin_shutdown(Session* s) noexcept{
+    if(s&&s->onHost())s->retiring=true;
+}
 void close(Session* s) noexcept{
     if(!s)return;
     if(!s->onHost())return;
@@ -254,7 +261,7 @@ bool service_ready(Session* s) noexcept{
     return running(s)&&s->host.owner==s->owner&&s->host.script!=nullptr;
 }
 bool step(Session* s,double seconds,Tick& tick,const GammaFrame12::Scene* scene) noexcept{
-    if(!running(s)||!std::isfinite(seconds)||seconds<=0)return false;
+    if(!running(s)||s->retiring||!std::isfinite(seconds)||seconds<=0)return false;
     s->host.seconds=std::min(seconds,.1);
     s->host.scene=scene;
     s->host.coverDraws=s->host.coverInstances=0;

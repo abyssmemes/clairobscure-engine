@@ -106,10 +106,10 @@ index 0000000..d22f945
 +    pass
 diff --git a/modules/gamma_ray/register_types.cpp b/modules/gamma_ray/register_types.cpp
 new file mode 100644
-index 0000000..89cda6c
+index 0000000..68d40a9
 --- /dev/null
 +++ b/modules/gamma_ray/register_types.cpp
-@@ -0,0 +1,1006 @@
+@@ -0,0 +1,1009 @@
 +#include "register_types.h"
 +#include "core/object/class_db.h"
 +#include "core/object/ref_counted.h"
@@ -319,6 +319,7 @@ index 0000000..89cda6c
 +        ClassDB::bind_method(D_METHOD("get_body","id"),&GammaR4Runtime::get_body);
 +        ClassDB::bind_method(D_METHOD("release_body","id"),&GammaR4Runtime::release_body);
 +        ClassDB::bind_method(D_METHOD("pop_event"), &GammaR4Runtime::pop_event);
++        ClassDB::bind_method(D_METHOD("_begin_shutdown"), &GammaR4Runtime::begin_shutdown);
 +        ClassDB::bind_method(D_METHOD("stop"), &GammaR4Runtime::stop);
 +    }
 +public:
@@ -760,7 +761,9 @@ index 0000000..89cda6c
 +        }
 +        return result;
 +    }
++    void begin_shutdown() { GammaR4::begin_shutdown(session); }
 +    void stop() {
++        begin_shutdown();
 +        locomotion.sync(session,0,true);
 +        bodies.sync(session,true);
 +        gpu_color.reset();gpu_depth.reset();

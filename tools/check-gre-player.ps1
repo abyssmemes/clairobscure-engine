@@ -79,6 +79,16 @@ foreach($file in 'Launch.exe','Launch.pck','GammaXR/GammaXR.dll','orchestrator.w
     if(!(Test-Path "$dest/$file")){throw "Missing $file"}
 }
 if((Test-Path "$dest/GammaXR/local.txt") -or (Test-Path "$dest/orchestrator.windows.64.editor.dll")){throw 'Leaked local or editor files'}
+$since=[datetime]::UtcNow
 Run-GrePlayerStep "$dest/Launch.exe" 'run' "--max-fps 60 -- `"$root/.build/gre-cop/fsgame.ltx`"$variant" $dest
 if(!(Select-String -LiteralPath "$folder/run.log" -Pattern 'GRE PLAYER OK')){throw 'Graph did not finish'}
+$logs=@(Get-ChildItem -LiteralPath "$root/.build/gre-cop/mfs_userdata/logs" -File -Filter "xray_*.log" |
+    Where-Object {$_.LastWriteTimeUtc -ge $since})
+if($logs.Count -ne 1){throw "Expected a single fresh gameplay log"}
+$physics=@(Select-String -LiteralPath $logs[0].FullName -Pattern 'GRE player: ' | ForEach-Object Line)
+$physics | Set-Content -LiteralPath "$folder/player-physics.log"
+if(!($physics -match 'acquired direct spawn id=0 legacy_body=0') -or
+   @($physics -match 'shutdown legacy_body=0').Count -ne 1 -or ($physics -match 'returning control|shutdown legacy_body=1')){
+    throw 'Unexpected player ownership at startup or shutdown'
+}
 Get-Content "$folder/run.log" -Tail 4

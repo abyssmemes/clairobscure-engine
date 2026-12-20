@@ -1208,7 +1208,12 @@ func _update_local_bodies(eye: Vector3, delta: float):
             _local_bodies[id]={"node":body,"margin":margin}
             acquired+=1
 
+var _shutting_down := false
+
 func shutdown():
+    if _shutting_down:return
+    _shutting_down = true
+    if runtime:runtime._begin_shutdown()
     _capture_pending = false
     _screenshot_pending = false
     _end_grip()
@@ -1244,6 +1249,7 @@ func shutdown():
         _placements.clear()
         _placement_cursor = 0
         stopped.emit()
+    _shutting_down = false
 
 func _exit_tree():
     shutdown()

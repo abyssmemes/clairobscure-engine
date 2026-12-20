@@ -73,6 +73,8 @@ GammaR4World requests direct Jolt player spawning on startup when the project ex
 
 In Lua, **gre_character_backend(0, true)** also returns whether the current Jolt capsule started directly. While waiting it returns **pending** and false.
 
+On shutdown GRE stops simulation and transfers the last pose without rebuilding the ODE capsule or waking the old physics shell. A second **shutdown()** inside the **stopped** handler is ignored. Calling **release_motion()** in a live world still hands control back to xrGame.
+
 Lua can call **gre_character_backend(id)**. A result of **jolt** means GRE owns the controller and the old body is gone. **ode** indicates an xrGame body. **conflict** indicates a mismatch between controller state and the physical body. The function returns no values for a missing controller.
 
 In a graph, use **GammaR4World.floor_material(id)** or **GammaR4Object.floor_material()** to read the support material. **floor_material_changed(id, material)** reports changes during movement. A value of −1 means there is no mapped support. In automatic mode use **motion_left** to detect release.

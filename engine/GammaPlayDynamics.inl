@@ -10,6 +10,8 @@ struct Entry {
 static xr_map<unsigned,Entry> owned;
 static unsigned generation=0;
 static void restore(Entry& entry){
+    // A closing world cannot consume contacts. Never wake dormant ODE bodies.
+    if(GammaPlayActive&&GammaPlayActive->stopping(GammaPlayActive->self))return;
     if(entry.holder->PPhysicsShell()!=entry.shell||!entry.shell->isActive())return;
     entry.shell->EnableCollision();
     entry.shell->Enable();

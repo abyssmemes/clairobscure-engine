@@ -84,6 +84,13 @@ static Loan* managed(const CPHMovementControl* m){
     return nullptr;
 }
 static void restore(Loan& loan){
+    if(GammaPlayActive&&GammaPlayActive->stopping(GammaPlayActive->self)){
+        if(loan.object->ID()==0){
+            auto* ch=loan.control->PHCharacter();
+            Msg("* GRE player: shutdown legacy_body=%u",unsigned(ch&&(ch->b_exist||ch->get_body())));
+        }
+        return;
+    }
     auto* support=loan.object->character_physics_support();
     auto* living=smart_cast<CEntityAlive*>(loan.object);
     if(!support||support->get_movement()!=loan.control||!living||!living->g_Alive()||
