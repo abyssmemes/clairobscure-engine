@@ -236,6 +236,11 @@ void close(Session* s) noexcept{
     delete s;
 }
 bool running(Session* s) noexcept{return s&&s->onHost()&&!s->finished&&!s->quit;}
+bool player_spawn(Session* s,bool enabled) noexcept{
+    if(!running(s)||s->host.owner)return false;
+    s->host.spawnPlayerInJolt=enabled;
+    return true;
+}
 bool cover_distance(Session* s,unsigned metres) noexcept{
     if(!running(s)||metres>56)return false;
     s->host.coverDistance=metres;

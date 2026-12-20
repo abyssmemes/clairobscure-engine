@@ -401,6 +401,10 @@ patch('xr_object_list.cpp',[
     '\n            '+partScope('Release')],
   [/ZoneScopedN\("net_Destroy\/Destroy"\);/,s=>s+'\n            '+partScope('Dispose')]
 ]);
+patch('../xrGame/Actor.cpp',[
+  [/void CActor::reinit\s*\(\)\s*\{\s*character_physics_support\(\)->get_movement\(\)->CreateCharacter\s*\(\);/,s=>
+    s.replace('character_physics_support()', 'extern bool GammaSpawnPlayer(CActor*,CPHMovementControl*);\n    if(!GammaSpawnPlayer(this,character_physics_support()->get_movement()))\n        character_physics_support()')]
+]);
 patch('../xrGame/CharacterPhysicsSupport.cpp',[
   [/void CCharacterPhysicsSupport::ForceTransform\s*\([^}]+?VERIFY\(_valid\(m\)\);/,s=>s+
     '\n    extern bool GammaMotionReposition(CPHMovementControl*,const Fmatrix&);\n    if(GammaMotionReposition(get_movement(),m))return;']

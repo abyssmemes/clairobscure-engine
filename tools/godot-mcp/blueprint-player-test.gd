@@ -122,6 +122,9 @@ func _ready():
         ok=ok and plants>0 and world.ground_cover_distance==0 and world.ground_cover_instances()==0
         cover_graph.queue_free()
         ok=ok and world.configure_ground_cover(36)
+    var spawn_state := world.invoke_lua("local backend,direct=gre_character_backend(0,true) return direct and backend or 'indirect'").get("text","") as String
+    print("EXPORTED PLAYER SPAWN ",spawn_state)
+    ok=ok and spawn_state=="jolt"
     var actor_physics:=world.get_motion(0) as CharacterBody3D
     print("EXPORTED PHYSICS ",ProjectSettings.get_setting("physics/3d/physics_engine")," actor ",actor_physics!=null)
     ok=ok and actor_physics!=null and ProjectSettings.get_setting("physics/3d/physics_engine")=="Jolt Physics"

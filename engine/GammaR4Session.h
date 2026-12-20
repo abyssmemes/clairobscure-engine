@@ -16,6 +16,7 @@ struct Tick {
     bool renderReady;
     unsigned coverDraws,coverInstances;
 };
+bool player_spawn(Session*,bool enabled) noexcept;
 bool cover_distance(Session*,unsigned metres) noexcept;
 bool horizon(Session*,const int*,unsigned,char (&)[1024]) noexcept;
 bool step(Session*,double,Tick&,const GammaFrame12::Scene* scene=nullptr) noexcept;

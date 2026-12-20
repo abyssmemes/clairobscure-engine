@@ -277,6 +277,7 @@ static void GammaPlayCollision(CLevel& level){
 }
 static void GammaPlayPublish(CLevel& level){
     if(!GammaPlayActive || !level.bReady || !level.game || Device.dwPrecacheFrame)return;
+    GammaMotion::pollSpawn(level);
     GammaPlayActive->residents=GammaPlayResidents;
     GammaPlayActive->body=GammaPlayBody;
     GammaPlayActive->dynamics=GammaDynamics::transfer;

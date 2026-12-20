@@ -106,10 +106,10 @@ index 0000000..d22f945
 +    pass
 diff --git a/modules/gamma_ray/register_types.cpp b/modules/gamma_ray/register_types.cpp
 new file mode 100644
-index 0000000..ad60485
+index 0000000..89cda6c
 --- /dev/null
 +++ b/modules/gamma_ray/register_types.cpp
-@@ -0,0 +1,1004 @@
+@@ -0,0 +1,1006 @@
 +#include "register_types.h"
 +#include "core/object/class_db.h"
 +#include "core/object/ref_counted.h"
@@ -246,6 +246,7 @@ index 0000000..ad60485
 +        ClassDB::bind_method(D_METHOD("start_shared","filesystem","level","triangles"), &GammaR4Runtime::start_shared);
 +        ClassDB::bind_method(D_METHOD("active"), &GammaR4Runtime::active);
 +        ClassDB::bind_method(D_METHOD("set_lighting","sun","fog"), &GammaR4Runtime::set_lighting);
++        ClassDB::bind_method(D_METHOD("set_player_spawn_jolt","enabled"),&GammaR4Runtime::set_player_spawn_jolt);
 +        ClassDB::bind_method(D_METHOD("set_ground_cover_distance","metres"),&GammaR4Runtime::set_ground_cover_distance);
 +        ClassDB::bind_method(D_METHOD("horizon_options","options"), &GammaR4Runtime::horizon_options);
 +        ClassDB::bind_method(D_METHOD("set_depth","enabled"), &GammaR4Runtime::set_depth);
@@ -480,6 +481,7 @@ index 0000000..ad60485
 +    }
 +    bool active() const { return GammaR4::running(session); }
 +    void set_lighting(float sun,float fog) { GammaR4::lighting(session,sun,fog); }
++    bool set_player_spawn_jolt(bool enabled){return GammaR4::player_spawn(session,enabled);}
 +    bool set_ground_cover_distance(int metres){
 +        if(!Thread::is_main_thread()||metres<0||metres>56)return false;
 +        if(session&&!GammaR4::cover_distance(session,metres))return false;

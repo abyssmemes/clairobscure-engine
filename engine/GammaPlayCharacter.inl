@@ -74,6 +74,8 @@ struct Loan {
     int stance=-1;
     int floorMaterial=-1;
     bool returning=false;
+    bool directSpawn=false;
+    unsigned waitingTicks=0;
 };
 static xr_map<unsigned,Loan> actors;
 static Loan* managed(const CPHMovementControl* m){
@@ -96,6 +98,19 @@ static void restore(Loan& loan){
     loan.control->CollisionEnable(TRUE);
     loan.control->EnableCharacter();
 }
+// A token of zero reserves the actor while GRE obtains the first CFORM window.
+// No callbacks into the Jolt space are legal until acquisition completes.
+static void pollSpawn(CLevel& level){
+    auto it=actors.find(0);
+    if(it==actors.end()||it->second.token)return;
+    auto& loan=it->second;
+    if(level.Objects.net_Find(0)!=loan.object){actors.erase(it);return;}
+    if(++loan.waitingTicks<=120)return;
+    // A missing collision window or a disabled policy must not leave a frozen actor.
+    Msg("! GRE player: spawn window unavailable, returning control to xrGame");
+    restore(loan);
+    actors.erase(it);
+}
 static void forget(CPhysicsShellHolder* object){
     auto it=actors.find(object->ID());
     if(it!=actors.end()&&it->second.object==object)actors.erase(it);
@@ -104,7 +119,7 @@ static bool transfer(unsigned id,GammaPlay::Ownership mode,GammaPlay::Controller
     if(!g_pGameLevel||!state||id>=65535)return false;
     if(mode==GammaPlay::ReadRelocation){
         auto it=actors.find(id);
-        if(it==actors.end()||it->second.token!=state->token)return false;
+        if(it==actors.end()||!state->token||it->second.token!=state->token)return false;
         // The controller polls once before movement. Impulses do not require
         // a position change, and are consumed exactly once for this token.
         GammaDynamics::pack(state->kick,it->second.impulse);
@@ -127,12 +142,18 @@ static bool transfer(unsigned id,GammaPlay::Ownership mode,GammaPlay::Controller
         actors.erase(it);return false;
     }
     const bool start=mode==GammaPlay::Inspect||mode==GammaPlay::Acquire;
-    if(!start&&(it==actors.end()||it->second.token!=state->token))return false;
+    if(!start&&(!state->token||it==actors.end()||it->second.token!=state->token))return false;
     if(mode==GammaPlay::Cancel){restore(it->second);actors.erase(it);return true;}
     auto* living=smart_cast<CEntityAlive*>(o);
     if(!living||!living->g_Alive()||!m||!m->CharacterExist()||o->H_Parent()||o->getDestroy())return false;
-    if(start&&(it!=actors.end()||m->PHCapture()||!m->PHCharacter()->get_body()||
-               m->PHCharacter()->IsFreezed()||!GammaPhysicsCanDetach()))return false;
+    const bool pending=start&&it!=actors.end()&&!it->second.token&&it->second.directSpawn;
+    if(start){
+        auto* ch=m->PHCharacter();
+        if(!ch||m->PHCapture())return false;
+        if(pending){
+            if(ch->get_body()||ch->b_exist)return false;
+        }else if(it!=actors.end()||!ch->get_body()||ch->IsFreezed()||!GammaPhysicsCanDetach())return false;
+    }
     if(mode==GammaPlay::Grip){
         if(id!=0||state->grabTarget< -1||state->grabTarget>=65535||state->grabTarget==0)return false;
         auto& grip=it->second.grip;
@@ -200,7 +221,14 @@ static bool transfer(unsigned id,GammaPlay::Ownership mode,GammaPlay::Controller
         loan.sync.publish(o->Position(),m->GetVelocity(),true);
         // Keep the configuration object, but release its collision space,
         // restrictors, spatial registration and body before the first Jolt step.
-        m->PHCharacter()->Destroy();
+        if(pending){
+            loan.directSpawn=true;
+            loan.impulse=it->second.impulse;
+            loan.desired=it->second.desired;
+            loan.jump=it->second.jump;
+            loan.sync=it->second.sync;
+            Msg("* GRE player: acquired direct spawn id=%u legacy_body=0",id);
+        }else m->PHCharacter()->Destroy();
         actors[id]=loan;
     }else{
         Fvector p,v;
@@ -250,6 +278,20 @@ static bool transfer(unsigned id,GammaPlay::Ownership mode,GammaPlay::Controller
     return true;
 }
 }
+bool GammaSpawnPlayer(CActor* actor,CPHMovementControl* m){
+    if(!GammaPlayActive||!GammaPlayActive->spawnPlayerInJolt||actor->ID()!=0||
+       !m||!m->PHCharacter()||m->PHCharacter()->b_exist||m->PHCharacter()->get_body()||
+       GammaMotion::actors.count(0)||!_valid(actor->Position()))return false;
+    const Fvector zero=Fvector().set(0,0,0);
+    GammaMotion::Loan loan={actor,m,0,{},false,Device.dwFrame,10.f,30.f,false};
+    loan.directSpawn=true;
+    loan.desired=zero;
+    loan.sync.publish(actor->Position(),zero,true);
+    GammaMotion::actors.emplace(0,loan);
+    m->GammaPublishPose(actor->Position(),zero,false,0);
+    Msg("* GRE player: reserved direct spawn id=0");
+    return true;
+}
 IPHCapture* GammaMotionGrip(CPHMovementControl* m){
     auto* loan=GammaMotion::managed(m);
     return loan&&loan->grip.poll()>=0?&loan->grip:nullptr;
@@ -280,6 +322,11 @@ bool GammaMotionFloor(CPHMovementControl* m,Fvector& normal){
 bool GammaMotionVelocity(CPHMovementControl* m,const Fvector& velocity){
     auto* l=GammaMotion::managed(m);if(!l)return false;
     if(_valid(velocity)&&velocity.square_magnitude()<=1.e5f){
+        if(!l->token){
+            l->sync.publish(l->sync.current.position,velocity,true);
+            m->GammaPublishPose(l->sync.current.position,velocity,false,0);
+            return true;
+        }
         l->sync.velocity=velocity;l->sync.setVelocity=true;
     }
     return true;
@@ -287,6 +334,11 @@ bool GammaMotionVelocity(CPHMovementControl* m,const Fvector& velocity){
 bool GammaMotionPosition(CPHMovementControl* m,const Fvector& p){
     auto* l=GammaMotion::managed(m);if(!l)return false;
     if(_valid(p)&&Level().ObjectSpace.GetBoundingVolume().contains(p)){
+        if(!l->token){
+            l->sync.publish(p,l->sync.current.linear_vel,true);
+            m->GammaPublishPose(p,l->sync.current.linear_vel,false,0);
+            return true;
+        }
         l->sync.target=p;l->sync.relocating=true;
     }
     return true;
@@ -315,12 +367,18 @@ static int GammaCharacterBackend(lua_State* vm){
     auto* m=support?support->get_movement():nullptr;
     auto* ch=m?m->PHCharacter():nullptr;
     if(!ch)return 0;
-    const bool active=GammaMotionOwns(m);
+    const auto* loan=GammaMotion::managed(m);
+    const bool active=loan!=nullptr;
     const bool body=ch->get_body()!=nullptr;
     if(body!=ch->b_exist||(active&&body))lua_pushliteral(vm,"conflict");
+    else if(active&&!loan->token)lua_pushliteral(vm,"pending");
     else if(active)lua_pushliteral(vm,"jolt");
     else if(body)lua_pushliteral(vm,"ode");
     else return 0;
+    if(lua_toboolean(vm,2)){
+        lua_pushboolean(vm,loan&&loan->token&&loan->directSpawn);
+        return 2;
+    }
     return 1;
 }
 static int GammaCharacterGravity(lua_State* vm){

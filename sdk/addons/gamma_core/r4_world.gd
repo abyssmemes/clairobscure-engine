@@ -289,6 +289,9 @@ func _ready():
         runtime = null
         push_error("R4 startup failed (%d)" % error)
         return
+    var static_enabled := static_collision==1 or (static_collision==0 and is_instance_valid(_world_root))
+    runtime.set_player_spawn_jolt(static_enabled and motion_policy>0 and motion_layer!=0 and static_layer!=0 and
+        ProjectSettings.get_setting("physics/3d/physics_engine")=="Jolt Physics")
     _last_cover=-1
     runtime.set_depth(is_instance_valid(scene_camera))
     _apply_weather()

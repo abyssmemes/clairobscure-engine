@@ -69,6 +69,10 @@ While Jolt controls the player, the player can grab movable single-body props. E
 
 In the inspector, **grab_reach** sets the reach, **grab_hold_distance** sets the hold distance, **grab_mass_limit** limits the mass and **grab_force_limit** caps the pull force. Defaults are 2.5 m, 1.25 m, 40 kg and 750 N respectively. The player must be managed by Jolt inside the active collision window. A ray to the center of mass checks for obstructions. A damped spring force pulls the prop. Articulated rigs and carrying characters are unsupported.
 
+GammaR4World requests direct Jolt player spawning on startup when the project explicitly selects **Jolt Physics**, automatic character management and static collision are active, and character and static layers are set. The controller stores position and velocity while awaiting the first static collision window. If the window is unavailable after 120 published ticks following warm-up, control returns to xrGame. Choose **Manual** before starting the world for explicit ownership transfer.
+
+In Lua, **gre_character_backend(0, true)** also returns whether the current Jolt capsule started directly. While waiting it returns **pending** and false.
+
 Lua can call **gre_character_backend(id)**. A result of **jolt** means GRE owns the controller and the old body is gone. **ode** indicates an xrGame body. **conflict** indicates a mismatch between controller state and the physical body. The function returns no values for a missing controller.
 
 In a graph, use **GammaR4World.floor_material(id)** or **GammaR4Object.floor_material()** to read the support material. **floor_material_changed(id, material)** reports changes during movement. A value of −1 means there is no mapped support. In automatic mode use **motion_left** to detect release.
