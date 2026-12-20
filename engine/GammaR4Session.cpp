@@ -183,7 +183,7 @@ struct Session {
 };
 Session* open(const wchar_t* dll,const char* fs,unsigned* error,
               const char* level,const GammaPlay::CollisionFace* faces,unsigned count) noexcept{
-    if(count && (!faces || count>GammaPlay::maxFaces || !level || !*level || strlen(level)>=64)){
+    if(count && (!faces || count>GammaPlay::maxAuthoredFaces || !level || !*level || strlen(level)>=64)){
         *error=ERROR_INVALID_DATA;return nullptr;
     }
     if(!fs||!fs[0]||strlen(fs)>220||strchr(fs,' ')||GetFileAttributesA(fs)==INVALID_FILE_ATTRIBUTES){

@@ -207,6 +207,12 @@ func adopt_rig(layer: int=4, mask: int=7) -> Node3D:
 func drive_character(velocity: Vector3, jump: bool=false, jump_speed: float=5.0) -> bool:
     return _binding_matches() and world.drive_character(_id,velocity,jump,jump_speed)
 
+func active_ladder() -> int:
+    return world.active_ladder() if _id==0 and _binding_matches() else 0
+
+func drive_ladder(id:int,direction:float,jump:bool=false) -> bool:
+    return _id==0 and _binding_matches() and world.drive_ladder(id,direction,jump)
+
 func uses_navigation() -> bool:
     var data:=read_entity()
     return data!=null and data.uses_navigation()

@@ -1,6 +1,7 @@
 #requires -Version 7.0
-param([string]$Exe, [string]$Filesystem, [switch]$Cycle, [switch]$RegistryScale, [switch]$Travel, [switch]$RunPlayer, [switch]$SpawnResume, [switch]$NpcBudget, [switch]$NpcDeath, [ValidatePattern('^[A-Za-z0-9_]+(,[A-Za-z0-9_]+)*$')][string]$Mutants)
-if($RunPlayer -and !$RegistryScale -and !$Travel -and !$SpawnResume -and !$NpcBudget){throw "RunPlayer requires RegistryScale, Travel, SpawnResume or NpcBudget"}
+param([string]$Exe, [string]$Filesystem, [switch]$Cycle, [switch]$RegistryScale, [switch]$Travel, [switch]$RunPlayer, [switch]$SpawnResume, [switch]$Ladder, [switch]$NpcBudget, [switch]$NpcDeath, [ValidatePattern('^[A-Za-z0-9_]+(,[A-Za-z0-9_]+)*$')][string]$Mutants)
+if($Ladder -and ($SpawnResume -or $Travel -or $RegistryScale -or $Cycle -or $Mutants -or $NpcDeath -or $NpcBudget)){throw 'Choose only Ladder'}
+if($RunPlayer -and !$RegistryScale -and !$Travel -and !$SpawnResume -and !$NpcBudget -and !$Ladder){throw "RunPlayer requires RegistryScale, Travel, SpawnResume, Ladder or NpcBudget"}
 if($Travel -and ($RegistryScale -or $Cycle -or $Mutants -or $NpcDeath -or $NpcBudget -or $SpawnResume)){throw "Choose only Travel"}
 if($RegistryScale -and ($Cycle -or $Mutants -or $NpcDeath -or $NpcBudget -or $SpawnResume)){throw "Choose only RegistryScale"}
 if($Cycle -and ($Mutants -or $NpcDeath -or $NpcBudget -or $SpawnResume)){throw "Choose only Cycle"}
@@ -25,7 +26,7 @@ if($RegistryScale -or $Travel){
     $graph=if($Travel){'travel-test.torch'}else{'task-target-test.torch'}
     Copy-Item -LiteralPath "$root/tools/godot-mcp/$graph" -Destination $lab
 }
-$scenario=if($Travel){'gre-travel-test.gd'}elseif($RegistryScale){'gre-registry-scale-test.gd'}elseif($Cycle){'gre-cycle-test.gd'}elseif($NpcBudget){'gre-npc-budget-test.gd'}elseif($SpawnResume){'gre-spawn-resume-test.gd'}else{'gre-world-r4-test.gd'}
+$scenario=if($Ladder){'gre-ladder-test.gd'}elseif($Travel){'gre-travel-test.gd'}elseif($RegistryScale){'gre-registry-scale-test.gd'}elseif($Cycle){'gre-cycle-test.gd'}elseif($NpcBudget){'gre-npc-budget-test.gd'}elseif($SpawnResume){'gre-spawn-resume-test.gd'}else{'gre-world-r4-test.gd'}
 Copy-Item -LiteralPath "$root/tools/godot-mcp/$scenario" -Destination "$lab/test.gd"
 function Invoke-GreLab([string]$label,[string]$options){
     $log="$logDir/$label.log"
@@ -34,13 +35,13 @@ function Invoke-GreLab([string]$label,[string]$options){
     if(!$p.WaitForExit(160000)){$p.Kill($true);$p.WaitForExit();throw 'Timeout'}
     Get-Content $log -Tail 15
     Write-Host "Exit $($p.ExitCode)"
-    $expected=if($Travel){'TRAVEL true'}elseif($RegistryScale){'REGISTRY SCALE true'}elseif($Cycle){'WORLD CYCLE true'}elseif($Mutants){'MUTANTS true'}elseif($NpcDeath){'NPC DEATH true'}elseif($NpcBudget){'NPC BUDGET true'}elseif($SpawnResume){'SPAWN RESUME true standalone false'}else{'LIVE WORLD true'}
+    $expected=if($Ladder){'LADDER true standalone false'}elseif($Travel){'TRAVEL true'}elseif($RegistryScale){'REGISTRY SCALE true'}elseif($Cycle){'WORLD CYCLE true'}elseif($Mutants){'MUTANTS true'}elseif($NpcDeath){'NPC DEATH true'}elseif($NpcBudget){'NPC BUDGET true'}elseif($SpawnResume){'SPAWN RESUME true standalone false'}else{'LIVE WORLD true'}
     if($p.ExitCode -or (Select-String -Path $log -Pattern 'ERROR:') -or
         ($label -eq 'world-live' -and !(Select-String -Path $log -Pattern $expected))){throw "$label failed $($p.ExitCode)"}
 }
 Invoke-GreLab 'import' '--import'
 $mode=if($Mutants){" mutants $Mutants"}elseif($NpcDeath){' death'}else{''}
-if($RegistryScale -or $Travel -or $SpawnResume -or $NpcBudget){
+if($RegistryScale -or $Travel -or $SpawnResume -or $NpcBudget -or $Ladder){
     @"
 [gd_scene load_steps=2 format=3]
 [ext_resource type="Script" path="res://test.gd" id="1"]
@@ -50,7 +51,7 @@ script = ExtResource("1")
     $since=[datetime]::UtcNow
     Invoke-GreLab 'world-live' ('res://registry.tscn -- "'+$Filesystem+'"'+$mode)
     if($Travel){Confirm-GreSimulation $Filesystem $since "$logDir/simulation.log"}
-    if($RunPlayer){& "$PSScriptRoot/check-gre-player.ps1" -Exe $Exe -Lab $lab -RegistryScale:$RegistryScale -Travel:$Travel -SpawnResume:$SpawnResume -NpcBudget:$NpcBudget -Filesystem $Filesystem}
+    if($RunPlayer){& "$PSScriptRoot/check-gre-player.ps1" -Exe $Exe -Lab $lab -RegistryScale:$RegistryScale -Travel:$Travel -SpawnResume:$SpawnResume -NpcBudget:$NpcBudget -Ladder:$Ladder -Filesystem $Filesystem}
 }else{
     Invoke-GreLab 'world-live' ('--script res://test.gd -- "'+$Filesystem+'"'+$mode)
 }

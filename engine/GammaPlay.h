@@ -3,11 +3,13 @@
 // boundary only. Neither side retains pointers into the other's object graph.
 namespace GammaFrame12 { struct Scene; }
 namespace GammaPlay {
-constexpr unsigned version=38;
+constexpr unsigned version=39;
 // Only the GRE tick boundary may request a level transition.
 enum class WorldPhase : unsigned { Running, Leave, Menu, Start };
 constexpr unsigned spawnCapacity=64;
-constexpr unsigned maxFaces=65536;
+// A streamed 48 m CFORM window may include several floors of a building.
+constexpr unsigned maxFaces=262144;
+constexpr unsigned maxAuthoredFaces=65536;
 struct CollisionFace {float xyz[9];unsigned flags;};
 struct Window {int x,y,z;unsigned epoch;};
 struct Object { unsigned long long identity; unsigned id; float x,y,z; char section[64]; };
@@ -55,7 +57,14 @@ struct Dynamics {
     float axis[9],origin[3],linear[3],angular[3],size[3],center[3];
 };
 using FitCapsule=bool(*)(void*,unsigned,unsigned,unsigned,const float*,const float*);
+// Level metres, GRE axes. ID zero denotes no ladder. Frame vectors are unit length.
+struct Ladder {
+    unsigned id;
+    float center[3],axis[3],normal[3],halfHeight,halfWidth,depth;
+};
 struct Controller {
+    Ladder ladder;
+    unsigned climbing;
     void* space;
     FitCapsule fit;
     bool (*sweep)(void*,unsigned,unsigned,const float*,float*);

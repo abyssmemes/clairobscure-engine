@@ -24,7 +24,7 @@ static bool GammaPlayBuildLevel(CObjectSpace& space){
     const auto vb=size_t(h.vertcount)*sizeof(Fvector),ib=size_t(h.facecount)*sizeof(DiskFace);
     const auto count=host->authoredCount;
     if(h.version!=CFORM_CURRENT_VERSION||vb+ib>file->length()-sizeof(h)||
-       count>GammaPlay::maxFaces||!h.facecount||!h.vertcount){
+       count>GammaPlay::maxAuthoredFaces||!h.facecount||!h.vertcount){
         FS.r_close(file);return false;
     }
     xr_vector<Fvector> points;

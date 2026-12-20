@@ -70,12 +70,20 @@ var _grip_attached:=false
 ## Override the player's requested stance. Standing requires overhead clearance.
 @export_enum("Input:-1","Stand:0","Crouch:1","Low crouch:2") var player_stance_override:int=-1
 signal player_stance_changed(stance:int)
+signal ladder_changed(id:int)
+var _last_ladder:=0
 ## A contact with a mapped floor changed or was lost (-1).
 signal floor_material_changed(id:int, material:int)
 var _last_stance:=-1
 var _sent_stance:=-1
 ## Walking NPCs use the level graph until nearby Jolt slots become available.
 @export var direct_npc_spawn := true
+## Player climbing speed. Zero releases the ladder on the next physical step.
+@export_range(0.0,6.0,0.05,"suffix:m/s") var ladder_speed:=1.8:
+    set(value):
+        if not is_finite(value):return
+        ladder_speed=clampf(value,0.0,6.0)
+        set_meta(&"gamma_ladder_speed",ladder_speed)
 @export_range(1,64,1) var motion_limit := 12
 @export_range(1.0,12.0,0.5,"suffix:m") var motion_radius := 10.0
 @export_flags_3d_physics var motion_layer := 4
@@ -1032,6 +1040,35 @@ func drive_character(id: int, velocity: Vector3, jump: bool=false, jump_speed: f
     velocity.y=0
     return runtime.drive_character(id,velocity,jump,jump_speed)
 
+## First online X-Ray ladder at or after first_id. Dimensions are in metres.
+## Iterate with the returned id + 1. Coordinates and directions are world-space.
+func next_ladder(first_id:int=1) -> Dictionary:
+    if not runtime or _resuming or first_id<1 or first_id>=65535:return {}
+    var data:=invoke_lua("return table.concat({gre_ladder_frame(%d)},',')"%first_id)
+    var values:=str(data.get("text","")).split_floats(",")
+    if values.size()!=13:return {}
+    var center:=to_global(Vector3(values[1],values[2],values[3]))
+    var axis:=global_basis*Vector3(values[4],values[5],values[6])
+    var normal:=global_basis*Vector3(values[7],values[8],values[9])
+    return {"id":int(values[0]),"bottom":center-axis*values[10],"top":center+axis*values[10],
+        "normal":normal,"width":values[11]*2.0,"depth":values[12]}
+
+## Zero when the player is not climbing.
+func active_ladder() -> int:
+    var actor:=get_motion(0) if not _resuming else null
+    return int(actor.get_meta(&"gamma_ladder_id",0)) if actor else 0
+
+## One step of climbing intent. The capsule must reach the front face first.
+func drive_ladder(id:int,direction:float,jump:bool=false) -> bool:
+    if not is_finite(direction) or absf(direction)>1.0 or ladder_speed<=0:return false
+    var frame:=next_ladder(id)
+    if frame.is_empty() or frame.id!=id:return false
+    var body:=get_motion(0) as CharacterBody3D
+    if not body:return false
+    var nearest:=Geometry3D.get_closest_point_to_segment(body.global_position,frame.bottom,frame.top)
+    if body.global_position.distance_squared_to(nearest)>2.25:return false
+    return drive_character(0,-frame.normal*direction*1.2,jump)
+
 ## Preview the current capsule path in a physics tick. Empty if unavailable.
 ## The result has "position" in world coordinates and a "clear" flag.
 func sweep_character(id:int, destination:Vector3) -> Dictionary:
@@ -1319,6 +1356,11 @@ func _physics_process(delta: float):
             _update_loading()
             if not runtime:return
         if not last_step.is_empty() and last_step.ready and not _resuming:
+            var ladder:=active_ladder()
+            if ladder!=_last_ladder:
+                _last_ladder=ladder
+                ladder_changed.emit(ladder)
+                if not runtime or _resuming:return
             var stance:=player_stance()
             if stance!=_last_stance:
                 _last_stance=stance
@@ -1659,6 +1701,7 @@ func _open_world(fresh:bool) -> bool:
     _post_waiting=0
     _post_check=false
     _last_stance=-1
+    _last_ladder=0
     _sent_stance=-1
     _prior_mouse=Input.mouse_mode
     set_process(true)

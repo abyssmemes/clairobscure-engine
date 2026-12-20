@@ -63,7 +63,7 @@ function patch(name,edits) {
       // Both jobs read the game-thread A-Life identity index. Run in order in GRE.
       [/if \(g_mt_config.test\(mtMap\)\)\s*Device.seqParallel.push_back\s*\(fastdelegate::FastDelegate0<>\(m_map_manager,/,s=>s.replace('if (','if (!GammaPlayActive && ')],
       [/if \(g_mt_config.test\(mtMap\)\)\s*Device.seqParallel.push_back\s*\(fastdelegate::FastDelegate0<>\(m_game_task_manager,/,s=>s.replace('if (','if (!GammaPlayActive && ')],
-      [/CLevel::~CLevel\(\)\s*\{/,s=>s+'\n    extern void GammaPlayReleaseLights();GammaPlayReleaseLights();\n    extern void GammaPlayResetTrigger();GammaPlayResetTrigger();\n    extern void GammaReportRelease();GammaReportRelease();'+
+      [/CLevel::~CLevel\(\)\s*\{/,s=>s+'\n    extern void GammaPlayReleaseLights();GammaPlayReleaseLights();\n    extern void GammaPlayReleaseLadders();GammaPlayReleaseLadders();\n    extern void GammaPlayResetTrigger();GammaPlayResetTrigger();\n    extern void GammaReportRelease();GammaReportRelease();'+
         '\n    extern void GammaReportSounds();GammaReportSounds();'],
       [/#include "pch_script.h"/,s=>s+'\n#include "../xrEngine/GammaFrameProfile.h"'],
       [/void CLevel::ProcessGameEvents\s*\(\s*\)\s*\{/,s=>'#include "GammaSpawnStacks.inl"\n#include "../xrScripts/GammaBindTrace.h"\n'+s+
@@ -95,7 +95,7 @@ function patch(name,edits) {
   }
   put(name,Buffer.from(src,'latin1'));
 }
-for(const file of ['GammaPlay.h','GammaPlayEngine.inl','GammaPlayStep.inl','GammaPlayDynamics.inl','GammaPlayProps.inl','GammaPlayAssemblies.inl','GammaPlayJoltSave.inl','GammaPlayCharacter.inl','GammaPlayNavigation.inl','GammaPlaySkeleton.inl','GammaPlayAction.h','GammaPlayAction.inl','GammaTravel.inl','GammaPlayEntity.inl','GammaPlayGeometry.inl','GammaPlayGame.inl','GammaPlayLights.inl','GammaPlayInput.inl','GammaPlayR4.inl','GammaDeviceR4.inl'])put(file,readFileSync('engine/'+file));
+for(const file of ['GammaPlay.h','GammaPlayEngine.inl','GammaPlayStep.inl','GammaPlayDynamics.inl','GammaPlayProps.inl','GammaPlayAssemblies.inl','GammaPlayJoltSave.inl','GammaPlayCharacter.inl','GammaPlayLadders.inl','GammaPlayNavigation.inl','GammaPlaySkeleton.inl','GammaPlayAction.h','GammaPlayAction.inl','GammaTravel.inl','GammaPlayEntity.inl','GammaPlayGeometry.inl','GammaPlayGame.inl','GammaPlayLights.inl','GammaPlayInput.inl','GammaPlayR4.inl','GammaDeviceR4.inl'])put(file,readFileSync('engine/'+file));
 const r4Only=code=>'\n#if defined(R_R4) && RENDER == R_R4\n'+code+'\n#endif\n';
 for(const file of ['GammaRasterResources.inl','GammaRasterStreams.h'])
   put('../Layers/xrRender/'+file,readFileSync('engine/'+file));
@@ -522,6 +522,15 @@ patch('../xrGame/CharacterPhysicsSupport.cpp',[
     s=>s.replace('CreateCharacterSafe();','extern bool GammaSpawnNPC(CEntityAlive*,CPHMovementControl*);\n    if(m_eType!=etActor&&GammaSpawnNPC(&m_EntityAlife,get_movement()))return;\n    CreateCharacterSafe();')],
   [/void CCharacterPhysicsSupport::ForceTransform\s*\([^}]+?VERIFY\(_valid\(m\)\);/,s=>s+
     '\n    extern bool GammaMotionReposition(CPHMovementControl*,const Fmatrix&);\n    if(GammaMotionReposition(get_movement(),m))return;']
+]);
+patch('../xrGame/ClimableObject.cpp',[
+  [/m_pStaticShell\s*=\s*P_BuildLeaderGeomShell\([^;]+;/,s=>
+    'extern bool GammaRegisterLadder(u16,const Fvector&,const Fvector&,const Fvector&,const Fvector&);\n'+
+    '    Fvector up=m_axis;if(up.y<0.f)up.invert();\n'+
+    '    if(ret&&!GammaRegisterLadder(ID(),XFORM().c,up,m_side,m_norm))'+s],
+  [/inherited::net_Destroy\(\);\s*DestroyStaticGeomShell\([^;]+;/,()=>
+    'extern void GammaForgetLadder(u16);GammaForgetLadder(ID());\n'+
+    '    inherited::net_Destroy();\n    if(m_pStaticShell)DestroyStaticGeomShell(m_pStaticShell);']
 ]);
 const gammaDrive=(movement,jump)=>[
   '    extern bool GammaMotionRequest(CPHMovementControl*,const Fvector&,float,float,float,bool);',

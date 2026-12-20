@@ -25,7 +25,7 @@ class GammaMotionOwnership {
         GammaCharacterBody3D::ContactState contact;
         Vector2 load;
         GammaCharacterBody3D::StepSupport support;
-        float jump_speed=5.f,step_height=.32f;
+        float jump_speed=5.f,step_height=.32f,ladder_cooldown=0;
         std::shared_ptr<GammaPlay::Rig> rig;
         ObjectID parts[32],joints[32];
     };
@@ -142,6 +142,8 @@ class GammaMotionOwnership {
         B::write(next.desired,Vector3());
         next.grounded=next.jump=0;next.hitPower=next.impact=0;
         l.control=next;
+        l.ladder_cooldown=0;
+        if(!id)body->set_meta(SNAME("gamma_ladder_id"),0);
         l.commanded=false;l.support={};l.contact={};l.placed=true;l.impulse=Vector3();
         body->set_velocity(root->get_global_basis().xform(velocity));
         body->set_global_transform(target);
@@ -184,6 +186,52 @@ class GammaMotionOwnership {
         event["id"]=id;event["floor_material"]=l.control.floorMaterial;
         events.push_back(event);
     }
+    // Resolve only intent and centering here. The regular capsule solver
+    // still checks the entire swept path against streamed and dynamic bodies.
+    static unsigned ladder_velocity(Link& l,Node3D* root,const Vector3& feet,const Vector3& target,
+            bool jump,real_t dt,Vector3& velocity,Vector3& kick){
+        auto& c=l.control;
+        const auto& frame=c.ladder;
+        l.ladder_cooldown=MAX(0.f,l.ladder_cooldown-float(dt));
+        // At direct spawn, X-Ray has filled the standing AABB but BoxID
+        // remains DWORD(-1) until the first explicit stance change.
+        if(!frame.id||l.ladder_cooldown>0||c.ballistic||c.stance>0||kick.length_squared()>1.f)return 0;
+        const double speed=root->get_meta(SNAME("gamma_ladder_speed"),1.8);
+        if(!(speed>0&&speed<=6))return 0;
+        const Basis basis=root->get_global_basis();
+        const Vector3 up=basis.get_column(1);
+        const Vector3 axis=basis.xform(B::read(frame.axis));
+        const Vector3 normal=basis.xform(B::read(frame.normal));
+        const Vector3 side=axis.cross(normal).normalized();
+        const Vector3 offset=feet-root->to_global(B::read(frame.center));
+        const real_t height=offset.dot(axis),distance=offset.dot(normal),across=offset.dot(side);
+        const real_t radius=.5f*MAX(c.size[0],c.size[2]);
+        const bool attached=c.climbing==frame.id;
+        const Vector3 input=target.slide(up);
+        const real_t forward=-input.dot(normal.slide(up).normalized());
+        const real_t strafe=input.dot(side);
+        if(Math::abs(across)>frame.halfWidth+(attached?.12f:0.f)||distance<-.025f||
+           distance>radius+(attached?.52f:.29f)||height< -frame.halfHeight-.40f||
+           height>frame.halfHeight+.30f)return 0;
+        if(!attached){
+            // Enter only on intentional approach, or backing down from a landing.
+            if(jump||Math::abs(forward)<.15f||Math::abs(strafe)>Math::abs(forward)||
+               (forward<0&&height<frame.halfHeight-.5f)||(forward>0&&height>=frame.halfHeight+.06f))return 0;
+        }else if(jump||Math::abs(strafe)>MAX(.25f,Math::abs(forward)*1.2f)){
+            if(jump)kick+=normal.slide(up).normalized()*2.8f+up*3.f;
+            l.ladder_cooldown=.30f;
+            return 0;
+        }
+        if((forward<-.05f&&(height<=-frame.halfHeight+.06f||c.grounded))||
+           (forward>.05f&&height>=frame.halfHeight+.09f)){
+            l.ladder_cooldown=.25f;
+            return 0;
+        }
+        const real_t travel=CLAMP(forward/1.1f,-1.f,1.f)*real_t(speed);
+        const Vector3 correction=-side*across+normal*(radius+.045f-distance);
+        velocity=axis*travel+correction.limit_length(dt*1.4f)/dt;
+        return frame.id;
+    }
     static bool move(GammaR4::Session* session,int id,Link& l,Node3D* root,double dt,bool closing){
         auto *body=lookup<CharacterBody3D>(l.node);
         if(!usable(body,root)||body->get_parent()!=root||!prepare(body,l))return false;
@@ -203,18 +251,26 @@ class GammaMotionOwnership {
             const bool jump=l.commanded?l.input.y>0:c.jump!=0;
             l.commanded=false;
             const Vector3 feet=body->get_global_transform().xform(B::read(c.center))-up*(c.size[1]*.5f);
-            const Vector3 dv=(l.impulse/MAX(c.mass,.01f)).limit_length(90.f);
+            Vector3 dv=(l.impulse/MAX(c.mass,.01f)).limit_length(90.f);
+            Vector3 climb;
+            const unsigned ladder=id==0&&dt>0?ladder_velocity(l,root,feet,target,jump,dt,climb,dv):0;
+            const real_t snap=body->get_floor_snap_length();
+            if(ladder)body->set_floor_snap_length(0);
             Vector3 incoming;
             c.hitPower=0;
             c.impact=0;
-            if(!GammaCharacterBody3D::move_body(incoming,body,feet,target,up,dt,
-                    flight?c.airAcceleration:(grounded?38.f:9.f),jump&&!flight?l.jump_speed:0,
-                    flight?0.f:l.step_height,grounded,l.support,dv,!c.ignoreGravity)){
+            const bool moved=GammaCharacterBody3D::move_body(incoming,body,feet,target,up,dt,
+                    flight?c.airAcceleration:(grounded?38.f:9.f),jump&&!flight&&!c.climbing?l.jump_speed:0,
+                    flight?0.f:l.step_height,grounded,l.support,dv,!c.ignoreGravity,ladder?&climb:nullptr);
+            if(ladder)body->set_floor_snap_length(snap);
+            if(!moved){
                 c.stepSeconds=0;
                 B::write(c.position,inverse.xform(body->get_global_position()));
                 B::write(c.velocity,inverse.basis.xform(body->get_velocity()));
                 return GammaR4::controller(session,id,GammaPlay::Commit,c);
             }
+            if(c.climbing!=ladder)body->set_meta(SNAME("gamma_ladder_id"),int(ladder));
+            c.climbing=ladder;
             l.impulse=Vector3();
             c.impact=GammaCharacterBody3D::resolve_contacts(body,l.contact,incoming,c.mass);
             if(c.impact>0)B::write(c.normal,inverse.basis.xform(l.contact.normal));
@@ -769,6 +825,7 @@ public:
                 const bool scripted=GammaR4::controller(session,id,GammaPlay::ReadRelocation,requested);
                 l->control.ignoreGravity=requested.ignoreGravity;
                 l->control.ballistic=requested.ballistic;
+                l->control.ladder=requested.ladder;
                 l->control.airAcceleration=requested.airAcceleration;
                 if(valid)l->impulse+=root->get_global_basis().xform(B::read(requested.kick));
                 auto* body=lookup<CharacterBody3D>(l->node);
