@@ -3,7 +3,8 @@
 // boundary only. Neither side retains pointers into the other's object graph.
 namespace GammaFrame12 { struct Scene; }
 namespace GammaPlay {
-constexpr unsigned version=25, limit=4096;
+constexpr unsigned version=26, limit=4096;
+constexpr unsigned spawnCapacity=64;
 constexpr unsigned maxFaces=65536;
 struct CollisionFace {float xyz[9];unsigned flags;};
 struct Window {int x,y,z;unsigned epoch;};
@@ -123,6 +124,10 @@ struct Host {
     unsigned directPrecache,legacyPrecache;
     unsigned coverDistance,coverDraws,coverInstances;
     unsigned spawnPlayerInJolt;
+    // X-Ray local metres. During initial loading the player is the focus.
+    float spawnEye[3],spawnRadius;
+    unsigned spawnSlots,spawnEyeReady;
+    unsigned pendingCount,pendingCharacters[spawnCapacity];
 };
 }
 #ifdef ENGINE_API

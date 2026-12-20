@@ -75,6 +75,8 @@ In Lua, **gre_character_backend(0, true)** also returns whether the current Jolt
 
 On shutdown GRE stops simulation and transfers the last pose without rebuilding the ODE capsule or waking the old physics shell. A second **shutdown()** inside the **stopped** handler is ignored. Calling **release_motion()** in a live world still hands control back to xrGame.
 
+In **Characters** or **Characters and rigs** mode, enable **Direct NPC Spawn** to start nearby living NPCs under Jolt. **Motion Radius** measures distance from the observer. During initial loading the player serves as the reference. **Motion Limit** includes the player. If no slots are available, new characters stay in xrGame. While characters await acquisition, **last_step.pending_characters** lists their IDs. Use **motion_entered** to work with a ready capsule in a graph.
+
 Lua can call **gre_character_backend(id)**. A result of **jolt** means GRE owns the controller and the old body is gone. **ode** indicates an xrGame body. **conflict** indicates a mismatch between controller state and the physical body. The function returns no values for a missing controller.
 
 In a graph, use **GammaR4World.floor_material(id)** or **GammaR4Object.floor_material()** to read the support material. **floor_material_changed(id, material)** reports changes during movement. A value of −1 means there is no mapped support. In automatic mode use **motion_left** to detect release.

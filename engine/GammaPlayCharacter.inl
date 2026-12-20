@@ -105,18 +105,41 @@ static void restore(Loan& loan){
     loan.control->CollisionEnable(TRUE);
     loan.control->EnableCharacter();
 }
-// A token of zero reserves the actor while GRE obtains the first CFORM window.
-// No callbacks into the Jolt space are legal until acquisition completes.
+static bool inSpawnWindow(CLevel& level,const Fvector& point){
+    const auto& h=*GammaPlayActive;
+    if(!h.spawnSlots||!(h.spawnRadius>0))return false;
+    Fvector focus;
+    if(h.spawnEyeReady)focus.set(h.spawnEye[0],h.spawnEye[1],h.spawnEye[2]);
+    else{
+        auto* actor=level.Objects.net_Find(0);
+        if(!actor||actor->getDestroy())return false;
+        focus=actor->Position();
+    }
+    return point.distance_to_sqr(focus)<=h.spawnRadius*h.spawnRadius;
+}
+// Token zero is a reservation. It cannot call into Jolt before acquisition.
 static void pollSpawn(CLevel& level){
-    auto it=actors.find(0);
-    if(it==actors.end()||it->second.token)return;
-    auto& loan=it->second;
-    if(level.Objects.net_Find(0)!=loan.object){actors.erase(it);return;}
-    if(++loan.waitingTicks<=120)return;
-    // A missing collision window or a disabled policy must not leave a frozen actor.
-    Msg("! GRE player: spawn window unavailable, returning control to xrGame");
-    restore(loan);
-    actors.erase(it);
+    auto& h=*GammaPlayActive;
+    h.pendingCount=0;
+    for(auto iter=actors.begin();iter!=actors.end();){
+        auto it=iter++;
+        auto& loan=it->second;
+        if(loan.token)continue;
+        const unsigned id=it->first;
+        if(level.Objects.net_Find(u16(id))!=loan.object){actors.erase(it);continue;}
+        if(++loan.waitingTicks<=120){
+            if(!id)continue;
+            if(h.pendingCount<h.spawnSlots&&h.pendingCount<GammaPlay::spawnCapacity&&
+               inSpawnWindow(level,loan.object->Position())){
+                h.pendingCharacters[h.pendingCount++]=id;
+                continue;
+            }
+        }
+        if(!id)Msg("! GRE player: spawn window unavailable, returning control to xrGame");
+        else Msg("* GRE NPC: release reservation id=%u ticks=%u",id,loan.waitingTicks);
+        restore(loan);
+        actors.erase(it);
+    }
 }
 static void forget(CPhysicsShellHolder* object){
     auto it=actors.find(object->ID());
@@ -234,7 +257,7 @@ static bool transfer(unsigned id,GammaPlay::Ownership mode,GammaPlay::Controller
             loan.desired=it->second.desired;
             loan.jump=it->second.jump;
             loan.sync=it->second.sync;
-            Msg("* GRE player: acquired direct spawn id=%u legacy_body=0",id);
+            Msg("* GRE %s: acquired direct spawn id=%u legacy_body=0",id?"NPC":"player",id);
         }else m->PHCharacter()->Destroy();
         actors[id]=loan;
     }else{
@@ -285,18 +308,30 @@ static bool transfer(unsigned id,GammaPlay::Ownership mode,GammaPlay::Controller
     return true;
 }
 }
-bool GammaSpawnPlayer(CActor* actor,CPHMovementControl* m){
-    if(!GammaPlayActive||!GammaPlayActive->spawnPlayerInJolt||actor->ID()!=0||
-       !m||!m->PHCharacter()||m->PHCharacter()->b_exist||m->PHCharacter()->get_body()||
-       GammaMotion::actors.count(0)||!_valid(actor->Position()))return false;
+static bool GammaReserveCharacter(CEntityAlive* actor,CPHMovementControl* m){
+    const unsigned id=actor->ID();
+    if(!m||!m->PHCharacter()||m->PHCharacter()->b_exist||m->PHCharacter()->get_body()||
+       GammaMotion::actors.count(id)||!_valid(actor->Position()))return false;
     const Fvector zero=Fvector().set(0,0,0);
     GammaMotion::Loan loan={actor,m,0,{},false,Device.dwFrame,10.f,30.f,false};
     loan.directSpawn=true;
     loan.desired=zero;
     loan.sync.publish(actor->Position(),zero,true);
-    GammaMotion::actors.emplace(0,loan);
+    GammaMotion::actors.emplace(id,loan);
     m->GammaPublishPose(actor->Position(),zero,false,0);
-    Msg("* GRE player: reserved direct spawn id=0");
+    Msg("* GRE %s: reserved direct spawn id=%u",id?"NPC":"player",id);
+    return true;
+}
+bool GammaSpawnPlayer(CActor* actor,CPHMovementControl* m){
+    return GammaPlayActive&&GammaPlayActive->spawnPlayerInJolt&&actor->ID()==0&&GammaReserveCharacter(actor,m);
+}
+bool GammaSpawnNPC(CEntityAlive* npc,CPHMovementControl* m){
+    if(!GammaPlayActive||!g_pGameLevel||!npc->ID()||npc->ID()==u16(-1)||npc->getDestroy()||
+       npc->H_Parent()||!npc->g_Alive()||!GammaMotion::inSpawnWindow(Level(),npc->Position()))return false;
+    unsigned reserved=0;
+    for(const auto& item:GammaMotion::actors)if(item.first&&!item.second.token)++reserved;
+    if(reserved>=GammaPlayActive->spawnSlots||!GammaReserveCharacter(npc,m))return false;
+    m->SetPhysicsRefObject(npc);
     return true;
 }
 IPHCapture* GammaMotionGrip(CPHMovementControl* m){

@@ -248,6 +248,21 @@ bool player_spawn(Session* s,bool enabled) noexcept{
     s->host.spawnPlayerInJolt=enabled;
     return true;
 }
+bool spawn_window(Session* s,float x,float y,float z,float radius,unsigned slots,bool ready) noexcept{
+    if(!running(s)||s->retiring||slots>GammaPlay::spawnCapacity||!std::isfinite(radius)||radius<0||radius>12||
+       !std::isfinite(x)||!std::isfinite(y)||!std::isfinite(z))return false;
+    auto& h=s->host;
+    h.spawnEye[0]=x;h.spawnEye[1]=y;h.spawnEye[2]=-z;
+    h.spawnRadius=radius;h.spawnSlots=slots;h.spawnEyeReady=ready;
+    return true;
+}
+unsigned pending_characters(Session* s,unsigned* ids,unsigned capacity) noexcept{
+    if(!service_ready(s)||!ids)return 0;
+    const auto& h=s->host;
+    const unsigned count=std::min(capacity,std::min(h.pendingCount,GammaPlay::spawnCapacity));
+    std::copy_n(h.pendingCharacters,count,ids);
+    return count;
+}
 bool cover_distance(Session* s,unsigned metres) noexcept{
     if(!running(s)||metres>56)return false;
     s->host.coverDistance=metres;
@@ -265,6 +280,7 @@ bool step(Session* s,double seconds,Tick& tick,const GammaFrame12::Scene* scene)
     s->host.seconds=std::min(seconds,.1);
     s->host.scene=scene;
     s->host.coverDraws=s->host.coverInstances=0;
+    s->host.pendingCount=0;
     s->resume();
     s->host.scene=nullptr;
     if(!running(s)||s->host.owner!=s->owner)return false;

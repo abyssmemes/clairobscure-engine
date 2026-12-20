@@ -60,6 +60,8 @@ signal player_stance_changed(stance:int)
 signal floor_material_changed(id:int, material:int)
 var _last_stance:=-1
 var _sent_stance:=-1
+## Reserve nearby living NPCs for Jolt when they enter the online world.
+@export var direct_npc_spawn := true
 @export_range(1,64,1) var motion_limit := 12
 @export_range(1.0,12.0,0.5,"suffix:m") var motion_radius := 10.0
 @export_flags_3d_physics var motion_layer := 4
@@ -70,6 +72,7 @@ signal relocation_resolved(id:int, destination:Vector3, accepted:bool)
 signal character_impact(id:int, speed:float, power:float, point:Vector3, normal:Vector3)
 signal rig_fractured(id:int, joint_index:int, force:float, torque:float)
 var _managed_motion: Dictionary={}
+var _jolt_space := false
 var _motion_ids: Array=[]
 var _motion_index:=0
 var _local_bodies: Dictionary={}
@@ -290,8 +293,8 @@ func _ready():
         push_error("R4 startup failed (%d)" % error)
         return
     var static_enabled := static_collision==1 or (static_collision==0 and is_instance_valid(_world_root))
-    runtime.set_player_spawn_jolt(static_enabled and motion_policy>0 and motion_layer!=0 and static_layer!=0 and
-        ProjectSettings.get_setting("physics/3d/physics_engine")=="Jolt Physics")
+    _jolt_space = ProjectSettings.get_setting("physics/3d/physics_engine")=="Jolt Physics"
+    runtime.set_player_spawn_jolt(static_enabled and motion_policy>0 and motion_layer!=0 and static_layer!=0 and _jolt_space)
     _last_cover=-1
     runtime.set_depth(is_instance_valid(scene_camera))
     _apply_weather()
@@ -1006,6 +1009,7 @@ func _physics_process(delta: float):
         if _last_cover!=ground_cover_distance and runtime.set_ground_cover_distance(ground_cover_distance):
             _last_cover=ground_cover_distance
         _sync_stance()
+        _sync_spawn_window()
         last_step=runtime.step(delta)
         if not runtime.active():
             shutdown()
@@ -1107,11 +1111,34 @@ func release_local_motion():
     _motion_ids.clear()
     _motion_index=0
 
-func _near_motion(id:int,eye:Vector3) -> bool:
-    if not objects.has(id) or get_motion(id) or get_body(id):return false
-    var point:=to_global(objects[id].position)
+func _sync_spawn_window():
+    var enabled := static_collision==1 or (static_collision==0 and is_instance_valid(_world_root))
+    if not (_jolt_space and enabled and direct_npc_spawn and motion_policy>=2 and motion_layer and static_layer) or _resuming:
+        runtime.set_spawn_window(Vector3.ZERO,0.0,0,false)
+        return
+    # Keep the player's place even before the first collision window arrives.
+    var slots := maxi(0,motion_limit-_managed_motion.size()-int(not _managed_motion.has(0)))
+    var observer := _world_root.get_observer() if is_instance_valid(_world_root) else null
+    var focus := to_local(observer.global_position) if observer else _eye
+    var ready := is_instance_valid(_collision) and _collision.gamma_collision_ready(to_global(focus))
+    if not ready and is_instance_valid(_collision):
+        slots=0
+    runtime.set_spawn_window(focus,motion_radius,slots,ready)
+
+func _near_motion(id:int,eye:Vector3,reserved:bool=false) -> bool:
+    if get_motion(id) or get_body(id):return false
+    if not reserved and not objects.has(id):return false
+    var data:GammaGameEntity
+    var point:Vector3
+    if reserved:
+        # The periodic scene snapshot can lag behind this tick's server spawn.
+        data=read_entity(id)
+        if not data or not data.is_living() or not data.alive():return false
+        point=to_global(data.position())
+    else:
+        point=to_global(objects[id].position)
     if point.distance_to(eye)>motion_radius or not _covers_body(point,3.0):return false
-    var data:=read_entity(id)
+    if not data:data=read_entity(id)
     if not data or data.parent_id()!=-1:return false
     var rig:=not (data.is_living() and data.alive())
     if rig and (motion_policy!=3 or not data.has_shell()):return false
@@ -1128,7 +1155,7 @@ func _update_motion(eye:Vector3):
         if not _managed_motion.has(id):continue
         var body:=get_motion(id)
         var old:Dictionary=_managed_motion[id]
-        var keep:bool=enabled and body!=null and body.get_instance_id()==old.instance and objects.has(id)
+        var keep:bool=enabled and body!=null and body.get_instance_id()==old.instance and (not old.rig or objects.has(id))
         keep=keep and (id==0 or motion_policy>=2) and (not old.rig or motion_policy==3)
         keep=keep and old.layer==motion_layer and old.mask==(motion_mask|static_layer)
         if keep:
@@ -1138,6 +1165,10 @@ func _update_motion(eye:Vector3):
     if not enabled or not is_instance_valid(_collision) or not _collision.gamma_collision_ready(eye):return
     if _managed_motion.size()<motion_limit:_near_motion(0,eye)
     if motion_policy<2 or _managed_motion.size()>=motion_limit:return
+    # Give reservations priority over adoption of already simulated objects.
+    for id in last_step.get("pending_characters",[]):
+        if not runtime or _managed_motion.size()>=motion_limit:return
+        if _near_motion(id,eye,true):return
     if _motion_index>=_motion_ids.size():
         _motion_ids=objects.keys()
         _motion_index=0

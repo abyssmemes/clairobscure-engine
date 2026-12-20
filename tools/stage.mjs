@@ -406,6 +406,8 @@ patch('../xrGame/Actor.cpp',[
     s.replace('character_physics_support()', 'extern bool GammaSpawnPlayer(CActor*,CPHMovementControl*);\n    if(!GammaSpawnPlayer(this,character_physics_support()->get_movement()))\n        character_physics_support()')]
 ]);
 patch('../xrGame/CharacterPhysicsSupport.cpp',[
+  [/HACK_TERRIBLE_DONOT_COLLIDE_ON_SPAWN\( m_EntityAlife \)[^\n]*\n\s*return;\s*CreateCharacterSafe\(\);/,
+    s=>s.replace('CreateCharacterSafe();','extern bool GammaSpawnNPC(CEntityAlive*,CPHMovementControl*);\n    if(m_eType!=etActor&&GammaSpawnNPC(&m_EntityAlife,get_movement()))return;\n    CreateCharacterSafe();')],
   [/void CCharacterPhysicsSupport::ForceTransform\s*\([^}]+?VERIFY\(_valid\(m\)\);/,s=>s+
     '\n    extern bool GammaMotionReposition(CPHMovementControl*,const Fmatrix&);\n    if(GammaMotionReposition(get_movement(),m))return;']
 ]);

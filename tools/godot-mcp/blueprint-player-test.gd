@@ -6,6 +6,11 @@ func _ready():
     var stage := load("res://author.tscn").instantiate() as Node3D
     var world := stage.get_node("World") as GammaR4World
     var panel := world.get_node("Dialogue") as GammaDialogue
+    var direct_npcs:Array[int]=[]
+    world.motion_entered.connect(func(id:int,body:Node3D):
+        if id==0 or not body is CharacterBody3D:return
+        var result:Dictionary=world.invoke_lua("local backend,direct=gre_character_backend(%d,true) return direct and backend or 'indirect'"%id)
+        if result.get("text","")=="jolt":direct_npcs.append(id))
     var notices: Array=[]
     var live_ids: Array=[]
     world.script_event.connect(func(topic,_payload):notices.append(topic))
@@ -125,6 +130,11 @@ func _ready():
     var spawn_state := world.invoke_lua("local backend,direct=gre_character_backend(0,true) return direct and backend or 'indirect'").get("text","") as String
     print("EXPORTED PLAYER SPAWN ",spawn_state)
     ok=ok and spawn_state=="jolt"
+    for i in 60:
+        if direct_npcs.has(follower.tracked_id()):break
+        await get_tree().physics_frame
+    print("EXPORTED NPC SPAWN ",direct_npcs," expected ",follower.tracked_id())
+    ok=ok and direct_npcs.has(follower.tracked_id()) and world.get_motion(follower.tracked_id()) is CharacterBody3D
     var actor_physics:=world.get_motion(0) as CharacterBody3D
     print("EXPORTED PHYSICS ",ProjectSettings.get_setting("physics/3d/physics_engine")," actor ",actor_physics!=null)
     ok=ok and actor_physics!=null and ProjectSettings.get_setting("physics/3d/physics_engine")=="Jolt Physics"
