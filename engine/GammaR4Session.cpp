@@ -445,6 +445,18 @@ unsigned submit(Session* s,int id,const char* code) noexcept{
     if(id< -1||id>=65535||!code||(id<0&&!*code))return 0;
     return enqueue(s,id,code,strlen(code)+1);
 }
+unsigned submit_inventory(Session* s,GammaPlay::InventoryOrder order) noexcept{
+    static_assert(sizeof(order)<=sizeof(GammaPlay::Command::code));
+    order.playerKey=identity(s,0);
+    if(!order.playerKey)return 0;
+    using Op=GammaPlay::InventoryOp;
+    if(order.op==Op::Buy||order.op==Op::Sell){
+        order.npcKey=identity(s,order.npc);
+        order.itemKey=identity(s,order.item);
+        if(!order.npc||!order.item||!order.npcKey||!order.itemKey||order.price>2147483647u)return 0;
+    }
+    return enqueue(s,GammaPlay::inventoryRequest,&order,sizeof(order));
+}
 unsigned submit_action(Session* s,const GammaPlay::Intent& intent) noexcept{
     if(intent.id>=65535||!std::isfinite(intent.scalar)||!std::isfinite(intent.secondary))return 0;
     return enqueue(s,GammaPlay::nativeRequest,&intent,sizeof(intent));

@@ -83,6 +83,7 @@ func _ready():
     var follower := world.get_node("StalkerLink2") as GammaR4Object
     print("LINK TARGETS ",leader.tracked_id()," ",follower.tracked_id())
     ok = ok and leader.tracked_id()==squad.commander_id and leader.tracked_id()>0 and follower.tracked_id()>0 and follower.tracked_id()==world.get_node("Stalker2").spawned_id
+    if ok:ok=await check_trade(world,service,follower.tracked_id(),int(items[0][1]))
     print("OPTICS GRAPH ",optics," ",world.aperture_radius," ",world.aim_edge_blur," ",paths)
     ok = ok and optics.has(post_mask) and world.post_mode==1 and world.aperture_radius==14 and world.aim_edge_blur==65 and world.light_history==72 and world.reflection_probe and world.water_reflections and paths.has(16256 if dxr else 384)
     if dxr:
@@ -367,3 +368,30 @@ func check_registry(world:GammaR4World,follower:GammaR4Object) -> bool:
         if clients.identities[i]!=world.persistent_id(clients.ids[i]):return false
     print("EXPORTED REGISTRY ",seen.size()," offline ",offline," client ",clients.ids.size()," npc ","%016x"%key)
     return seen.size()>4096 and offline>0 and clients.ids.size()==clients.identities.size() and seen.has(key)
+
+func check_trade(world:GammaR4World,service:GammaR4Gameplay,npc:int,item:int) -> bool:
+    var saves:=world.get_node("WorldSave") as GammaR4Save
+    var failures:=[]
+    var completed:=[]
+    var balances:=[]
+    var requests:=[]
+    saves.operation_failed.connect(func(slot,reason):failures.append([slot,reason]),CONNECT_ONE_SHOT)
+    service.trade_requested.connect(func(t,id,to):requests.append([t,id,to]))
+    service.trade_submitted.connect(func(t,id,to,player,cash):balances.append([t,id,to,player,cash]))
+    service.trade_completed.connect(func(t,id,to):completed.append([t,id,to]))
+    service.command_failed.connect(func(t,op,error):print("EXPORTED COMMAND ERROR ",t," ",op," ",error))
+    var key:=world.persistent_id(item)
+    if key<=0:return false
+    for buying in [false,true]:
+        var token:=service.trade_item(npc,item,buying,7 if buying else 0)
+        var recipient:int=0 if buying else npc
+        if not token or requests.back()!=[token,item,recipient] or completed.size()>=requests.size():return false
+        if not buying:
+            if saves.save_world(58) or failures!=[[58,"Wait for pending inventory commands"]]:return false
+        var until:=Time.get_ticks_msec()+6000
+        while Time.get_ticks_msec()<until and completed.size()<requests.size():
+            await get_tree().process_frame
+        if completed!=requests or balances.size()!=requests.size() or balances.back().slice(0,3)!=requests.back():return false
+        if world.persistent_id(item)!=key or not world._inventory_writes.is_empty():return false
+    print("EXPORTED TRADE ",balances," KEY ",key," SAVE ",failures)
+    return balances[1][3]==balances[0][3]-7 and balances[1][4]==balances[0][4]+7

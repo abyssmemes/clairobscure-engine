@@ -29,8 +29,6 @@ signal trace_result(token: int, hit: bool, point: Vector3, distance: float, obje
 signal hit_submitted(token: int, receiver_id: int)
 signal command_failed(token: int, action: String, reason: String)
 var _requests := {}
-var _trades := {}
-var _confirmations := {}
 const ACTOR := """
 local actor = level.object_by_id(0)
 if not actor or not actor:is_actor() then error('No active player') end
@@ -38,7 +36,6 @@ if not actor or not actor:is_actor() then error('No active player') end
 const NPC_RESULT := "return npc:character_community()..'|'..npc:goodwill(actor)..'|'..tostring(npc:alive())"
 
 func _ready():
-    set_process(false)
     if not world:
         world = get_parent() as World
     if world:
@@ -48,16 +45,7 @@ func _ready():
 func _cancel():
     var pending := _requests
     _requests = {}
-    set_process(false)
-    var active := _trades
-    _trades = {}
-    _confirmations.clear()
-    for token in active:
-        _unlock(active[token].item)
-        command_failed.emit(token,"trade","Trade was not confirmed")
     for token in pending:
-        if pending[token].action=="trade":
-            _unlock(pending[token].key.to_int())
         command_failed.emit(token,pending[token].action,"World stopped")
 
 func _fail(action: String, reason: String) -> int:
@@ -76,9 +64,12 @@ func _request(action: String, code: String, key := "") -> int:
 func _native(action:String, id:int=0, amount:int=0, scalar:float=0.0, secondary:float=0.0) -> int:
     if not is_instance_valid(world) or not world.runtime or world._resuming or world.current.is_empty():
         return _fail(action,"World is not ready")
+    var writing:=action in ["equip","fire","reload","fire_mode"] or (action=="money" and amount!=0) or (action=="item" and scalar>=0) or (action=="weapon" and amount>=0)
+    if writing and world.has_meta(&"gre_save_owner"):return _fail(action,"Checkpoint in progress")
     var token:=0
     var api: Object=world.runtime
     match action:
+        "equip": token=api.equip_player_slot(id)
         "player": token=api.request_player_status()
         "clock": token=api.request_time()
         "advance": token=api.advance_time(amount)
@@ -106,6 +97,7 @@ func _native(action:String, id:int=0, amount:int=0, scalar:float=0.0, secondary:
         "reload": token=api.reload_weapon()
         "fire_mode": token=api.next_fire_mode()
     if not token:return _fail(action,"Queue unavailable")
+    if writing:world._inventory_writes[token]=id if action in ["item","weapon"] else 0
     _requests[token]={"action":action,"key":str(id)}
     return token
 
@@ -113,21 +105,22 @@ func request_player_status() -> int:
     return _native("player")
 
 func check_item(section: String) -> int:
-    if not section.is_valid_ascii_identifier() or section.length()>63:
-        return _fail("check","Invalid item section")
-    return _request("check",ACTOR+"local i=actor:object('%s') return i and i:id() or -1"%section,section)
+    return _section_order(section,false)
 
 func give_item(section: String) -> int:
+    return _section_order(section,true)
+
+func _section_order(section:String,create:bool) -> int:
+    var action:="give" if create else "check"
     if not section.is_valid_ascii_identifier() or section.length()>63:
-        return _fail("give","Invalid item section")
-    return _request("give",ACTOR+("""
-local section = '%s'
-""" + preload("res://addons/gamma_core/r4_items.gd").VALIDATE + """
-validate_item()
-local created = alife():create(section,actor:position(),actor:level_vertex_id(),actor:game_vertex_id(),actor:id())
-if not created then error('Creation failed') end
-return created.id
-""")%section,section)
+        return _fail(action,"Invalid item section")
+    if not is_instance_valid(world) or not world.runtime or world._resuming or world.current.is_empty() or (create and world.has_meta(&"gre_save_owner")):
+        return _fail(action,"World unavailable")
+    var token:int=world.runtime.give_item(section) if create else world.runtime.check_item(section)
+    if not token:return _fail(action,"Queue unavailable")
+    _requests[token]={"action":action,"key":section}
+    if create:world._inventory_writes[token]=0
+    return token
 
 func change_money(amount: int) -> int:
     if amount < -2147483647 or amount > 2147483647:
@@ -159,23 +152,12 @@ func _stalker(id: int,delta: int,edit: bool) -> int:
     return _native("goodwill" if edit else "npc",id,delta)
 
 func _reply(token: int, response: Dictionary):
-    if _confirmations.has(token):
-        var submitted: int = _confirmations[token]
-        _confirmations.erase(token)
-        if _trades.has(submitted):
-            var state: Dictionary = _trades[submitted]
-            state.checking = false
-            if response.status==0 and response.get("id")==state.item and response.get("parent")==state.to:
-                _end_trade(submitted,true)
-        return
     if not _requests.has(token):
         return
     var req: Dictionary = _requests[token]
     _requests.erase(token)
     var text: String = response.text
     if response.status!=0:
-        if req.action=="trade":
-            _unlock(req.key.to_int())
         command_failed.emit(token,req.action,text)
         return
     var fields := text.split("|")
@@ -237,12 +219,9 @@ func _reply(token: int, response: Dictionary):
                 return
         "trade":
             if fields.size()==3:
-                _trades[token] = {"item":req.key.to_int(),"to":fields[0].to_int(),"checking":false,
-                    "next":0,"deadline":Time.get_ticks_msec()+5000}
-                set_process(true)
                 trade_submitted.emit(token,req.key.to_int(),fields[0].to_int(),fields[1].to_int(),fields[2].to_int())
+                trade_completed.emit(token,req.key.to_int(),fields[0].to_int())
                 return
-            _unlock(req.key.to_int())
         "faction":
             if text.is_valid_int():
                 faction_status.emit(token,req.key,text.to_int())
@@ -285,12 +264,6 @@ const STALKER := """
 local npc=level.object_by_id(%d)
 if not npc or not npc:is_stalker() or not npc:alive() then error('Expected a living online stalker') end
 """
-const ITEM := """
-local item=level.object_by_id(%d)
-if not item or not item:is_inventory_item() then error('Expected an online inventory item') end
-local owner=item:parent()
-"""
-
 func request_inventory(owner_id: int, first: int) -> int:
     if owner_id<0 or owner_id>=65535 or first<0 or first>65535:
         return _fail("page","Invalid owner or index")
@@ -325,38 +298,21 @@ func _weapon(id: int, rounds: int) -> int:
 func equip_player_slot(slot: int) -> int:
     if slot<1 or slot>5:
         return _fail("equip","Expected an equipment slot 1..5")
-    return _request("equip",ACTOR+"""
-local slot=%d
-local item=actor:item_in_slot(slot)
-if not item then error('Empty slot') end
-actor:activate_slot(slot)
-return item:id()
-"""%slot,str(slot))
+    return _native("equip",slot)
 
-## Price is set by the designer. Money changes immediately. Ownership follows via server events.
+## trade_requested is immediate. Both balance and completion signals require
+## matching A-Life and live owners, followed by native wallet settlement.
+signal trade_requested(token:int,item_id:int,recipient:int)
 func trade_item(stalker_id: int, item_id: int, buy_from_npc: bool, price: int) -> int:
     if stalker_id<1 or stalker_id>=65535 or item_id<1 or item_id>=65535 or price<0 or price>2147483647:
         return _fail("trade","Invalid trade")
-    if not is_instance_valid(world) or world._trading.has(item_id) or world.has_meta(&"gre_save_owner"):
-        return _fail("trade","World unavailable or trade pending")
-    var token := _request("trade",ACTOR+STALKER%stalker_id+ITEM%item_id+"""
-local seller,buyer=actor,npc
-if %s then seller,buyer=npc,actor end
-local price=%d
-if not actor:alive() or not npc:is_trade_enabled() or not owner or owner:id()~=seller:id() or item:is_quest_item() then error('Trade unavailable') end
-if actor:position():distance_to(npc:position())>5 then error('Too far away') end
-if buyer:money()<price or seller:money()+price>2147483647 then error('Wallet limit') end
-local now=time_global()
-local last=rawget(_G,'gre_last_trade')
-if last and last[item:id()] and now-last[item:id()]<500 then error('Pending trade') end
-if not last then last={} rawset(_G,'gre_last_trade',last) end
-last[item:id()]=now
-seller:transfer_item(item,buyer)
-if price>0 then buyer:transfer_money(price,seller) end
-return table.concat({buyer:id(),actor:money(),npc:money()},'|')
-"""%[str(buy_from_npc),price],str(item_id))
-    if token:
-        world._trading[item_id] = get_instance_id()
+    if not is_instance_valid(world) or not world.runtime or world._resuming or world.current.is_empty() or world._inventory_writes.values().has(item_id) or world.has_meta(&"gre_save_owner"):
+        return _fail("trade","World unavailable or item busy")
+    var token:int=world.runtime.trade_item(stalker_id,item_id,buy_from_npc,price)
+    if not token:return _fail("trade","Missing identity or queue unavailable")
+    world._inventory_writes[token]=item_id
+    _requests[token]={"action":"trade","key":str(item_id)}
+    trade_requested.emit(token,item_id,0 if buy_from_npc else stalker_id)
     return token
 
 const COMMUNITY := """
@@ -553,36 +509,6 @@ func _relation(a: String, b: String, value: int, write: bool) -> int:
     if write:
         code += "relation_registry.set_community_relation(sender,community,%d) "%value
     return _request("relation",code+"return sender..'|'..community..'|'..relation_registry.community_relation(sender,community)")
-
-func _unlock(item_id: int):
-    if is_instance_valid(world) and world._trading.get(item_id)==get_instance_id():
-        world._trading.erase(item_id)
-
-func _end_trade(token: int, success: bool):
-    var state: Dictionary = _trades[token]
-    _trades.erase(token)
-    _unlock(state.item)
-    if _trades.is_empty():
-        set_process(false)
-    if success:
-        trade_completed.emit(token,state.item,state.to)
-    else:
-        command_failed.emit(token,"trade","Ownership was not confirmed in time")
-
-func _process(_delta: float):
-    var now := Time.get_ticks_msec()
-    for token in _trades.keys():
-        if not _trades.has(token):
-            continue
-        var state: Dictionary = _trades[token]
-        if not is_instance_valid(world) or now>state.deadline:
-            _end_trade(token,false)
-        elif not state.checking and now>=state.next:
-            state.next = now+100
-            var check := world.query_alife(state.item)
-            if check:
-                _confirmations[check] = token
-                state.checking = true
 
 func _exit_tree():
     _cancel()

@@ -1,6 +1,6 @@
 extends RefCounted
 
-# Both marker and inventory creation go through the same list of xrGame classes.
+# Keep marker validation in sync with GammaInventory::supported in GammaPlayAction.inl.
 const VALIDATE := """
 local ini = system_ini()
 if not ini:section_exist(section) or not ini:line_exist(section,'class') then error('Invalid section') end

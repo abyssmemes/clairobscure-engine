@@ -71,7 +71,6 @@ static struct GammaPlayTrigger {
         pressed=false;
     }
 } gammaTrigger;
-void GammaPlayResetTrigger(){gammaTrigger.pressed=false;}
 
 static int GammaPlayCapacity(lua_State* vm){
     const int id=luaL_checkint(vm,1);
@@ -202,7 +201,13 @@ static bool GammaPlayBody(unsigned id,GammaPlay::Body* out,float x,float y,float
 static void GammaPlayCommand(const GammaPlay::Command& request,const CALifeSimulator* sim,lua_State* vm,GammaPlay::Reply* immediate=nullptr){
     GammaPlay::Reply out{};
     out.token=request.token;
-    if(request.lookup==GammaPlay::nativeRequest){
+    if(request.lookup==GammaPlay::inventoryRequest){
+        GammaPlay::InventoryOrder order{};
+        memcpy(&order,request.code,sizeof(order));
+        if(immediate){out.status=-1;strcpy_s(out.text,"Inventory requires the gameplay queue");}
+        else if(const char* reason=GammaInventory::request(order,out)){out.status=-1;strcpy_s(out.text,reason);}
+        else if(GammaInventory::pending.token==request.token)return;
+    }else if(request.lookup==GammaPlay::nativeRequest){
         GammaPlay::Intent intent{};
         memcpy(&intent,request.code,sizeof(intent));
         if(const char* reason=GammaAction(intent,out)){out.status=-1;strcpy_s(out.text,reason);}
@@ -327,7 +332,8 @@ static void GammaPlayPublish(CLevel& level){
     gammaTrigger.update();
     GammaPlayLights::tick();
     GammaPlay::Command command{};
-    for(unsigned n=0;n<4&&GammaPlayActive->next(GammaPlayActive->self,&command);++n)
+    GammaInventory::settle();
+    for(unsigned n=0;n<4&&!GammaInventory::pending.token&&GammaPlayActive->next(GammaPlayActive->self,&command);++n)
         GammaPlayCommand(command,ai().get_alife(),ai().script_engine().lua());
     static GammaPlay::State snapshot{};
     if(snapshot.frame && Device.dwFrame-snapshot.frame<4)return;

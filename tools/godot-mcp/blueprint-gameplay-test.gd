@@ -91,6 +91,7 @@ func go():
     rejected=rejected and not world.runtime.change_stalker_goodwill(marker.spawned_id,1001)
     rejected=rejected and not world.runtime.set_simulation_policy(marker.spawned_id,false,false)
     rejected=rejected and not world.runtime.configure_stalker(4294967297,true,true,true)
+    rejected=rejected and not world.runtime.trade_item(marker.spawned_id,65536,true,0) and not world.runtime.trade_item(marker.spawned_id,1,true,2147483648) and not world.runtime.give_item("bad/input") and not world.runtime.equip_player_slot(6)
     var status := await check(game.request_player_status())
     var clock := await check(game.request_time())
     var money := await check(game.change_money(17))
@@ -129,14 +130,25 @@ func exercise_gameplay(id: int, item_id: int, balance: int) -> bool:
     var details := await check(game.inspect_item(item_id))
     var policy := await check(game.set_simulation_policy(id,true,false))
     var disabled:=await check(game.configure_stalker(id,false,false,false))
+    var refused:int=game.trade_item(id,item_id,false,1)
+    if not refused or await check(refused) or not errors.has(refused):return false
     var behavior := await check(game.configure_stalker(id,true,true,true))
     print("NATIVE NPC ",disabled," -> ",behavior)
     if disabled.slice(1,4)!=[false,false,false] or behavior.slice(1,4)!=[true,true,true]:return false
+    var wrong_owner:int=game.trade_item(id,item_id,true,1)
+    if not wrong_owner or await check(wrong_owner) or not errors.has(wrong_owner):return false
+    var before:=await check(game.change_money(0))
+    if before!=[balance]:return false
     var sale: int = game.trade_item(id,item_id,false,0)
+    if not sale or world.set_game_paused(true) or world.return_to_menu():return false
     var duplicate: int = game.trade_item(id,item_id,false,0)
     var sell := await check(sale)
-    await create_timer(0.6).timeout
     var receipt := await check(game.inspect_item(item_id))
+    var costly:int=game.trade_item(id,item_id,true,2147483647)
+    if not costly or await check(costly) or not errors.has(costly):return false
+    var after:=await check(game.change_money(0))
+    if after!=before or not world._inventory_writes.is_empty():return false
+    print("NATIVE TRADE DENIED ",errors[refused]," ",errors[wrong_owner]," ",errors[costly]," wallet ",after)
     var purchase: int = game.trade_item(id,item_id,true,7)
     var buy := await check(purchase)
     for i in 30:
@@ -161,7 +173,7 @@ func exercise_gameplay(id: int, item_id: int, balance: int) -> bool:
         if await check(overflow):
             return false
     print("INVENTORY TEST ",errors," owner ",details[1] if details else -1," balance ",balance," sale ",sell," purchase ",buy," repair ",repaired)
-    return bag and bag[1]>0 and details and details[1]==0 and policy and behavior and sell and receipt and receipt[1]==id and buy and buy[2]==balance-7 and returned and returned[1]==0 and f and f2 and f2[1]==f[1]+5 and hp and hp[1]<0.99 and mag and mag[1]==3 and repaired and is_equal_approx(repaired[3],0.8)
+    return bag and bag[1]>0 and details and details[1]==0 and policy and behavior and sell and receipt and receipt[1]==id and buy and buy[2]==balance-7 and buy[3]==sell[3]+7 and returned and returned[1]==0 and f and f2 and f2[1]==f[1]+5 and hp and hp[1]<0.99 and mag and mag[1]==3 and repaired and is_equal_approx(repaired[3],0.8)
 
 func exercise_renderer_and_weapon() -> bool:
     var pos := Vector3(257,21,-550)

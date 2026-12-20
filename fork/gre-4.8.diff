@@ -106,10 +106,10 @@ index 0000000..d22f945
 +    pass
 diff --git a/modules/gamma_ray/register_types.cpp b/modules/gamma_ray/register_types.cpp
 new file mode 100644
-index 0000000..b1b2118
+index 0000000..882c30b
 --- /dev/null
 +++ b/modules/gamma_ray/register_types.cpp
-@@ -0,0 +1,1098 @@
+@@ -0,0 +1,1122 @@
 +#include "register_types.h"
 +#include "core/object/class_db.h"
 +#include "core/object/ref_counted.h"
@@ -272,6 +272,10 @@ index 0000000..b1b2118
 +        ClassDB::bind_method(D_METHOD("change_stalker_goodwill","id","delta"),&GammaR4Runtime::change_stalker_goodwill);
 +        ClassDB::bind_method(D_METHOD("configure_stalker","id","talk","trade","vision"),&GammaR4Runtime::configure_stalker);
 +        ClassDB::bind_method(D_METHOD("set_simulation_policy","id","allow_online","allow_offline"),&GammaR4Runtime::set_simulation_policy);
++        ClassDB::bind_method(D_METHOD("check_item","section"),&GammaR4Runtime::check_item);
++        ClassDB::bind_method(D_METHOD("give_item","section"),&GammaR4Runtime::give_item);
++        ClassDB::bind_method(D_METHOD("equip_player_slot","slot"),&GammaR4Runtime::equip_player_slot);
++        ClassDB::bind_method(D_METHOD("trade_item","stalker_id","item_id","buy_from_npc","price"),&GammaR4Runtime::trade_item);
 +        ClassDB::bind_method(D_METHOD("request_inventory","owner","first"),&GammaR4Runtime::request_inventory);
 +        ClassDB::bind_method(D_METHOD("change_health","id","delta"),&GammaR4Runtime::change_health);
 +        ClassDB::bind_method(D_METHOD("item_details","id","condition"),&GammaR4Runtime::item_details);
@@ -590,6 +594,26 @@ index 0000000..b1b2118
 +    }
 +    unsigned request_player_status(){return GammaR4::submit_action(session,{GammaPlay::Action::Player,0,0,0});}
 +    unsigned change_money(int amount){return GammaR4::submit_action(session,{GammaPlay::Action::Wallet,0,amount,0});}
++    unsigned section_order(const String &section,GammaPlay::InventoryOp op){
++        GammaPlay::InventoryOrder order{op};
++        if(!section.is_valid_ascii_identifier()||section.length()>=int(sizeof(order.section)))return 0;
++        memcpy(order.section,section.utf8().get_data(),section.length());
++        return GammaR4::submit_inventory(session,order);
++    }
++    unsigned check_item(const String &section){return section_order(section,GammaPlay::InventoryOp::Find);}
++    unsigned give_item(const String &section){return section_order(section,GammaPlay::InventoryOp::Give);}
++    unsigned equip_player_slot(int64_t slot){
++        if(slot<1||slot>5)return 0;
++        GammaPlay::InventoryOrder order{GammaPlay::InventoryOp::Equip};
++        order.slot=unsigned(slot);
++        return GammaR4::submit_inventory(session,order);
++    }
++    unsigned trade_item(int64_t npc,int64_t item,bool buy,int64_t price){
++        if(npc<1||npc>=65535||item<1||item>=65535||npc==item||price<0||price>2147483647)return 0;
++        GammaPlay::InventoryOrder order{buy?GammaPlay::InventoryOp::Buy:GammaPlay::InventoryOp::Sell};
++        order.npc=unsigned(npc);order.item=unsigned(item);order.price=unsigned(price);
++        return GammaR4::submit_inventory(session,order);
++    }
 +    unsigned request_inventory(int owner,int first){return GammaR4::submit_action(session,{GammaPlay::Action::Inventory,unsigned(owner),first,0});}
 +    unsigned change_health(int id,float delta){return GammaR4::submit_action(session,{GammaPlay::Action::Health,unsigned(id),0,delta});}
 +    unsigned item_details(int id,float condition){return GammaR4::submit_action(session,{GammaPlay::Action::Item,unsigned(id),0,condition});}

@@ -9,6 +9,158 @@
 #include "alife_time_manager.h"
 #include "date_time.h"
 
+#include "GammaRegistry.h"
+#include "ai_object_location.h"
+
+// Native online spawn path used by CALifeSimulator. It submits M_SPAWN to
+// the server, instead of constructing a second client-side inventory item.
+extern CSE_Abstract *CALifeSimulator__spawn_item2(CALifeSimulator *,LPCSTR,const Fvector &,u32,GameGraph::_GRAPH_ID,ALife::_OBJECT_ID);
+
+namespace GammaInventory {
+using Op=GammaPlay::InventoryOp;
+using Order=GammaPlay::InventoryOrder;
+struct Transfer {
+    Order order{};
+    unsigned token=0,started=0;
+    bool returning=false;
+};
+static Transfer pending;
+
+static bool matches(const Order &o){
+    return o.playerKey&&o.playerKey==GammaRegistry::identity(0)&&
+        o.itemKey&&o.item<65535&&o.itemKey==GammaRegistry::identity(u16(o.item))&&
+        o.npcKey&&o.npc<65535&&o.npcKey==GammaRegistry::identity(u16(o.npc));
+}
+static bool supported(const char *name){
+    if(!pSettings->section_exist(name)||!pSettings->line_exist(name,"class")||!pSettings->line_exist(name,"visual"))return false;
+    const char *cls=pSettings->r_string(name,"class");
+    if(!cls)return false;
+    if(!strcmp(cls,"S_FOOD")||!strcmp(cls,"AMMO_S"))return true;
+    for(const auto *weapon:{"WP_AK74","WP_ASHTG","WP_BM16","WP_GROZA","WP_HPSA","WP_LR300","WP_PM","WP_SVD","WP_SVU","WP_VAL"}){
+        if(!strcmp(cls,weapon))return pSettings->line_exist(name,"ammo_class")&&pSettings->line_exist(name,"ammo_mag_size");
+    }
+    return false;
+}
+static void send(u16 event,u16 owner,u16 item){
+    NET_Packet packet;
+    CGameObject::u_EventGen(packet,event,owner);
+    packet.w_u16(item);
+    CGameObject::u_EventSend(packet);
+}
+static bool holds(const CInventoryOwner *owner,const CInventoryItem *item){
+    const auto &items=owner->inventory().m_all;
+    return std::find(items.begin(),items.end(),item)!=items.end();
+}
+static bool payable(CInventoryOwner *seller,CInventoryOwner *buyer,unsigned price){
+    return price<=2147483647u&&buyer->get_money()>=price&&seller->get_money()<=2147483647u-price;
+}
+static const char *request(const Order &o,GammaPlay::Reply &out){
+    if(!g_pGameLevel||!Level().bReady||!OnServer()||!IsGameTypeSingle()||!ai().get_alife()||
+       !o.playerKey||o.playerKey!=GammaRegistry::identity(0))return "Player unavailable";
+    auto *actor=smart_cast<CActor*>(Level().Objects.net_Find(0));
+    if(!actor||actor->getDestroy()||!actor->g_Alive())return "No live player";
+    if(o.op==Op::Equip){
+        if(!o.slot||o.slot>5)return "Invalid slot";
+        auto *item=actor->inventory().ItemFromSlot(u16(o.slot));
+        if(!item||item->object().getDestroy())return "Empty slot";
+        sprintf_s(out.text,"%u",unsigned(item->object().ID()));
+        actor->inventory().Activate(u16(o.slot));
+        return nullptr;
+    }
+    if(o.op==Op::Find||o.op==Op::Give){
+        if(!o.section[0]||o.section[sizeof(o.section)-1]||strspn(o.section,"_ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789")!=strlen(o.section))return "Invalid section";
+        if(o.op==Op::Find){
+            for(auto *item:actor->inventory().m_all){
+                if(item&&!item->object().getDestroy()&&!strcmp(*item->object().cNameSect(),o.section)){
+                    sprintf_s(out.text,"%u",unsigned(item->object().ID()));
+                    return nullptr;
+                }
+            }
+            strcpy_s(out.text,"-1");
+            return nullptr;
+        }
+        if(!supported(o.section))return "Unsupported item class or incomplete section";
+        auto *game=Level().Server?smart_cast<game_sv_Single*>(Level().Server->game):nullptr;
+        if(!game||&game->alife()!=ai().get_alife())return "A-Life session unavailable";
+        auto *created=CALifeSimulator__spawn_item2(&game->alife(),o.section,actor->Position(),
+            actor->ai_location().level_vertex_id(),actor->ai_location().game_vertex_id(),actor->ID());
+        if(!created||created->ID_Parent!=actor->ID())return "Creation failed";
+        sprintf_s(out.text,"%u",unsigned(created->ID));
+        return nullptr;
+    }
+    if((o.op!=Op::Buy&&o.op!=Op::Sell)||pending.token||!matches(o))return "Trade identities changed";
+    auto *npc=smart_cast<CAI_Stalker*>(Level().Objects.net_Find(u16(o.npc)));
+    auto *item=smart_cast<CInventoryItem*>(Level().Objects.net_Find(u16(o.item)));
+    if(!npc||npc->getDestroy()||!npc->g_Alive()||!npc->IsTradeEnabled()||
+       !item||item->IsQuestItem()||item->object().getDestroy())return "Trade unavailable";
+    if(actor->Position().distance_to_sqr(npc->Position())>25.f)return "Too far away";
+    CInventoryOwner *seller=actor,*buyer=npc;
+    if(o.op==Op::Buy)std::swap(seller,buyer);
+    auto *record=ai().alife().objects().object(u16(o.item),true);
+    auto *parent=item->object().H_Parent();
+    if(!record||record->ID_Parent!=seller->object_id()||!parent||parent->ID()!=seller->object_id()||
+       !holds(seller,item)||holds(buyer,item)||!buyer->inventory().CanTakeItem(item))return "Ownership or capacity mismatch";
+    if(!payable(seller,buyer,o.price))return "Insufficient funds or wallet limit";
+    pending.order=o;pending.token=out.token;pending.started=Device.dwTimeGlobal;
+    send(GE_TRADE_SELL,seller->object_id(),u16(o.item));
+    send(GE_TRADE_BUY,buyer->object_id(),u16(o.item));
+    return nullptr;
+}
+
+static void finish(const char *reason,CActor *actor=nullptr,CAI_Stalker *npc=nullptr){
+    GammaPlay::Reply out{};
+    out.token=pending.token;
+    if(reason){out.status=-1;strcpy_s(out.text,reason);}
+    else sprintf_s(out.text,"%u|%u|%u",pending.order.op==Op::Buy?0u:pending.order.npc,actor->get_money(),npc->get_money());
+    pending=Transfer{};
+    GammaPlayActive->reply(GammaPlayActive->self,&out);
+}
+
+// Keep the FIFO ordered until both inventories and the A-Life registry agree.
+// Do not retain any entity pointer across ticks or charge for an unconfirmed item.
+static void settle(){
+    if(!pending.token)return;
+    const auto &o=pending.order;
+    if(!ai().get_alife()||!matches(o))return finish("Trade identities changed");
+    auto *record=ai().alife().objects().object(u16(o.item),true);
+    auto *actor=smart_cast<CActor*>(Level().Objects.net_Find(0));
+    auto *npc=smart_cast<CAI_Stalker*>(Level().Objects.net_Find(u16(o.npc)));
+    auto *item=smart_cast<CInventoryItem*>(Level().Objects.net_Find(u16(o.item)));
+    if(!record||!actor||!npc||!item||item->object().getDestroy()||actor->getDestroy()||npc->getDestroy())return finish("Trade participant disappeared");
+    CInventoryOwner *seller=actor,*buyer=npc;
+    if(o.op==Op::Buy)std::swap(seller,buyer);
+    auto *parent=item->object().H_Parent();
+    const bool expired=Device.dwTimeGlobal-pending.started>5000u;
+    if(pending.returning){
+        if(record->ID_Parent==seller->object_id()&&parent&&parent->ID()==seller->object_id()&&holds(seller,item))return finish("Trade cancelled and item returned");
+        if(expired)finish("Item return not confirmed");
+        return;
+    }
+    if(record->ID_Parent==buyer->object_id()&&parent&&parent->ID()==buyer->object_id()&&holds(buyer,item)&&!holds(seller,item)){
+        if(actor->g_Alive()&&npc->g_Alive()&&payable(seller,buyer,o.price)){
+            if(o.price){
+                buyer->set_money(buyer->get_money()-o.price,true);
+                seller->set_money(seller->get_money()+o.price,true);
+            }
+            return finish(nullptr,actor,npc);
+        }
+        pending.returning=true;pending.started=Device.dwTimeGlobal;
+        send(GE_TRADE_SELL,buyer->object_id(),u16(o.item));
+        send(GE_TRADE_BUY,seller->object_id(),u16(o.item));
+    }else if(expired){
+        if(!parent&&record->ID_Parent==u16(-1)&&!holds(seller,item)&&seller->inventory().CanTakeItem(item)){
+            pending.returning=true;pending.started=Device.dwTimeGlobal;
+            send(GE_TRADE_BUY,seller->object_id(),u16(o.item));
+        }else finish("Ownership not confirmed");
+    }
+}
+}
+
+void GammaPlayResetTrigger(){
+    gammaTrigger.pressed=false;
+    GammaInventory::pending=GammaInventory::Transfer{};
+}
+
 static const char* GammaClock(const GammaPlay::Intent& in,GammaPlay::Reply& out){
     if(!Level().game)return "Game clock unavailable";
     if(in.action!=GammaPlay::Action::Clock){

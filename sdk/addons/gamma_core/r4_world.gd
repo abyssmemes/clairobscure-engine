@@ -110,7 +110,7 @@ var _restored_slot := -1
 var _markers: Array[WeakRef] = []
 var _squads: Array[WeakRef] = []
 var _air: Node
-var _trading := {}
+var _inventory_writes := {}
 signal object_entered(id: int, section: String)
 signal object_left(id: int)
 signal persistent_entered(identity: int, slot: int)
@@ -736,6 +736,8 @@ func _process(delta: float):
                 alife_failed.emit(result.token,requested,result.status)
             if not runtime:
                 return
+        # The world owns the lock even if the requesting graph was removed.
+        _inventory_writes.erase(result.token)
         reply.emit(result.token,result)
         if not runtime:
             return
@@ -1534,7 +1536,7 @@ func set_game_paused(value:bool) -> bool:
     if value:
         if _owns_pause:return true
         if _in_menu or _loading or _resuming or current.is_empty() or get_tree().paused:return false
-        if has_meta(&"gre_save_owner") or not _trading.is_empty():return false
+        if has_meta(&"gre_save_owner") or not _inventory_writes.is_empty():return false
         _release()
         _owns_pause=true
         get_tree().paused=true
@@ -1556,7 +1558,7 @@ func _resume_tree():
 ## The GRE scene stays alive. Show your menu on menu_entered.
 func return_to_menu() -> bool:
     if not runtime or _in_menu or _leaving or _loading or _resuming or _shutting_down:return false
-    if current.is_empty() or not last_step.get("ready",false) or has_meta(&"gre_save_owner") or not _trading.is_empty():return false
+    if current.is_empty() or not last_step.get("ready",false) or has_meta(&"gre_save_owner") or not _inventory_writes.is_empty():return false
     _leaving=true
     _resume_tree()
     return true
@@ -1652,7 +1654,7 @@ func _finish_level(keep_core:bool,restarting:bool=false):
         _forward = Vector3.ZERO
         objects = {}
         _lookups.clear()
-        _trading.clear()
+        _inventory_writes.clear()
         _placement_replies.clear()
         _placements.clear()
         _placement_cursor = 0

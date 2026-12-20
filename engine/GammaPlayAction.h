@@ -2,6 +2,14 @@
 namespace GammaPlay {
 // One discriminated, fixed-size request in the same FIFO as scripts and A-Life.
 constexpr int nativeRequest=-2;
+constexpr int inventoryRequest=-3;
+enum class InventoryOp:unsigned { Find, Give, Equip, Buy, Sell };
+struct InventoryOrder {
+    InventoryOp op;
+    unsigned npc=0,item=0,slot=0,price=0;
+    unsigned long long playerKey=0,npcKey=0,itemKey=0;
+    char section[64]={};
+};
 enum class Action:unsigned { Player, Wallet, Inventory, Health, Item, Magazine, Active, Trigger,
     Clock, Advance, Rate, Stalker, Goodwill, Behavior, Policy, ServerStalker, Travel, Standing };
 struct Intent { Action action; unsigned id; int value; float scalar; float secondary=0; };

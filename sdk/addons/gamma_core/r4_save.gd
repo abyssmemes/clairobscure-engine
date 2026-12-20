@@ -237,8 +237,8 @@ func _begin(slot: int, loading: bool) -> bool:
     if not is_instance_valid(world) or world.is_game_paused() or world._leaving or world.current.is_empty() or world.has_meta(&"gre_save_owner") or not is_instance_valid(progress) or progress._path(slot).is_empty():
         operation_failed.emit(slot,"World busy or configuration invalid")
         return false
-    if not world._trading.is_empty():
-        operation_failed.emit(slot,"Wait for pending trades")
+    if not world._inventory_writes.is_empty():
+        operation_failed.emit(slot,"Wait for pending inventory commands")
         return false
     if not world._placement_replies.is_empty() or world._placement_cursor<world._placements.size():
         operation_failed.emit(slot,"Wait for pending placements")
@@ -273,7 +273,7 @@ func _capture_step(basename:String, tick:int, frame:int):
     if not is_instance_valid(progress) or progress.campaign!=_snapshot.campaign or not is_instance_valid(world):
         _finish("Campaign changed during save")
         return
-    if not world._trading.is_empty() or not world._placement_replies.is_empty() or world._placement_cursor<world._placements.size():
+    if not world._inventory_writes.is_empty() or not world._placement_replies.is_empty() or world._placement_cursor<world._placements.size():
         _finish("Pending world operation at checkpoint")
         return
     var squads:={}

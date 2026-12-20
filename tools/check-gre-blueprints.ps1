@@ -1,5 +1,6 @@
 #requires -Version 7.0
-param([string]$Exe,[switch]$Capture,[switch]$GraphsOnly,[switch]$RegistryOnly,[switch]$RunPlayer,[switch]$NativeFrame,[switch]$DXR)
+param([string]$Exe,[switch]$Capture,[switch]$GraphsOnly,[switch]$RegistryOnly,[switch]$GameplayOnly,[switch]$RunPlayer,[switch]$NativeFrame,[switch]$DXR)
+if($GameplayOnly -and ($GraphsOnly -or $RegistryOnly -or $RunPlayer -or $Capture)){throw 'GameplayOnly runs the gameplay graph in the editor'}
 if($RegistryOnly -and ($GraphsOnly -or $RunPlayer -or $Capture)){throw 'RegistryOnly checks saved bindings in the editor'}
 if(($NativeFrame -or $DXR) -and !$RunPlayer){throw 'Use -RunPlayer with -NativeFrame or -DXR'}
 $ErrorActionPreference='Stop'
@@ -41,9 +42,10 @@ function Invoke-GammaBlueprintCheck([string]$Stage,[string[]]$Options){
 }
 Invoke-GammaBlueprintCheck 'import' @('--headless','--import')
 if(!$RegistryOnly){
-Invoke-GammaBlueprintCheck 'systems' @('--headless','--max-fps','90','--script',('"' + $root + '/tools/godot-mcp/blueprint-systems-test.gd"'))
+if(!$GameplayOnly){Invoke-GammaBlueprintCheck 'systems' @('--headless','--max-fps','90','--script',('"' + $root + '/tools/godot-mcp/blueprint-systems-test.gd"'))}
 if(!$GraphsOnly){
 Invoke-GammaBlueprintCheck 'gameplay' @('--headless','--max-fps','60','--script',('"' + $root + '/tools/godot-mcp/blueprint-gameplay-test.gd"'),'--',('"' + $mount + '"'))
+if($GameplayOnly){return}
 }
 }
 if(!$GraphsOnly){

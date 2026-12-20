@@ -3,6 +3,7 @@
 #include "GammaPlayAction.h"
 namespace GammaR4 {
 struct Session;
+unsigned submit_inventory(Session*,GammaPlay::InventoryOrder) noexcept;
 unsigned submit_action(Session*,const GammaPlay::Intent&) noexcept;
 Session* open(const wchar_t* dll,const char* fs,unsigned* error,
     const char* level=nullptr,const GammaPlay::CollisionFace* faces=nullptr,unsigned count=0) noexcept;
