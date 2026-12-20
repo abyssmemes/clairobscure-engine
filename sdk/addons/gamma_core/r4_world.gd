@@ -362,7 +362,8 @@ func _ready():
     var static_enabled := static_collision==1 or (static_collision==0 and is_instance_valid(_world_root))
     _jolt_space = ProjectSettings.get_setting("physics/3d/physics_engine")=="Jolt Physics"
     runtime.set_prop_spawn_jolt(direct_prop_spawn and static_enabled and scene_body_layer!=0 and static_layer!=0 and _jolt_space)
-    runtime.set_player_spawn_jolt(static_enabled and motion_policy>0 and motion_layer!=0 and static_layer!=0 and _jolt_space)
+    # Manual controls acquisition, not whether xrGame creates a second body.
+    runtime.set_player_spawn_jolt(static_enabled and _jolt_space)
     _last_cover=-1
     _gradient_dirty=true
     if not is_simulation_only():runtime.set_depth(is_instance_valid(scene_camera))
@@ -1412,8 +1413,13 @@ func release_local_motion():
 
 func _sync_spawn_window():
     var enabled := static_collision==1 or (static_collision==0 and is_instance_valid(_world_root))
-    if not (_jolt_space and enabled and direct_npc_spawn and motion_policy>=2 and motion_layer and static_layer) or _resuming:
+    if not (_jolt_space and direct_npc_spawn):
         runtime.set_spawn_window(Vector3.ZERO,0.0,0,false)
+        return
+    # Keep graph navigation available for newly spawned walkers even when
+    # automatic Jolt admission is paused. No capsule or rig slots are offered.
+    if not enabled or motion_policy<2 or not motion_layer or not static_layer or _resuming:
+        runtime.set_spawn_window(Vector3.ZERO,motion_radius,0,false)
         return
     # Keep the player's place even before the first collision window arrives.
     var slots := maxi(0,motion_limit-_managed_motion.size()-int(not _managed_motion.has(0)))

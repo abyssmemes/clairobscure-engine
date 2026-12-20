@@ -552,15 +552,19 @@ static func check_navigation(world:GammaR4World,id:int) -> bool:
     if absf(delta.x-step.x)>.003 or absf(delta.z)>.003 or absf(delta.y)>1.0:return false
     return world.get_motion(0)==actor
 
-static func check_dormant_death(world:GammaR4World,id:int) -> bool:
+static func check_dormant_death(world:GammaR4World,id:int,unload:bool=false) -> bool:
     if id<=0:return false
     var actor:=world.get_motion(0)
     var limit:=maxi(world.motion_limit,4)
     var radius:=world.motion_radius
     var mask:=world.motion_mask
     var layer:=world.motion_layer
-    if not world.configure_motion(3,1,radius,layer,mask):return false
+    var previous_static:=world.static_collision
+    var player_key:=world.persistent_id(0)
+    if unload and not world.configure_static_collision(2,world.static_layer):return false
+    if not world.configure_motion(1 if unload else 3,1,radius,layer,mask):return false
     for tick in 6:await world.get_tree().physics_frame
+    if unload and (world.get_static_collision() or not world.is_player_motion_pending()):return false
     var data:=world.read_entity(id)
     if not data or not data.uses_navigation() or world.get_motion(id):return false
     var command:=world.invoke_lua("local npc=level.object_by_id(%d) if npc and npc:alive() then npc:kill(npc) return 'sent' end"%id)
@@ -579,6 +583,9 @@ static func check_dormant_death(world:GammaR4World,id:int) -> bool:
         if key!=id:return
         var bone:=holder.get_child(0,true) as RigidBody3D
         if bone:arrivals.append([bone.global_position.distance_to(where),bone.linear_velocity.length()]))
+    if unload:
+        if world.get_static_collision() or not world.configure_static_collision(previous_static,world.static_layer):return false
+        print("DORMANT WITHOUT CFORM ",id," bones ",saved.bones.size())
     if not world.configure_motion(3,limit,radius,layer,mask):return false
     for tick in 240:
         await world.get_tree().physics_frame
@@ -587,7 +594,10 @@ static func check_dormant_death(world:GammaR4World,id:int) -> bool:
     if arrivals.size()!=1 or arrivals[0][0]>.002 or arrivals[0][1]>.001:return false
     for tick in 10:await world.get_tree().physics_frame
     data=world.read_entity(id)
-    return actor==world.get_motion(0) and world.get_motion(id)!=null and data!=null and not data.has_shell() and data.has_native_rig()
+    if unload:
+        if not world.get_motion(0) or player_key<=0 or player_key!=world.persistent_id(0):return false
+    elif actor!=world.get_motion(0):return false
+    return world.get_motion(id)!=null and data!=null and not data.has_shell() and data.has_native_rig()
 
 static func check_mutants(world:GammaR4World,center:Vector3,sections:PackedStringArray) -> bool:
     if sections.is_empty() or sections.size()>12:return false

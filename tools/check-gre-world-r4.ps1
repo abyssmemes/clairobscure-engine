@@ -1,6 +1,6 @@
 #requires -Version 7.0
 param([string]$Exe, [string]$Filesystem, [switch]$Cycle, [switch]$RegistryScale, [switch]$Travel, [switch]$RunPlayer, [switch]$SpawnResume, [switch]$NpcBudget, [switch]$NpcDeath, [ValidatePattern('^[A-Za-z0-9_]+(,[A-Za-z0-9_]+)*$')][string]$Mutants)
-if($RunPlayer -and !$RegistryScale -and !$Travel -and !$SpawnResume){throw "RunPlayer requires RegistryScale, Travel or SpawnResume"}
+if($RunPlayer -and !$RegistryScale -and !$Travel -and !$SpawnResume -and !$NpcBudget){throw "RunPlayer requires RegistryScale, Travel, SpawnResume or NpcBudget"}
 if($Travel -and ($RegistryScale -or $Cycle -or $Mutants -or $NpcDeath -or $NpcBudget -or $SpawnResume)){throw "Choose only Travel"}
 if($RegistryScale -and ($Cycle -or $Mutants -or $NpcDeath -or $NpcBudget -or $SpawnResume)){throw "Choose only RegistryScale"}
 if($Cycle -and ($Mutants -or $NpcDeath -or $NpcBudget -or $SpawnResume)){throw "Choose only Cycle"}
@@ -40,7 +40,7 @@ function Invoke-GreLab([string]$label,[string]$options){
 }
 Invoke-GreLab 'import' '--import'
 $mode=if($Mutants){" mutants $Mutants"}elseif($NpcDeath){' death'}else{''}
-if($RegistryScale -or $Travel -or $SpawnResume){
+if($RegistryScale -or $Travel -or $SpawnResume -or $NpcBudget){
     @"
 [gd_scene load_steps=2 format=3]
 [ext_resource type="Script" path="res://test.gd" id="1"]
@@ -48,9 +48,9 @@ if($RegistryScale -or $Travel -or $SpawnResume){
 script = ExtResource("1")
 "@|Set-Content "$lab/registry.tscn" -Encoding utf8
     $since=[datetime]::UtcNow
-    Invoke-GreLab 'world-live' ('res://registry.tscn -- "'+$Filesystem+'"')
+    Invoke-GreLab 'world-live' ('res://registry.tscn -- "'+$Filesystem+'"'+$mode)
     if($Travel){Confirm-GreSimulation $Filesystem $since "$logDir/simulation.log"}
-    if($RunPlayer){& "$PSScriptRoot/check-gre-player.ps1" -Exe $Exe -Lab $lab -RegistryScale:$RegistryScale -Travel:$Travel -SpawnResume:$SpawnResume -Filesystem $Filesystem}
+    if($RunPlayer){& "$PSScriptRoot/check-gre-player.ps1" -Exe $Exe -Lab $lab -RegistryScale:$RegistryScale -Travel:$Travel -SpawnResume:$SpawnResume -NpcBudget:$NpcBudget -Filesystem $Filesystem}
 }else{
     Invoke-GreLab 'world-live' ('--script res://test.gd -- "'+$Filesystem+'"'+$mode)
 }

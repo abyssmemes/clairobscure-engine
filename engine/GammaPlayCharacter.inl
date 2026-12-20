@@ -154,13 +154,13 @@ static void pollSpawn(CLevel& level){
         // Direct player ownership lasts through missing CFORM windows. A
         // timeout must never create another controller behind GRE's back.
         if(!id&&loan.directSpawn)continue;
-        if(loan.navigation&&h.spawnRadius>0.f){
+        if(loan.navigation){
             updateNavigation(loan);
-            if(h.spawnSlots&&(h.spawnEyeReady||player))
+            if(h.spawnRadius>0.f&&h.spawnSlots&&(h.spawnEyeReady||player))
                 offer(h,distances,id,focus.distance_to_sqr(loan.sync.current.position));
             continue;
         }
-        if(!loan.navigation&&++loan.waitingTicks<=120){
+        if(++loan.waitingTicks<=120){
             if(inSpawnWindow(level,loan.object->Position())){
                 offer(h,distances,id,focus.distance_to_sqr(loan.object->Position()));
                 continue;

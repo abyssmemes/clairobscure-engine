@@ -286,18 +286,21 @@ static bool build_character(Pose& candidate,CEntityAlive* npc,const Fvector& vel
 }
 static bool begin(CEntityAlive* npc,CPHMovementControl* movement,const SHit* hit){
     auto* loan=GammaMotion::managed(movement);
-    if(!loan||(!loan->token&&!loan->navigation)||loan->object!=npc||!GammaPlayActive->directRigs||
+    if(!loan||(!loan->token&&!loan->navigation)||loan->object!=npc||
        npc->getDestroy()||npc->H_Parent()||npc->PPhysicsShell()||!npc->Visual())return false;
     if(find(npc))return true;
     Pose candidate;
     // A dormant corpse has no solver. Discard locomotion and the killing
     // impulse instead of launching it when the observer returns much later.
+    // Motion policy and static coverage can prevent immediate activation.
+    // A managed walker still owns its skeleton while the window is absent.
+    const bool dormant=loan->navigation||!GammaPlayActive->directRigs;
     Fvector velocity=loan->sync.current.linear_vel;
-    if(loan->navigation)velocity.set(0,0,0);
+    if(dormant)velocity.set(0,0,0);
     if(!build_character(candidate,npc,velocity))return false;
     auto* k=candidate.visual;
-    if(hit&&!loan->navigation)impact(candidate,*hit);
-    if(loan->navigation){
+    if(hit&&!dormant)impact(candidate,*hit);
+    if(dormant){
         for(u16 i=0;i<k->LL_BoneCount();++i)
             if(candidate.skin[i].part!=unsigned(-1))
                 k->LL_GetBoneInstance(i).set_callback(bctCustom,nullptr,nullptr,TRUE);

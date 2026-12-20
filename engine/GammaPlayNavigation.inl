@@ -10,7 +10,8 @@ static bool groundMonster(CEntityAlive* npc){
     return false;
 }
 static bool walking(const Loan& loan){
-    if(!GammaPlayActive||!(GammaPlayActive->spawnRadius>0.f)||loan.object->ID()==0||!ai().get_level_graph())return false;
+    // The window controls admission to full simulation, not movement ownership.
+    if(!GammaPlayActive||loan.object->ID()==0||!ai().get_level_graph())return false;
     auto* npc=smart_cast<CEntityAlive*>(loan.object);
     return npc&&(npc->cast_stalker()||groundMonster(npc));
 }
@@ -19,6 +20,7 @@ static bool useNavigation(Loan& loan){
     auto* npc=smart_cast<CEntityAlive*>(loan.object);
     if(!npc||!npc->g_Alive()||!loan.control->PHCharacter()||
         loan.control->PHCharacter()->get_body()||loan.control->PHCharacter()->b_exist)return false;
+    loan.grip.Release();
     loan.navigation=true;
     loan.ballistic=loan.grounded=false;loan.airAcceleration=0.f;
     loan.gravity=loan.stepSeconds=0.f;
