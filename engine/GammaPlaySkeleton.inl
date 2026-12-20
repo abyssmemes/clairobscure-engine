@@ -17,6 +17,8 @@ struct Pose {
     xr_vector<GammaPlay::Dynamics> pieces;
     xr_vector<unsigned> bones;
     xr_vector<GammaPlay::Articulation> joints;
+    unsigned hitMask=0,hitFrame=0;
+    GammaPlay::RigImpact hits[32]{};
 };
 static xr_map<unsigned,Pose> poses;
 static Pose* find(CPhysicsShellHolder* object){
@@ -158,6 +160,52 @@ static bool collect(Pose& pose,u16 id,unsigned parent,const Fvector& velocity){
         if(!collect(pose,bone.GetChild(c).GetSelfID(),index,velocity))return false;
     return true;
 }
+static void impact(Pose& pose,const SHit& hit){
+    if(!hit.is_valide()||!_valid(hit.phys_impulse())||hit.phys_impulse()<=0||
+       !_valid(hit.direction())||!_valid(hit.bone_space_position()))return;
+    unsigned part=0;
+    Fvector point;point.set(0,0,0);
+    // Non-physical children (e.g. fingers) deliver the hit to the physical
+    // ancestor. Untargeted impulses act at the pelvis centre of mass.
+    if(hit.bone()!=BI_NONE&&hit.bone()<pose.skin.size()){
+        const auto& bind=pose.skin[hit.bone()];
+        if(bind.part<pose.pieces.size()){
+            part=bind.part;
+            Fvector centre;
+            unpack(centre,pose.pieces[part].massCenter);
+            bind.local.transform_tiny(point,hit.bone_space_position());
+            point.sub(centre);
+        }
+    }
+    Fmatrix world;
+    world.mul_43(pose.owner->XFORM(),pose.visual->LL_GetTransform(u16(pose.bones[part])));
+    world.transform_dir(point);
+    if(!_valid(point)||point.square_magnitude()>400.f)return;
+    Fvector impulse,moment;
+    impulse.mul(hit.direction(),hit.phys_impulse());
+    moment.crossproduct(point,impulse);
+    if(!_valid(impulse)||!_valid(moment))return;
+    if(Device.dwFrame-pose.hitFrame>2)pose.hitMask=0;
+    const unsigned bit=1u<<part;
+    auto& out=pose.hits[part];
+    if(pose.hitMask&bit){
+        Fvector previous;
+        unpack(previous,out.impulse);impulse.add(previous);
+        unpack(previous,out.torque,-1);moment.add(previous);
+    }else out.hits=0;
+    if(!_valid(impulse)||!_valid(moment)||out.hits>=65535)return;
+    pack(out.impulse,impulse);pack(out.torque,moment,-1);
+    ++out.hits;
+    pose.hitFrame=Device.dwFrame;
+    pose.hitMask|=bit;
+}
+static void deliver(Pose& pose,GammaPlay::Rig& rig){
+    rig.hitMask=Device.dwFrame-pose.hitFrame<=2?pose.hitMask:0;
+    if(rig.hitMask){
+        for(unsigned i=0;i<rig.count;++i)if(rig.hitMask&(1u<<i))rig.impacts[i]=pose.hits[i];
+    }
+    pose.hitMask=0;
+}
 static bool begin(CEntityAlive* npc,CPHMovementControl* movement,const SHit* hit){
     auto* loan=GammaMotion::managed(movement);
     if(!loan||!loan->token||loan->object!=npc||!GammaPlayActive->directRigs||
@@ -176,15 +224,7 @@ static bool begin(CEntityAlive* npc,CPHMovementControl* movement,const SHit* hit
     if(!collect(candidate,pelvis,unsigned(-1),loan->sync.current.linear_vel)||
        candidate.pieces.size()<2||candidate.joints.size()+1!=candidate.pieces.size())return false;
     for(const auto& part:candidate.pieces)if(!(part.mass>.001f))return false;
-    if(hit&&hit->bone()<candidate.skin.size()){
-        unsigned index=candidate.skin[hit->bone()].part;
-        if(index<candidate.pieces.size()&&_valid(hit->direction())&&_valid(hit->phys_impulse())){
-            auto& part=candidate.pieces[index];
-            Fvector v;unpack(v,part.linear);
-            v.mad(hit->direction(),hit->phys_impulse()/part.mass);
-            if(_valid(v))pack(part.linear,v);
-        }
-    }
+    if(hit)impact(candidate,*hit);
     poses[npc->ID()]=std::move(candidate);
     Msg("* GRE rig: direct id=%u legacy_shell=0 bones=%u",npc->ID(),unsigned(poses[npc->ID()].pieces.size()));
     return true;
@@ -203,12 +243,13 @@ static bool transfer(Pose& pose,GammaPlay::Ownership mode,GammaPlay::Rig& state)
         if(mode==GammaPlay::Acquire){
             if(!++GammaDynamics::generation)++GammaDynamics::generation;
             pose.token=GammaDynamics::generation;
+            deliver(pose,state);
         }
         state.token=pose.token;
         return true;
     }
     if(!pose.token||state.token!=pose.token)return false;
-    if(mode==GammaPlay::Cancel){pose.token=0;return true;}
+    if(mode==GammaPlay::Cancel){pose.hitMask=0;pose.token=0;return true;}
     if((mode!=GammaPlay::Return&&mode!=GammaPlay::Commit)||state.count!=pose.pieces.size()||
        state.joints!=pose.joints.size()||state.fracture||pose.visual->LL_BoneCount()!=pose.skin.size())return false;
     Fmatrix world[32],model[32],object,inv;
@@ -231,7 +272,9 @@ static bool transfer(Pose& pose,GammaPlay::Ownership mode,GammaPlay::Rig& state)
         bone.mTransform.mul_43(model[bind.part],bind.local);
     }
     visual->CalculateBones_Invalidate();
+    if(mode==GammaPlay::Commit)deliver(pose,state);
     if(mode==GammaPlay::Return){
+        pose.hitMask=0;
         for(unsigned i=0;i<state.count;++i){
             pose.pieces[i]=state.parts[i];
             for(int d=0;d<3;++d)pose.pieces[i].linear[d]=pose.pieces[i].angular[d]=0;
@@ -249,3 +292,9 @@ bool GammaStartRagdoll(CEntityAlive* npc,CPHMovementControl* movement,const SHit
     return GammaSkeleton::begin(npc,movement,hit);
 }
 bool GammaHasRagdoll(CPhysicsShellHolder* npc){return GammaSkeleton::find(npc)!=nullptr;}
+bool GammaRagdollHit(CPhysicsShellHolder* object,const SHit& hit){
+    auto* pose=GammaSkeleton::find(object);
+    if(!pose)return false;
+    if(pose->token)GammaSkeleton::impact(*pose,hit);
+    return true;
+}

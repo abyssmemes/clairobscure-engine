@@ -422,6 +422,8 @@ const gammaRagdollStart=hit=>[
   '    }'
 ].join('\n');
 patch('../xrGame/CharacterPhysicsSupport.cpp',[
+  [/void CCharacterPhysicsSupport::in_Hit\s*\(\s*SHit\s*&H,\s*bool is_killing\s*\)\s*\{/,s=>s+
+    '\n    extern bool GammaRagdollHit(CPhysicsShellHolder*,const SHit&);\n    if(GammaRagdollHit(&m_EntityAlife,H))return;'],
   [/void CCharacterPhysicsSupport::ActivateShell\s*\(\s*CObject\* who\s*\)\s*\{/,s=>s+'\n'+gammaRagdollStart('nullptr')],
   [/void CCharacterPhysicsSupport::KillHit\s*\(\s*SHit\s*&H\s*\)\s*\{/,s=>s+'\n'+gammaRagdollStart('&H')],
   [/HACK_TERRIBLE_DONOT_COLLIDE_ON_SPAWN\( m_EntityAlife \)[^\n]*\n\s*return;\s*CreateCharacterSafe\(\);/,

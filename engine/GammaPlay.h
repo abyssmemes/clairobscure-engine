@@ -3,7 +3,7 @@
 // boundary only. Neither side retains pointers into the other's object graph.
 namespace GammaFrame12 { struct Scene; }
 namespace GammaPlay {
-constexpr unsigned version=27, limit=4096;
+constexpr unsigned version=28, limit=4096;
 constexpr unsigned spawnCapacity=64;
 constexpr unsigned maxFaces=65536;
 struct CollisionFace {float xyz[9];unsigned flags;};
@@ -71,8 +71,16 @@ struct Articulation {
     // 0 pin, 1 hinge, 3 angular, 4 linear guide. Effort is N or Nm.
     float anchor[3],axis[9],low[3],high[3],speed[3],effort[3];
 };
+// World impulses in GRE level coordinates. Multiple hits on one part during
+// a physics tick sum both linear momentum and its moment about the body's COM.
+struct RigImpact {
+    float impulse[3],torque[3];
+    unsigned hits;
+};
 struct Rig {
     unsigned token,count,joints,fracture;
+    unsigned hitMask;
+    RigImpact impacts[32];
     unsigned bones[32],fixed[32];
     Dynamics parts[32];
     Articulation links[32];

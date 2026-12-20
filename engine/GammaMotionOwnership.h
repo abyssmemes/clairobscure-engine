@@ -206,7 +206,31 @@ class GammaMotionOwnership {
         B::write(c.velocity,inverse.basis.xform(body->get_velocity()));
         return GammaR4::controller(session,id,closing?GammaPlay::Return:GammaPlay::Commit,c);
     }
-    static bool project(GammaR4::Session* session,int id,Link& l,Node3D* root,bool closing){
+    void apply_hits(int id,Link& l,Node3D* root){
+        auto& rig=*l.rig;
+        if(!rig.hitMask)return;
+        const Basis frame=root->get_global_basis();
+        for(unsigned i=0;i<rig.count;++i){
+            if(!(rig.hitMask&(1u<<i)))continue;
+            auto* body=lookup<RigidBody3D>(l.parts[i]);
+            const auto& hit=rig.impacts[i];
+            if(!body||body->is_queued_for_deletion()||!hit.hits)continue;
+            const Vector3 impulse=frame.xform(B::read(hit.impulse));
+            const Vector3 torque=frame.xform(B::read(hit.torque));
+            if(!impulse.is_finite()||!torque.is_finite())continue;
+            if(!impulse.is_zero_approx())body->apply_central_impulse(impulse);
+            if(!torque.is_zero_approx())body->apply_torque_impulse(torque);
+            if(events.size()<128){
+                Dictionary event;
+                event["id"]=id;event["bone_id"]=int(rig.bones[i]);
+                event["impulse"]=impulse;event["torque"]=torque;
+                event["hits"]=int(hit.hits);
+                events.push_back(event);
+            }
+        }
+        rig.hitMask=0;
+    }
+    bool project(GammaR4::Session* session,int id,Link& l,Node3D* root,bool closing){
         auto *holder=lookup<Node3D>(l.node);
         if(!usable(holder,root)||holder->get_parent()!=root)return false;
         auto& r=*l.rig;
@@ -240,6 +264,7 @@ class GammaMotionOwnership {
         if(!closing)for(unsigned i=0;i<r.joints;++i)previous[i]=r.links[i];
         if(!GammaR4::rig(session,id,closing?GammaPlay::Return:GammaPlay::Commit,r))return false;
         if(!closing&&!r.fracture){
+            apply_hits(id,l,root);
             for(unsigned i=0;i<r.joints;++i){
                 auto& link=r.links[i];
                 for(unsigned axis=0;axis<(link.type==4?1:link.type);++axis){
@@ -482,6 +507,7 @@ public:
                 body->set_linear_velocity(root->get_global_basis().xform(B::read(r.parts[i].linear)));
                 body->set_angular_velocity(root->get_global_basis().xform(B::read(r.parts[i].angular)));
             }
+            apply_hits(id,l,root);
         }else{
             auto& c=l.control;
             c.space=this;c.fit=fit_capsule;c.sweep=sweep_capsule;

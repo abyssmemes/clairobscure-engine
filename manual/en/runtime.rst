@@ -83,6 +83,10 @@ For a stalker already controlled by GRE, the engine can construct a Jolt rig dir
 
 In a **GammaR4Object** graph, call **rig_bone(bone_id)** or **apply_rig_impulse(impulse, bone_id)**. For **GammaR4World**, pass the object ID first. Use **-1** for the physical root or an OGF bone ID to select an individual body. Specify the impulse in world coordinates in N·s. The **rig_impulsed(id, bone_id, impulse)** signal reports submission to an active body.
 
+To send another xrGame hit, call **GammaR4Gameplay.submit_rig_hit(source_id, receiver_id, bone_name, impulse, direction)**. Supply a live session object as the source, a dead NPC with an active native rig as the receiver, an OGF bone name such as **bip01_pelvis**, an impulse above zero and up to 10,000 N·s and a world direction. The returned token identifies the **hit_submitted** or **command_failed** response. Packet submission and physics delivery are separate events.
+
+Connect a graph to **GammaR4World.rig_hit(id, bone_id, impulse, torque, hits)** to read the applied linear impulse and angular impulse about the centre of mass. For a welded child, the signal identifies the physical ancestor receiving the hit. **hits** counts the hits combined for that body in this step. Leaving simulation coverage clears pending impulses.
+
 Lua can call **gre_character_backend(id)**. A result of **jolt** means GRE owns the controller and the old body is gone. **ode** indicates an xrGame body. **conflict** indicates a mismatch between controller state and the physical body. The function returns no values for a missing controller.
 
 In a graph, use **GammaR4World.floor_material(id)** or **GammaR4Object.floor_material()** to read the support material. **floor_material_changed(id, material)** reports changes during movement. A value of −1 means there is no mapped support. In automatic mode use **motion_left** to detect release.

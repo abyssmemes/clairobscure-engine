@@ -71,6 +71,8 @@ signal motion_left(id:int)
 ## The old capsule has stopped colliding before this rig enters the scene.
 signal ragdoll_entered(id:int, rig:Node3D)
 signal rig_impulsed(id:int, bone_id:int, impulse:Vector3)
+## Momentum delivered by xrGame hits on a physical bone this tick.
+signal rig_hit(id:int, bone_id:int, impulse:Vector3, torque:Vector3, hits:int)
 signal relocation_resolved(id:int, destination:Vector3, accepted:bool)
 signal character_impact(id:int, speed:float, power:float, point:Vector3, normal:Vector3)
 signal rig_fractured(id:int, joint_index:int, force:float, torque:float)
@@ -1057,6 +1059,8 @@ func _physics_process(delta: float):
                     floor_material_changed.emit(event.id,event.floor_material)
                 elif event.has("destination"):
                     relocation_resolved.emit(event.id,event.destination,event.accepted)
+                elif event.has("bone_id"):
+                    rig_hit.emit(event.id,event.bone_id,event.impulse,event.torque,event.hits)
                 elif event.has("joint"):
                     rig_fractured.emit(event.id,event.joint,event.force,event.torque)
                 else:

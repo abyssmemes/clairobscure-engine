@@ -441,6 +441,40 @@ func trace_aim(range_m: float) -> int:
     var start := world.eye_position()
     return trace_segment(start,start+world.look_direction()*range_m,false,true)
 
+## Submit an xrGame strike to an active OGF rig. hit_submitted confirms
+## the game packet. GammaR4World.rig_hit reports delivery to the physical part.
+func submit_rig_hit(source_id:int, receiver_id:int, bone_name:String, impulse:float, direction:Vector3) -> int:
+    if not is_instance_valid(world) or source_id<0 or source_id>=65535 or receiver_id<=0 or receiver_id>=65535:
+        return _fail("hit","Invalid participants")
+    if bone_name.is_empty() or bone_name.length()>63:
+        return _fail("hit","Invalid bone name")
+    for c in bone_name:
+        if not "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-. ".contains(c):
+            return _fail("hit","Invalid bone name")
+    if not direction.is_finite() or not is_finite(impulse) or impulse<=0 or impulse>10000:
+        return _fail("hit","Invalid impulse")
+    var d:=(world.global_basis.inverse()*direction).normalized()
+    if not d.is_finite() or d.is_zero_approx():return _fail("hit","Invalid direction")
+    var target:=world.read_entity(receiver_id)
+    if not target or not target.has_native_rig() or not world.rig_bone(receiver_id):
+        return _fail("hit","Expected an active native rig")
+    return _request("hit","""
+local source,npc=level.object_by_id(%d),level.object_by_id(%d)
+if not source or not npc or not npc:is_entity_alive() or npc:alive() then error('Expected a dead character') end
+local name='%s'
+local bone=npc:get_bone_id(name)
+if not bone or bone<0 or bone>=65535 then error('Unknown bone') end
+local h=hit()
+h.type=hit.strike
+h.draftsman=source
+h:bone(name)
+h.power=0
+h.impulse=%.6f
+h.direction=vector():set(%.8f,%.8f,%.8f)
+npc:hit(h)
+return npc:id()
+"""%[source_id,receiver_id,bone_name,impulse,d.x,d.y,-d.z])
+
 func submit_hit(source_id: int, receiver_id: int, kind: String, power: float, impulse: float, direction: Vector3) -> int:
     if not is_instance_valid(world) or source_id<0 or source_id>=65535 or receiver_id<0 or receiver_id>=65535 or kind not in ["burn","shock","strike","wound","radiation","telepatic","chemical_burn","explosion","fire_wound","light_burn"]:
         return _fail("hit","Invalid participants or damage type")

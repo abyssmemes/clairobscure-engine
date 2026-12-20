@@ -414,6 +414,7 @@ static func check_death(game:GammaR4World,id:int) -> bool:
         data=game.read_entity(id)
         if not data or not data.has_native_rig() or data.has_shell() or data.position().distance_to(initial)<.005:return false
         if transitions!=[rig.get_instance_id()] or game._pending_ragdolls.has(id):return false
+        if not await check_rig_hits(game,id,root_bone,bones):return false
         # Retire only rigs. The player must retain the same Jolt controller.
         var actor:=game.get_motion(0)
         var last:=root_bone.global_position
@@ -432,3 +433,94 @@ static func check_death(game:GammaR4World,id:int) -> bool:
         if drift>.25 or not game.release_motion(id):return false
         return game.configure_motion(3,game.motion_limit,game.motion_radius,layer,mask)
     return false
+
+static func check_rig_hits(game:GammaR4World,id:int,pelvis:RigidBody3D,bones:Array) -> bool:
+    var reports:=[]
+    var listener:=func(key,bone,impulse,torque,hits):
+        if key==id:reports.append([bone,impulse,torque,hits])
+    game.rig_hit.connect(listener)
+    # Use the actual script_game_object -> GE_HIT -> xrGame handler.
+    # These are sent in one Lua invocation so the two head hits share a tick.
+    var command:="""local npc=level.object_by_id(%d)
+local source=level.object_by_id(0)
+if not npc or npc:alive() or not source then return "bad-target" end
+local function deliver(name,x,y,z,strength)
+    local h=hit()
+    h:bone(name)
+    h.type=hit.strike
+    h.draftsman=source
+    h.power=0.01
+    h.direction=vector():set(x,y,z)
+    h.impulse=strength
+    npc:hit(h)
+end
+deliver("bip01_head",1,0,0,8)
+deliver("bip01_head",0,0,1,6)
+deliver("bip01_pelvis",0,1,0,72)
+return "sent" """%id
+    # The previous graph can still be pushing the falling body. Measure
+    # the response from rest, including the delay before GE_HIT is handled.
+    var settled:=0
+    for tick in 240:
+        await game.get_tree().physics_frame
+        if not is_instance_valid(pelvis):return false
+        settled=settled+1 if pelvis.linear_velocity.length()<.16 else 0
+        if settled>=6:break
+    print("XR RIG BEFORE ",pelvis.global_position," velocity ",pelvis.linear_velocity," settled ",settled)
+    if settled<6:return false
+    var before:=pelvis.global_position
+    var answer:=game.invoke_lua(command)
+    print("XR HIT PACKETS ",answer)
+    if answer.get("text","")!="sent":return false
+    var rise:=0.0
+    var up_speed:=0.0
+    for i in 45:
+        await game.get_tree().physics_frame
+        if not is_instance_valid(pelvis):return false
+        rise=maxf(rise,(pelvis.global_position-before).dot(game.global_basis.y))
+        up_speed=maxf(up_speed,pelvis.linear_velocity.dot(game.global_basis.y))
+    print("XR RIG HITS ",reports," rise ",rise," speed ",up_speed)
+    if reports.size()!=2 or rise<.01 or up_speed<.2:return false
+    var seen_head:=false
+    var seen_root:=false
+    for report in reports:
+        var part:=game.rig_bone(id,report[0])
+        var linear:Vector3=game.global_basis.inverse()*report[1]
+        var angular:Vector3=report[2]
+        if not bones.has(part) or not angular.is_finite():return false
+        if part==pelvis:
+            seen_root=report[3]==1 and linear.distance_to(Vector3(0,72,0))<1.0
+        else:
+            seen_head=report[3]==2 and linear.distance_to(Vector3(8,0,-6))<.25 and angular.length()>.001
+    if not seen_root or not seen_head:return false
+    var service:=GammaR4Gameplay.new()
+    service.name="HitService"
+    game.add_child(service)
+    var accepted:=[]
+    var errors:=[]
+    service.hit_submitted.connect(func(token,who):accepted.append([token,who]))
+    service.command_failed.connect(func(token,action,message):errors.append([token,action,message]))
+    if service.submit_rig_hit(0,id,"bad'name",5,Vector3.RIGHT)!=0:return false
+    if service.submit_rig_hit(0,id,"bip01_head",5,Vector3.ZERO)!=0:return false
+    if errors.size()!=2:return false
+    errors.clear()
+    var direction:=game.global_basis*Vector3(0,0,1)
+    var token:=0
+    if OS.has_feature("editor"):
+        token=service.submit_rig_hit(0,id,"bip01_pelvis",5,direction)
+        if token<=0:return false
+    else:
+        var graph:=Node.new()
+        graph.set_script(load("res://rig-hit-test.torch"))
+        game.add_child(graph)
+        graph.queue_free()
+    for i in 24:await game.get_tree().physics_frame
+    game.rig_hit.disconnect(listener)
+    service.queue_free()
+    print("XR RIG COMMAND ",accepted," errors ",errors," total ",reports.size())
+    if accepted.size()!=1 or accepted[0][0]<=0 or accepted[0][1]!=id:return false
+    if token and accepted[0][0]!=token:return false
+    if not errors.is_empty() or reports.size()!=3:return false
+    if reports[2][3]!=1 or reports[2][1].distance_to(direction*5)>.1:return false
+    var state:=game.read_entity(id)
+    return state!=null and state.has_native_rig() and not state.has_shell()
