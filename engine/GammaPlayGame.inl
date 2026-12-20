@@ -218,6 +218,7 @@ static void GammaPlayCommand(const GammaPlay::Command& request,const CALifeSimul
         lua_register(vm,"gre_character_impulse",GammaCharacterImpulse);
         lua_register(vm,"gre_character_state",GammaCharacterState);
         lua_register(vm,"gre_character_backend",GammaCharacterBackend);
+        lua_register(vm,"gre_navigation_step",GammaNavigationStep);
         lua_register(vm,"gre_floor_material",GammaFloorMaterial);
         lua_register(vm,"gre_character_gravity",GammaCharacterGravity);
         lua_register(vm,"gre_r4_lights",GammaPlayLights::status);

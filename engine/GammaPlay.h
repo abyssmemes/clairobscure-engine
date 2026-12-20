@@ -29,7 +29,7 @@ struct Resident {unsigned id,parent,graph,node,online;float x,y,z;char section[6
 struct Body {float mass,vx,vy,vz;};
 enum Feature : unsigned {
     Living=1,Actor=2,Stalker=4,Monster=8,Owner=16,Item=32,Weapon=64,
-    Ammo=128,Outfit=256,Artifact=512,Container=1024,Physics=2048,NativeRig=4096
+    Ammo=128,Outfit=256,Artifact=512,Container=1024,Physics=2048,NativeRig=4096,Navigation=8192
 };
 struct Entity {
     unsigned id,features,parent,frame,alive,money,cost,quest;

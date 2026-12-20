@@ -60,7 +60,7 @@ signal player_stance_changed(stance:int)
 signal floor_material_changed(id:int, material:int)
 var _last_stance:=-1
 var _sent_stance:=-1
-## Reserve nearby living NPCs for Jolt when they enter the online world.
+## Walking NPCs use the level graph until nearby Jolt slots become available.
 @export var direct_npc_spawn := true
 @export_range(1,64,1) var motion_limit := 12
 @export_range(1.0,12.0,0.5,"suffix:m") var motion_radius := 10.0
@@ -768,6 +768,15 @@ func _adopt_motion(id: int, rig: bool, layer: int, mask: int) -> Node3D:
     return body
 
 ## Joint indices follow inspect_motion(id, true).joints, not bone IDs.
+## World-space root motion for an online walking NPC outside the capsule budget.
+## A step cannot cross a disconnected surface or move more than 75 cm.
+func navigation_step(id:int, displacement:Vector3) -> bool:
+    if not runtime or _resuming or id<=0 or id>=65535 or not displacement.is_finite():return false
+    var local:=global_basis.inverse()*displacement
+    if not local.is_finite() or absf(local.y)>.001 or local.length_squared()>.5625:return false
+    var result:=invoke_lua("return gre_navigation_step(%d,%.8f,%.8f)"%[id,local.x,local.z])
+    return result.get("status",-1)==0 and result.get("text","")=="true"
+
 func rig_joint(id:int, index:int) -> Joint3D:
     if index<0 or index>=32:return null
     var holder:=get_motion(id)

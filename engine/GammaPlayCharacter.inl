@@ -1,4 +1,5 @@
 #include "CharacterPhysicsSupport.h"
+#include <unordered_map>
 #include "PHMovementControl.h"
 #include "../xrPhysics/PHCharacter.h"
 #include "../xrPhysics/IPHCapture.h"
@@ -76,12 +77,26 @@ struct Loan {
     bool returning=false;
     bool directSpawn=false;
     unsigned waitingTicks=0;
+    bool navigation=false;
+    u32 vertex=u32(-1);
 };
 static xr_map<unsigned,Loan> actors;
+// The ID map has stable node addresses. Retire its reverse entry first.
+static std::unordered_map<const CPHMovementControl*,Loan*> controls;
 static Loan* managed(const CPHMovementControl* m){
     if(!GammaPlayActive||!m)return nullptr;
-    for(auto& item:actors)if(item.second.control==m&&!item.second.returning)return &item.second;
-    return nullptr;
+    auto it=controls.find(m);
+    return it!=controls.end()&&!it->second->returning?it->second:nullptr;
+}
+static void removeLoan(decltype(actors)::iterator it){
+    auto control=controls.find(it->second.control);
+    if(control!=controls.end()&&control->second==&it->second)controls.erase(control);
+    actors.erase(it);
+}
+static void storeLoan(unsigned id,const Loan& loan){
+    Loan& target=actors[id];
+    target=loan;
+    controls[loan.control]=&target;
 }
 static void restore(Loan& loan){
     if(GammaPlayActive&&GammaPlayActive->stopping(GammaPlayActive->self)){
@@ -117,33 +132,46 @@ static bool inSpawnWindow(CLevel& level,const Fvector& point){
     }
     return point.distance_to_sqr(focus)<=h.spawnRadius*h.spawnRadius;
 }
-// Token zero is a reservation. It cannot call into Jolt before acquisition.
+#include "GammaPlayNavigation.inl"
 static void pollSpawn(CLevel& level){
     auto& h=*GammaPlayActive;
     h.pendingCount=0;
+    float distances[GammaPlay::spawnCapacity];
+    Fvector focus;focus.set(h.spawnEye[0],h.spawnEye[1],h.spawnEye[2]);
+    auto* player=level.Objects.net_Find(0);
+    if(!h.spawnEyeReady&&player)focus=player->Position();
     for(auto iter=actors.begin();iter!=actors.end();){
         auto it=iter++;
         auto& loan=it->second;
         if(loan.token)continue;
         const unsigned id=it->first;
-        if(level.Objects.net_Find(u16(id))!=loan.object){actors.erase(it);continue;}
-        if(++loan.waitingTicks<=120){
+        if(level.Objects.net_Find(u16(id))!=loan.object||loan.object->getDestroy()){removeLoan(it);continue;}
+        if(loan.navigation&&h.spawnRadius>0.f){
+            updateNavigation(loan);
+            if(h.spawnSlots&&(h.spawnEyeReady||player))
+                offer(h,distances,id,focus.distance_to_sqr(loan.sync.current.position));
+            continue;
+        }
+        if(!loan.navigation&&++loan.waitingTicks<=120){
             if(!id)continue;
-            if(h.pendingCount<h.spawnSlots&&h.pendingCount<GammaPlay::spawnCapacity&&
-               inSpawnWindow(level,loan.object->Position())){
-                h.pendingCharacters[h.pendingCount++]=id;
+            if(inSpawnWindow(level,loan.object->Position())){
+                offer(h,distances,id,focus.distance_to_sqr(loan.object->Position()));
                 continue;
             }
         }
         if(!id)Msg("! GRE player: spawn window unavailable, returning control to xrGame");
-        else Msg("* GRE NPC: release reservation id=%u ticks=%u",id,loan.waitingTicks);
         restore(loan);
-        actors.erase(it);
+        removeLoan(it);
     }
+}
+static void handBack(decltype(actors)::iterator it){
+    if(GammaPlayActive&&!GammaPlayActive->stopping(GammaPlayActive->self)&&useNavigation(it->second))return;
+    restore(it->second);
+    removeLoan(it);
 }
 static void forget(CPhysicsShellHolder* object){
     auto it=actors.find(object->ID());
-    if(it!=actors.end()&&it->second.object==object)actors.erase(it);
+    if(it!=actors.end()&&it->second.object==object)removeLoan(it);
 }
 static bool transfer(unsigned id,GammaPlay::Ownership mode,GammaPlay::Controller* state){
     if(!g_pGameLevel||!state||id>=65535)return false;
@@ -169,14 +197,14 @@ static bool transfer(unsigned id,GammaPlay::Ownership mode,GammaPlay::Controller
     auto* m=support?support->get_movement():nullptr;
     auto it=actors.find(id);
     if(it!=actors.end()&&(it->second.object!=o||it->second.control!=m)){
-        actors.erase(it);return false;
+        removeLoan(it);return false;
     }
     const bool start=mode==GammaPlay::Inspect||mode==GammaPlay::Acquire;
     if(!start&&(!state->token||it==actors.end()||it->second.token!=state->token))return false;
-    if(mode==GammaPlay::Cancel){restore(it->second);actors.erase(it);return true;}
+    if(mode==GammaPlay::Cancel){handBack(it);return true;}
     auto* living=smart_cast<CEntityAlive*>(o);
     if(!living||!living->g_Alive()||!m||!m->CharacterExist()||o->H_Parent()||o->getDestroy())return false;
-    const bool pending=start&&it!=actors.end()&&!it->second.token&&it->second.directSpawn;
+    const bool pending=start&&it!=actors.end()&&!it->second.token&&(it->second.directSpawn||it->second.navigation);
     if(start){
         auto* ch=m->PHCharacter();
         if(!ch||m->PHCapture())return false;
@@ -252,14 +280,14 @@ static bool transfer(unsigned id,GammaPlay::Ownership mode,GammaPlay::Controller
         // Keep the configuration object, but release its collision space,
         // restrictors, spatial registration and body before the first Jolt step.
         if(pending){
-            loan.directSpawn=true;
+            loan.directSpawn=it->second.directSpawn;
             loan.impulse=it->second.impulse;
             loan.desired=it->second.desired;
             loan.jump=it->second.jump;
             loan.sync=it->second.sync;
             Msg("* GRE %s: acquired direct spawn id=%u legacy_body=0",id?"NPC":"player",id);
         }else m->PHCharacter()->Destroy();
-        actors[id]=loan;
+        storeLoan(id,loan);
     }else{
         Fvector p,v;
         GammaDynamics::unpack(p,state->position);
@@ -303,7 +331,7 @@ static bool transfer(unsigned id,GammaPlay::Ownership mode,GammaPlay::Controller
             loan.sync.floor.set(0,1,0);
         m->GammaPublishPose(p,v,state->grounded!=0,state->impact);
         o->Position().set(p);
-        if(mode==GammaPlay::Return){restore(loan);actors.erase(it);return true;}
+        if(mode==GammaPlay::Return){handBack(it);return true;}
     }
     return true;
 }
@@ -317,9 +345,9 @@ static bool GammaReserveCharacter(CEntityAlive* actor,CPHMovementControl* m){
     loan.directSpawn=true;
     loan.desired=zero;
     loan.sync.publish(actor->Position(),zero,true);
-    GammaMotion::actors.emplace(id,loan);
+    GammaMotion::storeLoan(id,loan);
     m->GammaPublishPose(actor->Position(),zero,false,0);
-    Msg("* GRE %s: reserved direct spawn id=%u",id?"NPC":"player",id);
+    if(!id)Msg("* GRE player: reserved direct spawn id=0");
     return true;
 }
 bool GammaSpawnPlayer(CActor* actor,CPHMovementControl* m){
@@ -327,10 +355,20 @@ bool GammaSpawnPlayer(CActor* actor,CPHMovementControl* m){
 }
 bool GammaSpawnNPC(CEntityAlive* npc,CPHMovementControl* m){
     if(!GammaPlayActive||!g_pGameLevel||!npc->ID()||npc->ID()==u16(-1)||npc->getDestroy()||
-       npc->H_Parent()||!npc->g_Alive()||!GammaMotion::inSpawnWindow(Level(),npc->Position()))return false;
-    unsigned reserved=0;
-    for(const auto& item:GammaMotion::actors)if(item.first&&!item.second.token)++reserved;
-    if(reserved>=GammaPlayActive->spawnSlots||!GammaReserveCharacter(npc,m))return false;
+       npc->H_Parent()||!npc->g_Alive()||GammaPlayActive->spawnRadius<=0.f)return false;
+    if(npc->cast_stalker()&&ai().get_level_graph()){
+        if(!GammaReserveCharacter(npc,m))return false;
+        auto* loan=GammaMotion::managed(m);
+        if(!loan||!GammaMotion::useNavigation(*loan)){
+            GammaMotion::forget(npc);return false;
+        }
+    }else{
+        if(!GammaMotion::inSpawnWindow(Level(),npc->Position()))return false;
+        unsigned reserved=0;
+        for(const auto& item:GammaMotion::actors)
+            if(item.first&&!item.second.token&&!item.second.navigation)++reserved;
+        if(reserved>=GammaPlayActive->spawnSlots||!GammaReserveCharacter(npc,m))return false;
+    }
     m->SetPhysicsRefObject(npc);
     return true;
 }
@@ -350,7 +388,7 @@ bool GammaMotionHasFloor(const CPHMovementControl* m){
 }
 void GammaMotionRetire(CPHMovementControl* m){
     auto* loan=GammaMotion::managed(m);
-    if(loan)GammaMotion::actors.erase(unsigned(loan->object->ID()));
+    if(loan)GammaMotion::forget(loan->object);
 }
 bool GammaMotionOwns(const CPHMovementControl* movement){return GammaMotion::managed(movement)!=nullptr;}
 CPHSynchronize* GammaMotionSync(CPHMovementControl* m){
@@ -389,17 +427,46 @@ bool GammaMotionSteer(CPHMovementControl* m,const Fvector& velocity,Fvector& pos
     auto* l=GammaMotion::managed(m);if(!l)return false;
     if(_valid(velocity))l->desired=velocity;
     l->last=Device.dwFrame;
+    if(l->navigation)GammaMotion::steer(*l,position,velocity);
     position=l->sync.current.position;
     return true;
 }
 bool GammaMotionSweep(CPHMovementControl* m,const Fvector& target,Fvector& result){
     auto* l=GammaMotion::managed(m);if(!l)return false;
+    if(l->navigation){
+        u32 next;
+        if(!GammaMotion::navigate(*l,target,result,next))result=l->sync.current.position;
+        return true;
+    }
     float to[3],out[3];
     GammaDynamics::pack(to,target);
     if(l->sweep&&l->sweep(l->space,l->object->ID(),l->token,to,out))
         GammaDynamics::unpack(result,out);
     else result=l->sync.current.position;
     return true;
+}
+// Root motion for an animation graph controlling a lightweight NPC. A step
+// must stay inside the connected walkable surface and cannot teleport.
+static int GammaNavigationStep(lua_State* vm){
+    const int id=luaL_checkint(vm,1);
+    Fvector delta;
+    delta.set(float(luaL_checknumber(vm,2)),0.f,-float(luaL_checknumber(vm,3)));
+    auto it=GammaMotion::actors.find(unsigned(id));
+    bool ok=false;
+    if(id>0&&id<65535&&it!=GammaMotion::actors.end()&&it->second.navigation&&
+       _valid(delta)&&delta.square_magnitude()>EPS_S&&delta.square_magnitude()<=.75f*.75f&&
+       g_pGameLevel&&Level().Objects.net_Find(u16(id))==it->second.object&&
+       !it->second.object->getDestroy()&&!it->second.object->H_Parent()){
+        auto& loan=it->second;
+        Fvector target,velocity;
+        target.add(loan.sync.current.position,delta);
+        velocity.mul(delta,1.f/_max(Device.fTimeDelta,.001f));
+        const float speed=velocity.magnitude();
+        if(speed>10.f)velocity.mul(10.f/speed);
+        ok=GammaMotion::steer(loan,target,velocity);
+    }
+    lua_pushboolean(vm,ok);
+    return 1;
 }
 static int GammaCharacterBackend(lua_State* vm){
     const int id=luaL_checkint(vm,1);
@@ -413,6 +480,7 @@ static int GammaCharacterBackend(lua_State* vm){
     const bool active=loan!=nullptr;
     const bool body=ch->get_body()!=nullptr;
     if(body!=ch->b_exist||(active&&body))lua_pushliteral(vm,"conflict");
+    else if(active&&loan->navigation)lua_pushliteral(vm,"navigation");
     else if(active&&!loan->token)lua_pushliteral(vm,"pending");
     else if(active)lua_pushliteral(vm,"jolt");
     else if(body)lua_pushliteral(vm,"ode");
@@ -479,10 +547,9 @@ int GammaMotionResize(CPHMovementControl* movement,unsigned id){
 // Leave the original ODE branch intact for characters outside the GRE space.
 bool GammaMotionImpulse(CPHMovementControl* movement,const Fvector& direction,float magnitude){
     if(!GammaPlayActive)return false;
-    for(auto& item:GammaMotion::actors){
-        auto& loan=item.second;
-        if(loan.control!=movement)continue;
-        if(!_valid(direction)||!_valid(magnitude))return true;
+    if(auto* current=GammaMotion::managed(movement)){
+        auto& loan=*current;
+        if(loan.navigation||!_valid(direction)||!_valid(magnitude))return true;
         Fvector sum;
         sum.mad(loan.impulse,direction,magnitude);
         if(_valid(sum)&&sum.square_magnitude()<=10000.f*10000.f)loan.impulse=sum;
@@ -501,7 +568,7 @@ static int GammaCharacterImpulse(lua_State* vm){
         Fvector sum;
         sum.add(loan.impulse,impulse);
         const float power=impulse.magnitude();
-        ok=power>EPS_S&&power<=10000.f&&sum.square_magnitude()<=10000.f*10000.f&&
+        ok=!loan.navigation&&power>EPS_S&&power<=10000.f&&sum.square_magnitude()<=10000.f*10000.f&&
             loan.control->CharacterExist()&&!loan.object->getDestroy();
         if(ok){
             impulse.mul(1.f/power);
@@ -515,9 +582,8 @@ static int GammaCharacterImpulse(lua_State* vm){
 // character. Keep the requested orientation, test translation on the next
 // Jolt tick, and leave the existing position intact if that test fails.
 bool GammaMotionReposition(CPHMovementControl* m,const Fmatrix& transform){
-    for(auto& entry:GammaMotion::actors){
-        auto& loan=entry.second;
-        if(loan.control!=m)continue;
+    if(auto* current=GammaMotion::managed(m)){
+        auto& loan=*current;
         if(!_valid(transform)||!Level().ObjectSpace.GetBoundingVolume().contains(transform.c))return true;
         auto& pose=loan.object->XFORM();
         pose.i=transform.i;pose.j=transform.j;pose.k=transform.k;
@@ -527,16 +593,23 @@ bool GammaMotionReposition(CPHMovementControl* m,const Fmatrix& transform){
     return false;
 }
 bool GammaMotionRequest(CPHMovementControl* m,const Fvector& desired,float jump,float minimum,float maximum,bool blocked){
-    for(auto& entry:GammaMotion::actors){
-        auto& loan=entry.second;
-        if(loan.control!=m)continue;
+    if(auto* current=GammaMotion::managed(m)){
+        auto& loan=*current;
         if(_valid(desired))loan.desired.set(desired);
         loan.jump|=jump>0;
         loan.minimum=minimum;loan.maximum=maximum;loan.blocked=blocked;
         loan.last=Device.dwFrame;
+        if(loan.navigation&&_valid(desired)&&desired.square_magnitude()<1.e5f){
+            Fvector next;next.mad(loan.sync.current.position,desired,_min(.1f,Device.fTimeDelta));
+            GammaMotion::steer(loan,next,desired);
+        }
         return true;
     }
     return false;
+}
+bool GammaUsesNavigation(CPhysicsShellHolder* object){
+    auto it=GammaMotion::actors.find(object->ID());
+    return it!=GammaMotion::actors.end()&&it->second.object==object&&it->second.navigation;
 }
 #include "GammaPlaySkeleton.inl"
 void GammaDetachMotion(CPhysicsShellHolder* o){GammaSkeleton::retire(o);GammaMotion::forget(o);}

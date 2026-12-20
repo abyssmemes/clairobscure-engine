@@ -157,8 +157,22 @@ func _ready():
     if native_mode and ok:
         ok=await preload("res://shared-frame-test.gd").check(world)
     if ok:
+        var slots:=world.motion_limit
+        var target:=follower.tracked_id()
+        ok=await preload("res://step-test.gd").check_navigation(world,target)
+        ok=ok and world.configure_motion(world.motion_policy,slots,world.motion_radius,world.motion_layer,world.motion_mask)
+        for i in 90:
+            if not ok or world.get_motion(target):break
+            await get_tree().physics_frame
+        ok=ok and world.get_motion(target) is CharacterBody3D and not world.read_entity(target).uses_navigation()
+        print("EXPORTED NAVIGATION ",ok)
+    if ok:
         ok=await preload("res://step-test.gd").check_death(world,follower.tracked_id())
         print("EXPORTED NPC DEATH ",ok)
+    if ok:
+        var distant:=world.get_node("StalkerLink") as GammaR4Object
+        ok=await preload("res://step-test.gd").check_dormant_death(world,distant.tracked_id())
+        print("EXPORTED DORMANT RIG ",ok)
     var ending_actor := world.get_motion(0) as CharacterBody3D
     var shutdown_count := []
     world.stopped.connect(func():

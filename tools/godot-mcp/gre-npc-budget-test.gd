@@ -49,25 +49,25 @@ func exercise() -> bool:
         if game.get_motion(a.spawned_id) and game.get_motion(b.spawned_id):return false
         var aa:=backend(a.spawned_id)
         var bb:=backend(b.spawned_id)
-        if aa=="direct" and bb=="ode":
+        if aa=="direct" and bb=="navigation":
             direct=a.spawned_id
             other=b.spawned_id
             break
-        if bb=="direct" and aa=="ode":
+        if bb=="direct" and aa=="navigation":
             direct=b.spawned_id
             other=a.spawned_id
             break
     print("NPC LIMIT ",a.spawned_id," ",backend(a.spawned_id)," ",b.spawned_id," ",backend(b.spawned_id))
     if direct<1 or not game.get_motion(0) or not entries.has(direct):return false
-    if not game.configure_motion(1,1,4.0,4,8):return false
-    for i in 5:await physics_frame
-    if backend(direct)!="ode" or game.get_motion(direct):return false
+    if not await preload("res://step-test.gd").check_navigation(game,direct):return false
+    if backend(other)!="navigation":return false
     if not game.configure_motion(2,3,5.0,4,8):return false
     for i in 180:
         await physics_frame
         if game.get_motion(direct) and game.get_motion(other):break
     print("NPC READOPT ",backend(direct)," ",backend(other))
-    return backend(direct)=="jolt" and backend(other)=="jolt" and game.get_motion(0)!=null
+    if backend(direct)!="direct" or backend(other)!="direct" or not game.get_motion(0):return false
+    return await preload("res://step-test.gd").check_dormant_death(game,other)
 
 func run():
     var world:=GammaWorld3D.new()

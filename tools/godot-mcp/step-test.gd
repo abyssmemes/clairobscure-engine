@@ -360,9 +360,11 @@ static func check_death(game:GammaR4World,id:int) -> bool:
     var tree:=game.get_tree()
     var old:=capsule.get_instance_id()
     var transitions:Array[int]=[]
-    game.ragdoll_entered.connect(func(key:int,rig:Node3D):
-        if key==id and (not is_instance_valid(capsule) or capsule.collision_layer==0):
-            transitions.append(rig.get_instance_id()))
+    var on_rig:=func(key:int,rig:Node3D):
+        if key!=id:return
+        var prior:=instance_from_id(old) as CharacterBody3D if is_instance_id_valid(old) else null
+        if not prior or prior.collision_layer==0:transitions.append(rig.get_instance_id())
+    game.ragdoll_entered.connect(on_rig)
     var command:=game.invoke_lua("local npc=level.object_by_id(%d) if npc and npc:alive() then npc:kill(npc) return 'sent' end"%id)
     print("NPC DEATH ",id," ",command)
     if command.get("text","")!="sent":return false
@@ -414,6 +416,7 @@ static func check_death(game:GammaR4World,id:int) -> bool:
         data=game.read_entity(id)
         if not data or not data.has_native_rig() or data.has_shell() or data.position().distance_to(initial)<.005:return false
         if transitions!=[rig.get_instance_id()] or game._pending_ragdolls.has(id):return false
+        game.ragdoll_entered.disconnect(on_rig)
         if not await check_rig_hits(game,id,root_bone,bones):return false
         # Retire only rigs. The player must retain the same Jolt controller.
         var actor:=game.get_motion(0)
@@ -524,3 +527,64 @@ return "sent" """%id
     if reports[2][3]!=1 or reports[2][1].distance_to(direction*5)>.1:return false
     var state:=game.read_entity(id)
     return state!=null and state.has_native_rig() and not state.has_shell()
+
+static func check_navigation(world:GammaR4World,id:int) -> bool:
+    var actor:=world.get_motion(0)
+    if not actor or not world.get_motion(id):return false
+    var policy:=world.motion_policy
+    var radius:=world.motion_radius
+    var layer:=world.motion_layer
+    var mask:=world.motion_mask
+    if not world.configure_motion(policy,1,radius,layer,mask):return false
+    for i in 5:await world.get_tree().physics_frame
+    var data:=world.read_entity(id)
+    var kind:=str(world.invoke_lua("return gre_character_backend(%d)"%id).get("text",""))
+    print("GRE LIGHTWEIGHT ",id," backend ",kind," capsule ",world.get_motion(id))
+    if not data or not data.uses_navigation() or world.get_motion(id) or kind!="navigation":return false
+    if world.navigation_step(id,Vector3.UP) or world.navigation_step(id,Vector3.RIGHT) or world.navigation_step(0,Vector3.RIGHT*.1):return false
+    var before:=data.position()
+    var step:=Vector3(.12,0,0)
+    if not world.navigation_step(id,world.global_basis*step):return false
+    var moved:=world.read_entity(id)
+    if not moved or not moved.uses_navigation():return false
+    var delta:=moved.position()-before
+    print("GRE NAV STEP ",delta)
+    if absf(delta.x-step.x)>.003 or absf(delta.z)>.003 or absf(delta.y)>1.0:return false
+    return world.get_motion(0)==actor
+
+static func check_dormant_death(world:GammaR4World,id:int) -> bool:
+    if id<=0:return false
+    var actor:=world.get_motion(0)
+    var limit:=maxi(world.motion_limit,4)
+    var radius:=world.motion_radius
+    var mask:=world.motion_mask
+    var layer:=world.motion_layer
+    if not world.configure_motion(3,1,radius,layer,mask):return false
+    for tick in 6:await world.get_tree().physics_frame
+    var data:=world.read_entity(id)
+    if not data or not data.uses_navigation() or world.get_motion(id):return false
+    var command:=world.invoke_lua("local npc=level.object_by_id(%d) if npc and npc:alive() then npc:kill(npc) return 'sent' end"%id)
+    if command.get("text","")!="sent":return false
+    for tick in 45:
+        await world.get_tree().physics_frame
+        data=world.read_entity(id)
+        if not data or data.has_shell() or world.get_motion(id):return false
+    if data.alive() or data.uses_navigation() or not data.has_native_rig():return false
+    var saved:=world.inspect_motion(id,true)
+    if saved.get("bones",[]).size()<2:return false
+    # inspect_motion already converts from level space into world coordinates.
+    var where:Vector3=saved.position
+    var arrivals:=[]
+    world.ragdoll_entered.connect(func(key,holder):
+        if key!=id:return
+        var bone:=holder.get_child(0,true) as RigidBody3D
+        if bone:arrivals.append([bone.global_position.distance_to(where),bone.linear_velocity.length()]))
+    if not world.configure_motion(3,limit,radius,layer,mask):return false
+    for tick in 240:
+        await world.get_tree().physics_frame
+        if not arrivals.is_empty():break
+    print("GRE DORMANT RIG ",id," parts ",saved.bones.size()," arrival ",arrivals)
+    if arrivals.size()!=1 or arrivals[0][0]>.002 or arrivals[0][1]>.001:return false
+    for tick in 10:await world.get_tree().physics_frame
+    data=world.read_entity(id)
+    return actor==world.get_motion(0) and world.get_motion(id)!=null and data!=null and not data.has_shell() and data.has_native_rig()

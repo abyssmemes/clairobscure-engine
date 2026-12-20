@@ -92,7 +92,7 @@ function patch(name,edits) {
   }
   put(name,Buffer.from(src,'latin1'));
 }
-for(const file of ['GammaPlay.h','GammaPlayEngine.inl','GammaPlayStep.inl','GammaPlayDynamics.inl','GammaPlayCharacter.inl','GammaPlaySkeleton.inl','GammaPlayAction.h','GammaPlayAction.inl','GammaPlayEntity.inl','GammaPlayGeometry.inl','GammaPlayGame.inl','GammaPlayLights.inl','GammaPlayInput.inl','GammaPlayR4.inl','GammaDeviceR4.inl'])put(file,readFileSync('engine/'+file));
+for(const file of ['GammaPlay.h','GammaPlayEngine.inl','GammaPlayStep.inl','GammaPlayDynamics.inl','GammaPlayCharacter.inl','GammaPlayNavigation.inl','GammaPlaySkeleton.inl','GammaPlayAction.h','GammaPlayAction.inl','GammaPlayEntity.inl','GammaPlayGeometry.inl','GammaPlayGame.inl','GammaPlayLights.inl','GammaPlayInput.inl','GammaPlayR4.inl','GammaDeviceR4.inl'])put(file,readFileSync('engine/'+file));
 patch('../Layers/xrRender/ResourceManager.cpp',[
   [/void CResourceManager::DeferredUpload\(\)\s*\{\s*if \(!RDEVICE.b_is_Ready\) return;/,s=>
     '#if defined(R_R4) && RENDER == R_R4\nnamespace GammaLevelResidency { bool deferTextureBatch(); }\n#endif\n'+s+
@@ -472,6 +472,8 @@ patch('../xrGame/PHMovementControl.h',[
     '        SetEnvironment(grounded?0:2,int(Environment()));\n    }\n    '+s]
 ]);
 patch('../xrGame/movement_manager_physic.cpp',[
+  [/Level\(\).ObjectSpace.GetNearest\s*\(m_nearest_objects,dest_position,DISTANCE_PHISICS_ENABLE_CHARACTERS[^;]+;/,
+    s=>'extern bool GammaMotionOwns(const CPHMovementControl*);\n    if(!GammaMotionOwns(movement_control))'+s],
   [/if\s*\(!movement_control->PhysicsOnlyMode\(\)\)\s*movement_control->SetCharacterVelocity\(velocity\);[\s\S]*?movement_control->DisableCharacter\(\);\s*movement_control->b_exect_position\s*=\s*true;\s*\}/,s=>
     'extern bool GammaMotionSteer(CPHMovementControl*,const Fvector&,Fvector&);\n'+
     '    if(!GammaMotionSteer(movement_control,velocity,dest_position)){\n    '+s+'\n    }']

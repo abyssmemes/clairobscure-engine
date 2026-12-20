@@ -208,7 +208,7 @@ static void deliver(Pose& pose,GammaPlay::Rig& rig){
 }
 static bool begin(CEntityAlive* npc,CPHMovementControl* movement,const SHit* hit){
     auto* loan=GammaMotion::managed(movement);
-    if(!loan||!loan->token||loan->object!=npc||!GammaPlayActive->directRigs||
+    if(!loan||(!loan->token&&!loan->navigation)||loan->object!=npc||!GammaPlayActive->directRigs||
        npc->getDestroy()||npc->H_Parent()||npc->PPhysicsShell()||!npc->Visual())return false;
     if(find(npc))return true;
     auto* k=npc->Visual()->dcast_PKinematics();
@@ -221,10 +221,19 @@ static bool begin(CEntityAlive* npc,CPHMovementControl* movement,const SHit* hit
     candidate.skin.resize(k->LL_BoneCount());
     for(auto& bone:candidate.skin){bone.part=unsigned(-1);bone.local.identity();}
     candidate.pelvisInverse.invert(k->LL_GetTransform(pelvis));
-    if(!collect(candidate,pelvis,unsigned(-1),loan->sync.current.linear_vel)||
+    // A dormant corpse has no solver. Discard locomotion and the killing
+    // impulse instead of launching it when the observer returns much later.
+    Fvector velocity=loan->sync.current.linear_vel;
+    if(loan->navigation)velocity.set(0,0,0);
+    if(!collect(candidate,pelvis,unsigned(-1),velocity)||
        candidate.pieces.size()<2||candidate.joints.size()+1!=candidate.pieces.size())return false;
     for(const auto& part:candidate.pieces)if(!(part.mass>.001f))return false;
-    if(hit)impact(candidate,*hit);
+    if(hit&&!loan->navigation)impact(candidate,*hit);
+    if(loan->navigation){
+        for(u16 i=0;i<k->LL_BoneCount();++i)
+            if(candidate.skin[i].part!=unsigned(-1))
+                k->LL_GetBoneInstance(i).set_callback(bctCustom,nullptr,nullptr,TRUE);
+    }
     poses[npc->ID()]=std::move(candidate);
     Msg("* GRE rig: direct id=%u legacy_shell=0 bones=%u",npc->ID(),unsigned(poses[npc->ID()].pieces.size()));
     return true;
