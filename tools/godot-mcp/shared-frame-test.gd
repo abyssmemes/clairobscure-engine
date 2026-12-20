@@ -1,11 +1,32 @@
 extends RefCounted
 
+static func capture(world:GammaR4World) -> Image:
+    # Physics can catch up several steps before a single GPU submission.
+    # Retire all three buffered frames after editing a material or pose.
+    var count:=4 if DisplayServer.get_name()=="headless" else 1
+    var pixels:Array[Image]=[]
+    for n in count:
+        if not world.request_world_frame():return null
+        world.world_frame_captured.connect(func(frame:Image):pixels.append(frame),CONNECT_ONE_SHOT)
+        for i in 60:
+            if pixels.size()>n:break
+            await world.get_tree().process_frame
+        if pixels.size()<=n or not pixels[n] or pixels[n].is_empty():return null
+    return pixels.back()
+
 static func sample(world:GammaR4World, label:String) -> Color:
-    for i in 8:
-        await RenderingServer.frame_post_draw
-    var image:=world.get_viewport().get_texture().get_image()
-    if not OS.has_feature("template"):
-        image.save_png("res://"+label+".png")
+    var image:Image
+    if DisplayServer.get_name()=="headless":
+        for i in 2:await world.get_tree().physics_frame
+        image=await capture(world)
+        if not image:
+            push_error("Missing Frame12 image for "+label)
+            return Color.BLACK
+    else:
+        for i in 8:await RenderingServer.frame_post_draw
+        image=world.get_viewport().get_texture().get_image()
+        if not OS.has_feature("template"):
+            image.save_png("res://"+label+".png")
     # Avoid UI crosshairs in the middle of the image.
     return image.get_pixel(int(image.get_width()*0.509),image.get_height()>>1)
 
@@ -90,7 +111,9 @@ static func check(world:GammaR4World, check_depth:=false) -> bool:
     box.position+=Vector3.UP*12.0
     var away:=await sample(world,"shared-moved")
     print("SHARED R4 ",front," -> ",away)
-    if not layer.is_active() or box.layers!=0:return false
+    if not layer.is_active() or box.layers!=0:
+        print("LOST GEOMETRY ",layer.is_active()," ",box.layers," revision ",world._geometry_revision)
+        return false
     box.global_position=world.eye_position()+world.look_direction()*2.3
     # Replace faster than the three frame slots can be retired as a group.
     for i in 7:
@@ -99,8 +122,11 @@ static func check(world:GammaR4World, check_depth:=false) -> bool:
         for j in 90:
             await world.get_tree().process_frame
             if layer.is_active():break
-        if not layer.is_active() or box.layers!=0:return false
+        if not layer.is_active() or box.layers!=0:
+            print("REPLACEMENT MISSED ",i," active ",layer.is_active()," layers ",box.layers," revision ",world._geometry_revision)
+            return false
     var replaced:=await sample(world,"shared-replaced")
+    print("REPLACEMENT SAMPLE ",replaced)
     if replaced.g<replaced.r+0.10:return false
     layer.stop()
     var restored:bool=box.layers==5 and not layer.is_active() and world.runtime.active()
@@ -231,14 +257,8 @@ static func check_animated_actor(world:GammaR4World) -> bool:
 
 static func average_rgb(world:GammaR4World) -> Vector3:
     for i in 6:await world.get_tree().physics_frame
-    var pixels:Array[Image]=[]
-    world.world_frame_captured.connect(func(image:Image):pixels.append(image),CONNECT_ONE_SHOT)
-    if not world.request_world_frame():return Vector3(-1,-1,-1)
-    for i in 60:
-        if not pixels.is_empty():break
-        await world.get_tree().process_frame
-    if pixels.is_empty() or not pixels[0] or pixels[0].is_empty():return Vector3(-1,-1,-1)
-    var image:=pixels[0]
+    var image:=await capture(world)
+    if not image:return Vector3(-1,-1,-1)
     var sum:=Vector3.ZERO
     for y in range(1,8):
         for x in range(1,12):

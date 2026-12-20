@@ -1308,9 +1308,7 @@ patch('../Layers/xrRenderDX10/dx10HW.cpp',[
   [/void CHW::UpdateViews\(\)\s*\{[\s\S]*?viewPortsRTZB\.insert\(std::make_pair\(SECONDARY_WEAPON_SCOPE, HWViewPortRTZB\(\)\)\);/,s=>
     s.replace('HRESULT R;','')+
     '\n    storedVP=MAIN_VIEWPORT;\n    pBaseRT=nullptr; pBaseZB=nullptr;\n'+
-    '    void* queue=nullptr;\n    auto* host=GammaPlayActive;\n'+
-    '    if(host&&host->simulationOnly)return;\n'+
-    '    if(host&&host->surface&&host->surface(host->self,&queue,nullptr,nullptr,0,nullptr)&&queue)return;\n'+
+    '    if(GammaPlayActive&&!pDevice)return;\n'+
     '    GammaCreateViews();\n}\n\nvoid CHW::GammaCreateViews(){\n'+
     '    DXGI_SWAP_CHAIN_DESC &sd=m_ChainDesc;\n    HRESULT R;\n    storedVP=MAIN_VIEWPORT;'],
   // GRE draws its own UI. Legacy scripts still use the ImGui context, but

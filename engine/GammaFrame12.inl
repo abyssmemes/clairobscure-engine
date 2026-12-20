@@ -887,7 +887,8 @@ struct FrameDriver final:GammaLightR4::Device12 {
         if(best->paired&&FAILED(best->z->Map(0,nullptr,&z)))z=nullptr;
         // Alpha in the FP16 opaque buffer is linear view Z. Host expects Z
         // in lane two of each half4, so offset by one half.
-        const bool sent=view.send(best->camera,hdr,rgba,colorRow.Footprint.RowPitch,z?static_cast<const char*>(z)+2:nullptr,depthRow.Footprint.RowPitch);
+        const bool sent=view.send(best->camera,hdr,rgba,colorRow.Footprint.RowPitch,z?static_cast<const char*>(z)+2:nullptr,depthRow.Footprint.RowPitch,
+            best->submitted?best->submitted->revision:0u);
         D3D12_RANGE none={};
         if(z)best->z->Unmap(0,&none);
         best->pixels->Unmap(0,&none);
@@ -1141,7 +1142,7 @@ void FrameDriver::updateSubmission(const Scene* next,Output& out){
         if(frame.submitted)busy|=1u<<frame.submitted->bank;
     }
     if(!next)return;
-    if(!shared||next->imageCount>bankSize)throw E_INVALIDARG;
+    if(next->imageCount>bankSize)throw E_INVALIDARG;
     const auto& source=*next;
     auto set=std::make_shared<SceneBuffers>();
     while(busy&(1u<<set->bank))++set->bank;
@@ -1149,7 +1150,8 @@ void FrameDriver::updateSubmission(const Scene* next,Output& out){
     set->revision=source.revision;
     set->firstVB=vbs.size();set->firstIB=ibs.size();
     set->images.resize(source.imageCount);
-    const unsigned firstSlot=extra()+6+bankSize*set->bank;
+    const unsigned firstSlot=sceneStart()+bankSize*set->bank;
+    if(firstSlot+source.imageCount>mipStart())throw E_INVALIDARG;
     unsigned maxCount=0;
     for(unsigned i=0;i<source.partCount;++i)maxCount=std::max(maxCount,source.parts[i].count);
     if((!maxCount&&source.partCount)||maxCount>65535)throw E_INVALIDARG;

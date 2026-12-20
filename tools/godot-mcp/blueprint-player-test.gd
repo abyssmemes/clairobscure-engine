@@ -102,17 +102,23 @@ func _ready():
         print("EXPORTED SKINNING ",poses)
         ok = ok and not poses.is_empty() and world.native_characters and world.trace_characters
         var driver := RenderingServer.get_current_rendering_driver_name()
-        await RenderingServer.frame_post_draw
-        print("EXPORTED OUTPUT ",driver," HDR REQUEST ",world.display_hdr," LINEAR ",get_window().get_output_max_linear_value())
-        ok = ok and driver=="d3d12" and world.native_level and world.display_hdr and not native_frames.is_empty() and world.texture is Texture2DRD
-        var source := world.texture as Texture2DRD
-        if not source:
-            get_tree().quit(1)
-            return
-        var fmt := RenderingServer.get_rendering_device().texture_get_format(source.texture_rd_rid)
-        var usage := RenderingDevice.TEXTURE_USAGE_SAMPLING_BIT | RenderingDevice.TEXTURE_USAGE_CAN_COPY_FROM_BIT
-        print("EXPORTED SHARED TEXTURE FLAGS ",fmt.usage_bits)
-        ok = ok and fmt.usage_bits == usage
+        var readback := OS.get_cmdline_user_args().has("readback")
+        ok = ok and world.native_level and world.display_hdr and not native_frames.is_empty()
+        if readback:
+            print("EXPORTED OFFSCREEN ",DisplayServer.get_name()," ",world.texture.get_class())
+            ok = ok and DisplayServer.get_name()=="headless" and world.texture is ImageTexture
+        else:
+            await RenderingServer.frame_post_draw
+            print("EXPORTED OUTPUT ",driver," HDR REQUEST ",world.display_hdr," LINEAR ",get_window().get_output_max_linear_value())
+            ok = ok and driver=="d3d12" and world.texture is Texture2DRD
+            var source := world.texture as Texture2DRD
+            if not source:
+                get_tree().quit(1)
+                return
+            var fmt := RenderingServer.get_rendering_device().texture_get_format(source.texture_rd_rid)
+            var usage := RenderingDevice.TEXTURE_USAGE_SAMPLING_BIT | RenderingDevice.TEXTURE_USAGE_CAN_COPY_FROM_BIT
+            print("EXPORTED SHARED TEXTURE FLAGS ",fmt.usage_bits)
+            ok = ok and fmt.usage_bits == usage
         var shots:Array[Image]=[]
         world.world_frame_captured.connect(func(image:Image):shots.append(image),CONNECT_ONE_SHOT)
         var frame_graph:=Node.new()

@@ -1,5 +1,6 @@
 #requires -Version 7.0
-param([Parameter(Mandatory)][string]$Lab,[string]$Exe,[switch]$DXR,[switch]$NativeFrame,[switch]$RegistryScale,[switch]$Travel,[string]$Filesystem)
+param([Parameter(Mandatory)][string]$Lab,[string]$Exe,[switch]$DXR,[switch]$NativeFrame,[switch]$RegistryScale,[switch]$Travel,[string]$Filesystem,[switch]$Readback)
+if($Readback -and !$NativeFrame){throw 'Readback requires -NativeFrame'}
 $ErrorActionPreference='Stop'
 $root=Split-Path $PSScriptRoot
 if(!$Exe){$Exe="$root/.build/gre-source/bin/godot.windows.editor.x86_64.exe"}
@@ -40,7 +41,7 @@ if($DXR -or $NativeFrame){
         $text=$text -replace $pattern,'$1true'
     }
     [IO.File]::WriteAllText($graph[0].FullName,$text)
-    $variant=if($NativeFrame){' dxr native'}else{' dxr'}
+    $variant=if($Readback){' dxr native readback'}elseif($NativeFrame){' dxr native'}else{' dxr'}
 }
 Copy-Item -LiteralPath "$root/tools/godot-mcp/step-test.gd","$root/tools/godot-mcp/step-test.torch","$root/tools/godot-mcp/impact-test.torch","$root/tools/godot-mcp/guide-test.torch","$root/tools/godot-mcp/cover-test.torch","$root/tools/godot-mcp/grade-test.torch","$root/tools/godot-mcp/frame-test.torch","$root/tools/godot-mcp/relocate-test.torch","$root/tools/godot-mcp/leap-test.torch","$root/tools/godot-mcp/impulse-test.torch","$root/tools/godot-mcp/rig-impulse-test.torch","$root/tools/godot-mcp/rig-hit-test.torch","$root/tools/godot-mcp/prop-hit-test.torch","$root/tools/godot-mcp/drive-hinge-test.torch","$root/tools/godot-mcp/stance-test.torch","$root/tools/godot-mcp/floor-test.torch","$root/tools/godot-mcp/gravity-test.torch","$root/tools/godot-mcp/release-test.torch" -Destination $src
 Copy-Item -LiteralPath "$root/tools/godot-mcp/blueprint-player-test.gd" -Destination "$src/player.gd"
@@ -85,7 +86,7 @@ gamma_ray/include_r4=true
 function Run-GrePlayerStep([string]$file,[string]$name,[string]$options,[string]$cwd){
     $log="$logDir/$name.log"
     [IO.File]::WriteAllText($log, "")
-    $mode=if($NativeFrame -and $name -eq 'run'){'--rendering-method forward_plus --rendering-driver d3d12 --resolution 1280x720'}else{'--headless'}
+    $mode=if($NativeFrame -and !$Readback -and $name -eq 'run'){'--rendering-method forward_plus --rendering-driver d3d12 --resolution 1280x720'}else{'--headless'}
     $extra=@{}
     if($NativeFrame -and $DXR -and $name -eq 'run'){
         $extra.Environment=@{GRE_AUDIT_DXR='1'}
@@ -138,6 +139,7 @@ if($NativeFrame -and $DXR){
 }
 if($NativeFrame){
     Confirm-GreRasterDevice $logs[0].FullName $false
+    if($Readback -and !(Select-String -LiteralPath $logs[0].FullName -SimpleMatch 'GRE Frame12: offscreen readback')){throw 'No offscreen device'}
     Confirm-GreBaseImages $logs[0].FullName "$logDir/player-base-images.log"
     $mips=@(Select-String -LiteralPath $logs[0].FullName -SimpleMatch 'GRE mip residency:' | ForEach-Object Line)
     $mips | Set-Content -LiteralPath "$logDir/player-mips.log"

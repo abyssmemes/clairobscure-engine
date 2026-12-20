@@ -157,7 +157,8 @@ enum OutputMode { AUTO, SIMULATION_ONLY, RENDER }
 @export var direct12_compute := false
 ## Use the game camera on the GRE graphics queue by default with D3D12.
 ## Disable explicitly to retain the original R4 scene and interface passes.
-@export var native_level:bool=RenderingServer.get_current_rendering_driver_name()=="d3d12"
+## Render with Frame12. The host driver chooses shared textures or CPU readback.
+@export var native_level:bool=true
 @export var display_hdr := false
 signal display_output(hdr_active: bool, max_linear: float)
 var _hdr_window: Window
@@ -598,7 +599,7 @@ func _display_peak() -> int:
     var window := get_window()
     if _hdr_window!=window:
         _restore_output()
-    if not display_hdr or not native_level or post_mode==2 or not window:
+    if not display_hdr or not native_level or post_mode==2 or not window or RenderingServer.get_current_rendering_driver_name()!="d3d12":
         _restore_output()
         return 0
     if not _hdr_window:
@@ -631,11 +632,18 @@ func request_screenshot() -> bool:
     _screenshot_pending = true
     return true
 
-func _deliver_world_frame():
+func _deliver_world_frame(frame: Dictionary):
     var save := _screenshot_pending
     _capture_pending = false
     _screenshot_pending = false
-    var image := texture.get_image() if texture else null
+    var image: Image
+    if frame.has("color"):
+        # Dummy rendering has no backing texture. Use the exact completed slot
+        # (including its format) rather than reading a second copy from the GPU.
+        var format := Image.FORMAT_RGBAH if frame.get("rgba16f",false) else Image.FORMAT_RGBA8
+        image = Image.create_from_data(frame.size.x,frame.size.y,false,format,frame.color)
+    elif texture:
+        image = texture.get_image()
     var path := ""
     var result := ERR_UNAVAILABLE
     if save and image and not image.is_empty():
@@ -734,7 +742,7 @@ func _process(delta: float):
     if not frame.is_empty() and not _resuming and not _loading:
         _present(frame)
         if runtime and _capture_pending:
-            _deliver_world_frame()
+            _deliver_world_frame(frame)
         if not runtime:return
     for i in 32:
         var result: Dictionary = runtime.poll()

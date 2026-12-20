@@ -2,7 +2,10 @@
 // immutable and shared by all shader variants referring to the same image.
 static constexpr unsigned mipCapacity=512;
 static constexpr UINT64 imageLimit=512ull<<20;
-unsigned mipStart()const{return extra()+6+(shared?3*bankSize:0u);}
+// Authored meshes can arrive after startup with either presentation mode.
+// Reserve disjoint descriptor banks for all in-flight scene revisions.
+unsigned sceneStart()const{return extra()+6;}
+unsigned mipStart()const{return sceneStart()+3*bankSize;}
 struct Stream {
     GammaMip12::Source file;
     unsigned base=0,high=0,lod=0,lastSeen=0,lastLarge=0,retry=0;

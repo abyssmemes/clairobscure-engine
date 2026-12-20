@@ -4,9 +4,16 @@ HRESULT GammaHostLevel(void*,D3D_FEATURE_LEVEL*);
 static bool GammaStartNative(DXGI_SWAP_CHAIN_DESC& desc,D3D_FEATURE_LEVEL& level){
     auto* host=GammaPlayActive;
     void* queue=nullptr;
-    if(!host||!host->surface||!host->surface(host->self,&queue,nullptr,nullptr,0,nullptr)||!queue)return false;
-    const HRESULT hr=GammaHostLevel(queue,&level);
-    R_ASSERT2(SUCCEEDED(hr),"GRE requires a direct queue supporting R4");
+    if(!host)return false;
+    if(host->surface&&host->surface(host->self,&queue,nullptr,nullptr,0,nullptr)&&queue){
+        const HRESULT hr=GammaHostLevel(queue,&level);
+        R_ASSERT2(SUCCEEDED(hr),"GRE requires a direct queue supporting R4");
+    }else{
+        // The offscreen Device12 enforces the same baseline on the selected
+        // adapter when the first level is submitted. No swap chain is needed.
+        level=D3D_FEATURE_LEVEL_11_0;
+        Msg("* GRE Frame12: offscreen readback");
+    }
     desc.Windowed=TRUE;
     return true;
 }

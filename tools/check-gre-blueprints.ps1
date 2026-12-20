@@ -1,5 +1,6 @@
 #requires -Version 7.0
-param([string]$Exe,[switch]$Capture,[switch]$GraphsOnly,[switch]$RegistryOnly,[switch]$GameplayOnly,[switch]$RunPlayer,[switch]$NativeFrame,[switch]$DXR)
+param([string]$Exe,[switch]$Capture,[switch]$GraphsOnly,[switch]$RegistryOnly,[switch]$GameplayOnly,[switch]$RunPlayer,[switch]$NativeFrame,[switch]$DXR,[switch]$Readback)
+if($Readback -and !$NativeFrame){throw 'Readback requires -RunPlayer -NativeFrame'}
 if($GameplayOnly -and ($GraphsOnly -or $RegistryOnly -or $RunPlayer -or $Capture)){throw 'GameplayOnly runs the gameplay graph in the editor'}
 if($RegistryOnly -and ($GraphsOnly -or $RunPlayer -or $Capture)){throw 'RegistryOnly checks saved bindings in the editor'}
 if(($NativeFrame -or $DXR) -and !$RunPlayer){throw 'Use -RunPlayer with -NativeFrame or -DXR'}
@@ -79,6 +80,6 @@ if($Capture){Copy-Item -LiteralPath "$lab/dialogue.png" -Destination "$root/out/
 if($Capture){Copy-Item -LiteralPath "$lab/graph.png" -Destination "$root/out/GRE-Blueprints.png" -Force}
 # Export directly from this run. No lab directory survives a failure or success.
 if($RunPlayer){
-    & "$root/tools/check-gre-player.ps1" -Exe $Exe -Lab $lab -NativeFrame:$NativeFrame -DXR:$DXR
+    & "$root/tools/check-gre-player.ps1" -Exe $Exe -Lab $lab -NativeFrame:$NativeFrame -DXR:$DXR -Readback:$Readback
 }
 }

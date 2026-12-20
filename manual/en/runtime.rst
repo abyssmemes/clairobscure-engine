@@ -44,7 +44,7 @@ Use Windows x64 with the classic game installed. From the source checkout, run t
 
 #. Add **GammaR4World** to an empty scene. Leave Filesystem empty to use the local mount or select its fsgame.ltx explicitly. Press F6. Simulation starts in play mode only.
 #. Assign a dedicated Camera3D to Scene Camera to follow R4. With MSAA off, the shader uses half-precision eye-space depth from opaque R4 geometry. A plain color frame is available without that camera. The stock HUD is already part of the color frame.
-#. Set **Output Mode** before adding the world to the scene tree. **Auto** selects simulation only when running with **--headless**. **Simulation Only** also works inside a graphical application. Choose **Render** before launch if you need images without a window. That configuration may use D3D11.
+#. Set **Output Mode** before adding the world to the scene tree. **Auto** selects simulation only when running with **--headless**. **Simulation Only** also works inside a graphical application. Choose **Render** before launch if you need images without a window. Keep **Native Level** enabled to receive D3D12 frames without a window.
 #. Use **is_simulation_only()** in a graph to check the active mode. Read **eye_position()** and **look_direction()** after **world_ready**. They update on physics steps. A-Life, graphs, Lua, collision and saves remain active. R4 retains sector topology and skips level visuals. Frame capture and Horizon state requests return false. Saves have no new preview image.
 #. Select a GammaEnvironmentPreset in Weather. Clearing it restores the original game weather cycle. The R4 adapter maps sun, sky, wind, rain, wetness and mist settings. Sunlight, Fog Density and three tint controls multiply the mixed lighting. Lightning can add illumination independently.
 #. Use Take Input and Capture Mouse for gameplay. Focus loss releases held controls. Only a subset of X-Ray keys and mouse buttons is forwarded.
@@ -195,7 +195,7 @@ GRE releases the level, bodies and game queues. **stopped** reports the end of a
 
 **shutdown()** closes the core and emits **runtime_closed**. Use it when exiting the application. Keep the original world node and data mount for another campaign in the same process.
 
-X-Ray audio is disabled. With a shared D3D12 queue, Native Level starts R4 without creating a D3D11 device. Native Level keeps color and depth on the GPU when sharing a D3D12 queue. Other paths transfer frames through CPU memory. See the shared world section for collision, impulses, A-Life queries and Lua events. Ordinary viewport meshes use depth compositing. To include rigid and skinned meshes in the R4 lighting and ray passes, use **GammaR4Geometry3D** with **Game World**. The snapshot buffer scales with the client object count. Editing spawn files and navigation graphs is outside this interface.
+X-Ray audio is disabled. On supported single levels, Native Level starts R4 without creating a D3D11 device. Native Level keeps color and depth on the GPU when sharing a D3D12 queue. Other paths transfer frames through CPU memory. See the shared world section for collision, impulses, A-Life queries and Lua events. Ordinary viewport meshes use depth compositing. To include rigid and skinned meshes in the R4 lighting and ray passes, use **GammaR4Geometry3D** with **Game World**. The snapshot buffer scales with the client object count. Editing spawn files and navigation graphs is outside this interface.
 
 Build boundaries
 ----------------
@@ -347,7 +347,7 @@ The standalone frame uses only D3D12 and nine Shader Model 6 programs. Build it 
 Presentation in the Windows editor
 ----------------------------------
 
-On D3D12, **Native Level** starts enabled for new worlds. With one main camera and a shared queue, the game submits the world before the legacy device frame begins. Sector selection and spatial light updates still run. Use GRE controls for the HUD. Legacy render callbacks, including the old UI and bullet tracer drawing, do not run on this path. Turn **Native Level** off to restore them.
+**Native Level** starts enabled for new worlds. With one main camera and a shared queue, the game submits the world before the legacy device frame begins. Sector selection and spatial light updates still run. Use GRE controls for the HUD. Legacy render callbacks, including the old UI and bullet tracer drawing, do not run on this path. Turn **Native Level** off to restore them.
 
 With a shared D3D12 queue, a supported level and one main camera, the native frame also runs during level precache. GRE provides the initial profile before gameplay scripts become available. The loading screen hides the rotating warm-up camera. A game pause can keep the native path if the original menu and post-processing UI are inactive. Use **configure_native_frame** or **Gamma Optics** before loading to choose the path. Settings are transmitted directly through **GammaR4Runtime**. The **horizon_applied** signal confirms a rendered revision. Lua scripts can still use **gre_horizon**.
 
@@ -383,4 +383,6 @@ GRE draws the project interface in the embedded game. Legacy ImGui calls retain 
 
 GRE checks the shared D3D12 queue type and GPU feature level. R4 registers materials and vertex layouts in CPU memory. It retains skin data for characters loaded before the level opens. A single-camera Native Level session on a supported level can run from startup to shutdown without a D3D11 device or context.
 
-The first compatibility draw creates an offscreen D3D11 device, binds the stream buffers and compiles the remaining live materials. This can cause a hitch. Later switches reuse that device until shutdown. Legacy menus, secondary views and multi-map configurations that edit geometry at load time may need this path. With no shared queue, compatibility mode starts immediately. Embedded R4 no longer uses D3D11On12. GRE owns presentation. Standalone X-Ray retains its swap chain.
+The first compatibility draw creates an offscreen D3D11 device, binds the stream buffers and compiles the remaining live materials. This can cause a hitch. Later switches reuse that device until shutdown. Legacy menus, secondary views and multi-map configurations that edit geometry at load time may need this path. Embedded R4 no longer uses D3D11On12. GRE owns presentation. Standalone X-Ray retains its swap chain.
+
+For offscreen rendering, choose **Render** and leave **Native Level** enabled. When GRE supplies no shared queue, R4 creates its own D3D12 queue on the selected adapter. Each frame copies color and any requested depth to system memory. Call ``request_world_frame()`` from a graph and wait for ``world_frame_captured``. The image and scene revision belong to the same completed frame. Delivery can lag by several frames. This mode requires a D3D12 GPU. Select **Simulation Only** to run without rendering.

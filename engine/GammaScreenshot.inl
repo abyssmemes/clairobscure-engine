@@ -1,5 +1,6 @@
 #include "../../xrEngine/GammaPlay.h"
 #include "../xrRenderPC_R4/GammaCapture.h"
+#include "../xrRenderPC_R4/GammaFrame12.h"
 #include <wrl/client.h>
 
 namespace GammaScreen {
@@ -16,8 +17,7 @@ struct Pixels {
 };
 static bool nativeView(){
     auto* host=GammaPlayActive;
-    void* queue=nullptr;
-    return host&&host->surface&&host->surface(host->self,&queue,nullptr,nullptr,0,nullptr)&&queue;
+    return host&&!host->simulationOnly&&host->drawLevel12&&GammaFrame12::controls().distance;
 }
 
 // The separate AXR player can still own its own swap chain. Only that

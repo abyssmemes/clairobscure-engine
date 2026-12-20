@@ -106,10 +106,10 @@ index 0000000..d22f945
 +    pass
 diff --git a/modules/gamma_ray/register_types.cpp b/modules/gamma_ray/register_types.cpp
 new file mode 100644
-index 0000000..a5e2e37
+index 0000000..323fc59
 --- /dev/null
 +++ b/modules/gamma_ray/register_types.cpp
-@@ -0,0 +1,1168 @@
+@@ -0,0 +1,1174 @@
 +#include "register_types.h"
 +#include "core/object/class_db.h"
 +#include "core/object/ref_counted.h"
@@ -378,8 +378,14 @@ index 0000000..a5e2e37
 +        database=db;archiveDirectory=prefix;
 +        return true;
 +    }
++    bool geometry_thread() const{
++        // An attached scene submits CPU-owned data at the main-thread
++        // world tick. Only a standalone renderer accesses the host RD.
++        if(session)return Thread::is_main_thread()&&!is_simulation_only();
++        return direct_thread();
++    }
 +    bool begin_level_geometry(Node3D* level){
-+        if(!session||geometry||!level||!level->is_inside_world()||!direct_thread()||
++        if(!session||geometry||!level||!level->is_inside_world()||!geometry_thread()||
 +           !GammaBodyOwnership::valid_pose(level->get_global_transform()))return false;
 +        geometry=GammaNative12::begin_shared();
 +        if(!geometry)return false;
@@ -387,7 +393,7 @@ index 0000000..a5e2e37
 +        return true;
 +    }
 +    unsigned commit_level_geometry(){
-+        if(!session||levelRoot.is_null()||!direct_thread())return 0;
++        if(!session||levelRoot.is_null()||!geometry_thread())return 0;
 +        return GammaNative12::seal_shared(geometry);
 +    }
 +    void end_level_geometry(){
@@ -396,14 +402,14 @@ index 0000000..a5e2e37
 +        GammaNative12::close(geometry);geometry=nullptr;
 +    }
 +    bool add_geometry(const PackedFloat32Array& vertices,const PackedByteArray& rgba,Vector2i size,int kind){
-+        if(!geometry||!direct_thread()||vertices.size()>48000000||rgba.size()>67108864)return false;
++        if(!geometry||!geometry_thread()||vertices.size()>48000000||rgba.size()>67108864)return false;
 +        return GammaNative12::add(geometry,vertices.ptr(),vertices.size(),rgba.ptr(),rgba.size(),size.x,size.y,kind);
 +    }
 +    bool add_skinned_geometry(MeshInstance3D *node,const Array &arrays,const PackedByteArray &rgba,Vector2i size){
-+        return geometry&&direct_thread()&&skins.add(geometry,node,arrays,rgba,size);
++        return geometry&&geometry_thread()&&skins.add(geometry,node,arrays,rgba,size);
 +    }
 +    bool track_geometry(Node3D* node){
-+        if(!geometry||!direct_thread()||!node||!node->is_inside_world()||node->is_queued_for_deletion())return false;
++        if(!geometry||!geometry_thread()||!node||!node->is_inside_world()||node->is_queued_for_deletion())return false;
 +        const Transform3D start=node->get_global_transform();
 +        if(!start.is_finite()||Math::is_zero_approx(start.basis.determinant()))return false;
 +        const int handle=GammaNative12::track(geometry);
@@ -828,7 +834,6 @@ index 0000000..a5e2e37
 +                GammaR4::graphics_queue(session,nullptr);
 +                return result;
 +            }
-+            result["scene_revision"]=camera.sceneRevision;
 +            result["gpu_color"]=gpu_color.texture;
 +            if(linear)result["gpu_depth"]=gpu_depth.texture;
 +            result["rgba16f"]=bool(camera.rgba16f);
@@ -842,6 +847,7 @@ index 0000000..a5e2e37
 +        if(size[2])result["depth"]=z;
 +        result["color"]=frame;
 +        }
++        result["scene_revision"]=camera.sceneRevision;
 +        result["position"]=Vector3(camera.x,camera.y,camera.z);
 +        result["forward"]=Vector3(camera.dx,camera.dy,camera.dz);
 +        result["up"]=Vector3(camera.ux,camera.uy,camera.uz);

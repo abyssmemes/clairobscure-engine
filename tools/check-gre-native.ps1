@@ -1,5 +1,6 @@
 #requires -Version 7.0
-param([string]$Exe,[string]$Mount,[switch]$Compatibility,[switch]$GeometryOnly,[switch]$ExportGeometry,[string]$StaticLevel,[string]$Textures,[string]$ArchiveRoot,[string]$ArchiveLevel,[switch]$LifeGraph,[switch]$Skeleton,[switch]$SharedSkin,[switch]$MipTurn)
+param([string]$Exe,[string]$Mount,[switch]$Compatibility,[switch]$GeometryOnly,[switch]$ExportGeometry,[string]$StaticLevel,[string]$Textures,[string]$ArchiveRoot,[string]$ArchiveLevel,[switch]$LifeGraph,[switch]$Skeleton,[switch]$SharedSkin,[switch]$MipTurn,[switch]$Readback)
+if($Readback -and ($MipTurn -or $SharedSkin -or $Compatibility -or $LifeGraph -or $Skeleton -or $StaticLevel -or $ArchiveRoot -or $GeometryOnly -or $ExportGeometry -or $Mount)){throw 'Readback uses the local headless R4 mount'}
 if($MipTurn -and ($SharedSkin -or $Compatibility -or $LifeGraph -or $Skeleton -or $StaticLevel -or $ArchiveRoot -or $GeometryOnly -or $ExportGeometry -or $Mount)){throw 'MipTurn uses the local D3D12 lab mount'}
 if($SharedSkin -and ($Compatibility -or $LifeGraph -or $Skeleton -or $StaticLevel -or $ArchiveRoot -or $GeometryOnly -or $ExportGeometry)){throw 'SharedSkin requires the embedded D3D12 runtime'}
 if($Skeleton -and (!$ArchiveRoot -or $LifeGraph -or $StaticLevel -or $ArchiveLevel)){throw 'Specify only the archive root for the skeleton test'}
@@ -93,6 +94,10 @@ function Confirm-GreLevelResidency([datetime]$since,[bool]$restore){
         Where-Object {Select-String -LiteralPath $_.FullName -SimpleMatch 'GRE Frame12: decoded' -Quiet})
     if($logs.Count -ne 1){throw "Expected a single fresh level log, found $($logs.Count)"}
     Confirm-GreRasterDevice $logs[0].FullName $restore
+    if($Readback){
+        if(!(Select-String -LiteralPath $logs[0].FullName -SimpleMatch 'GRE Frame12: offscreen readback')){throw 'Missing Frame12 readback device'}
+        Confirm-GreBaseImages $logs[0].FullName "$logDir/base-images.log"
+    }
     $mips=@(Select-String -LiteralPath $logs[0].FullName -SimpleMatch 'GRE mip residency:' | ForEach-Object Line)
     $mips | Set-Content -LiteralPath "$logDir/mips.log"
     if($MipTurn){
@@ -219,9 +224,15 @@ function Invoke-GreNativeStage([string]$stage,[string]$arguments){
     if($p.ExitCode -or !(Test-Path $log) -or (Select-String -LiteralPath $log -Pattern 'ERROR:')){
         throw "Failed $stage. See $log"
     }
-    if($stage -in 'shared-skin','native-world','mip-turn'){Confirm-GreLevelResidency $since ($stage -eq 'native-world')}
+    if($stage -in 'shared-skin','native-world','mip-turn','readback'){Confirm-GreLevelResidency $since ($stage -eq 'native-world')}
 }
 Invoke-GreNativeStage 'import' '--headless --import'
+if($Readback){
+    Invoke-GreNativeStage 'readback' ('--headless --max-fps 60 --script "'+$root+'/tools/godot-mcp/blueprint-native-test.gd" -- "'+$Mount+'" readback')
+    if(!(Select-String -LiteralPath "$logDir/readback.log" -Pattern 'NATIVE FRAME RESULT true')){throw 'Offscreen Frame12 failed'}
+    Get-Content -LiteralPath "$logDir/readback.log" -Tail 7
+    return
+}
 $driver=if($Compatibility){'--rendering-method gl_compatibility'}else{'--rendering-method forward_plus --rendering-driver d3d12'}
 if($GeometryOnly){
     if($Skeleton){

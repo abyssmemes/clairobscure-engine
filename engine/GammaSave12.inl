@@ -102,7 +102,10 @@ static void submitCapture(FrameDriver& frame,FrameDriver::CaptureCopy& out){
     check(frame.device->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT,IID_PPV_ARGS(&out.allocator)));
     check(frame.device->CreateCommandList(0,D3D12_COMMAND_LIST_TYPE_DIRECT,out.allocator.Get(),nullptr,IID_PPV_ARGS(&list)));
     D3D12_RESOURCE_BARRIER barrier={};
-    barrier.Transition={frame.display.Get(),0,D3D12_RESOURCE_STATE_ALL_SHADER_RESOURCE,D3D12_RESOURCE_STATE_COPY_SOURCE};
+    // An asynchronous capture owns a separate copy so slot reuse cannot
+    // overwrite its contents or drop a frame intended for the host.
+    auto state=frame.shared?D3D12_RESOURCE_STATE_ALL_SHADER_RESOURCE:D3D12_RESOURCE_STATE_RENDER_TARGET;
+    barrier.Transition={frame.display.Get(),0,state,D3D12_RESOURCE_STATE_COPY_SOURCE};
     list->ResourceBarrier(1,&barrier);
     D3D12_TEXTURE_COPY_LOCATION src={},dst={};
     src.pResource=frame.display.Get();
@@ -134,15 +137,24 @@ static bool finishCapture(FrameDriver& frame,FrameDriver::CaptureCopy& copy,Capt
 }
 
 bool readCapture(Capture& image){
-    if(!native||!native->shared||!native->displaySampled)return false;
+    if(!native||(native->shared&&!native->displaySampled))return false;
     try{
         FrameDriver::CaptureCopy copy;
-        submitCapture(*native,copy);
+        if(native->shared)submitCapture(*native,copy);
+        else{
+            // Synchronous conversion finishes before this slot can be reused.
+            const auto& slot=native->frames[(native->cursor+2)%3];
+            copy.staging=slot.pixels;
+            copy.serial=slot.order;
+            copy.hdr=native->hdr;
+            copy.row=native->colorRow;
+        }
         return finishCapture(*native,copy,image);
     }catch(...){return false;}
 }
 bool beginCapture(){
-    if(!native||!native->shared||!native->displaySampled||native->pendingCapture.serial)return false;
+    if(!native||native->pendingCapture.serial)return false;
+    if(native->shared?!native->displaySampled:!native->frames[(native->cursor+2)%3].order)return false;
     try{
         submitCapture(*native,native->pendingCapture);
         return true;

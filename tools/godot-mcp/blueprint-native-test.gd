@@ -3,6 +3,21 @@ extends SceneTree
 # only the R4 frame request and never reports a physical HDR display.
 class LabWorld extends GammaR4World:
     var linear_test := false
+    var depth_range:=Vector2.ZERO
+    func _present(frame:Dictionary):
+        if linear_test and frame.has("depth") and frame.get("rgba16f",false) and depth_range==Vector2.ZERO:
+            var z:PackedByteArray=frame.depth
+            var size:Vector2i=frame.size
+            if z.size()==size.x*size.y*2:
+                var near_z:=INF
+                var far_z:=0.0
+                for i in range(0,size.x*size.y,997):
+                    var value:=z.decode_half(i*2)
+                    if is_finite(value) and value>0.05 and value<1000.0:
+                        near_z=minf(near_z,value)
+                        far_z=maxf(far_z,value)
+                if far_z>near_z:depth_range=Vector2(near_z,far_z)
+        super._present(frame)
     func _display_peak() -> int:
         return 80 if linear_test else super._display_peak()
 var world: LabWorld
@@ -69,7 +84,7 @@ func exercise() -> bool:
     if world.current.is_empty():return false
     if world.native_level and not early:return false
     var d3d12:=RenderingServer.get_current_rendering_driver_name()=="d3d12"
-    if world.native_level!=d3d12:return false
+    if not world.native_level:return false
     if world.configure_native_frame(true,true,20,1):return false
     await create_timer(.6).timeout
     if d3d12 and not await preload("res://shared-frame-test.gd").check_dispatch(world,true):return false
@@ -77,6 +92,24 @@ func exercise() -> bool:
     if not await wait_for_frame(true,true):return false
     print("NATIVE COLOR ",world.texture.get_class())
     if RenderingServer.get_current_rendering_driver_name()=="d3d12" and not world.texture is Texture2DRD:return false
+    if OS.get_cmdline_user_args().has("readback"):
+        if DisplayServer.get_name()!="headless" or not world.texture is ImageTexture:return false
+        if not await preload("res://shared-frame-test.gd").check_gradient(world):return false
+        if not await preload("res://shared-frame-test.gd").check(world):return false
+        world.scene_camera=Camera3D.new()
+        world.add_child(world.scene_camera)
+        world.linear_test=true
+        if not await wait_for_frame(true,true):return false
+        var pixels:Array[Image]=[]
+        world.world_frame_captured.connect(func(image:Image):pixels.append(image),CONNECT_ONE_SHOT)
+        if not world.request_world_frame() or world.request_world_frame():return false
+        for i in 60:
+            if not pixels.is_empty():break
+            await process_frame
+        if pixels.size()!=1 or not pixels[0] or pixels[0].get_format()!=Image.FORMAT_RGBAH:return false
+        print("OFFSCREEN FP16 ",pixels[0].get_size()," ",pixels[0].get_data_size()," depth ",world.depth_range)
+        if world.depth_range.y-world.depth_range.x<1.0:return false
+        return pixels[0].get_size()==Vector2i(world.texture.get_size()) and pixels[0].get_data_size()>0
     if OS.get_cmdline_user_args().has("mip-turn"):
         return await check_mip_turn()
     if OS.get_cmdline_user_args().has("shared-skin"):

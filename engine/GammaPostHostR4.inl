@@ -163,15 +163,16 @@ namespace GammaFrame12 {
 bool loadLevel();
 GammaDetail12::Field* groundCover();
 void loadSky();
-static bool send(const Params& p,bool hdr,const void* data,unsigned pitch,const void* depth,unsigned zPitch){
+static bool send(const Params& p,bool hdr,const void* data,unsigned pitch,const void* depth,unsigned zPitch,unsigned revision){
     auto* host=GammaPlayActive;
     if(!host||!host->wantsFrame(host->self))return false;
     GammaPlay::Camera camera={p.eye.x,p.eye.y,-p.eye.z,p.forward.x,p.forward.y,-p.forward.z,
         p.up.x,p.up.y,-p.up.z,1/p.up.w,unsigned(hdr)};
+    camera.sceneRevision=revision;
     host->frame(host->self,data,p.w,p.h,pitch,false,&camera,depth,zPitch);
     return true;
 }
-static bool submitWorld(bool directOnly){
+static bool submitWorld(){
     if(!GammaPlayActive||RImplementation.currentViewPort!=MAIN_VIEWPORT||!g_pGameLevel||!g_pGamePersistent)return false;
     const auto mode=controls();
     if(!mode.distance){
@@ -202,8 +203,8 @@ static bool submitWorld(bool directOnly){
     }
     View view={data,{e.fog_color.x,e.fog_color.y,e.fog_color.z,e.weight},curve,mode,Device.dwFrame,
         GammaPlayActive->needsDepth(GammaPlayActive->self),loadLevel,send};
+    view.authored=GammaPlayActive->scene;
     if(GammaPlayActive->surface && GammaPlayActive->surface(GammaPlayActive->self,&view.hostQueue,nullptr,nullptr,0,nullptr)){
-        view.authored=GammaPlayActive->scene;
         view.present=[](const Params& p,bool hdr,void* color,void* depth){
             auto* host=GammaPlayActive;
             GammaPlay::Camera camera={p.eye.x,p.eye.y,-p.eye.z,p.forward.x,p.forward.y,-p.forward.z,
@@ -250,7 +251,6 @@ static bool submitWorld(bool directOnly){
     hud.build_projection(psHUD_FOV,Device.fASPECT,HUD_VIEWPORT_NEAR,e.far_plane);
     view.hudScale=hud._22/Device.mProject._22;
     view.ready=[](){return GammaPlayActive&&GammaPlayActive->wantsFrame(GammaPlayActive->self);};
-    if(directOnly&&!view.present)return false;
     if(!render(view.present?nullptr:HW.m_pAdapter,view,
         {g_pGameLevel->ObjectSpace.GetStaticModel(),GammaPostR4::localTriangles}))return false;
     const auto coverReport=report();
@@ -259,14 +259,12 @@ static bool submitWorld(bool directOnly){
     if(coverReport.frames)acknowledge(view,flags&31);
     return true;
 }
-bool renderWorld(){return submitWorld(false);}
+bool renderWorld(){return submitWorld();}
 bool drawLevel12(){
-    if(!GammaPlayActive||!GammaPlayActive->surface||!g_pGameLevel||!g_pGamePersistent||!g_hud||
+    if(!GammaPlayActive||GammaPlayActive->simulationOnly||!g_pGameLevel||!g_pGamePersistent||!g_hud||
        !controls().distance||g_pGamePersistent->SceneRenderingBlocked()||g_pGamePersistent->OnRenderPPUI_query())return false;
-    void* queue=nullptr;
-    if(!GammaPlayActive->surface(GammaPlayActive->self,&queue,nullptr,nullptr,0,nullptr)||!queue)return false;
     // Sector notifications and the spatial light list are gameplay-visible.
     RImplementation.Calculate();
-    return submitWorld(true);
+    return submitWorld();
 }
 }

@@ -2,10 +2,7 @@
 // the old GPU pipeline only at a consumer that needs its surfaces.
 namespace GammaLevelResidency {
 static bool deferRasterTargets(){
-    auto* host=GammaPlayActive;
-    if(host&&host->simulationOnly)return true;
-    void* queue=nullptr;
-    return host&&host->surface&&host->surface(host->self,&queue,nullptr,nullptr,0,nullptr)&&queue;
+    return GammaPlayActive!=nullptr;
 }
 
 static void reportTargets(CRenderTarget& t,const char* phase){

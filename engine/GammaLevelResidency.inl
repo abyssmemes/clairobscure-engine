@@ -61,9 +61,7 @@ static void begin(){
     auto* host=GammaPlayActive;
     // Gameplay still needs the sector topology and CDB, never the visual roots.
     if(host&&host->simulationOnly){pending=true;return;}
-    if(!host || !host->drawLevel12 || !host->surface || !GammaFrame12::controls().distance)return;
-    void* queue=nullptr;
-    if(!host->surface(host->self,&queue,nullptr,nullptr,0,nullptr)||!queue)return;
+    if(!host || !host->drawLevel12 || !GammaFrame12::controls().distance)return;
     // Multi-map mounts and terrain cuts edit the legacy buffers during loading.
     const auto* base=g_pGameLevel->ObjectSpace.GetStaticModel();
     if(GammaAtlas::current(base)||GammaSpatial::room(base)||GammaPass::road(base)||GammaLand::shading(base,0))return;

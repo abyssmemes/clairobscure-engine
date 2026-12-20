@@ -66,7 +66,7 @@ struct View {
     unsigned frame;
     bool wantsDepth;
     bool (*load)();
-    bool (*send)(const Params&,bool,const void*,unsigned,const void*,unsigned);
+    bool (*send)(const Params&,bool,const void*,unsigned,const void*,unsigned,unsigned);
     Vec weather{};
     const char* sky[2]{};
     void (*reloadSky)()=nullptr;
