@@ -944,12 +944,19 @@ static func checkpoint_menu(world:GammaR4World,saves:GammaR4Save,marker:GammaR4S
     world.world_restored.connect(cb)
     saves.operation_failed.connect(fail)
     if not await prepare_prop_save(world,saves.progress,section):return false
+    var regions:=await prepare_regions(world)
+    if regions.is_empty() or not arm_fall(world,saves):return false
     saves.progress.add_to_counter("visits",9)
     if original<=0 or item<=0 or not saves.save_world(47):return false
     while saves.is_busy():await tree.process_frame
     if not failed.is_empty() or not saves.checkpoint_slots().has(47):
         print("SAVE REJECTED ",failed)
         return false
+    if not check_fall_checkpoint(world,saves,47):return false
+    var frozen:Dictionary=saves.progress._read_slot(47).get("regions",{})
+    if frozen.is_empty() or not frozen.entries[&"west"].objects[NodePath(".")].sleeping or not frozen.entries[&"east"].objects[NodePath(".")].sleeping:return false
+    regions.shared.reset_regions()
+    if not regions.b.get_content().position.is_zero_approx():return false
     saves.progress.add_to_counter("visits",2)
     if not world.set_game_paused(true) or not world.return_to_menu():return false
     for n in 6:await tree.physics_frame
@@ -978,6 +985,7 @@ static func checkpoint_menu(world:GammaR4World,saves:GammaR4Save,marker:GammaR4S
     world.world_restored.disconnect(cb)
     saves.operation_failed.disconnect(fail)
     if not await check_prop_save(world,saves.progress):return false
+    if not await verify_regions(regions):return false
     return world.runtime==core and replies==[47] and failed.is_empty() and left.is_empty() and saves.progress.counter("visits")==9 and world.persistent_id(0)==original and marker.spawned_identity==item and marker.spawned_id>0 and world.get_motion(0) is CharacterBody3D and world.last_step.load_cycle==cycle+1
 
 # Keep the active solver window out of the comparison. Release commits the
@@ -1147,13 +1155,15 @@ static func check_dead_save(world:GammaR4World,progress:GammaProgress) -> bool:
     if not saved.get("native_ragdoll",false):return false
     var hash_key:=rig_fingerprint(saved)
     print("RIG RESTORED ",saved.bones.size()," digest ",hash_key)
-    if hash_key.is_empty() or not progress.flag("ragdoll_%016x_"%key+hash_key):return false
+    if saved.active or hash_key.is_empty() or not progress.flag("fall_%016x_"%key+hash_key):return false
+    if progress.flag("ragdoll_%016x_"%key+hash_key) or progress.counter("capture_tick")<=0:return false
     if not link.adopt_rig(0,0):return false
     for i in saved.bones.size():
         var part:=link.rig_bone(saved.bones[i])
         if not part or not part.global_transform.is_equal_approx(saved.bone_poses[i]):return false
         if not part.linear_velocity.is_equal_approx(saved.bone_linear_velocities[i]) or not part.angular_velocity.is_equal_approx(saved.bone_angular_velocities[i]):return false
         if part.sleeping!=saved.sleeping_bones.has(saved.bones[i]):return false
+    var initial_height:float=saved.position.y
     var worst:=0.0
     for tick in 6:
         await world.get_tree().physics_frame
@@ -1164,4 +1174,136 @@ static func check_dead_save(world:GammaR4World,progress:GammaProgress) -> bool:
     print("RIG REACTIVATED ",id," joints ",saved.joints.size()," max separation ",worst)
     var released:=link.release_motion()
     link.queue_free()
-    return released and worst<.08
+    var fallen:float=initial_height-world.inspect_motion(id,true).position.y
+    print("RESTORED DROP ",fallen)
+    return released and worst<.08 and fallen>.02
+
+# The digest is computed on the receipt tick while the rig is still owned
+# by Jolt. Neither a pre-request pose nor the later world_saved pose may match.
+static func arm_fall(world:GammaR4World,saves:GammaR4Save) -> bool:
+    var progress:=saves.progress
+    var id:=progress.counter("corpse")
+    var key:=world.persistent_id(id)
+    var initial:=world.inspect_motion(id,true)
+    if not initial.get("native_ragdoll",false) or initial.active:return false
+    var holder:=world.adopt_rig(id,world.motion_layer,world.static_layer)
+    if not holder:return false
+    for bone_id in initial.bones:
+        var part:=world.rig_bone(id,bone_id)
+        if not part:return false
+        part.global_position+=Vector3.UP*3.0
+        part.sleeping=false
+        part.linear_velocity=Vector3(.27,-1.5,.73)
+        part.angular_velocity=Vector3.ZERO
+    var requested:=Engine.get_physics_frames()
+    var record:=func(slot:int,tick:int,frame:int):
+        var current:=world.inspect_motion(id,true)
+        if not current.get("active",false) or world.get_motion(id)!=holder:return
+        if world.adopt_rig(id,0,0):return
+        var digest:=rig_fingerprint(current)
+        var drop:float=current.position.y-initial.position.y
+        print("ACTIVE CAPTURE slot ",slot," tick ",requested," -> ",tick," frame ",frame," above ",drop," velocity ",current.bone_linear_velocities[0]," digest ",digest)
+        if digest.is_empty() or tick<=requested or drop<.25 or current.bone_linear_velocities[0].y>-.5:return
+        progress.set_flag("fall_%016x_"%key+digest,true)
+        progress.add_to_counter("capture_tick",tick)
+        progress.add_to_counter("capture_frame",frame)
+    saves.checkpoint_capturing.connect(record,Object.CONNECT_ONE_SHOT)
+    return true
+
+static func check_fall_checkpoint(world:GammaR4World,saves:GammaR4Save,slot:int) -> bool:
+    var manifest:=saves.progress._read_slot(slot)
+    var id:=saves.progress.counter("corpse")
+    var state:=world.inspect_motion(id,true)
+    if not state.get("active",false) or not manifest.has("world_tick"):return false
+    if manifest.world_tick!=saves.progress.counter("capture_tick") or manifest.world_frame!=saves.progress.counter("capture_frame"):return false
+    var later:="fall_%016x_"%world.persistent_id(id)+rig_fingerprint(state)
+    print("ACTIVE SAVE COMPLETE ",manifest.world_tick," -> ",Engine.get_physics_frames()," later matches ",saves.progress.flag(later))
+    return not saves.progress.flag(later)
+
+# Real streamed PackedScene shared by two region IDs. The lab workspace owns
+# user:// and removes its content after the process exits.
+static func wait_region_pair(nearby:GammaRegion3D,away:GammaRegion3D) -> bool:
+    for n in 90:
+        await nearby.get_tree().physics_frame
+        if nearby.get_content() and not away.get_content():return true
+    return false
+
+static func prepare_regions(world:GammaR4World) -> Dictionary:
+    var shared:=world._world_root
+    if not is_instance_valid(shared):return {}
+    var prefab:=PackedScene.new()
+    var body:=RigidBody3D.new()
+    body.name="RegionBody"
+    body.collision_layer=0
+    body.collision_mask=0
+    body.gravity_scale=0
+    body.sleeping=true
+    body.add_to_group("gamma_persistent",true)
+    var shape:=CollisionShape3D.new()
+    shape.shape=SphereShape3D.new()
+    body.add_child(shape)
+    shape.owner=body
+    var err:=prefab.pack(body)
+    body.free()
+    var path:="user://gre_region_body.tscn"
+    if err!=OK or ResourceSaver.save(prefab,path)!=OK:return {}
+    var focus:=Node3D.new()
+    var start:=shared.get_observer().global_position
+    var old:=shared.observer_path
+    var ahead:=shared.lookahead
+    shared.add_child(focus)
+    shared.lookahead=0.0
+    shared.observer_path=shared.get_path_to(focus)
+    focus.global_position=start
+    var a:=GammaRegion3D.new()
+    var b:=GammaRegion3D.new()
+    a.region_id=&"west"
+    b.region_id=&"east"
+    for area in [a,b]:
+        area.scene_path=path
+        area.radius=0
+        area.retention=0
+        area.bounds=AABB(-Vector3.ONE*.5,Vector3.ONE)
+        shared.add_child(area)
+    a.global_position=start
+    b.global_position=start+Vector3.RIGHT*2
+    if not await wait_region_pair(a,b):return {}
+    var one:=a.get_content() as RigidBody3D
+    one.position=Vector3(.13,.15,-.22)
+    one.force_update_transform()
+    one.sleeping=true
+    focus.global_position=b.global_position
+    if not await wait_region_pair(b,a):return {}
+    var two:=b.get_content() as RigidBody3D
+    two.position=Vector3(-.4,.1,.2)
+    two.force_update_transform()
+    two.sleeping=true
+    for tick in 3:await world.get_tree().physics_frame
+    if not two.sleeping:return {}
+    var damaged:=shared.snapshot_regions()
+    damaged.entries[&"east"].objects[NodePath(".")].transform=Transform3D.IDENTITY
+    damaged.entries[&"west"].path="user://missing.tscn"
+    if shared.restore_regions(damaged) or two.position.is_zero_approx():return {}
+    print("REGIONS CAPTURE ",a.get_content()==null," and ",two.position)
+    return {"shared":shared,"a":a,"b":b,"focus":focus,"old":old,"ahead":ahead}
+
+static func verify_regions(state:Dictionary) -> bool:
+    var a:GammaRegion3D=state.a
+    var b:GammaRegion3D=state.b
+    var two:=b.get_content() as RigidBody3D
+    print("REGION EAST ",two.position if two else null," sleep ",two.sleeping if two else null)
+    if a.get_content() or not two or not two.sleeping or not two.position.is_equal_approx(Vector3(-.4,.1,.2)):return false
+    var pos:=two.position
+    state.focus.global_position=a.global_position
+    if not await wait_region_pair(a,b):return false
+    var one:=a.get_content() as RigidBody3D
+    for tick in 3:await a.get_tree().physics_frame
+    print("REGION WEST ",one.position if one else null," sleep ",one.sleeping if one else null)
+    if not one or not one.sleeping or not one.position.is_equal_approx(Vector3(.13,.15,-.22)):return false
+    print("REGIONS RESTORED resident ",pos," unloaded ",one.position," sleeping ",one.sleeping)
+    state.shared.observer_path=state.old
+    state.shared.lookahead=state.ahead
+    state.focus.queue_free()
+    a.queue_free()
+    b.queue_free()
+    return true

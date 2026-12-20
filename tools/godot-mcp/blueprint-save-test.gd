@@ -99,8 +99,13 @@ func go():
         world.shutdown()
         quit(2)
         return
+    if not preload("res://step-test.gd").arm_fall(world,saves):
+        world.shutdown()
+        quit(2)
+        return
     saves.save_world(58)
     var ok := await wait_done(saves)=="saved" and npc_key>4294967296 and actor_key>4294967296 and npc_key!=actor_key
+    if ok:ok=preload("res://step-test.gd").check_fall_checkpoint(world,saves,58)
     if ok:
         game.change_money(15)
         await game.wallet_changed

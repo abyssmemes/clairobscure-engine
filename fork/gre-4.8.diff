@@ -106,10 +106,10 @@ index 0000000..d22f945
 +    pass
 diff --git a/modules/gamma_ray/register_types.cpp b/modules/gamma_ray/register_types.cpp
 new file mode 100644
-index 0000000..2cbcacf
+index 0000000..b1b2118
 --- /dev/null
 +++ b/modules/gamma_ray/register_types.cpp
-@@ -0,0 +1,1097 @@
+@@ -0,0 +1,1098 @@
 +#include "register_types.h"
 +#include "core/object/class_db.h"
 +#include "core/object/ref_counted.h"
@@ -618,6 +618,7 @@ index 0000000..2cbcacf
 +        last_step=tick;
 +        d["tick"]=tick;d["frame"]=result.frame;d["time_ms"]=result.time;
 +        d["thread"]=result.thread;d["ready"]=result.ready;
++        if(*result.savedCheckpoint)d["saved_checkpoint"]=String::utf8(result.savedCheckpoint);
 +        d["load_cycle"]=result.loadCycle;d["loading"]=result.loading;
 +        d["load_stage"]=result.loadStage;d["load_total"]=result.loadTotal;
 +        d["load_draws"]=result.loadDraws;

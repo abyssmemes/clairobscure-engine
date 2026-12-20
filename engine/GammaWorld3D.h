@@ -49,6 +49,10 @@ protected:
         ClassDB::bind_static_method("GammaWorld3D",D_METHOD("find_world","node"),&GammaWorld3D::find_world);
         ClassDB::bind_method(D_METHOD("ray_query","from","to","mask"),&GammaWorld3D::ray_query,DEFVAL(UINT32_MAX));
         ClassDB::bind_method(D_METHOD("is_space_ready","point"),&GammaWorld3D::is_space_ready);
+        ClassDB::bind_method(D_METHOD("snapshot_regions"),&GammaWorld3D::snapshot_regions);
+        ClassDB::bind_method(D_METHOD("can_restore_regions","snapshot"),&GammaWorld3D::can_restore_regions);
+        ClassDB::bind_method(D_METHOD("restore_regions","snapshot"),&GammaWorld3D::restore_regions);
+        ClassDB::bind_method(D_METHOD("reset_regions"),&GammaWorld3D::reset_regions);
         ClassDB::bind_method(D_METHOD("set_observer_path","path"), &GammaWorld3D::set_observer_path);
         ClassDB::bind_method(D_METHOD("get_observer_path"), &GammaWorld3D::get_observer_path);
         ClassDB::bind_method(D_METHOD("get_observer"), &GammaWorld3D::get_observer);
@@ -81,6 +85,10 @@ protected:
     }
 
 public:
+    Dictionary snapshot_regions() const;
+    bool can_restore_regions(const Dictionary &snapshot) const;
+    bool restore_regions(const Dictionary &snapshot);
+    void reset_regions();
     void add_region(ObjectID id){regions.insert(id);}
     void remove_region(ObjectID id){regions.erase(id);}
     bool is_space_ready(Vector3 point) const;
@@ -247,7 +255,7 @@ class GammaRegion3D : public Node3D {
     double radius=64,retention=16;
     bool failed=false;
     ObjectID live;
-    Dictionary state;
+    Dictionary state,initial;
     Ref<PackedScene> ready;
 
     GammaWorld3D *owner_world() const {
@@ -260,23 +268,32 @@ class GammaRegion3D : public Node3D {
                 entry["transform"]=n->get_transform();
                 if(auto *b=Object::cast_to<RigidBody3D>(n)){
                     entry["linear"]=b->get_linear_velocity();entry["angular"]=b->get_angular_velocity();
+                    entry["sleeping"]=b->is_sleeping();
                 }
                 state[root->get_path_to(n)]=entry;
             }
         }
         for(int i=0;i<node->get_child_count(false);++i)save_nodes(node->get_child(i,false),root);
     }
-    void apply_state(Node *root) {
+    void apply_state(Node *root,bool entered=false) {
         const Array paths=state.keys();
         for(int i=0;i<paths.size();++i){
             const NodePath k=paths[i];
             auto *n=Object::cast_to<Node3D>(root->get_node_or_null(k));
             if(!n||!n->is_in_group("gamma_persistent"))continue;
             Dictionary entry=state[k];
-            n->set_transform(entry["transform"]);
+            if(!entered)n->set_transform(entry["transform"]);
+            // _ready sees the restored local pose. Once the tree is attached,
+            // flush queued transform changes before restoring sleep. Otherwise
+            // the delayed Jolt transform update wakes a stationary body.
+            if(n->is_inside_tree()){
+                n->force_update_transform();
+                n->reset_physics_interpolation();
+            }
             if(auto *b=Object::cast_to<RigidBody3D>(n)){
                 if(entry.has("linear"))b->set_linear_velocity(entry["linear"]);
                 if(entry.has("angular"))b->set_angular_velocity(entry["angular"]);
+                if(entry.has("sleeping"))b->set_sleeping(entry["sleeping"]);
             }
         }
     }
@@ -294,7 +311,7 @@ class GammaRegion3D : public Node3D {
             if(!world->get_entity(key))world->track_entity(key,root);
             if(!wanted){
                 state.clear();save_nodes(root,root);
-                live=ObjectID();
+                live=ObjectID();initial.clear();
                 remove_child(root);root->queue_free();
                 emit_signal("unloaded");
             }
@@ -318,9 +335,17 @@ class GammaRegion3D : public Node3D {
         ready.unref();
         root=Object::cast_to<Node3D>(created);
         if(!root){if(created)memdelete(created);fail();return;}
+        // The first visit may follow loading an older save in which the
+        // region had never been opened. Preserve defaults only while resident.
+        Dictionary pending=state;
+        state=Dictionary();
+        save_nodes(root,root);
+        initial=state;
+        state=pending;
         apply_state(root);
         live=root->get_instance_id();
         add_child(root,false,Node::INTERNAL_MODE_BACK);
+        apply_state(root,true);
         if(!world->track_entity(key,root)){
             live=ObjectID();remove_child(root);root->queue_free();fail();return;
         }
@@ -379,7 +404,7 @@ public:
         value["region"]=key;value["path"]=path;value["objects"]=state.duplicate(true);
         return value;
     }
-    bool restore_region(Dictionary value){
+    bool can_restore_region(const Dictionary& value) const{
         if(value.get("region",Variant())!=Variant(key)||value.get("path",Variant())!=Variant(path)||
             value.get("objects",Variant()).get_type()!=Variant::DICTIONARY)return false;
         Dictionary next=value["objects"];
@@ -391,11 +416,25 @@ public:
             for(int j=0;j<p.get_name_count();j++)if(p.get_name(j)==StringName(".."))return false;
             if(next[p].get_type()!=Variant::DICTIONARY)return false;
             Dictionary entry=next[p];
+            if(entry.has("sleeping")&&entry["sleeping"].get_type()!=Variant::BOOL)return false;
             if(entry.get("transform",Variant()).get_type()!=Variant::TRANSFORM3D || !Transform3D(entry["transform"]).is_finite())return false;
             for(const char *name:{"linear","angular"}){
                 if(entry.has(name)&&(entry[name].get_type()!=Variant::VECTOR3||!Vector3(entry[name]).is_finite()))return false;
             }
         }
+        return true;
+    }
+    void reset_region(){
+        if(auto *root=get_content()){
+            state=initial;
+            apply_state(root);
+        }
+        state=Dictionary();
+    }
+    bool restore_region(Dictionary value){
+        if(!can_restore_region(value))return false;
+        reset_region();
+        Dictionary next=value["objects"];
         state=next.duplicate(true);
         if(auto *root=get_content())apply_state(root);
         return true;
@@ -419,4 +458,50 @@ inline bool GammaWorld3D::is_space_ready(Vector3 point) const {
         if(contents->has_method("gamma_collision_ready")&&!bool(contents->call("gamma_collision_ready",point)))return false;
     }
     return true;
+}
+
+inline Dictionary GammaWorld3D::snapshot_regions() const {
+    Dictionary entries;
+    for(const ObjectID &id:regions){
+        auto *r=Object::cast_to<GammaRegion3D>(ObjectDB::get_instance(id));
+        if(!r||r->get_scene_path().is_empty())continue;
+        const StringName key=r->get_region_id();
+        if(key==StringName()||entries.has(key))return Dictionary();
+        entries[key]=r->snapshot_region();
+    }
+    Dictionary snapshot;
+    snapshot["version"]=1;
+    snapshot["entries"]=entries;
+    return snapshot;
+}
+
+inline bool GammaWorld3D::can_restore_regions(const Dictionary &snapshot) const {
+    if(snapshot.get("version",0)!=Variant(1)||snapshot.get("entries",Variant()).get_type()!=Variant::DICTIONARY)return false;
+    const Dictionary entries=snapshot["entries"];
+    HashSet<StringName> seen;
+    for(const ObjectID &id:regions){
+        auto *r=Object::cast_to<GammaRegion3D>(ObjectDB::get_instance(id));
+        if(!r||r->get_scene_path().is_empty())continue;
+        const StringName key=r->get_region_id();
+        if(key==StringName()||seen.has(key)||entries.get(key,Variant()).get_type()!=Variant::DICTIONARY||
+           !r->can_restore_region(entries[key]))return false;
+        seen.insert(key);
+    }
+    return int(seen.size())==entries.size();
+}
+inline bool GammaWorld3D::restore_regions(const Dictionary &snapshot) {
+    // Validate every region before touching even the first resident body.
+    if(!can_restore_regions(snapshot))return false;
+    const Dictionary entries=snapshot["entries"];
+    for(const ObjectID &id:regions){
+        auto *r=Object::cast_to<GammaRegion3D>(ObjectDB::get_instance(id));
+        if(r&&!r->get_scene_path().is_empty()&&!r->restore_region(entries[r->get_region_id()]))return false;
+    }
+    return true;
+}
+inline void GammaWorld3D::reset_regions() {
+    for(const ObjectID &id:regions){
+        auto *r=Object::cast_to<GammaRegion3D>(ObjectDB::get_instance(id));
+        if(r)r->reset_region();
+    }
 }

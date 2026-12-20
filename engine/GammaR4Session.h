@@ -21,6 +21,7 @@ struct Tick {
     unsigned directPasses,legacyPasses,directPrecache,legacyPrecache;
     bool renderReady;
     unsigned coverDraws,coverInstances;
+    char savedCheckpoint[32];
 };
 bool player_spawn(Session*,bool enabled) noexcept;
 bool prop_spawn(Session*,bool enabled) noexcept;

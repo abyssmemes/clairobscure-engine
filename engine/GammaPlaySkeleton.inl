@@ -311,7 +311,9 @@ static bool transfer(Pose& pose,GammaPlay::Ownership mode,GammaPlay::Rig& state)
     if((!pose.prop&&(!living||living->g_Alive()))||pose.owner->getDestroy()||
        pose.owner->H_Parent()||pose.owner->PPhysicsShell())return false;
     if(mode==GammaPlay::Acquire||mode==GammaPlay::Inspect){
-        if(pose.token)return false;
+        // A read-only inspection can sample the last completed Jolt step
+        // without releasing ownership, delivering impacts or waking the rig.
+        if(pose.token&&mode==GammaPlay::Acquire)return false;
         state.count=unsigned(pose.pieces.size());state.joints=unsigned(pose.joints.size());
         state.fracture=0;state.source=pose.prop?GammaPlay::RigSource::Prop:GammaPlay::RigSource::Ragdoll;
         for(unsigned i=0;i<state.count;++i){

@@ -7,6 +7,10 @@ class_name GammaR4Save
 ## -1 starts a fresh game. Other values resume only when a paired slot exists.
 @export_range(-1,99,1) var resume_slot := -1
 var _boot := false
+## The native file has closed and Jolt is still on its matching step.
+## Flush synchronous graph state into GammaProgress here. Wait for world_saved
+## before treating the pair as durable.
+signal checkpoint_capturing(slot:int, tick:int, frame:int)
 signal world_saved(slot: int)
 signal world_loaded(slot: int)
 signal operation_failed(slot: int, reason: String)
@@ -91,7 +95,9 @@ func _prefix(slot:int) -> String:
 
 func _paired(saved:Dictionary) -> bool:
     var tag:String=saved.get("world_tag","")
-    return tag.length()==17 and tag.is_valid_hex_number(false) and tag.left(1) in ["0","1"] and is_instance_valid(progress.patrol)!=saved.patrol.is_empty()
+    if tag.length()!=17 or not tag.is_valid_hex_number(false) or tag.left(1) not in ["0","1"] or is_instance_valid(progress.patrol)==saved.patrol.is_empty():return false
+    if not saved.has("regions"):return true
+    return saved.regions is Dictionary and is_instance_valid(world) and is_instance_valid(world._world_root) and world._world_root.can_restore_regions(saved.regions)
 
 ## Local manifests for the slot picker. Verify native data only for the chosen slot.
 func checkpoint_slots() -> PackedInt32Array:
@@ -142,13 +148,11 @@ func _begin(slot: int, loading: bool) -> bool:
     if not world._placement_replies.is_empty() or world._placement_cursor<world._placements.size():
         operation_failed.emit(slot,"Wait for pending placements")
         return false
-    var squads := {}
     var nodes := world._squad_nodes()
     for path in nodes:
         if nodes[path].is_busy():
             operation_failed.emit(slot,"Wait for squad command")
             return false
-        squads[path] = nodes[path]._snapshot()
     var old := progress._read_slot(slot)
     var prev: String = old.get("world_tag","")
     var prefix := _prefix(slot)
@@ -164,15 +168,46 @@ func _begin(slot: int, loading: bool) -> bool:
         _tag = prev
         _name = prefix+prev.left(1)
         return _send("verify",_resolve())
-    _snapshot = progress._snapshot()
-    if _snapshot.is_empty():
-        _finish("Patrol not initialized")
-        return false
-    _snapshot.markers = world._marker_snapshot()
-    _snapshot.squads = squads
+    # Commands may sit in the service queue for several physics steps.
+    # Do not freeze any authored state until the native writer closes.
+    _snapshot = {"campaign":progress.campaign}
     _tag = ("1" if prev.begins_with("0") else "0")+Crypto.new().generate_random_bytes(8).hex_encode()
     _name = prefix+_tag.left(1)
     return _send("prepare",_resolve())
+
+func _capture_step(basename:String, tick:int, frame:int):
+    if not is_busy() or _phase not in ["save","saved"] or basename!=_name or _snapshot.has("world_tick"):return
+    var ticket:=_tag
+    checkpoint_capturing.emit(_slot,tick,frame)
+    if not is_busy() or ticket!=_tag:return
+    if not is_instance_valid(progress) or progress.campaign!=_snapshot.campaign or not is_instance_valid(world):
+        _finish("Campaign changed during save")
+        return
+    if not world._trading.is_empty() or not world._placement_replies.is_empty() or world._placement_cursor<world._placements.size():
+        _finish("Pending world operation at checkpoint")
+        return
+    var squads:={}
+    var nodes:=world._squad_nodes()
+    for path in nodes:
+        if nodes[path].is_busy():
+            _finish("Pending squad command at checkpoint")
+            return
+        squads[path]=nodes[path]._snapshot()
+    var captured:=progress._snapshot()
+    if captured.is_empty():
+        _finish("Patrol not initialized")
+        return
+    captured.markers=world._marker_snapshot()
+    captured.squads=squads
+    if is_instance_valid(world._world_root):
+        var regions:=world._world_root.snapshot_regions()
+        if not world._world_root.can_restore_regions(regions):
+            _finish("Invalid region state or duplicate region ID")
+            return
+        captured.regions=regions
+    captured.world_tick=tick
+    captured.world_frame=frame
+    _snapshot=captured
 
 func _resolve() -> String:
     return "return getFS():update_path('$game_saves$','%s.scop')"%_name
@@ -203,7 +238,7 @@ func _process(_delta: float):
         return
     if _token or Time.get_ticks_msec()<_next:
         return
-    if _phase=="saved":
+    if _phase=="saved" and _snapshot.has("world_tick"):
         _send("saved","return valid_saved_game('%s')"%_name)
     elif _phase=="restored":
         _send("restored","local actor=level.object_by_id(0) return actor and db.actor and xr_logic.pstor_retrieve(actor,'gre_checkpoint') or 'pending'")
@@ -251,6 +286,14 @@ return 'queued'
                 _finish("" if ok else "Failed to commit checkpoint")
         "restored":
             if response.text==_tag:
+                if not _paired(_snapshot):
+                    _finish("World configuration changed while loading")
+                    return
+                if is_instance_valid(world._world_root):
+                    if not _snapshot.has("regions"):world._world_root.reset_regions()
+                    elif not world._world_root.restore_regions(_snapshot.regions):
+                        _finish("Failed to restore world regions")
+                        return
                 var ok := progress._restore(_slot,_snapshot)
                 if ok and _snapshot.get("markers") is Dictionary:
                     world._restore_markers(_snapshot.markers)

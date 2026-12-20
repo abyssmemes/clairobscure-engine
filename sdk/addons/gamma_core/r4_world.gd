@@ -1229,6 +1229,13 @@ func _physics_process(delta: float):
         if not runtime.active():
             shutdown()
             return
+        # Take the paired snapshot before any gameplay signal or another
+        # fixed step can advance the graph beyond the saved A-Life state.
+        if last_step.has("saved_checkpoint") and has_meta(&"gre_save_owner"):
+            var writer:=instance_from_id(get_meta(&"gre_save_owner"))
+            if is_instance_valid(writer):
+                writer._capture_step(last_step.saved_checkpoint,last_step.tick,last_step.frame)
+            if not runtime:return
         if not last_step.is_empty():
             # R4 registers its controls while loading, before xrGame publishes
             # a Lua service. Prime the renderer at the first safe fiber yield.
@@ -1571,7 +1578,9 @@ func _open_world(fresh:bool) -> bool:
     _sent_stance=-1
     _prior_mouse=Input.mouse_mode
     set_process(true)
-    if fresh:new_game_starting.emit()
+    if fresh:
+        if is_instance_valid(_world_root):_world_root.reset_regions()
+        new_game_starting.emit()
     if not runtime:return false
     _apply_weather()
     _begin_loading()

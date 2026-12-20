@@ -303,11 +303,13 @@ patch('../xrGame/alife_storage_manager.cpp',[airHeader,
   [/source_count\s*=\s*stream.tell\(\);/,s=>'if(gammaMeasureSave)QueryPerformanceCounter(&gammaPacked);\n        '+s],
   [/dest_count\s*=\s*rtc_compress\([^;]+\);/,s=>s+'\n        if(gammaMeasureSave)QueryPerformanceCounter(&gammaCompressed);'],
   [/FS.w_close\s*\(writer\);/,s=>s+
+    '\n    if(GammaPlayActive&&xr_strlen(save_name)==25&&!strncmp(save_name,"gre_",4))\n'+
+    '        xr_strcpy(GammaPlayActive->savedCheckpoint,save_name);\n'+
     '\n    if(gammaMeasureSave){\n'+
     '        QueryPerformanceCounter(&gammaEnd);\n'+
     '        Msg("* Gamma save timing: %u %lld %lld %lld",Device.dwFrame,gammaPacked.QuadPart-gammaStart.QuadPart,\n'+
     '            gammaCompressed.QuadPart-gammaPacked.QuadPart,gammaEnd.QuadPart-gammaCompressed.QuadPart);\n    }'],
-  [/#include "script_vars_storage.h"/,s=>s+'\n#include "../xrEngine/GammaSave.h"\n#include "GammaRegistry.inl"'],
+  [/#include "script_vars_storage.h"/,s=>s+'\n#include "../xrEngine/GammaSave.h"\n#include "../xrEngine/GammaPlay.h"\n#include "GammaRegistry.inl"'],
   [/objects\(\)\.save\s*\(stream\);/,s=>'if(strstr(Core.Params,"-gamma_yanov")||strstr(Core.Params,"-gamma_gre"))GammaRegistry::begin();\n        '+s],
   [/objects\(\)\.load\s*\(source\);/,s=>
     'if(strstr(Core.Params,"-gamma_replay_world")&&strstr(Core.Params,"-gamma_smoke")&&strstr(Core.Params,"-gamma_gate_resume")){\n'+

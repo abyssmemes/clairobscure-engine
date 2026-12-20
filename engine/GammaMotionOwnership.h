@@ -519,6 +519,7 @@ public:
             PackedInt32Array bones,types,fixed,parents,children;
             out["native_prop"]=r->source==GammaPlay::RigSource::Prop;
             out["native_ragdoll"]=r->source==GammaPlay::RigSource::Ragdoll;
+            out["active"]=r->token!=0;
             for(unsigned i=0;i<r->count;++i)if(r->fixed[i])fixed.push_back(r->bones[i]);
             for(unsigned i=0;i<r->joints;++i){
                 const auto &link=r->links[i];
