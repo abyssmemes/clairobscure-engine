@@ -18,6 +18,8 @@ signal status(squad_id: int, online: bool, terrain_id: int, assigned_target: int
 signal disbanded(squad_id: int)
 signal failed(reason: String)
 var squad_id := -1
+var squad_identity: int = 0
+var commander_identity: int = 0
 var commander_id := -1
 var terrain_id := -1
 var assigned_target := -1
@@ -51,16 +53,13 @@ if controlled then
     end
 end
 return table.concat({s.id,s:commander_id(),tostring(s.online),s.smart_id or -1,s.assigned_target_id or -1,
-    planned,s.current_action and s.current_action.name or '',s.next_target or 1,table.concat(ids,',')},'|')
+    planned,s.current_action and s.current_action.name or '',s.next_target or 1,table.concat(ids,','),assert(level.gamma_id(s.id)),level.gamma_id(s:commander_id()) or ''},'|')
 """
 const LOOKUP := """
 local b=sim_board.get_sim_board()
-local s=b.squads[%d]
+local slot=level.gamma_slot('%s')
+local s=slot and b.squads[slot]
 if not s or s:section_name()~='%s' then return 'gone' end
-local known={%s}
-local match=false
-for member in s:squad_members() do if known[member.id] then match=true break end end
-if not match then return 'gone' end
 """
 const PREFLIGHT := """
 local route='%s'
@@ -95,6 +94,8 @@ func _clear():
     _pending = {}
     _token = 0
     squad_id = -1
+    squad_identity = 0
+    commander_identity = 0
     commander_id = -1
     assigned_target = -1
     terrain_id = -1
@@ -173,12 +174,9 @@ b:enter_smart(s,home.id)
 for member in s:squad_members() do b:setup_squad_and_group(member.object) end
 """%[section,start_terrain]
     else:
-        if squad_id<1 or _members.is_empty():
+        if squad_identity<=0:
             return _reject("No squad")
-        var known := PackedStringArray()
-        for id in _members:
-            known.append("[%d]=true"%id)
-        code += LOOKUP%[squad_id,_section,",".join(known)]
+        code += LOOKUP%["%016x"%squad_identity,_section]
     if op in ["route","restore"] or (op=="spawn" and not points.is_empty()):
         code += APPLY%step
     if not stance.is_empty():
@@ -208,7 +206,7 @@ func _reply(token: int, response: Dictionary):
         disbanded.emit(previous)
         return
     var parts := str(response.text).split("|")
-    if parts.size()!=9:
+    if parts.size()!=11 or parts[9].length()!=16 or not parts[9].is_valid_hex_number(false) or (squad_identity and parts[9].hex_to_int()!=squad_identity):
         if request.op=="restore":
             _clear()
             _restore_error = "Malformed squad state"
@@ -220,6 +218,8 @@ func _reply(token: int, response: Dictionary):
     var changed := commander_id!=parts[1].to_int() or _members!=ids
     squad_id = parts[0].to_int()
     commander_id = parts[1].to_int()
+    squad_identity = parts[9].hex_to_int()
+    commander_identity = parts[10].hex_to_int() if parts[10].length()==16 else 0
     online = parts[2]=="true"
     terrain_id = parts[3].to_int()
     assigned_target = parts[4].to_int()
@@ -253,7 +253,7 @@ func _process(delta: float):
 func _snapshot() -> Dictionary:
     if squad_id<0:
         return {}
-    return {"id":squad_id,"section":_section,"members":members(),"points":_route.duplicate(),
+    return {"identity":squad_identity,"section":_section,"points":_route.duplicate(),
         "loop":_loop,"step":_step,"stance":_stance}
 
 func _rebind(saved: Dictionary):
@@ -261,13 +261,13 @@ func _rebind(saved: Dictionary):
     _restore_error = ""
     if saved.is_empty():
         return
-    if not saved.get("section") is String or saved.section!=section or not _identifier(section) or not saved.get("id") is int or saved.id<=0 or saved.id>=65535 or not saved.get("members") is PackedInt32Array or saved.members.is_empty() or saved.members.size()>128 or not saved.get("points") is PackedStringArray or not saved.get("loop") is bool or not saved.get("step") is int or saved.get("stance") not in ["","friend","neutral","enemy"]:
+    if not saved.get("section") is String or saved.section!=section or not _identifier(section) or not saved.get("identity") is int or saved.identity<4294967296 or not saved.get("points") is PackedStringArray or not saved.get("loop") is bool or not saved.get("step") is int or saved.get("stance") not in ["","friend","neutral","enemy"]:
         _restore_error = "Incompatible saved squad"
         _reject(_restore_error)
         return
     _section = section
-    _members = saved.members
-    squad_id = saved.id
+    squad_identity = saved.identity
+    squad_id = world.resolve_id(squad_identity)
     if not _submit("restore",saved.points,saved.loop,clampi(saved.step,1,maxi(1,saved.points.size())),saved.stance):
         _clear()
         _restore_error = "Could not queue squad restore"

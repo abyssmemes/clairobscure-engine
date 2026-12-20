@@ -233,7 +233,7 @@ put('GammaSave.inl',readFileSync('engine/GammaSave.inl'));
 for(const name of ['GammaRegistry.h','GammaRegistry.inl','GammaRegistryLua.inl','GammaReplay.inl'])put('../xrGame/'+name,readFileSync('engine/'+name));
 patch('../xrGame/level_script.cpp',[
   [/void CLevel::script_register\(lua_State \*L\)/,s=>'#include "GammaRegistryLua.inl"\n'+s],
-  [/def\("get_saves_lock_status",\s*get_saves_lock_status\)\s*\];/,s=>s+'\n    if(strstr(Core.Params,"-gamma_yanov"))GammaRegistry::exportScripts(L);']
+  [/def\("get_saves_lock_status",\s*get_saves_lock_status\)\s*\];/,s=>s+'\n    if(strstr(Core.Params,"-gamma_yanov"))GammaRegistry::exportScripts(L);else if(strstr(Core.Params,"-gamma_gre"))GammaRegistry::exportIdentity(L);']
 ]);
 // Each HUD layer owns exactly one animator. Keep AXR's allocator and make
 // the nested motion/envelope teardown run even on constructor failure.
@@ -275,8 +275,8 @@ for(const [file,seed] of [['alife_simulator_base.cpp',45402],['alife_spawn_regis
 }
 patch('../xrGame/alife_simulator_base2.cpp',[
   [/#include "stdafx.h"/,s=>s+'\n#include "GammaRegistry.h"'],
-  [/\bobjects\(\)\.add\s*\(object\);/,s=>s+'\n    if(strstr(Core.Params,"-gamma_yanov"))GammaRegistry::bind(object->ID);'],
-  [/\bobjects\(\)\.remove\s*\(object->ID\);/,s=>s+'\n    if(strstr(Core.Params,"-gamma_yanov"))GammaRegistry::release(object->ID);']
+  [/\bobjects\(\)\.add\s*\(object\);/,s=>s+'\n    if(strstr(Core.Params,"-gamma_yanov")||strstr(Core.Params,"-gamma_gre"))GammaRegistry::bind(object->ID);'],
+  [/\bobjects\(\)\.remove\s*\(object->ID\);/,s=>s+'\n    if(strstr(Core.Params,"-gamma_yanov")||strstr(Core.Params,"-gamma_gre"))GammaRegistry::release(object->ID);']
 ]);
 patch('../xrGame/alife_object_registry.cpp',[
   [/#include "stdafx.h"/,s=>s+'\n#include "GammaRegistry.h"'],
@@ -296,13 +296,13 @@ patch('../xrGame/alife_storage_manager.cpp',[airHeader,
     '        Msg("* Gamma save timing: %u %lld %lld %lld",Device.dwFrame,gammaPacked.QuadPart-gammaStart.QuadPart,\n'+
     '            gammaCompressed.QuadPart-gammaPacked.QuadPart,gammaEnd.QuadPart-gammaCompressed.QuadPart);\n    }'],
   [/#include "script_vars_storage.h"/,s=>s+'\n#include "../xrEngine/GammaSave.h"\n#include "GammaRegistry.inl"'],
-  [/objects\(\)\.save\s*\(stream\);/,s=>'if(strstr(Core.Params,"-gamma_yanov"))GammaRegistry::begin();\n        '+s],
+  [/objects\(\)\.save\s*\(stream\);/,s=>'if(strstr(Core.Params,"-gamma_yanov")||strstr(Core.Params,"-gamma_gre"))GammaRegistry::begin();\n        '+s],
   [/objects\(\)\.load\s*\(source\);/,s=>
     'if(strstr(Core.Params,"-gamma_replay_world")&&strstr(Core.Params,"-gamma_smoke")&&strstr(Core.Params,"-gamma_gate_resume")){\n'+
     '        ::Random.seed(45401); Msg("* Gamma replay: xr seed 45401");\n    }\n    '+s+
-    '\n    const bool gammaValid=!strstr(Core.Params,"-gamma_yanov")||GammaRegistry::read(source,objects().objects(),time_manager().game_time());'],
+    '\n    const bool gammaGRE=strstr(Core.Params,"-gamma_gre")!=nullptr;\n    if(gammaGRE)GammaRegistry::newGame();\n    const bool gammaValid=(!gammaGRE&&!strstr(Core.Params,"-gamma_yanov"))||GammaRegistry::read(source,objects().objects(),time_manager().game_time());'],
   [/xr_strcpy\s*\(g_last_saved_game,\s*save_name\);\s*string_path\s+save;/,()=> 'string_path save;'],
-  [/g_ScriptVars\.save\s*\(stream\);/,s=>s+saveAir+'\n        if(strstr(Core.Params,"-gamma_yanov")&&(!GammaRegistry::write(stream,time_manager().game_time())||!GammaSave::write(stream))){\n'+
+  [/g_ScriptVars\.save\s*\(stream\);/,s=>s+saveAir+'\n        if(((strstr(Core.Params,"-gamma_yanov")||strstr(Core.Params,"-gamma_gre"))&&!GammaRegistry::write(stream,time_manager().game_time()))||(strstr(Core.Params,"-gamma_yanov")&&!GammaSave::write(stream))){\n'+
     '            xr_strcpy(m_save_name,save);\n            return;\n        }\n        xr_strcpy(g_last_saved_game,save_name);'],
   [/g_ScriptVars\.load\s*\(source\);/,s=>s+loadAir+'\n    if(strstr(Core.Params,"-gamma_yanov"))GammaSave::read(source,gammaValid);']
 ]);
@@ -381,7 +381,7 @@ patch('../xrGame/script_binder.cpp',[
 ]);
 patch('../xrGame/alife_update_manager.cpp',[airHeader,
   [/#include "stdafx.h"/,s=>s+'\n#include "../xrEngine/GammaSave.h"\n#include "GammaRegistry.h"'],
-  [/new_game\s*\(game_name\);/,s=>'GammaAirApi::loading(nullptr,0);\n        if(strstr(Core.Params,"-gamma_yanov")){GammaSave::newGame();GammaRegistry::newGame();}\n        '+s]
+  [/new_game\s*\(game_name\);/,s=>'GammaAirApi::loading(nullptr,0);\n        if(strstr(Core.Params,"-gamma_yanov"))GammaSave::newGame();if(strstr(Core.Params,"-gamma_yanov")||strstr(Core.Params,"-gamma_gre"))GammaRegistry::newGame();\n        '+s]
 ]);
 patch('../xrCore/LocatorAPI.cpp',[
   [/while \(!hdr->eof\(\)\)\s*\{\s*archive_file_header header/,s=>"// Only mounted when the optional visual profile is selected. The two HUD\n// skeletons use different clip sets. Keep Gunslinger hand data addressable\n// without replacing AXR's native active player_hud bindings.\nconst bool gammaVisual=strstr(Core.Params,\"-gamma_guns_assets\")&&strstr(A.path.c_str(),\"guns_data_\");\nunsigned gammaShared=0,gammaPrivate=0;\n"+s],

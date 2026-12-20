@@ -133,6 +133,13 @@ bool use(){
     lua_settop(L,top);
     return consumed;
 }
+static void exportIdentity(lua_State* L){
+    lua_getglobal(L,"level");
+    lua_pushcfunction(L,scriptId);lua_setfield(L,-2,"gamma_id");
+    lua_pushcfunction(L,scriptSlot);lua_setfield(L,-2,"gamma_slot");
+    lua_pushcfunction(L,scriptOwner);lua_setfield(L,-2,"gamma_owner");
+    lua_pop(L,1);
+}
 static void exportScripts(lua_State* L){
     lua_getglobal(L,"level");
     lua_pushcfunction(L,scriptId);lua_setfield(L,-2,"gamma_id");

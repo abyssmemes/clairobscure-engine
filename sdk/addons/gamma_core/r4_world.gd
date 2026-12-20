@@ -102,6 +102,8 @@ var _air: Node
 var _trading := {}
 signal object_entered(id: int, section: String)
 signal object_left(id: int)
+signal persistent_entered(identity: int, slot: int)
+signal persistent_left(identity: int, slot: int)
 signal reply(token: int, result: Dictionary)
 signal alife_resolved(token: int, id: int, section: String, position: Vector3, online: bool, graph: int, cell: int, parent: int)
 signal alife_failed(token: int, id: int, status: int)
@@ -455,6 +457,28 @@ func change_weather(profile: Profile) -> void:
     weather = profile
     _weather_tick = 1.0
 
+## Stable A-Life identity. Zero means no server record (for example a local effect).
+func persistent_id(slot: int) -> int:
+    if not runtime or slot < 0 or slot >= 65535:return 0
+    return runtime.persistent_id(slot)
+
+## Current server slot, including offline residents. A removed identity returns -1.
+func resolve_id(identity: int) -> int:
+    if not runtime or identity <= 0:return -1
+    return runtime.resolve_id(identity)
+
+## Keys used by GammaWorld3D.track_entity. Local effects have no durable identity.
+func registry_key(slot: int, role: StringName) -> StringName:
+    if not is_instance_valid(_world_root) or not runtime or slot<0 or slot>=65535:return &""
+    if role not in [&"xr",&"alife",&"motion",&"physics"]:return &""
+    var identity:=persistent_id(slot)
+    var suffix:=str(identity) if identity>0 else "local/%d"%slot
+    return StringName("%s/%s/%s"%[_world_root.get_path_to(self),role,suffix])
+
+func read_persistent(identity: int) -> GammaGameEntity:
+    var slot := resolve_id(identity)
+    return read_entity(slot) if slot >= 0 else null
+
 func inspect_alife(id: int) -> void:
     if not query_alife(id):
         alife_failed.emit(0,id,-1)
@@ -478,14 +502,16 @@ func _refresh():
     var next := {}
     for i in snapshot.ids.size():
         var id: int = snapshot.ids[i]
-        next[id] = {"section":snapshot.sections[i],"position":snapshot.positions[i]}
+        next[id] = {"identity":snapshot.identities[i],"section":snapshot.sections[i],"position":snapshot.positions[i]}
     var old := objects
     objects = next
     for id in old:
-        if not next.has(id) or next[id].section!=old[id].section:
+        if not next.has(id) or next[id].identity!=old[id].identity or next[id].section!=old[id].section:
+            if old[id].identity>0:persistent_left.emit(old[id].identity,id)
             object_left.emit(id)
     for id in next:
-        if not old.has(id) or old[id].section!=next[id].section:
+        if not old.has(id) or old[id].identity!=next[id].identity or old[id].section!=next[id].section:
+            if next[id].identity>0:persistent_entered.emit(next[id].identity,id)
             object_entered.emit(id,next[id].section)
     if _restored_slot>=0:
         var slot := _restored_slot
@@ -723,6 +749,7 @@ func alife_page(first: int, limit: int = 64) -> Array:
         return []
     var rows: Array = runtime.alife_page(first,limit)
     for row in rows:
+        row.identity=persistent_id(row.id)
         row.position=to_global(row.position)
     return rows
 
@@ -797,7 +824,8 @@ func _adopt_motion(id: int, rig: bool, layer: int, mask: int) -> Node3D:
         _last_stance=-1
         _sync_stance()
     if body and is_instance_valid(_world_root):
-        var key:=StringName("%s/motion/%d"%[_world_root.get_path_to(self),id])
+        var key:=registry_key(id,&"motion")
+        body.set_meta(&"persistent_id",persistent_id(id))
         if not _world_root.track_entity(key,body):
             runtime.release_motion(id)
             return null
@@ -1093,7 +1121,8 @@ func adopt_body(id: int, layer: int=1, mask: int=1) -> RigidBody3D:
         return null
     var node: RigidBody3D=runtime.adopt_body(id,self,layer,mask)
     if node and is_instance_valid(_world_root):
-        var key:=StringName("%s/physics/%d"%[_world_root.get_path_to(self),id])
+        var key:=registry_key(id,&"physics")
+        node.set_meta(&"persistent_id",persistent_id(id))
         if not _world_root.track_entity(key,node):
             runtime.release_body(id)
             return null
@@ -1110,7 +1139,11 @@ func release_body(id: int) -> bool:
 # can claim the same entity in this tick without waiting for tree_exiting.
 func _untrack_retired(node:Node3D,group:String,id:int):
     if is_instance_valid(node) and node.is_queued_for_deletion() and is_instance_valid(_world_root):
-        var key:=StringName("%s/%s/%d"%[_world_root.get_path_to(self),group,id])
+        # identify() intentionally excludes queued nodes. Use the original
+        # owner's identity even if the network slot has been recycled.
+        var identity:int=node.get_meta(&"persistent_id",0)
+        var suffix:=str(identity) if identity>0 else "local/%d"%id
+        var key:=StringName("%s/%s/%s"%[_world_root.get_path_to(self),group,suffix])
         _world_root.release_entity(key,node)
 
 func physics_body(id: int, impulse: Vector3 = Vector3.ZERO) -> Dictionary:
@@ -1551,7 +1584,7 @@ func _marker_snapshot() -> Dictionary:
     for ref in _markers:
         var marker = ref.get_ref()
         if is_instance_valid(marker) and marker.is_inside_tree() and marker.world==self:
-            markers[str(get_path_to(marker))] = [marker.section,marker.spawned_id]
+            markers[str(get_path_to(marker))] = [marker.section,marker.spawned_identity]
     return markers
 
 func _restore_markers(saved: Dictionary):
@@ -1559,8 +1592,8 @@ func _restore_markers(saved: Dictionary):
         var marker = ref.get_ref()
         if is_instance_valid(marker) and marker.is_inside_tree() and marker.world==self:
             var state = saved.get(str(get_path_to(marker)),[])
-            if state is Array and state.size()==2 and state[0]==marker.section and state[1] is int and state[1]>=-1 and state[1]<65535:
-                marker._rebind(state[1])
+            if state is Array and state.size()==2 and state[0]==marker.section and state[1] is int:
+                marker._rebind(state[1] if state[1]>=4294967296 else 0)
 
 func _squad_nodes() -> Dictionary:
     var nodes := {}

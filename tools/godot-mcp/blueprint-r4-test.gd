@@ -38,5 +38,7 @@ func go():
     while not got and world.runtime and Time.get_ticks_msec()-start<36000:
         await process_frame
     print("GRAPH RESULT ",world.sunlight," ",world.fog_density," ",item.spawned_id," ",got)
+    var key:=item.spawned_identity
+    var ok:bool=key>4294967296 and world.resolve_id(key)==got.get("id") and got.get("id")==item.spawned_id and got.get("section")=="bandage" and world.sunlight==0.75 and world.fog_density==0.5
     world.shutdown()
-    quit(0 if got.get("id")==item.spawned_id and got.get("section")=="bandage" and world.sunlight==0.75 and world.fog_density==0.5 else 3)
+    quit(0 if ok and item.spawned_id==-1 and world.resolve_id(key)==-1 else 3)

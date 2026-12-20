@@ -102,6 +102,8 @@ func go():
     if not cold:
         await world.world_ready
     var ok := await exercise(p,saves,cold)
+    print("SQUAD IDENTITY ","%016x"%unit.squad_identity," commander ","%016x"%unit.commander_identity)
+    ok=ok and unit.squad_identity>4294967296 and unit.commander_identity>4294967296 and world.resolve_id(unit.squad_identity)==unit.squad_id and leader.tracked_identity()==unit.commander_identity
     print("SQUAD DONE ",ok," ",bad)
     world.shutdown()
     if ok:

@@ -130,7 +130,13 @@ Placing A-Life items
 
 Add **GammaR4Spawn** as a child of GammaR4World. Set Level Name and Section to names from the game configuration. To test on Zaton, use ``zaton``, ``bandage`` and local position (256.24, 20.01, -550.824). The marker and GammaR4Object follow translations and rotations of the world. Use unit scale.
 
-The marker creates one A-Life object per session. Supported sections include S_FOOD and AMMO_S with a visual, the firearms listed in r4_items.gd, AI_STL_S stalkers such as sim_default_stalker_1 and ground mutants. The spawned signal means server registration. Wait for activated before changing the attitude of an online character. For event-driven placement, disable Auto Spawn and call spawn() after world_ready. The spawned signal carries the network ID. Assign it to object_id on a GammaR4Object to track the object. The failed signal reports errors. You can correct the marker and retry after failure.
+To follow a specific A-Life object, select **Spawn marker** or **Persistent ID** on **GammaR4Object**. Set **Persistent Key** to the 16 hexadecimal digits returned by Lua **level.gamma_id(slot)**. **Network ID** follows the current occupant of a slot, which may change after deletion.
+
+In a graph, call **GammaR4World.persistent_id(slot)** and pass its result to **GammaR4Object.follow_identity(identity)**. The world's **resolve_id(identity)** also finds offline residents and returns −1 after removal. **read_persistent(identity)** reads client state only for an active object. In Lua, use **level.gamma_slot(key)** and **level.gamma_owner(key)**. Keep the key as a string in Lua to preserve every bit.
+
+The **persistent_entered** and **persistent_left** signals report objects entering or leaving the client snapshot. Call **GammaALife3D.get_persistent_resident(identity)** to find a loaded scene instance. IDs persist with the A-Life registry within one campaign. A new game issues new IDs. Saves without a GRI1 registry cannot restore old slot-based bindings.
+
+The marker creates one A-Life object per session. Supported sections include S_FOOD and AMMO_S with a visual, the firearms listed in r4_items.gd, AI_STL_S stalkers such as sim_default_stalker_1 and ground mutants. The spawned signal means server registration. Wait for activated before changing the attitude of an online character. For event-driven placement, disable Auto Spawn and call spawn() after world_ready. The spawned signal carries the network ID. The failed signal reports errors. You can correct the marker and retry after failure.
 
 The engine checks the navigation cell beneath the marker and maps it to the game graph through the cross table. The height must be between −0.35 and 3 m relative to the navigation plane. Snap To Ground sets the initial height to 12 cm above that plane. Use manual height for tables and shelves. The scene stores the marker. The item belongs to the running A-Life session. The all.spawn file stays unchanged.
 
@@ -155,7 +161,7 @@ Only run trusted projects. On Start loads a local Lua file in preference to Star
 
 Use short, nonblocking scripts. The queue holds 32 requests. Up to four run per game tick. Each chunk accepts at most 8,191 UTF-8 bytes and returns one string, number, boolean or nil. Text is limited to 2,047 bytes. Script errors return a nonzero status. The VM is shared with the game.
 
-A session starts a new game and runs once per play process. Stop play before restarting. X-Ray audio is disabled. With a shared D3D12 queue, Native Level starts R4 without creating a D3D11 device. Native Level keeps color and depth on the GPU when sharing a D3D12 queue. Other paths transfer frames through CPU memory. See the shared world section for collision, impulses, A-Life queries and Lua events. Ordinary viewport meshes use depth compositing. To include rigid and skinned meshes in the R4 lighting and ray passes, use **GammaR4Geometry3D** with **Game World**. Client snapshots contain at most 4,096 objects. Editing spawn files and navigation graphs is outside this interface.
+A session starts a new game and runs once per play process. Stop play before restarting. X-Ray audio is disabled. With a shared D3D12 queue, Native Level starts R4 without creating a D3D11 device. Native Level keeps color and depth on the GPU when sharing a D3D12 queue. Other paths transfer frames through CPU memory. See the shared world section for collision, impulses, A-Life queries and Lua events. Ordinary viewport meshes use depth compositing. To include rigid and skinned meshes in the R4 lighting and ray passes, use **GammaR4Geometry3D** with **Game World**. The snapshot buffer scales with the client object count. Editing spawn files and navigation graphs is outside this interface.
 
 Build boundaries
 ----------------

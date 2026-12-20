@@ -1,5 +1,6 @@
 #requires -Version 7.0
-param([string]$Exe,[switch]$Capture,[switch]$GraphsOnly,[switch]$RunPlayer,[switch]$NativeFrame,[switch]$DXR)
+param([string]$Exe,[switch]$Capture,[switch]$GraphsOnly,[switch]$RegistryOnly,[switch]$RunPlayer,[switch]$NativeFrame,[switch]$DXR)
+if($RegistryOnly -and ($GraphsOnly -or $RunPlayer -or $Capture)){throw 'RegistryOnly checks saved bindings in the editor'}
 if(($NativeFrame -or $DXR) -and !$RunPlayer){throw 'Use -RunPlayer with -NativeFrame or -DXR'}
 $ErrorActionPreference='Stop'
 $root=Split-Path $PSScriptRoot
@@ -37,13 +38,18 @@ function Invoke-GammaBlueprintCheck([string]$Stage,[string[]]$Options){
     Get-Content -LiteralPath $log -Tail 3
 }
 Invoke-GammaBlueprintCheck 'import' @('--headless','--import')
+if(!$RegistryOnly){
 Invoke-GammaBlueprintCheck 'systems' @('--headless','--max-fps','90','--script',('"' + $root + '/tools/godot-mcp/blueprint-systems-test.gd"'))
 if(!$GraphsOnly){
 Invoke-GammaBlueprintCheck 'gameplay' @('--headless','--max-fps','60','--script',('"' + $root + '/tools/godot-mcp/blueprint-gameplay-test.gd"'),'--',('"' + $mount + '"'))
+}
+}
+if(!$GraphsOnly){
 Invoke-GammaBlueprintCheck 'save' @('--headless','--max-fps','60','--script',('"' + $root + '/tools/godot-mcp/blueprint-save-test.gd"'),'--',('"' + $mount + '"'))
 Invoke-GammaBlueprintCheck 'resume' @('--headless','--max-fps','60','--script',('"' + $root + '/tools/godot-mcp/blueprint-save-test.gd"'),'--',('"' + $mount + '"'),'resume')
 Invoke-GammaBlueprintCheck 'squad' @('--headless','--max-fps','60','--script',('"' + $root + '/tools/godot-mcp/blueprint-squad-test.gd"'),'--',('"' + $mount + '"'))
 Invoke-GammaBlueprintCheck 'squadResume' @('--headless','--max-fps','60','--script',('"' + $root + '/tools/godot-mcp/blueprint-squad-test.gd"'),'--',('"' + $mount + '"'),'resume')
+if($RegistryOnly){return}
 $airDisplay=if($Capture){@('--rendering-method','gl_compatibility','--resolution','1280x720')}else{@('--headless')}
 $airArgs=@('--max-fps','60','--script',('"' + $root + '/tools/godot-mcp/blueprint-air-test.gd"'),'--',('"' + $mount + '"'))
 Invoke-GammaBlueprintCheck 'optics' (@($airDisplay)+@('--max-fps','60','--script',('"' + $root + '/tools/godot-mcp/blueprint-optics-test.gd"'),'--',('"' + $mount + '"')))

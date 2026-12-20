@@ -44,6 +44,15 @@ static std::vector<Row> rows;
 static bool capturing=false;
 void newGame(){
     live=Index{};
+    // Keep the campaign independent of transient network IDs. The high bits
+    // distinguish new GRE games and the counter is restored from GRI1.
+    if(strstr(Core.Params,"-gamma_gre")){
+        GUID campaign{};
+        R_ASSERT(SUCCEEDED(CoCreateGuid(&campaign)));
+        u64 seed=0;
+        memcpy(&seed,&campaign,sizeof(seed));
+        live.next=first+((seed&0x3ffffffffffull)<<20);
+    }
     rows.clear();
     capturing=false;
 }

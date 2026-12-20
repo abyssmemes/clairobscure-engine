@@ -61,8 +61,16 @@ func go():
             if link.online:
                 break
             await process_frame
+        var record:Dictionary=progress._read_slot(58)
+        var key:int=record.markers["TestNpc"][1]
+        var pinned:=GammaR4Object.new()
+        world.add_child(pinned)
+        var stable:=key>4294967296 and pinned.follow_identity(key) and pinned.tracked_id()==bound and world.resolve_id(key)==bound and key==link.tracked_identity() and key==marker.spawned_identity
+        var lua_key:=world.invoke_lua("return level.gamma_id(%d)"%bound)
+        stable=stable and lua_key.get("text","")=="%016x"%key and world.read_persistent(key)!=null
+        print("COLD KEY ","%016x"%key," slot ",bound," Lua ",lua_key," stable ",stable)
         print("SPAWN LINK ",link.tracked_id()," ",link.online," ",link.section)
-        var ok := link.tracked_id()==bound and link.online and link.section==marker.section and restored==58 and result=="loaded" and started==0 and spawned==0 and bound>0 and bound==marker.spawned_id and bound==progress.counter("npc") and amount==progress.counter("wallet") and signals_seen==0 and progress.objective_state("trader")==2 and world.active_object_section(bound)==marker.section
+        var ok := stable and link.tracked_id()==bound and link.online and link.section==marker.section and restored==58 and result=="loaded" and started==0 and spawned==0 and bound>0 and bound==marker.spawned_id and bound==progress.counter("npc") and amount==progress.counter("wallet") and signals_seen==0 and progress.objective_state("trader")==2 and world.active_object_section(bound)==marker.section
         print("BOOT ",result," ",restored," starter ",started," spawned ",spawned," bound ",bound," stored ",progress.counter("npc")," balance ",amount," section ",world.active_object_section(bound))
         world.shutdown()
         if ok:
@@ -74,6 +82,9 @@ func go():
     await create_timer(0.5).timeout
     game.change_money(18)
     await game.wallet_changed
+    var npc_key:=marker.spawned_identity
+    var actor_key:=world.persistent_id(0)
+    print("SAVE IDS ","%016x"%actor_key," ","%016x"%npc_key)
     var saved := amount
     progress.start_objective("trader",1)
     progress.advance_objective("trader",1)
@@ -81,7 +92,7 @@ func go():
     progress.add_to_counter("npc",marker.spawned_id)
     progress.add_to_counter("wallet",saved)
     saves.save_world(58)
-    var ok := await wait_done(saves)=="saved"
+    var ok := await wait_done(saves)=="saved" and npc_key>4294967296 and actor_key>4294967296 and npc_key!=actor_key
     if ok:
         game.change_money(15)
         await game.wallet_changed
@@ -92,6 +103,8 @@ func go():
         var loaded := await wait_done(saves)
         game.change_money(0)
         await game.wallet_changed
+        ok=ok and actor_key==world.persistent_id(0) and npc_key==marker.spawned_identity and world.resolve_id(npc_key)==bound
+        print("RESTORE IDS ","%016x"%world.persistent_id(0)," ","%016x"%marker.spawned_identity," ",ok)
         print("RESTORE ",amount," ",progress.counter("runs")," ",signals_seen)
         ok = ok and loaded=="loaded" and amount==saved and progress.counter("runs")==3 and signals_seen==1
         var bad := progress._read_slot(58)

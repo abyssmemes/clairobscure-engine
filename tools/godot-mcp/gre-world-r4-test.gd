@@ -77,9 +77,11 @@ func run():
     ok=ok and bar.value==210 and game.last_step.get("load_draws",0)>0
     for i in range(1,fractions.size()):
         if fractions[i]<=fractions[i-1]:ok=false
+    var actor_key:=game.registry_key(0,&"xr")
+    var resident_key:=game.registry_key(0,&"alife")
     game.shutdown()
     await physics_frame
-    if world.get_entity("Legacy/cform") or world.get_entity("Legacy/xr/0") or world.get_entity("Legacy/alife/0"):
+    if world.get_entity("Legacy/cform") or world.get_entity(actor_key) or world.get_entity(resident_key):
         ok=false
     print("LIVE WORLD ",ok)
     quit(0 if ok else 3)
@@ -91,7 +93,7 @@ func exercise() -> bool:
     var start:=Time.get_ticks_msec()
     while Time.get_ticks_msec()-start<60000 and game.runtime and not errors:
         await physics_frame
-        if not windows.is_empty() and actor.online and world.get_entity("Legacy/xr/0"):
+        if not windows.is_empty() and actor.online and world.get_entity(game.registry_key(0,&"xr")):
             break
     if windows.is_empty() or not actor.online or errors:return false
     await physics_frame
@@ -168,11 +170,11 @@ func exercise() -> bool:
     var before:=camera.global_position
     var hit:=ground(before)
     print("LIVE WALL ",hit," XR POSITION ",actor.global_position)
-    if hit.get("key")!=&"Legacy/cform" or hit.get("material",-1)<0 or world.get_entity("Legacy/xr/0")!=actor:return false
+    if hit.get("key")!=&"Legacy/cform" or hit.get("material",-1)<0 or world.get_entity(game.registry_key(0,&"xr"))!=actor:return false
     if actor.global_position.distance_to(game.to_global(game.objects[0].position))>.3:return false
     var target:=actor.global_position+Vector3.UP*.85
     var contact:=world.ray_query(target+Vector3.RIGHT,target-Vector3.RIGHT,16)
-    if contact.get("key")!=&"Legacy/xr/0":return false
+    if contact.get("key")!=game.registry_key(0,&"xr"):return false
     var start_ray:=game.to_global(Vector3(256.24,30,-550.82))
     var end_ray:=start_ray-Vector3.UP*5
     var gre:=world.ray_query(start_ray,end_ray,32)
@@ -272,7 +274,8 @@ func projection_test() -> bool:
     stream.rescan()
     for i in 3:await physics_frame
     var first:=stream.get_resident(0)
-    if not first is Marker3D or first!=world.get_entity("Legacy/alife/0"):return false
+    if not first is Marker3D or first!=world.get_entity(game.registry_key(0,&"alife")):return false
+    if first.get_meta("persistent_id")!=game.persistent_id(0) or stream.get_persistent_resident(game.persistent_id(0))!=first:return false
     var first_id:=first.get_instance_id()
     if first.global_position.distance_to(game.alife_record(0).position)>.02:return false
     if first.get_meta("alife_id")!=0 or first.get_meta("alife_section")!="actor":return false
@@ -289,8 +292,8 @@ func projection_test() -> bool:
     actor.track(0)
     for i in 4:await process_frame
     await physics_frame
-    print("ALIFE STREAM ",events," MANUAL ",world.get_entity("Legacy/xr/0"))
-    return events==[[0,"actor"],[0,"left"],[0,"actor"],[0,"left"]] and stream.resident_ids().is_empty() and world.get_entity("Legacy/xr/0")==actor
+    print("ALIFE STREAM ",events," MANUAL ",world.get_entity(game.registry_key(0,&"xr")))
+    return events==[[0,"actor"],[0,"left"],[0,"actor"],[0,"left"]] and stream.resident_ids().is_empty() and world.get_entity(game.registry_key(0,&"xr"))==actor
 
 func ownership_test() -> bool:
     if game.adopt_body(0)!=null or game.adopt_body(-1)!=null:return false
@@ -311,7 +314,7 @@ func ownership_test() -> bool:
     var body:=game.adopt_body(prop,128,256)
     if not body or game.get_body(prop)!=body or game.adopt_body(prop)!=null:return false
     if not verify_shapes(body,info):return false
-    var key:=StringName("Legacy/physics/%d"%prop)
+    var key:=game.registry_key(prop,&"physics")
     if world.get_entity(key)!=body or not game.runtime.physics_body(prop).is_empty():return false
     body.gravity_scale=0
     body.linear_damp_mode=RigidBody3D.DAMP_MODE_REPLACE
@@ -477,7 +480,7 @@ func motion_test() -> bool:
     if expired.get("text","")!="released":return false
     await physics_frame
     await physics_frame
-    if world.get_entity("Legacy/motion/0"):return false
+    if world.get_entity(game.registry_key(0,&"motion")):return false
     var marker:=GammaR4Spawn.new()
     marker.auto_spawn=false
     marker.section="sim_default_stalker_1"

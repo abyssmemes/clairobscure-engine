@@ -3,12 +3,12 @@
 // boundary only. Neither side retains pointers into the other's object graph.
 namespace GammaFrame12 { struct Scene; }
 namespace GammaPlay {
-constexpr unsigned version=32, limit=4096;
+constexpr unsigned version=33;
 constexpr unsigned spawnCapacity=64;
 constexpr unsigned maxFaces=65536;
 struct CollisionFace {float xyz[9];unsigned flags;};
 struct Window {int x,y,z;unsigned epoch;};
-struct Object { unsigned id; float x,y,z; char section[64]; };
+struct Object { unsigned long long identity; unsigned id; float x,y,z; char section[64]; };
 struct Camera { float x,y,z,dx,dy,dz,ux,uy,uz,lens; unsigned rgba16f,sceneRevision; };
 struct Input { unsigned char keys[256]; unsigned buttons; int dx,dy,wheel; };
 struct Command { unsigned token; int lookup; char code[8192]; };
@@ -20,10 +20,9 @@ struct Reply {
     float x,y,z;
 };
 struct State {
-    unsigned frame,online,population,count;
+    unsigned frame,online,population;
     int luaHour;
     float hour,sun[3],fog[3],density;
-    Object objects[limit];
 };
 struct Resident {unsigned id,parent,graph,node,online;float x,y,z;char section[64];};
 struct Body {float mass,vx,vy,vz;};
@@ -123,6 +122,10 @@ struct Host {
     double seconds;
     unsigned exiting, gameFrame, gameTime, owner;
     // Valid only between a completed level frame and the next step.
+    // Read the current registry on the owner thread while the simulation is yielded.
+    unsigned (*objects)(Object*,unsigned);
+    unsigned long long (*identity)(unsigned);
+    int (*resolve)(unsigned long long);
     unsigned (*residents)(unsigned,Resident*,unsigned);
     bool (*body)(unsigned,Body*,float,float,float);
     void (*script)(const Command*,Reply*);

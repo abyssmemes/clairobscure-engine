@@ -1,11 +1,13 @@
 extends Node3D
 class_name GammaR4Object
 
-## Track an xrGame network slot for this session. Ids may be reused on respawn.
+## Persistent ID follows one A-Life object. Network ID follows the current occupant of a slot.
 ## The server graph is authoritative when the local object goes offline.
 const World = preload("res://addons/gamma_core/r4_world.gd")
 @export var world: World
-@export_enum("Network ID", "Spawn marker", "Squad commander") var source := 0
+@export_enum("Network ID", "Spawn marker", "Squad commander", "Persistent ID") var source := 0
+## 16 hexadecimal characters, as returned by level.gamma_id in Lua.
+@export var persistent_key := ""
 @export_range(0,65534) var object_id := 0
 @export var marker: GammaR4Spawn
 @export var squad: GammaR4Squad
@@ -33,6 +35,7 @@ var server := {}
 var _elapsed := 0.0
 var _token := 0
 var _id := -1
+var _identity := 0
 var _registry: GammaWorld3D
 var _key: StringName
 
@@ -52,6 +55,7 @@ func _reset():
     _unregister()
     _token = 0
     _id = -1
+    _identity = 0
     _elapsed = 0
     section = ""
     server = {}
@@ -67,8 +71,22 @@ func tracked_id() -> int:
                 return marker.spawned_id
         2:
             if is_instance_valid(squad) and squad.is_inside_tree() and squad.world==world and squad.squad_id>0 and squad.commander_id>0 and squad.commander_id<65535:
-                return squad.commander_id
+                return world.resolve_id(squad.commander_identity)
+        3:
+            if is_instance_valid(world) and persistent_key.length()==16 and persistent_key.is_valid_hex_number(false):
+                return world.resolve_id(persistent_key.hex_to_int())
     return -1
+
+func tracked_identity() -> int:
+    if not is_instance_valid(world):return 0
+    return world.persistent_id(tracked_id())
+
+## A binding survives an offline switch, and never follows a replacement in the same slot.
+func follow_identity(identity: int) -> bool:
+    if identity<4294967296:return false
+    persistent_key="%016x"%identity
+    source=3
+    return true
 
 func follow_spawn(value: GammaR4Spawn) -> bool:
     if not is_instance_valid(value) or (world and value.world and world!=value.world):
@@ -91,15 +109,17 @@ func _process(delta: float):
         return
     var id := tracked_id()
     var expected := marker.section if source==1 and id>0 else ""
-    if _id!=id or _expected!=expected:
+    var identity:=world.persistent_id(id)
+    if _id!=id or _expected!=expected or identity!=_identity:
         _reset()
         _id = id
+        _identity = identity
         _expected = expected
         target_changed.emit(id)
     if id<0 or id!=tracked_id():
         return
     var data: Dictionary = world.objects.get(id,{})
-    var present: bool = not data.is_empty() and (expected.is_empty() or data.section==expected)
+    var present: bool = not data.is_empty() and data.identity==identity and (expected.is_empty() or data.section==expected)
     if present:
         section = data.section
         if follow_position:
@@ -110,7 +130,7 @@ func _process(delta: float):
     else:
         _disable_sensor()
     if present and is_instance_valid(_registry) and _key==&"":
-        var key := StringName("%s/xr/%d"%[_registry.get_path_to(world),id])
+        var key := world.registry_key(id,&"xr")
         if _registry.track_entity(key,self):
             _key = key
     elif not present:
@@ -128,7 +148,7 @@ func _reply(token: int, result: Dictionary):
     if not _token or _token!=token:
         return
     _token = 0
-    if _id!=tracked_id() or world._resuming:
+    if _id!=tracked_id() or _identity!=world.persistent_id(_id) or world._resuming:
         return
     server = result if result.status==0 and (_expected.is_empty() or result.text==_expected) else {}
     if not online:
@@ -144,8 +164,11 @@ func track(id: int) -> bool:
     object_id = id
     return true
 
+func _binding_matches() -> bool:
+    return is_instance_valid(world) and _id>=0 and _id==tracked_id() and _identity==world.persistent_id(_id)
+
 func read_entity(first: int=0) -> GammaGameEntity:
-    if not is_instance_valid(world) or _id!=tracked_id() or _id<0:
+    if not _binding_matches():
         return null
     var row:=world.read_entity(_id,first)
     if not row or (not _expected.is_empty() and row.section()!=_expected):
@@ -164,7 +187,7 @@ func adopt_body(layer: int=1, mask: int=1) -> RigidBody3D:
     return body
 
 func get_body() -> RigidBody3D:
-    return world.get_body(_id) if is_instance_valid(world) and _id>=0 and _id==tracked_id() else null
+    return world.get_body(_id) if _binding_matches() else null
 
 func release_body() -> bool:
     return get_body()!=null and world.release_body(_id)
@@ -182,32 +205,32 @@ func adopt_rig(layer: int=4, mask: int=7) -> Node3D:
     return holder
 
 func drive_character(velocity: Vector3, jump: bool=false, jump_speed: float=5.0) -> bool:
-    return is_instance_valid(world) and _id==tracked_id() and world.drive_character(_id,velocity,jump,jump_speed)
+    return _binding_matches() and world.drive_character(_id,velocity,jump,jump_speed)
 
 func uses_navigation() -> bool:
     var data:=read_entity()
     return data!=null and data.uses_navigation()
 
 func navigation_step(displacement:Vector3) -> bool:
-    return is_instance_valid(world) and _id>0 and _id==tracked_id() and world.navigation_step(_id,displacement)
+    return _id>0 and _binding_matches() and world.navigation_step(_id,displacement)
 
 func leap_to(marker_node:Node3D, seconds:float) -> bool:
-    if not is_instance_valid(world) or _id<=0 or _id!=tracked_id():return false
+    if _id<=0 or not _binding_matches():return false
     if not is_instance_valid(marker_node) or not marker_node.is_inside_tree() or marker_node.is_queued_for_deletion():return false
     return marker_node.get_world_3d()==world.get_world_3d() and world.monster_leap(_id,marker_node.global_position,seconds)
 
 func is_leaping() -> bool:
-    return is_instance_valid(world) and _id>0 and _id==tracked_id() and world.monster_leaping(_id)
+    return _id>0 and _binding_matches() and world.monster_leaping(_id)
 
 func rig_bone(bone_id:int=-1) -> RigidBody3D:
     if not is_instance_valid(world) or _id<0 or _id!=tracked_id():return null
     return world.rig_bone(_id,bone_id)
 
 func apply_rig_impulse(impulse:Vector3, bone_id:int=-1) -> bool:
-    return is_instance_valid(world) and _id>=0 and _id==tracked_id() and world.apply_rig_impulse(_id,impulse,bone_id)
+    return _binding_matches() and world.apply_rig_impulse(_id,impulse,bone_id)
 
 func rig_joint(index:int) -> Joint3D:
-    if not is_instance_valid(world) or _id!=tracked_id():return null
+    if not _binding_matches():return null
     return world.rig_joint(_id,index)
 
 func has_native_assembly() -> bool:
@@ -219,45 +242,45 @@ func joint_state(index:int) -> Dictionary:
     return world.joint_state(_id,index)
 
 func drive_joint(index:int, axis:int, speed:float, effort:float) -> bool:
-    return is_instance_valid(world) and _id==tracked_id() and world.drive_joint(_id,index,axis,speed,effort)
+    return _binding_matches() and world.drive_joint(_id,index,axis,speed,effort)
 
 func set_character_gravity(enabled:bool) -> bool:
-    return is_instance_valid(world) and _id==tracked_id() and world.set_character_gravity(_id,enabled)
+    return _binding_matches() and world.set_character_gravity(_id,enabled)
 
 func character_gravity() -> int:
-    if not is_instance_valid(world) or _id!=tracked_id():return -1
+    if not _binding_matches():return -1
     return world.character_gravity(_id)
 
 func floor_material() -> int:
-    if not is_instance_valid(world) or _id!=tracked_id():return -1
+    if not _binding_matches():return -1
     return world.floor_material(_id)
 
 func sweep_character(destination:Vector3) -> Dictionary:
-    if not is_instance_valid(world) or _id!=tracked_id():return {}
+    if not _binding_matches():return {}
     return world.sweep_character(_id,destination)
 
 func apply_character_impulse(impulse:Vector3) -> bool:
-    return is_instance_valid(world) and _id==tracked_id() and world.apply_character_impulse(_id,impulse)
+    return _binding_matches() and world.apply_character_impulse(_id,impulse)
 
 func request_relocation(destination:Vector3) -> bool:
-    return is_instance_valid(world) and _id==tracked_id() and world.request_relocation(_id,destination)
+    return _binding_matches() and world.request_relocation(_id,destination)
 
 func set_step_height(meters:float) -> bool:
-    return is_instance_valid(world) and _id==tracked_id() and world.set_step_height(_id,meters)
+    return _binding_matches() and world.set_step_height(_id,meters)
 
 func set_impact_damage(scale:float) -> bool:
-    return is_instance_valid(world) and _id==tracked_id() and world.set_impact_damage(_id,scale)
+    return _binding_matches() and world.set_impact_damage(_id,scale)
 
 func release_motion() -> bool:
-    return is_instance_valid(world) and _id==tracked_id() and world.release_motion(_id)
+    return _binding_matches() and world.release_motion(_id)
 
 func apply_impulse(impulse: Vector3) -> bool:
-    if not online or not is_instance_valid(world) or _id!=tracked_id() or not impulse.is_finite():
+    if not online or not _binding_matches() or not impulse.is_finite():
         return false
     return not world.physics_body(_id,impulse.limit_length(clampf(max_impulse,0.1,10000))).is_empty()
 
 func _physics_process(_delta: float):
-    if not contact_mask or not online or not is_instance_valid(world) or _id!=tracked_id() or world._resuming:
+    if not contact_mask or not online or not _binding_matches() or world._resuming:
         return
     if world.get_body(_id) or world.get_motion(_id):return
     # Use the current server record instead of the throttled display snapshot.

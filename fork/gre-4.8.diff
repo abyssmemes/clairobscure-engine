@@ -106,10 +106,10 @@ index 0000000..d22f945
 +    pass
 diff --git a/modules/gamma_ray/register_types.cpp b/modules/gamma_ray/register_types.cpp
 new file mode 100644
-index 0000000..4bad253
+index 0000000..22d0a63
 --- /dev/null
 +++ b/modules/gamma_ray/register_types.cpp
-@@ -0,0 +1,1044 @@
+@@ -0,0 +1,1069 @@
 +#include "register_types.h"
 +#include "core/object/class_db.h"
 +#include "core/object/ref_counted.h"
@@ -176,6 +176,7 @@ index 0000000..4bad253
 +    friend class GammaALife3D;
 +    GammaR4::Session *session = nullptr;
 +    GammaPlay::State state{};
++    LocalVector<GammaPlay::Object> client_objects;
 +    GammaBodyOwnership bodies;
 +    GammaMotionOwnership locomotion;
 +    GammaNative12::World* geometry=nullptr;
@@ -284,6 +285,8 @@ index 0000000..4bad253
 +        ClassDB::bind_method(D_METHOD("poll"), &GammaR4Runtime::poll);
 +        ClassDB::bind_method(D_METHOD("capture"), &GammaR4Runtime::capture);
 +        ClassDB::bind_method(D_METHOD("collision_window","cell","enabled"), &GammaR4Runtime::collision_window);
++        ClassDB::bind_method(D_METHOD("persistent_id","slot"),&GammaR4Runtime::persistent_id);
++        ClassDB::bind_method(D_METHOD("resolve_id","identity"),&GammaR4Runtime::resolve_id);
 +        ClassDB::bind_method(D_METHOD("snapshot","include_objects"), &GammaR4Runtime::snapshot);
 +        ClassDB::bind_method(D_METHOD("step","seconds"), &GammaR4Runtime::step);
 +        ClassDB::bind_method(D_METHOD("alife_page","first","limit"), &GammaR4Runtime::alife_page);
@@ -769,6 +772,12 @@ index 0000000..4bad253
 +        result["size"] = Vector2i(size[0],size[1]);
 +        return result;
 +    }
++    int64_t persistent_id(int slot) const {
++        return int64_t(GammaR4::identity(session, unsigned(slot)));
++    }
++    int resolve_id(int64_t identity) const {
++        return identity > 0 ? GammaR4::resolve(session, uint64_t(identity)) : -1;
++    }
 +    Dictionary snapshot(bool include_objects) {
 +        Dictionary result;
 +        if (!GammaR4::state(session,state)) return result;
@@ -781,15 +790,31 @@ index 0000000..4bad253
 +        result["fog"] = Color(state.fog[0],state.fog[1],state.fog[2]);
 +        result["density"] = state.density;
 +        if (include_objects) {
++            // Both calls run on the host thread at the same yield point.
++            const unsigned size=GammaR4::objects(session,nullptr,0);
++            client_objects.resize(size);
++            const unsigned count=GammaR4::objects(session,client_objects.ptr(),size);
++            if(count>size)return {};
 +            PackedInt32Array ids;
++            PackedInt64Array identities;
 +            PackedStringArray sections;
 +            PackedVector3Array positions;
-+            for(unsigned i=0;i<state.count;++i){
-+                auto &obj=state.objects[i];
-+                ids.push_back(obj.id);
-+                positions.push_back(Vector3(obj.x,obj.y,obj.z));
-+                sections.push_back(String::latin1(Span<char>(obj.section, strlen(obj.section))));
++            ids.resize(count);
++            identities.resize(count);
++            positions.resize(count);
++            sections.resize(count);
++            auto *slots=ids.ptrw();
++            auto *keys=identities.ptrw();
++            auto *coords=positions.ptrw();
++            auto *names=sections.ptrw();
++            for(unsigned i=0;i<count;++i){
++                const auto &obj=client_objects[i];
++                slots[i]=obj.id;
++                keys[i]=int64_t(obj.identity);
++                coords[i]=Vector3(obj.x,obj.y,obj.z);
++                names[i]=String::latin1(Span<char>(obj.section,strlen(obj.section)));
 +            }
++            result["identities"] = identities;
 +            result["ids"] = ids;
 +            result["sections"] = sections;
 +            result["positions"] = positions;

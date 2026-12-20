@@ -13,7 +13,10 @@ signal failed(reason: String)
 @export var level_name := "zaton"
 @export var auto_spawn := true
 @export var snap_to_ground := true
-var spawned_id := -1
+var spawned_identity: int = 0
+var spawned_id: int:
+    get:
+        return world.resolve_id(spawned_identity) if is_instance_valid(world) else -1
 var _token := 0
 var _command := ""
 
@@ -36,7 +39,7 @@ if not game_graph():valid_vertex_id(graph) then error('No game vertex') end
 if %s then y = ground + (character and 0.03 or 0.12) end
 local item = alife():create(section,vector():set(x,y,z),node,graph)
 if not item then error('Item creation failed') end
-return item.id
+return assert(level.gamma_id(item.id))
 """
 
 func _ready():
@@ -74,14 +77,18 @@ func _reply(token: int, result: Dictionary):
         return
     _token = 0
     _command = ""
-    if result.status or not result.text.is_valid_int() or result.text.to_int()<=0 or result.text.to_int()>=65535:
+    if result.status or result.text.length()!=16 or not result.text.is_valid_hex_number(false):
         _reject("R4 spawn failed for %s: %s" % [section,result.text])
         return
-    spawned_id = result.text.to_int()
-    spawned.emit(spawned_id)
+    spawned_identity = result.text.hex_to_int()
+    var slot := spawned_id
+    if slot<=0:
+        _reject("Missing spawn identity")
+        return
+    spawned.emit(slot)
     if not is_instance_valid(world) or not is_inside_tree():
         return
-    if world.has_active_object(spawned_id):
+    if world.has_active_object(slot) and world.objects[slot].identity==spawned_identity:
         activated.emit(spawned_id)
     else:
         world.object_entered.connect(_entered)
@@ -95,10 +102,10 @@ func _entered(id: int, active_section: String):
     else:
         _reject("A-Life ID reused before activation")
 
-func _rebind(id: int):
+func _rebind(identity: int):
     if world.object_entered.is_connected(_entered):
         world.object_entered.disconnect(_entered)
     if world.world_ready.is_connected(spawn):
         world.world_ready.disconnect(spawn)
-    spawned_id = id
-    restored.emit(id)
+    spawned_identity = identity
+    restored.emit(spawned_id)

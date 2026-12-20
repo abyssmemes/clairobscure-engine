@@ -141,12 +141,13 @@ func _ready():
     ok=ok and actor_physics!=null and ProjectSettings.get_setting("physics/3d/physics_engine")=="Jolt Physics"
     print("EXPORTED SIMULATION ",notices," ",live_ids)
     ok = ok and notices.has("simulation.ready") and live_ids.has(0)
+    if ok:ok=check_registry(world,follower)
     var ids:=stream.resident_ids()
     print("EXPORTED ALIFE ",ids)
     ok=ok and not ids.is_empty() and ids.size()<=3
     for id in ids:
         var resident:=stream.get_resident(id)
-        ok=ok and resident!=null and resident.get_meta("alife_id")==id and shared.identify(resident)!=&""
+        ok=ok and resident!=null and resident.get_meta("alife_id")==id and shared.identify(resident)==world.registry_key(id,&"alife") and stream.get_persistent_resident(world.persistent_id(id))==resident
     if ok:
         ok=await check_simulation_commands(service,follower.tracked_id())
     if ok:
@@ -313,3 +314,31 @@ func check_native_prop(world:GammaR4World) -> bool:
     service.queue_free()
     link.queue_free()
     return world.release_body(id)
+
+func check_registry(world:GammaR4World,follower:GammaR4Object) -> bool:
+    var npc:int=follower.tracked_id()
+    var key:int=world.persistent_id(npc)
+    if key<=4294967296 or world.resolve_id(key)!=npc or world.read_persistent(key)==null:return false
+    if world.resolve_id(0)!=-1 or world.persistent_id(65535)!=0:return false
+    var found:=world.invoke_lua("return level.gamma_slot('%016x')"%key)
+    if found.get("text","")!=str(npc):return false
+    var seen:={}
+    var offline:=0
+    var first:=0
+    while first<65535:
+        var rows:=world.alife_page(first,256)
+        if rows.is_empty():break
+        for row in rows:
+            var slot:int=row.id
+            var identity:int=world.persistent_id(slot)
+            if slot<first or not identity or row.identity!=identity or seen.has(identity) or world.resolve_id(identity)!=slot:
+                print("REGISTRY MISMATCH ",slot," ",identity)
+                return false
+            seen[identity]=slot
+            if not row.online:offline+=1
+            first=slot+1
+    var clients:Dictionary=world.runtime.snapshot(true)
+    for i in clients.ids.size():
+        if clients.identities[i]!=world.persistent_id(clients.ids[i]):return false
+    print("EXPORTED REGISTRY ",seen.size()," offline ",offline," client ",clients.ids.size()," npc ","%016x"%key)
+    return seen.size()>4096 and offline>0 and clients.ids.size()==clients.identities.size() and seen.has(key)

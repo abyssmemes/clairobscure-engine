@@ -299,6 +299,18 @@ bool step(Session* s,double seconds,Tick& tick,const GammaFrame12::Scene* scene)
     tick={h.gameFrame,h.gameTime,h.owner,service_ready(s),h.loadCycle,h.loadStage,h.loadTotal,h.loadDraws,h.loading!=0,h.directPasses,h.legacyPasses,h.directPrecache,h.legacyPrecache,h.horizon!=nullptr,h.coverDraws,h.coverInstances};
     return true;
 }
+unsigned objects(Session* s,GammaPlay::Object* out,unsigned count) noexcept{
+    if(!service_ready(s)||!s->host.objects||s->host.loading)return 0;
+    return s->host.objects(out,count);
+}
+unsigned long long identity(Session* s,unsigned slot) noexcept{
+    if(!service_ready(s)||!s->host.identity||s->host.loading||slot>=65535)return 0;
+    return s->host.identity(slot);
+}
+int resolve(Session* s,unsigned long long id) noexcept{
+    if(!service_ready(s)||!s->host.resolve||s->host.loading||!id)return -1;
+    return s->host.resolve(id);
+}
 unsigned residents(Session* s,unsigned first,GammaPlay::Resident* out,unsigned limit) noexcept{
     if(!service_ready(s)||!s->host.residents||limit>256)return 0;
     return s->host.residents(first,out,limit);

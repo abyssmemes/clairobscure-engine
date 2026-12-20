@@ -7,8 +7,8 @@
 class GammaALife3D : public Node3D {
     GDCLASS(GammaALife3D,Node3D);
     using Record=GammaPlay::Resident;
-    struct Active {unsigned id; ObjectID node; String section;};
-    struct Candidate {unsigned id; real_t distance;};
+    struct Active {unsigned id; ObjectID node; String section; int64_t identity;};
+    struct Candidate {unsigned id; real_t distance; int64_t identity;};
     std::vector<Active> active;
     std::vector<Candidate> pending;
     unsigned cursor=0;
@@ -55,8 +55,8 @@ class GammaALife3D : public Node3D {
         if(!eye.is_finite())return;
         const Transform3D pose=parent->get_global_transform();
         const String base=String(world->get_path_to(parent))+"/";
-        auto key=[&](unsigned id){return StringName(base+"alife/"+String::num_int64(id));};
-        auto manual=[&](unsigned id){return world->get_entity(StringName(base+"xr/"+String::num_int64(id)));};
+        auto key=[&](int64_t identity){return StringName(base+"alife/"+String::num_int64(identity));};
+        auto manual=[&](int64_t identity){return world->get_entity(StringName(base+"xr/"+String::num_int64(identity)));};
         auto lookup=[&](unsigned id,Record &r){
             return GammaR4::residents(runtime->session,id,&r,1)==1&&r.id==id&&eligible(r);
         };
@@ -67,7 +67,8 @@ class GammaALife3D : public Node3D {
             auto* node=resolve(item.node);
             Record r{};
             if(!node||node->is_queued_for_deletion()||node->get_parent()!=this||
-               !lookup(item.id,r)||section(r)!=item.section||manual(item.id)||int(i)>=cap||
+               runtime->persistent_id(item.id)!=item.identity||
+               !lookup(item.id,r)||section(r)!=item.section||manual(item.identity)||int(i)>=cap||
                eye.distance_squared_to(pose.xform(position(r)))>(radius+retention)*(radius+retention)){
                 retire(i);
                 continue;
@@ -82,9 +83,11 @@ class GammaALife3D : public Node3D {
                 const auto &r=rows[i];
                 if(!eligible(r))continue;
                 real_t distance=eye.distance_squared_to(pose.xform(position(r)));
-                if(distance>radius*radius||get_resident(r.id)||manual(r.id))continue;
-                if(std::none_of(pending.begin(),pending.end(),[&](const Candidate &c){return c.id==r.id;}))
-                    pending.push_back({r.id,distance});
+                if(distance>radius*radius||get_resident(r.id))continue;
+                const int64_t identity=runtime->persistent_id(r.id);
+                if(!identity||manual(identity))continue;
+                if(std::none_of(pending.begin(),pending.end(),[&](const Candidate &c){return c.identity==identity;}))
+                    pending.push_back({r.id,distance,identity});
             }
             std::sort(pending.begin(),pending.end(),[](const Candidate &a,const Candidate &b){
                 return a.distance==b.distance?a.id<b.id:a.distance<b.distance;
@@ -93,9 +96,10 @@ class GammaALife3D : public Node3D {
         }
         for(int attempt=0;!reload&&attempt<budget&&!pending.empty();++attempt){
             const unsigned id=pending.front().id;
+            const int64_t identity=pending.front().identity;
             pending.erase(pending.begin());
             Record r{};
-            if(!lookup(id,r)||manual(id)||world->get_entity(key(id)))continue;
+            if(runtime->persistent_id(id)!=identity||!lookup(id,r)||manual(identity)||world->get_entity(key(identity)))continue;
             const Vector3 point=pose.xform(position(r));
             const real_t distance=eye.distance_squared_to(point);
             if(distance>radius*radius||!world->is_space_ready(point))continue;
@@ -118,16 +122,17 @@ class GammaALife3D : public Node3D {
             const String name=section(r);
             node->set_name("Resident_"+String::num_int64(id));
             node->set_meta("alife_id",int(id));
+            node->set_meta("persistent_id",identity);
             node->set_meta("alife_section",name);
             node->set_position(to_local(point));
             const auto instance=node->get_instance_id();
             add_child(node,false,Node::INTERNAL_MODE_BACK);
             node=resolve(instance);
             if(!node||node->get_parent()!=this)continue;
-            if(reload||!world->track_entity(key(id),node)){
+            if(reload||runtime->persistent_id(id)!=identity||!world->track_entity(key(identity),node)){
                 remove_child(node);node->queue_free();continue;
             }
-            active.push_back({id,instance,name});
+            active.push_back({id,instance,name,identity});
             emit_signal("resident_entered",int(id),name,node);
         }
         updating=false;
@@ -153,6 +158,7 @@ protected:
     }
     static void _bind_methods(){
         ClassDB::bind_method(D_METHOD("get_resident","id"),&GammaALife3D::get_resident);
+        ClassDB::bind_method(D_METHOD("get_persistent_resident","identity"),&GammaALife3D::get_persistent_resident);
         ClassDB::bind_method(D_METHOD("resident_ids"),&GammaALife3D::resident_ids);
         ClassDB::bind_method(D_METHOD("rescan"),&GammaALife3D::rescan);
         ADD_SIGNAL(MethodInfo("resident_entered",PropertyInfo(Variant::INT,"id"),PropertyInfo(Variant::STRING,"section"),PropertyInfo(Variant::OBJECT,"node",PROPERTY_HINT_NODE_TYPE,"Node3D")));
@@ -198,6 +204,10 @@ public:
     int get_max_active()const{return cap;}
     Node3D *get_resident(int id)const{
         for(const auto &item:active)if(id==int(item.id))return resolve(item.node);
+        return nullptr;
+    }
+    Node3D *get_persistent_resident(int64_t identity)const{
+        for(const auto &item:active)if(item.identity==identity)return resolve(item.node);
         return nullptr;
     }
     PackedInt32Array resident_ids()const{

@@ -115,7 +115,7 @@ Resuming at startup
 
 Set Resume Slot on one WorldSave to a number from 0 through 99. The default −1 disables automatic loading. An absent file starts a fresh world. With a file present, GRE defers input and initial scene events until restore completes. A damaged pair raises resume_failed and closes the session.
 
-Connect initial objectives and rewards to world_ready. Connect continuation logic to world_restored on GammaR4World. Handle world_loaded on WorldSave for an in-session load. Resuming skips startup Lua and world_ready. GammaR4Spawn uses the relative scene path and section to restore its saved ID and emits restored. Renaming the marker or its parent breaks the association. Check the section before sending commands because IDs can be reused after an actor disappears.
+Connect initial objectives and rewards to world_ready. Connect continuation logic to world_restored on GammaR4World. Handle world_loaded on WorldSave for an in-session load. Resuming skips startup Lua and world_ready. GammaR4Spawn stores its persistent spawned_identity. GRE locates the marker by relative scene path and section. The restored signal carries the current network slot or −1 if the object is gone. Renaming the marker or its parent breaks the association.
 
 A-Life squads
 -------------
@@ -125,7 +125,7 @@ On GammaR4World click **Блюпринт отряда…** and save the .torch f
 * Section identifies a free ``simulation_`` section with class ON_OFF_S, a faction and npc_random. Story sections with story_id or target_smart are excluded. Start Terrain selects the starting smart terrain. The Zaton example uses zat_sim_14.
 * Waypoints accepts up to 24 terrain names. The example uses zat_sim_12 and zat_sim_13. Loop Route requires two or more points. Call order_move for a destination, order_route for a patrol and return_to_simulation to hand control back to A-Life. Names are checked before updating orders.
 * In status, route_target is the requested destination and assigned_target is the simulation decision. Priority actions can delay execution. The reach_target action means travelling. Use roster_changed and members to track membership. Set Poll Seconds to 0 for manual inspection through inspect_squad.
-* set_relation_to_player accepts friend, neutral or enemy and applies to current members. The graph owns the group it created. Keep the node path and Section stable across saves. After world_loaded wait for rebound. A mismatched section or a group with no member in common raises disbanded. There is no automatic respawn.
+* set_relation_to_player accepts friend, neutral or enemy and applies to current members. The graph owns the group it created. Keep the node path and Section stable across saves. The rebound signal precedes world_loaded. Commands address the squad by squad_identity, even after a roster change. Use commander_identity for the current leader. A missing squad or section mismatch raises disbanded. There is no automatic respawn.
 
 Encounter memory
 ----------------

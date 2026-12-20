@@ -281,9 +281,37 @@ static void GammaPlayCollision(CLevel& level){
     }
     host->publishWindow(host->self,w,faces.data(),count);
 }
+#include "GammaRegistry.h"
+static unsigned GammaPlayObjects(GammaPlay::Object* rows,unsigned capacity){
+    if(!g_pGameLevel||!Level().bReady)return 0;
+    auto& list=Level().Objects;
+    const unsigned size=list.o_count();
+    if(!rows||size>capacity)return size;
+    unsigned count=0;
+    for(unsigned i=0;i<size;++i){
+        auto* o=list.o_get_by_iterator(i);
+        if(!o||o->getDestroy()||o->ID()==0xffff)continue;
+        auto& dst=rows[count++];
+        const auto& p=o->Position();
+        dst.id=o->ID();dst.identity=GammaRegistry::identity(o->ID());
+        dst.x=p.x;dst.y=p.y;dst.z=-p.z;
+        const char* name=o->cNameSect().c_str();
+        strncpy_s(dst.section,name?name:"",_TRUNCATE);
+    }
+    return count;
+}
 static void GammaPlayPublish(CLevel& level){
     if(!GammaPlayActive || !level.bReady || !level.game || Device.dwPrecacheFrame)return;
     GammaMotion::pollSpawn(level);
+    GammaPlayActive->objects=GammaPlayObjects;
+    GammaPlayActive->identity=[](unsigned slot)->unsigned long long{
+        return g_pGameLevel&&Level().bReady&&slot<65535?GammaRegistry::identity(u16(slot)):0;
+    };
+    GammaPlayActive->resolve=[](unsigned long long id)->int{
+        if(!g_pGameLevel||!Level().bReady||!id)return -1;
+        const auto slot=GammaRegistry::resolve(id);
+        return slot==0xffff?-1:int(slot);
+    };
     GammaPlayActive->residents=GammaPlayResidents;
     GammaPlayActive->body=GammaPlayBody;
     GammaPlayActive->dynamics=GammaDynamics::transfer;
@@ -306,16 +334,6 @@ static void GammaPlayPublish(CLevel& level){
     snapshot.online=level.Objects.o_count();
     auto* life=ai().get_alife();
     snapshot.population=life?unsigned(life->objects().objects().size()):0;
-    snapshot.count=0;
-    for(u32 i=0;i<snapshot.online&&snapshot.count<GammaPlay::limit;i++){
-        auto* o=level.Objects.o_get_by_iterator(i);
-        if(!o||o->getDestroy())continue;
-        auto& dst=snapshot.objects[snapshot.count++];
-        const auto& p=o->Position();
-        dst.id=o->ID();dst.x=p.x;dst.y=p.y;dst.z=-p.z;
-        const char* name=o->cNameSect().c_str();
-        strncpy_s(dst.section,name?name:"",_TRUNCATE);
-    }
     // Use the running level VM, including its real game bindings.
     lua_State* L=ai().script_engine().lua();
     snapshot.luaHour=-1;
