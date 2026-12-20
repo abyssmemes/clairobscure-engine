@@ -236,6 +236,50 @@ class GammaMotionOwnership {
         }
         rig.hitMask=0;
     }
+    // Sample the cached scene joint parameters, including edits made through
+    // the inspector. HingeJoint3D stores impulse per tick, while GRE and the
+    // checkpoint use torque. Preserve the setting across time-scale changes.
+    static bool sample_drive(Joint3D *joint,GammaPlay::Articulation &out){
+        if(!joint||joint->is_queued_for_deletion())return false;
+        if(out.type==0)return true;
+        if(out.type==1){
+            using H=HingeJoint3D;
+            auto* h=Object::cast_to<H>(joint);
+            if(!h)return false;
+            out.speed[0]=h->get_param(H::PARAM_MOTOR_TARGET_VELOCITY);
+            out.effort[0]=0;
+            if(h->get_flag(H::FLAG_ENABLE_MOTOR)){
+                const float impulse=h->get_param(H::PARAM_MOTOR_MAX_IMPULSE);
+                const Vector2 original=h->get_meta("gamma_motor_limit",Vector2(-1,0));
+                if(original.x==impulse)out.effort[0]=original.y;
+                else{
+                    auto* engine=Engine::get_singleton();
+                    double dt=engine->get_effective_time_scale()/engine->get_user_physics_ticks_per_second();
+                    if(!(dt>0))return false;
+                    out.effort[0]=float(impulse/dt);
+                }
+            }
+        }else{
+            using J=Generic6DOFJoint3D;
+            auto* g=Object::cast_to<J>(joint);
+            if(!g||(out.type!=3&&out.type!=4))return false;
+            const bool linear=out.type==4;
+            const auto velocity=linear?J::PARAM_LINEAR_MOTOR_TARGET_VELOCITY:J::PARAM_ANGULAR_MOTOR_TARGET_VELOCITY;
+            const auto limit=linear?J::PARAM_LINEAR_DRIVE_FORCE_LIMIT:J::PARAM_ANGULAR_DRIVE_TORQUE_LIMIT;
+            const auto enabled=linear?J::FLAG_ENABLE_LINEAR_MOTOR:J::FLAG_ENABLE_ANGULAR_MOTOR;
+            out.speed[0]=g->get_param_x(velocity);
+            out.effort[0]=g->get_flag_x(enabled)?g->get_param_x(limit):0;
+            if(!linear){
+                out.speed[1]=g->get_param_y(velocity);
+                out.speed[2]=g->get_param_z(velocity);
+                out.effort[1]=g->get_flag_y(enabled)?g->get_param_y(limit):0;
+                out.effort[2]=g->get_flag_z(enabled)?g->get_param_z(limit):0;
+            }
+        }
+        for(unsigned i=0;i<(out.type==4?1:out.type);++i)
+            if(!Math::is_finite(out.speed[i])||!Math::is_finite(out.effort[i])||out.effort[i]<0)return false;
+        return true;
+    }
     bool project(GammaR4::Session* session,int id,Link& l,Node3D* root,bool closing){
         auto *holder=lookup<Node3D>(l.node);
         if(!usable(holder,root)||holder->get_parent()!=root)return false;
@@ -245,6 +289,7 @@ class GammaMotionOwnership {
             auto *joint=lookup<Joint3D>(l.joints[j]);
             if(!joint||joint->is_queued_for_deletion()||joint->get_parent()!=holder)return false;
             auto& limit=r.links[j];
+            if(r.nativeProp&&!sample_drive(joint,limit))return false;
             if(!closing&&!r.fracture&&(limit.maxForce>0||limit.maxTorque>0)){
                 Vector2 load=joint_load(joint);
                 if(load.x<0)return false;
@@ -348,7 +393,9 @@ class GammaMotionOwnership {
         node->set_exclude_nodes_from_collision(true);
         node->set_transform(Transform3D(axes,B::read(a.anchor)));
         for(unsigned i=0;i<(a.type==4?1:a.type);++i){
-            if(a.effort[i]>0&&!set_drive(node,i,a.speed[i],a.effort[i],a.type==4)){
+            // HingeJoint3D defaults to 1 rad/s even with the motor disabled.
+            // Restore explicit zero commands just like active ones.
+            if(!set_drive(node,i,a.speed[i],a.effort[i],a.type==4)){
                 memdelete(node);return nullptr;
             }
         }
@@ -385,9 +432,11 @@ public:
             if(linear||axis!=0)return false;
             auto* engine=Engine::get_singleton();
             const double dt=engine->get_effective_time_scale()/engine->get_user_physics_ticks_per_second();
-            if(!(dt>0)||!Math::is_finite(float(dt*effort)))return false;
+            if((effort>0&&!(dt>0))||!Math::is_finite(float(dt*effort)))return false;
             hinge->set_param(HingeJoint3D::PARAM_MOTOR_TARGET_VELOCITY,speed);
-            hinge->set_param(HingeJoint3D::PARAM_MOTOR_MAX_IMPULSE,effort*dt);
+            const float impulse=float(effort*dt);
+            hinge->set_param(HingeJoint3D::PARAM_MOTOR_MAX_IMPULSE,impulse);
+            hinge->set_meta("gamma_motor_limit",Vector2(impulse,effort));
             hinge->set_flag(HingeJoint3D::FLAG_ENABLE_MOTOR,effort>0);
             return true;
         }
@@ -401,6 +450,18 @@ public:
         if(axis==1){g->set_param_y(velocity,speed);g->set_param_y(limit,effort);g->set_flag_y(enabled,effort>0);}
         if(axis==2){g->set_param_z(velocity,speed);g->set_param_z(limit,effort);g->set_flag_z(enabled,effort>0);}
         return true;
+    }
+    static Dictionary drive_state(Joint3D* joint){
+        Dictionary result;
+        if(!Thread::is_main_thread()||!joint)return result;
+        GammaPlay::Articulation a{};
+        if(Object::cast_to<HingeJoint3D>(joint))a.type=1;
+        else if(Object::cast_to<Generic6DOFJoint3D>(joint))a.type=joint->has_meta("gamma_guide")?4:3;
+        else return result;
+        if(!sample_drive(joint,a))return result;
+        result["motor_speeds"]=B::read(a.speed);
+        result["motor_limits"]=B::read(a.effort);
+        return result;
     }
     // Only query solver data on the synchronized physics tick.
     static Vector2 joint_load(Joint3D* joint){

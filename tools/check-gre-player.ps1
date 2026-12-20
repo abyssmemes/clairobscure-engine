@@ -36,6 +36,8 @@ Copy-Item -LiteralPath "$root/tools/godot-mcp/step-test.gd","$root/tools/godot-m
 Copy-Item -LiteralPath "$root/tools/godot-mcp/blueprint-player-test.gd" -Destination "$src/player.gd"
 @"
 config_version=5
+[editor]
+import/use_multiple_threads=false
 [physics]
 3d/physics_engine="Jolt Physics"
 jolt_physics_3d/queries/enable_ray_cast_face_index=true

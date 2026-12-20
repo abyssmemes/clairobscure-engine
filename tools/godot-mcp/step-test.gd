@@ -819,6 +819,7 @@ static func check_assembly(game:GammaR4World) -> bool:
     if not again or again==rig:return false
     var resumed:=link.joint_state(0)
     if not resumed.has("angle"):return false
+    if resumed.get("motor_speeds")!=Vector3.RIGHT or resumed.get("motor_limits")!=Vector3(60,0,0):return false
     print("HINGE RESUMED ",id," ",resumed.angle," limits ",resumed.lower," ",resumed.upper)
     if absf(resumed.angle-after.angle)>.003 or resumed.lower!=before.lower or resumed.upper!=before.upper:return false
     for bone_id in config.bones:link.rig_bone(bone_id).gravity_scale=0
@@ -976,7 +977,7 @@ static func checkpoint_menu(world:GammaR4World,saves:GammaR4Save,marker:GammaR4S
     marker.spawned.disconnect(spawned)
     world.world_restored.disconnect(cb)
     saves.operation_failed.disconnect(fail)
-    if not check_prop_save(world,saves.progress):return false
+    if not await check_prop_save(world,saves.progress):return false
     return world.runtime==core and replies==[47] and failed.is_empty() and left.is_empty() and saves.progress.counter("visits")==9 and world.persistent_id(0)==original and marker.spawned_identity==item and marker.spawned_id>0 and world.get_motion(0) is CharacterBody3D and world.last_step.load_cycle==cycle+1
 
 # Keep the active solver window out of the comparison. Release commits the
@@ -985,11 +986,21 @@ static func prepare_prop_save(world:GammaR4World,progress:GammaProgress) -> bool
     if not world.configure_scene_bodies(0,8,2,2):return false
     var door:=-1
     var prop:=-1
+    var pail:=-1
     for slot in world.objects:
+        if pail<0 and world.objects[slot].section=="vedro_01" and world.has_native_assembly(slot):pail=slot
         if door<0 and world.objects[slot].section=="freezer" and world.has_native_assembly(slot):door=slot
         if prop<0 and world.inspect_body(slot).get("native_prop",false):prop=slot
-        if door>=0 and prop>=0:break
-    print("JOLT SAVE SELECTION ",door," ",prop)
+        if door>=0 and prop>=0 and pail>=0:break
+    print("JOLT SAVE SELECTION ",door," ",prop," ",pail)
+    if pail<1 or not world.adopt_rig(pail,0,0):return false
+    for part_id in [0,4]:world.rig_bone(pail,part_id).sleeping=true
+    if world.drive_joint(pail,0,1,1.0,1.0) or world.drive_joint(pail,0,0,0.0,-1.0):return false
+    if not world.drive_joint(pail,0,0,-.85,42.5):return false
+    if not world.release_motion(pail):return false
+    var drive:=world.inspect_motion(pail,true)
+    if drive.is_empty() or not drive.motor_speeds[0].is_equal_approx(Vector3(-.85,0,0)) or drive.motor_limits[0]!=Vector3(42.5,0,0):return false
+    progress.add_to_counter("pail_slot",pail)
     if door<1 or prop<1 or not world.adopt_rig(door,0,0):return false
     var leaf:=world.rig_bone(door,2)
     if not leaf:return false
@@ -1010,7 +1021,7 @@ static func prepare_prop_save(world:GammaR4World,progress:GammaProgress) -> bool
     moving.angular_velocity=Vector3(.36,-1.12,.59)
     if not world.release_body(prop):return false
     progress.add_to_counter("rig_angle",roundi(angle*1000000))
-    for slot in [door,prop]:
+    for slot in [door,prop,pail]:
         var key:=world.persistent_id(slot)
         if key<=0 or not progress.set_flag("prop_%016x"%key,true):return false
     progress.add_to_counter("rig_slot",door)
@@ -1021,7 +1032,8 @@ static func prepare_prop_save(world:GammaR4World,progress:GammaProgress) -> bool
 static func check_prop_save(world:GammaR4World,progress:GammaProgress) -> bool:
     var door:=progress.counter("rig_slot")
     var prop:=progress.counter("moving_slot")
-    for slot in [door,prop]:
+    var pail:=progress.counter("pail_slot")
+    for slot in [door,prop,pail]:
         if not progress.flag("prop_%016x"%world.persistent_id(slot)):return false
     var info:=world.inspect_body(prop)
     print("JOLT RESTORED VELOCITIES ",info.get("linear_velocity")," ",info.get("angular_velocity")," sleeping ",info.get("sleeping"))
@@ -1033,4 +1045,24 @@ static func check_prop_save(world:GammaR4World,progress:GammaProgress) -> bool:
     var drift:float=state.anchor_a.distance_to(state.anchor_b)
     var diff:=absf(state.angle-progress.counter("rig_angle")*.000001)
     print("JOLT RESTORED HINGE ",state.angle," error ",diff," drift ",drift," sleeping ",leaf.sleeping)
-    return leaf.sleeping and diff<.0001 and drift<.02 and world.release_motion(door)
+    if not leaf.sleeping or diff>=.0001 or drift>=.02 or state.get("motor_limits")!=Vector3.ZERO or not world.release_motion(door):return false
+    if not world.adopt_rig(pail,0,0):return false
+    var before:=world.joint_state(pail,0)
+    if not before.has("angle") or not before.has("motor_speeds"):return false
+    print("JOLT RESTORED DRIVE ",before.motor_speeds," effort ",before.motor_limits)
+    if not before.motor_speeds.is_equal_approx(Vector3(-.85,0,0)) or before.motor_limits!=Vector3(42.5,0,0):return false
+    for part_id in [0,4]:
+        var body:=world.rig_bone(pail,part_id)
+        if not body:return false
+        body.gravity_scale=0
+        if body.sleeping:return false
+    # Let the restored actuator run without a fresh graph command.
+    for n in 14:await world.get_tree().physics_frame
+    var after:=world.joint_state(pail,0)
+    if not after.has("angle"):return false
+    print("JOLT DRIVE TRAVEL ",before.angle," -> ",after.angle)
+    if after.angle>=before.angle-.02 or not world.drive_joint(pail,0,0,0,0):return false
+    if not world.release_motion(pail) or not world.adopt_rig(pail,0,0):return false
+    var off:=world.joint_state(pail,0)
+    print("JOLT DISENGAGED ",off.get("motor_speeds")," effort ",off.get("motor_limits"))
+    return off.get("motor_limits")==Vector3.ZERO and off.get("motor_speeds")==Vector3.ZERO and world.release_motion(pail)

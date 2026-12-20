@@ -315,6 +315,13 @@ static bool transfer(Pose& pose,GammaPlay::Ownership mode,GammaPlay::Rig& state)
     if(mode==GammaPlay::Cancel){pose.hitMask=0;pose.token=0;return true;}
     if((mode!=GammaPlay::Return&&mode!=GammaPlay::Commit)||state.count!=pose.pieces.size()||
        state.joints!=pose.joints.size()||state.fracture||pose.visual->LL_BoneCount()!=pose.skin.size())return false;
+    if(pose.prop)for(unsigned j=0;j<state.joints;++j){
+        const auto& src=state.links[j];
+        const auto& dst=pose.joints[j];
+        if(src.type!=dst.type||src.a!=dst.a||src.b!=dst.b)return false;
+        for(unsigned i=0;i<(src.type==4?1:src.type);++i)
+            if(!_valid(src.speed[i])||!_valid(src.effort[i])||src.effort[i]<0)return false;
+    }
     Fmatrix world[32],model[32],object,inv;
     for(unsigned i=0;i<state.count;++i){
         if(state.bones[i]!=pose.bones[i])return false;
@@ -336,6 +343,13 @@ static bool transfer(Pose& pose,GammaPlay::Ownership mode,GammaPlay::Rig& state)
     }
     visual->CalculateBones_Invalidate();
     if(pose.prop){
+        // Keep authored limits, endpoints and axes. Only drive commands are mutable.
+        for(unsigned j=0;j<state.joints;++j){
+            const auto& src=state.links[j];
+            auto& dst=pose.joints[j];
+            std::copy_n(src.speed,3,dst.speed);
+            std::copy_n(src.effort,3,dst.effort);
+        }
         for(unsigned i=0;i<state.count;++i){
             pose.pieces[i]=state.parts[i];
             pose.sync[i].record(false);

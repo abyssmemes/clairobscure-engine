@@ -1,8 +1,11 @@
-// GJP1 stores only level-space Jolt state. Shapes, constraints and ownership
+// GJP2 stores level-space Jolt state and drives. Shapes, constraints and ownership
 // tokens are rebuilt from the model. Bind frames are independent of the pose.
 #include <set>
 namespace GammaJoltSave {
-constexpr u32 chunk=0x474a5031;
+constexpr u32 chunk=0x474a5032;
+constexpr u32 poseChunk=0x474a5031;
+struct Motor {float speed[3],effort[3];};
+static_assert(sizeof(Motor)==24,"GJP2 motor layout");
 using Frame=GammaPlay::RigFrame;
 struct Part {
     Frame pose;
@@ -14,6 +17,7 @@ struct Entry {
     u32 model=0;
     xr_vector<Part> parts;
     xr_vector<Frame> rest,links;
+    xr_vector<Motor> motors;
 };
 // Retain the exact pose when a server object leaves the client world.
 // Removing the A-Life identity permanently evicts its record.
@@ -40,6 +44,11 @@ static bool valid(const Entry& e){
         GammaDynamics::unpack(v,b.linear);GammaDynamics::unpack(w,b.angular);
         if(!valid(b.pose)||!_valid(v)||!_valid(w)||b.sleeping>1)return false;
     }
+    if(!e.motors.empty()&&e.motors.size()!=e.links.size())return false;
+    for(const auto& m:e.motors){
+        for(float x:m.speed)if(!_valid(x))return false;
+        for(float x:m.effort)if(!_valid(x)||x<0)return false;
+    }
     for(const auto& f:e.rest)if(!valid(f))return false;
     for(const auto& f:e.links){
         for(float x:f.axis)if(!_valid(x))return false;
@@ -48,8 +57,8 @@ static bool valid(const Entry& e){
     return true;
 }
 static u32 model(CPhysicsShellHolder* object,const GammaSkeleton::Pose* rig){
-    const char* name=*object->cNameVisual();
-    u32 h=name?crc32(name,u32(strlen(name))):0;
+    const auto& name=object->cNameVisual();
+    u32 h=*name?crc32(*name,name.size()):0;
     if(rig){
         h=crc32(&rig->fixed,sizeof(rig->fixed),h);
         h=crc32(rig->bones.data(),u32(rig->bones.size()*sizeof(unsigned)),h);
@@ -80,17 +89,20 @@ void remember(CPhysicsShellHolder* object){
     Entry& e=records[key];e.model=model(object,rig);
     if(prop){
         e.parts.resize(1);capture(e.parts[0],prop->data);
-        e.rest.clear();e.links.clear();
+        e.rest.clear();e.links.clear();e.motors.clear();
         return;
     }
     e.parts.resize(rig->pieces.size());
     for(unsigned i=0;i<e.parts.size();++i)capture(e.parts[i],rig->pieces[i]);
     e.rest=rig->rest;
     e.links.resize(rig->joints.size());
+    e.motors.resize(e.links.size());
     for(unsigned j=0;j<e.links.size();++j){
         const auto& link=rig->joints[j];
         std::copy_n(link.axis,9,e.links[j].axis);
         std::copy_n(link.anchor,3,e.links[j].origin);
+        std::copy_n(link.speed,3,e.motors[j].speed);
+        std::copy_n(link.effort,3,e.motors[j].effort);
     }
 }
 bool restore(CPhysicsShellHolder* object){
@@ -128,6 +140,10 @@ bool restore(CPhysicsShellHolder* object){
             auto& link=rig->joints[j];
             std::copy_n(e.links[j].axis,9,link.axis);
             std::copy_n(e.links[j].origin,3,link.anchor);
+            if(!e.motors.empty()){
+                std::copy_n(e.motors[j].speed,3,link.speed);
+                std::copy_n(e.motors[j].effort,3,link.effort);
+            }
         }
         for(unsigned i=0;i<e.parts.size();++i){
             apply(e.parts[i],rig->pieces[i]);
@@ -151,10 +167,14 @@ bool write(IWriter& stream,u32 registry,const std::set<u64>& saved){
             return false;
         }
         payload.w_u64(row.first);payload.w_u32(e.model);
-        payload.w_u16(u16(e.parts.size()));payload.w_u8(u8(e.rest.size()));payload.w_u8(u8(e.links.size()));
+        // A previously unloaded GJP1 object may still have no drive override.
+        // Bit 15 distinguishes this from a deliberate zero-effort command.
+        payload.w_u16(u16(e.parts.size()|(e.motors.empty()?0:0x8000)));
+        payload.w_u8(u8(e.rest.size()));payload.w_u8(u8(e.links.size()));
         payload.w(e.parts.data(),u32(e.parts.size()*sizeof(Part)));
         if(!e.rest.empty())payload.w(e.rest.data(),u32(e.rest.size()*sizeof(Frame)));
         if(!e.links.empty())payload.w(e.links.data(),u32(e.links.size()*sizeof(Frame)));
+        if(!e.motors.empty())payload.w(e.motors.data(),u32(e.motors.size()*sizeof(Motor)));
         ++count;
     }
     stream.open_chunk(chunk);
@@ -166,7 +186,9 @@ bool write(IWriter& stream,u32 registry,const std::set<u64>& saved){
     return true;
 }
 bool read(IReader& stream,u32 registry,const std::set<u64>& saved){
-    const u32 bytes=stream.find_chunk(chunk);
+    u32 bytes=stream.find_chunk(chunk);
+    const bool withDrives=bytes!=0;
+    if(!withDrives)bytes=stream.find_chunk(poseChunk);
     if(!bytes)return true; // Pre-GJP1 checkpoints carry no exact pose.
     if(bytes<12||stream.elapsed()<0||bytes>u32(stream.elapsed())||stream.r_u32()!=registry)return false;
     const u32 count=stream.r_u32(),check=stream.r_u32();
@@ -179,14 +201,20 @@ bool read(IReader& stream,u32 registry,const std::set<u64>& saved){
         if(!saved.count(key)||pending.count(key))return false;
         Entry& e=pending[key];
         e.model=stream.r_u32();
-        const unsigned n=stream.r_u16(),r=stream.r_u8(),j=stream.r_u8();
-        if(!n||n>32||r>32||j>32)return false;
-        const u32 size=u32(n*sizeof(Part)+(r+j)*sizeof(Frame));
+        const unsigned raw=stream.r_u16(),r=stream.r_u8(),j=stream.r_u8();
+        const unsigned n=raw&0x7fff;
+        const bool motors=(raw&0x8000)!=0;
+        if(!n||n>32||r>32||j>32||(motors&&(!withDrives||!j)))return false;
+        const u32 size=u32(n*sizeof(Part)+(r+j)*sizeof(Frame)+(motors?j*sizeof(Motor):0));
         if(size>left-16)return false;
         e.parts.resize(n);e.rest.resize(r);e.links.resize(j);
         stream.r(e.parts.data(),u32(n*sizeof(Part)));
         if(r)stream.r(e.rest.data(),u32(r*sizeof(Frame)));
         if(j)stream.r(e.links.data(),u32(j*sizeof(Frame)));
+        if(motors){
+            e.motors.resize(j);
+            stream.r(e.motors.data(),u32(j*sizeof(Motor)));
+        }
         if(!valid(e))return false;
         left-=16+size;
     }

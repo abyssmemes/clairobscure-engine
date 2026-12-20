@@ -173,7 +173,7 @@ static bool read(IReader& stream,const CALifeObjectRegistry::OBJECT_REGISTRY& ob
         Msg("* Gamma registry: slot reuse 70000");
     }
     if(strstr(Core.Params,"-gamma_gre")&&!GammaJoltSave::read(stream,audit.hash,audit.seen)){
-        Msg("! GRE Jolt: invalid GJP1 chunk");
+        Msg("! GRE Jolt: invalid physics chunk");
         return false;
     }
     live=std::move(restored);

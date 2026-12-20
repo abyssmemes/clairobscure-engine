@@ -898,6 +898,7 @@ func joint_state(id:int, index:int) -> Dictionary:
     var reaction:=GammaR4Runtime.joint_load(joint)
     var result:={"bone_a":int(first.get_meta(&"bone_id")),"bone_b":child,
         "anchor_a":a.origin,"anchor_b":b.origin,"force":reaction.x,"torque":reaction.y}
+    result.merge(GammaR4Runtime.joint_drive_state(joint))
     if joint is HingeJoint3D:
         var axis:=a.basis.z.normalized()
         var x:=b.basis.x.slide(axis).normalized()
@@ -922,7 +923,13 @@ func drive_joint(id:int, index:int, axis:int, speed:float, effort:float) -> bool
     if not joint:return false
     var guide:bool=joint is Generic6DOFJoint3D and joint.get_meta(&"gamma_guide",false)==true
     if guide and axis!=0:return false
-    return GammaR4Runtime.set_joint_drive(joint,axis,speed,effort,guide)
+    if not GammaR4Runtime.set_joint_drive(joint,axis,speed,effort,guide):return false
+    if effort>0:
+        for path in [joint.node_a,joint.node_b]:
+            if path.is_empty():continue
+            var body:=joint.get_node_or_null(path) as RigidBody3D
+            if body and not body.freeze:body.sleeping=false
+    return true
 
 ## Pass -1 for the physical root or an OGF bone ID for a specific body.
 func rig_bone(id:int, bone_id:int=-1) -> RigidBody3D:

@@ -16,7 +16,24 @@ func attach_rule(parent: Node, title: String):
     rule.set_script(scripts[title])
     parent.add_child(rule)
 
+func check_drive_channels():
+    var guide:=Generic6DOFJoint3D.new()
+    expect(GammaR4Runtime.configure_guide(guide,-.1,.4),"Configure guide")
+    expect(GammaR4Runtime.set_joint_drive(guide,0,-.75,72,true),"Drive guide")
+    var linear:=GammaR4Runtime.joint_drive_state(guide)
+    expect(linear.get("motor_speeds")==Vector3(-.75,0,0) and linear.get("motor_limits")==Vector3(72,0,0),"Linear drive channels")
+    guide.free()
+    var joint:=Generic6DOFJoint3D.new()
+    for axis in 3:
+        expect(GammaR4Runtime.set_joint_drive(joint,axis,.5-axis,12+axis,false),"Drive axis")
+    var spin:=GammaR4Runtime.joint_drive_state(joint)
+    expect(spin.get("motor_speeds")==Vector3(.5,-.5,-1.5) and spin.get("motor_limits")==Vector3(12,13,14),"Angular drive channels")
+    expect(GammaR4Runtime.set_joint_drive(joint,1,0,0,false),"Release one axis")
+    expect(GammaR4Runtime.joint_drive_state(joint).get("motor_limits")==Vector3(12,0,14),"Independent axis release")
+    joint.free()
+
 func go():
+    check_drive_channels()
     for i in Engine.get_script_language_count():
         var lang = Engine.get_script_language(i)
         if not lang.has_method("get_blueprint_templates"):

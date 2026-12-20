@@ -106,10 +106,10 @@ index 0000000..d22f945
 +    pass
 diff --git a/modules/gamma_ray/register_types.cpp b/modules/gamma_ray/register_types.cpp
 new file mode 100644
-index 0000000..7e7766d
+index 0000000..2cbcacf
 --- /dev/null
 +++ b/modules/gamma_ray/register_types.cpp
-@@ -0,0 +1,1096 @@
+@@ -0,0 +1,1097 @@
 +#include "register_types.h"
 +#include "core/object/class_db.h"
 +#include "core/object/ref_counted.h"
@@ -303,6 +303,7 @@ index 0000000..7e7766d
 +        ClassDB::bind_method(D_METHOD("draw_geometry","camera","fov","size","sun","light","ambient","haze","fog","wetness","seconds","distance","peak","rays","focus","aperture"),&GammaR4Runtime::draw_geometry);
 +        ClassDB::bind_method(D_METHOD("read_entity","id","first"),&GammaR4Runtime::read_entity,DEFVAL(0));
 +        ClassDB::bind_static_method("GammaR4Runtime",D_METHOD("joint_load","joint"),&GammaMotionOwnership::joint_load);
++        ClassDB::bind_static_method("GammaR4Runtime",D_METHOD("joint_drive_state","joint"),&GammaMotionOwnership::drive_state);
 +        ClassDB::bind_static_method("GammaR4Runtime",D_METHOD("configure_guide","joint","lower","upper"),&GammaMotionOwnership::set_guide);
 +        ClassDB::bind_static_method("GammaR4Runtime",D_METHOD("set_joint_drive","joint","axis","speed","effort","linear"),&GammaMotionOwnership::set_drive,DEFVAL(false));
 +        ClassDB::bind_method(D_METHOD("take_motion_events"),&GammaR4Runtime::take_motion_events);
