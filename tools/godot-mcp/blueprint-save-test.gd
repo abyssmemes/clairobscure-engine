@@ -119,6 +119,13 @@ func go():
         var cycle:int=world.last_step.load_cycle
         world.stopped.connect(func():leaving.append(1))
         world.menu_entered.connect(func():menus.append(1))
+        var late:=await grant_and_watch(world,game)
+        if late<=0:
+            world.shutdown()
+            quit(2)
+            return
+        var retired:=[]
+        world.resident_retired.connect(func(key,_slot):retired.append(key))
         var accepted:=saves.load_world(58)
         var closed:=world.execute_lua("return 'old level'")==0 and world.query_alife(0)==0
         var loaded := await wait_done(saves)
@@ -131,6 +138,9 @@ func go():
         await game.wallet_changed
         ok=ok and actor_key==world.persistent_id(0) and npc_key==marker.spawned_identity and world.resolve_id(npc_key)==bound
         ok=ok and await preload("res://step-test.gd").check_prop_save(world,progress)
+        var fresh:=await grant_and_watch(world,game)
+        print("REWIND KEYS ",late," -> ",fresh," retired ",retired)
+        ok=ok and fresh>late and world.resolve_id(late)==-1 and retired==[late]
         print("RESTORE IDS ","%016x"%world.persistent_id(0)," ","%016x"%marker.spawned_identity," ",ok)
         print("RESTORE ",amount," ",progress.counter("runs")," ",signals_seen)
         ok = ok and loaded=="loaded" and amount==saved and progress.counter("runs")==3 and signals_seen==1
@@ -146,3 +156,14 @@ func go():
     if ok:
         print("GRE SAVE OK")
     quit(0 if ok else 2)
+
+func grant_and_watch(world:GammaR4World, game:GammaR4Gameplay) -> int:
+    var ids:=[]
+    game.item_given.connect(func(_token,_section,id):ids.append(id),CONNECT_ONE_SHOT)
+    if not game.give_item("bandage"):return 0
+    for frame in 120:
+        if ids:
+            var key:=world.persistent_id(ids[0])
+            return key if world.watch_resident(key) else 0
+        await process_frame
+    return 0

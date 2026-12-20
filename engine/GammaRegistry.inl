@@ -46,6 +46,10 @@ struct Row {
     u32 section;
 };
 static Index live;
+// This process may have issued keys since the checkpoint being restored.
+// Keep the high water mark outside Index so rewinding a save cannot give
+// any of those handles to a newly spawned object during the same session.
+static u64 nextUnused=first;
 static std::vector<Row> rows;
 static bool capturing=false;
 void newGame(){
@@ -63,7 +67,10 @@ void newGame(){
     rows.clear();
     capturing=false;
 }
-void bind(u16 slot){live.issue(slot);}
+void bind(u16 slot){
+    live.issue(slot);
+    if(live.next>nextUnused)nextUnused=live.next;
+}
 void release(u16 slot){
     GammaJoltSave::erase(live.find(slot));
     live.release(slot);
@@ -175,6 +182,10 @@ static bool read(IReader& stream,const CALifeObjectRegistry::OBJECT_REGISTRY& ob
     if(strstr(Core.Params,"-gamma_gre")&&!GammaJoltSave::read(stream,audit.hash,audit.seen)){
         Msg("! GRE Jolt: invalid physics chunk");
         return false;
+    }
+    if(strstr(Core.Params,"-gamma_gre")){
+        if(restored.next<nextUnused)restored.next=nextUnused;
+        nextUnused=restored.next;
     }
     live=std::move(restored);
     if(Replay::enabled()&&!Replay::trace().write(objects,nullptr))Msg("! Gamma replay: invalid restore");

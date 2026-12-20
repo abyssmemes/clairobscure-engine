@@ -12,5 +12,5 @@ struct InventoryOrder {
 };
 enum class Action:unsigned { Player, Wallet, Inventory, Health, Item, Magazine, Active, Trigger,
     Clock, Advance, Rate, Stalker, Goodwill, Behavior, Policy, ServerStalker, Travel, Standing };
-struct Intent { Action action; unsigned id; int value; float scalar; float secondary=0; };
+struct Intent { Action action; unsigned id; int value; float scalar; float secondary=0; unsigned long long targetKey=0; };
 }

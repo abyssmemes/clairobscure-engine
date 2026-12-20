@@ -187,6 +187,7 @@ static const char* GammaAction(const GammaPlay::Intent& in,GammaPlay::Reply& out
     using Action=GammaPlay::Action;
     if(!g_pGameLevel||in.id>=65535||!_valid(in.scalar))return "Invalid command";
     if(in.action==Action::Clock||in.action==Action::Advance||in.action==Action::Rate)return GammaClock(in,out);
+    if(!in.targetKey||in.targetKey!=GammaRegistry::identity(u16(in.id)))return "Missing or replaced A-Life target";
     if(in.action==Action::ServerStalker||in.action==Action::Travel||in.action==Action::Standing){
         const auto* sim=ai().get_alife();
         if(!sim||!in.id)return "A-Life unavailable";

@@ -212,7 +212,10 @@ static void GammaPlayCommand(const GammaPlay::Command& request,const CALifeSimul
         memcpy(&intent,request.code,sizeof(intent));
         if(const char* reason=GammaAction(intent,out)){out.status=-1;strcpy_s(out.text,reason);}
     }else if(request.lookup>=0){
-        auto* o=sim?sim->objects().object((u16)request.lookup,true):nullptr;
+        u64 key=0;
+        memcpy(&key,request.code,sizeof(key));
+        const auto slot=u16(request.lookup);
+        auto* o=sim&&key&&key==GammaRegistry::identity(slot)?sim->objects().object(slot,true):nullptr;
         if(o){
             out.id=o->ID;out.parent=o->ID_Parent;out.graph=o->m_tGraphID;out.node=o->m_tNodeID;
             out.online=!!o->m_bOnline;

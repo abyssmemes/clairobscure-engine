@@ -443,6 +443,12 @@ static unsigned enqueue(Session* s,int id,const void* data,size_t length) noexce
 }
 unsigned submit(Session* s,int id,const char* code) noexcept{
     if(id< -1||id>=65535||!code||(id<0&&!*code))return 0;
+    if(id>=0){
+        // Retain the asynchronous failed reply for a missing record. A new
+        // occupant of that slot must never satisfy an earlier lookup.
+        const auto key=identity(s,unsigned(id));
+        return enqueue(s,id,&key,sizeof(key));
+    }
     return enqueue(s,id,code,strlen(code)+1);
 }
 unsigned submit_inventory(Session* s,GammaPlay::InventoryOrder order) noexcept{
@@ -459,7 +465,12 @@ unsigned submit_inventory(Session* s,GammaPlay::InventoryOrder order) noexcept{
 }
 unsigned submit_action(Session* s,const GammaPlay::Intent& intent) noexcept{
     if(intent.id>=65535||!std::isfinite(intent.scalar)||!std::isfinite(intent.secondary))return 0;
-    return enqueue(s,GammaPlay::nativeRequest,&intent,sizeof(intent));
+    static_assert(sizeof(intent)<=sizeof(GammaPlay::Command::code));
+    auto command=intent;
+    using Action=GammaPlay::Action;
+    if(intent.action!=Action::Clock&&intent.action!=Action::Advance&&intent.action!=Action::Rate)
+        command.targetKey=identity(s,command.id);
+    return enqueue(s,GammaPlay::nativeRequest,&command,sizeof(command));
 }
 bool poll(Session* s,GammaPlay::Reply& reply) noexcept{
     if(!s)return false;

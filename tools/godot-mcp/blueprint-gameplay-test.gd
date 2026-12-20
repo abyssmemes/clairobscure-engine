@@ -221,6 +221,12 @@ func exercise_renderer_and_weapon() -> bool:
     return sun==[23] and moon==[31] and off==[0] and initial and shot and fired and fired[1]<initial[1] and reload and final and final[1]>fired[1]
 
 func exercise_offline(id: int) -> bool:
+    var key:int=world.persistent_id(id)
+    var modes:=[]
+    var on_change:=func(slot,record):
+        if slot==id and record.identity==key and (modes.is_empty() or modes.back()!=record.online):modes.append(record.online)
+    world.resident_changed.connect(on_change)
+    if not world.watch_alife(id) or not world.watch_resident(key) or world.watch_resident(0):return false
     var original := await check(game.inspect_server_stalker(id))
     if not original:
         return false
@@ -236,6 +242,9 @@ func exercise_offline(id: int) -> bool:
     var back := await wait_online_state(id,true)
     if not back or back[0]!=id or back[6]!=1.25 or back[7]!=1.75:return false
     var live := await check(game.inspect_stalker(id))
+    world.resident_changed.disconnect(on_change)
+    print("ALIFE WATCH ",key," ",modes)
+    if modes!=[true,false,true] or not world.watch_resident(key,false):return false
     print("ALIFE ROUNDTRIP ",original,away,speed,rank,move_on,back,live)
     var standing := await check(game.inspect_faction_relation("stalker","bandit"))
     if not standing:

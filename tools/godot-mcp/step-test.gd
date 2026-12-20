@@ -1025,6 +1025,33 @@ static func checkpoint_menu(world:GammaR4World,saves:GammaR4Save,marker:GammaR4S
     if replies!=[47] or not failed.is_empty() or not left.is_empty() or saves.progress.counter("visits")!=9 or world.persistent_id(0)!=original or marker.spawned_identity!=item or world.last_step.load_cycle!=cycle+1:return false
     if not await check_prop_save(world,saves.progress):return false
     if not world.get_motion(0) is CharacterBody3D:return false
+    # This item didn't exist at checkpoint time. Loading must retire its
+    # subscription while the player's watch resumes against the saved key.
+    var service:=GammaR4Gameplay.new()
+    world.add_child(service)
+    var gifts:=[]
+    service.item_given.connect(func(_t,_s,id):gifts.append(id))
+    if not service.give_item("bandage"):return false
+    for tick in 120:
+        if gifts:break
+        await tree.physics_frame
+    service.queue_free()
+    if gifts.size()!=1:return false
+    var later:=world.persistent_id(gifts[0])
+    var changes:=[]
+    var losses:=[]
+    var collect:=func(_slot,data):
+        if data.identity==original or data.identity==later:
+            if not changes.has(data.identity):changes.append(data.identity)
+    var lost:=func(key,slot):losses.append([key,slot])
+    world.resident_changed.connect(collect)
+    world.resident_retired.connect(lost)
+    if not world.watch_resident(original) or not world.watch_resident(later):return false
+    for tick in 30:
+        if changes.size()==2:break
+        await tree.physics_frame
+    if changes.size()!=2 or losses:return false
+    changes.clear()
     var retired:=world.get_motion(0).get_instance_id()
     var menu_events:=[]
     var stops:=[]
@@ -1045,6 +1072,13 @@ static func checkpoint_menu(world:GammaR4World,saves:GammaR4Save,marker:GammaR4S
     marker.spawned.disconnect(spawned)
     world.world_restored.disconnect(cb)
     saves.operation_failed.disconnect(fail)
+    for tick in 30:
+        if changes and losses:break
+        await tree.physics_frame
+    world.resident_changed.disconnect(collect)
+    world.resident_retired.disconnect(lost)
+    print("RESTORED WATCH ",changes," RETIRED ",losses)
+    if changes!=[original] or losses!=[[later,gifts[0]]] or world.watch_resident(later) or not world.watch_resident(original,false):return false
     print("LIVE CHECKPOINT ",replies," errors ",failed," starts ",left," stops ",stops," menus ",menu_events," retired ",not is_instance_id_valid(retired))
     if not menu_events.is_empty() or stops!=[1] or is_instance_id_valid(retired) or not failed.is_empty():return false
     if not await check_prop_save(world,saves.progress):return false

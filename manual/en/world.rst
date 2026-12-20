@@ -74,7 +74,8 @@ On Windows x64, **GammaR4World** runs one X-Ray update on the GRE main thread pe
 In the GammaR4World inspector choose the simulation blueprint and save the Torch file. **Gamma Simulation** waits for ``world_ready``, watches resident 0, queries a body with zero impulse, selects automatic static collision and calls Lua. Adjust the input pins to suit your project.
 
 * ``alife_page(first, limit)`` reads 1 to 256 records in ID order. Continue at the last ID plus one. Use ``alife_record(id)`` for the global position, section, parent, graph vertex, node and online status. An empty dictionary indicates a missing record or unavailable world.
-* ``watch_alife(id, true)`` subscribes to changes for up to 64 IDs. Connect ``resident_changed`` and ``resident_removed``. Pass false to unsubscribe. Verify the section after respawn since IDs can be reused.
+* Once the world is ready, use ``watch_alife(id, true)`` for an existing object or ``watch_resident(identity, true)`` for its persistent key. You can watch up to 64 distinct keys. Going offline keeps the subscription. Check ``record.identity`` in ``resident_changed(id, record)``. Pass false as the second argument to unsubscribe.
+* A direct in-game load refreshes subscriptions by key and emits a fresh snapshot. If the key is gone, expect ``resident_retired(identity, last_id)`` and ``resident_removed(last_id)``. The last slot may have a different occupant. Returning to the menu clears subscriptions. Subscribe again when starting another session.
 * ``invoke_lua(source)`` runs a trusted script between steps. Results contain status and text. The call ``gre_emit('door.open', 'west')`` queues a message for ``script_event``. The queue holds 128 messages with names up to 95 bytes and payloads up to 1023 bytes. New messages are dropped when full. Use asynchronous ``execute_lua`` for work inside the level update.
 
 For dynamic contact set **GammaR4Object** to the ID of an active object with a physics shell. Set **Contact Mask** to a dedicated layer of RigidBody3D objects. Adjust sphere radius, height, restitution and maximum impulse. Exclude the passive trigger layer from collision with those bodies. Approaching bodies exchange opposite central impulses. Use the signal ``contact_impulse`` and the method ``physics_body(id, impulse)``. An empty result indicates an unavailable shell. The exchange handles one contact per node per tick and excludes friction, torque and shared joints.
@@ -120,6 +121,8 @@ Native gameplay commands
 ------------------------
 
 **GammaR4Gameplay** queues player status, money, inventory pages, item condition, magazine contents, health, active weapon, firing, reloading and fire mode as native commands. The clock and stalker commands below share that queue. Their existing token and signal interfaces are preserved. The FIFO also carries Lua and A-Life requests. Invalid operations return an error through **command_failed**. Trading, dialogue, factions, scripted AI and the remaining game rules still require xrGame or its script VM.
+
+Queued object commands capture the target's persistent key at submission. If the slot changes hands before execution, an A-Life query emits **alife_failed** and a native **GammaR4Gameplay** command emits **command_failed**. Custom Lua code should resolve the persistent key inside the script before mutating an object.
 
 Impacts and joint failure
 -------------------------

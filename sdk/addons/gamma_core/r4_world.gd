@@ -37,6 +37,8 @@ var _screenshot_pending := false
 var last_step: Dictionary = {}
 signal resident_changed(id: int, record: Dictionary)
 signal resident_removed(id: int)
+## The original server identity has left the registry, even if its slot was reused.
+signal resident_retired(identity:int,last_id:int)
 var _watched: Dictionary={}
 signal collision_changed(cell: Vector3i, faces: int)
 signal collision_unavailable
@@ -777,25 +779,41 @@ func alife_page(first: int, limit: int = 64) -> Array:
 func watch_alife(id: int, enabled: bool = true) -> bool:
     if id<0 or id>=65535:return false
     if not enabled:
-        _watched.erase(id)
+        for key in _watched.keys():
+            if _watched[key].slot==id:_watched.erase(key)
         return true
-    if not _watched.has(id):
-        if _watched.size()>=64:return false
-        _watched[id]={}
+    return watch_resident(persistent_id(id))
+
+## Bind once to an A-Life key. Online/offline changes do not end this watch.
+func watch_resident(identity:int, enabled:bool=true) -> bool:
+    if identity<=0:return false
+    if not enabled:
+        _watched.erase(identity)
+        return true
+    if _watched.has(identity):return true
+    if _watched.size()>=64 or not runtime or _leaving or _shutting_down:return false
+    var slot:=resolve_id(identity)
+    if slot<0:return false
+    _watched[identity]={"slot":slot,"record":{}}
     return true
 
 func _update_watches():
-    for id in _watched.keys():
-        if not runtime or _resuming:return
-        if not _watched.has(id):continue
-        var next:=alife_record(id)
-        var previous: Dictionary=_watched[id]
-        if next==previous:continue
-        _watched[id]=next
-        if next.is_empty():
-            resident_removed.emit(id)
-        else:
-            resident_changed.emit(id,next.duplicate())
+    for key in _watched.keys():
+        if not runtime or _resuming or _leaving:return
+        if not _watched.has(key):continue
+        var watch:Dictionary=_watched[key]
+        var slot:=resolve_id(key)
+        if slot<0:
+            _watched.erase(key)
+            resident_retired.emit(key,watch.slot)
+            if not runtime or _resuming or _leaving:return
+            resident_removed.emit(watch.slot)
+            continue
+        var next:=alife_record(slot)
+        if next.is_empty() or next.identity!=key or next==watch.record:continue
+        watch.slot=slot
+        watch.record=next
+        resident_changed.emit(slot,next.duplicate())
 
 func alife_record(id: int) -> Dictionary:
     var page := alife_page(id,1)
@@ -1630,7 +1648,12 @@ func _finish_level(keep_core:bool,restarting:bool=false):
     _load_fraction=-1.0
     release_local_motion()
     release_local_bodies()
-    _watched.clear()
+    # Loading a checkpoint directly keeps keyed watches. Re-emit the first
+    # restored record even when its fields exactly match the previous one.
+    if restarting:
+        for watch in _watched.values():watch.record={}
+    else:
+        _watched.clear()
     last_step={}
     _drop_collision()
     _restore_output()
