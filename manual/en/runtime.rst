@@ -87,6 +87,12 @@ Call **GammaR4Save.save_world(slot)** to queue a paired checkpoint. The **checkp
 
 Assign a unique **Region ID** to each **GammaRegion3D** under **GammaWorld3D**. Add the relevant **Node3D** nodes of the region scene to the **gamma_persistent** group. The engine stores their local transforms and also saves velocities and sleep for **RigidBody3D**. Unloaded regions apply their state on the next visit. Use **snapshot_regions()** to capture all configured regions, **can_restore_regions** to check a snapshot, **restore_regions** to apply it and **reset_regions** to restore initial values. Paired saves handle this automatically. Starting a new campaign resets region state.
 
+Set **Observer Path** on **GammaWorld3D**. Once per physics tick, after node processing, the world samples the observer position. It services regions containing the observer first, then nearby regions within **Radius**, then regions crossed by the predicted path. **Lookahead** sets the prediction time in seconds. The path is limited to 64 m. Moving 8 m or more in one tick resets prediction. **Retention** extends the bounds of resident regions to avoid repeated loading at a boundary.
+
+* **Streaming Limit** caps the number of regions in preparation, including those awaiting activation. The default is 8, with a range of 1 to 64.
+* **Activation Budget** limits activations per tick and **Retirement Budget** limits unloads. Both default to 2, with a range of 1 to 32. The farthest regions retire first.
+* From a graph use **set_streaming_limit**, **set_activation_budget** and **set_retirement_budget**. Lowering the cap lets outstanding reads finish. These settings count regions. They do not bound milliseconds, memory or individual disk requests. Scene tree creation and removal still run on the main thread. Split expensive scenes into smaller regions.
+
 Keep the region IDs, scene paths and relative object paths stable. Loading rejects a changed region set or scene paths. Saves predating region snapshots use initial values. Include only mutable objects in the group. Graphs can call **snapshot_region_pages()**. Its version 2 snapshot stores each **objects** table as a byte array. Validation and restoration accept both versions.
 
 **GammaR4Save** stores a GRP2 index (**.sav.0.grp** or **.sav.1.grp**) and separate **.grb** state files in a per-slot **.sav.pages** directory. Move that directory, the current index, **.sav** and native **.scop** together. GRP2 replaces the experimental GRP1 format. There is no automatic migration of GRP1 archives.

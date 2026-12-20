@@ -92,7 +92,14 @@ function Run-GrePlayerStep([string]$file,[string]$name,[string]$options,[string]
         $extra.Environment=@{GRE_AUDIT_DXR='1'}
     }
     $p=Start-Process @extra -FilePath $file -PassThru -WindowStyle Hidden -WorkingDirectory $cwd -ArgumentList "$mode --audio-driver Dummy --log-file `"$log`" $options"
-    if(!$p.WaitForExit(120000)){$p.Kill($true);$p.WaitForExit();throw "$name timeout"}
+    $elapsed=[Diagnostics.Stopwatch]::StartNew()
+    [long]$peak=0
+    while(!$p.WaitForExit(250)){
+        if($elapsed.ElapsedMilliseconds -ge 120000){$p.Kill($true);$p.WaitForExit();throw "$name timeout"}
+        $p.Refresh()
+        if(!$p.HasExited){$peak=[Math]::Max($peak,$p.WorkingSet64)}
+    }
+    if($name -eq 'run'){"Sampled peak working set $peak bytes" | Set-Content -LiteralPath "$logDir/memory.log"}
     if($p.ExitCode -or !(Test-Path $log) -or (Select-String -LiteralPath $log -Pattern 'ERROR:')){throw "Failed $name. See $log"}
 }
 Run-GrePlayerStep $Exe 'import' '--import' $src
@@ -159,6 +166,7 @@ if($cycles.Count -ne 7 -or $cycles[0] -notmatch 'new game frame=' -or $cycles[1]
     $cycles[2] -notmatch 'new game frame=' -or $cycles[3] -notmatch 'level released frame=' -or $cycles[4] -notmatch 'checkpoint frame=' -or
     $cycles[5] -notmatch 'level released frame=' -or $cycles[6] -notmatch 'checkpoint frame=' -or
     !(Select-String -LiteralPath "$logDir/run.log" -SimpleMatch 'LIVE CHECKPOINT [47, 47] errors [] starts [] stops [1] menus [] retired true') -or
+    !(Select-String -LiteralPath "$logDir/run.log" -SimpleMatch 'REGION TURNS 16 persistent ') -or
     !(Select-String -LiteralPath "$logDir/run.log" -SimpleMatch 'EXPORTED MENU RESTORE true') -or
     !(Select-String -LiteralPath "$logDir/run.log" -SimpleMatch 'EXPORTED WORLD CYCLE true')){
     throw "Incomplete menu cycle $cycles"

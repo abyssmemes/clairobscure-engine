@@ -1,5 +1,6 @@
 #pragma once
 #include "core/config/engine.h"
+#include "core/templates/local_vector.h"
 #include "core/io/resource_loader.h"
 #include "core/io/compression.h"
 #include "core/io/file_access.h"
@@ -32,6 +33,18 @@ class GammaWorld3D : public Node3D {
     uint64_t tick = UINT64_MAX;
     int remaining = 0;
     int budget = 2;
+    int retire_limit = 2, load_limit = 8;
+    struct RegionWork {
+        ObjectID id;
+        int priority;
+        real_t distance;
+        bool operator<(const RegionWork &b) const {
+            if(priority!=b.priority)return priority<b.priority;
+            return distance==b.distance?id<b.id:distance<b.distance;
+        }
+    };
+    LocalVector<RegionWork> work;
+    void stream_regions();
     double ahead = 1.0;
     GammaBallistics ballistics;
 #ifdef WINDOWS_ENABLED
@@ -74,14 +87,24 @@ protected:
         ClassDB::bind_method(D_METHOD("identify","node"), &GammaWorld3D::identify);
         ADD_PROPERTY(PropertyInfo(Variant::NODE_PATH,"observer_path",PROPERTY_HINT_NODE_PATH_VALID_TYPES,"Node3D"),"set_observer_path","get_observer_path");
         ADD_PROPERTY(PropertyInfo(Variant::FLOAT,"lookahead",PROPERTY_HINT_RANGE,"0,5,0.05,suffix:s"),"set_lookahead","get_lookahead");
+        ClassDB::bind_method(D_METHOD("set_retirement_budget","count"),&GammaWorld3D::set_retirement_budget);
+        ClassDB::bind_method(D_METHOD("get_retirement_budget"),&GammaWorld3D::get_retirement_budget);
+        ClassDB::bind_method(D_METHOD("set_streaming_limit","count"),&GammaWorld3D::set_streaming_limit);
+        ClassDB::bind_method(D_METHOD("get_streaming_limit"),&GammaWorld3D::get_streaming_limit);
+        ADD_PROPERTY(PropertyInfo(Variant::INT,"streaming_limit",PROPERTY_HINT_RANGE,"1,64"),"set_streaming_limit","get_streaming_limit");
+        ADD_PROPERTY(PropertyInfo(Variant::INT,"retirement_budget",PROPERTY_HINT_RANGE,"1,32"),"set_retirement_budget","get_retirement_budget");
         ADD_PROPERTY(PropertyInfo(Variant::INT,"activation_budget",PROPERTY_HINT_RANGE,"1,32"),"set_activation_budget","get_activation_budget");
         ADD_SIGNAL(MethodInfo("entity_entered",PropertyInfo(Variant::STRING_NAME,"key"),PropertyInfo(Variant::OBJECT,"node",PROPERTY_HINT_NODE_TYPE,"Node3D")));
         ADD_SIGNAL(MethodInfo("entity_left",PropertyInfo(Variant::STRING_NAME,"key")));
     }
     void _notification(int what) {
         if (what==NOTIFICATION_INTERNAL_PHYSICS_PROCESS) {
-            ballistics.step(*this,get_physics_process_delta_time());
-            if (!ballistics.count()) set_physics_process_internal(false);
+            if(ballistics.count())ballistics.step(*this,get_physics_process_delta_time());
+            // Flush after all node physics callbacks, before SceneTree drains
+            // its deletion queue. Use the observer's pose from this same tick.
+            if(!regions.is_empty()&&!Engine::get_singleton()->is_editor_hint())
+                callable_mp(this,&GammaWorld3D::stream_regions).call_deferred();
+            else if(!ballistics.count())set_physics_process_internal(false);
         }
         if (what==NOTIFICATION_EXIT_TREE) {
             ballistics.clear();
@@ -101,7 +124,10 @@ public:
     bool can_restore_regions(const Dictionary &snapshot) const;
     bool restore_regions(const Dictionary &snapshot);
     void reset_regions();
-    void add_region(ObjectID id){regions.insert(id);}
+    void add_region(ObjectID id){
+        regions.insert(id);
+        if(!Engine::get_singleton()->is_editor_hint())set_physics_process_internal(true);
+    }
     void remove_region(ObjectID id){regions.erase(id);}
     bool is_space_ready(Vector3 point) const;
     static GammaWorld3D *find_world(Node *node){
@@ -205,6 +231,10 @@ public:
     }
     void set_lookahead(double seconds) { if (std::isfinite(seconds)) ahead=CLAMP(seconds,0.0,5.0); }
     double get_lookahead() const {return ahead;}
+    void set_retirement_budget(int count){retire_limit=CLAMP(count,1,32);}
+    int get_retirement_budget() const{return retire_limit;}
+    void set_streaming_limit(int count){load_limit=CLAMP(count,1,64);}
+    int get_streaming_limit() const{return load_limit;}
     void set_activation_budget(int count) {budget=CLAMP(count,1,32);}
     int get_activation_budget() const {return budget;}
     void sample(Node3D *focus,Vector3 &now,Vector3 &future) {
@@ -399,24 +429,25 @@ class GammaRegion3D : public Node3D {
             }
         }
     }
-    void advance(){
-        GammaWorld3D *world=owner_world();
-        if(!world||path.is_empty()||key==StringName()||failed)return;
-        Node3D *focus=world->get_observer();
-        if(!focus)return;
+    friend class GammaWorld3D;
+    bool pending_stream() const{
+        return !loading.is_empty()||ready.is_valid()||is_page_loading()||page_ready;
+    }
+    void advance(GammaWorld3D *world,bool wanted){
         Node3D *root=get_content();
-        Vector3 now,future;world->sample(focus,now,future);
-        const AABB area=get_global_transform().xform(bounds);
-        const AABB warm=area.grow(radius+(root?retention:0.0));
-        const bool wanted=warm.has_point(now)||warm.has_point(future);
         if(root){
-            if(!world->get_entity(key))world->track_entity(key,root);
-            if(!wanted){
+            if(wanted){
+                if(!world->get_entity(key))world->track_entity(key,root);
+            }else{
                 state.clear();save_nodes(root,root);
                 frozen=pack(state);
                 if(!frozen.is_empty())state=Dictionary();
                 live=ObjectID();initial.clear();
-                remove_child(root);root->queue_free();
+                const ObjectID outgoing=root->get_instance_id();
+                remove_child(root);
+                // Exit callbacks may hand the node to another parent.
+                auto *detached=Object::cast_to<Node>(ObjectDB::get_instance(outgoing));
+                if(detached&&!detached->get_parent())detached->queue_free();
                 emit_signal("unloaded");
             }
             return;
@@ -466,9 +497,7 @@ protected:
     void _notification(int what){
         if(what==NOTIFICATION_ENTER_TREE){
             if(auto *world=owner_world())world->add_region(get_instance_id());
-            set_physics_process_internal(!Engine::get_singleton()->is_editor_hint());
         }
-        if(what==NOTIFICATION_INTERNAL_PHYSICS_PROCESS)advance();
         if(what==NOTIFICATION_EXIT_TREE){
             drop_read();
             if(auto *world=owner_world())world->remove_region(get_instance_id());
@@ -644,6 +673,56 @@ public:
     void set_retention(double v){if(std::isfinite(v))retention=CLAMP(v,0.0,512.0);}
     Node3D *get_content() const{return Object::cast_to<Node3D>(ObjectDB::get_instance(live));}
 };
+
+inline void GammaWorld3D::stream_regions(){
+    if(!is_inside_world()||is_queued_for_deletion()||!can_process()||regions.is_empty())return;
+    auto *focus=get_observer();
+    if(!focus||focus->is_queued_for_deletion()||tick==Engine::get_singleton()->get_physics_frames())return;
+    Vector3 now,future;
+    sample(focus,now,future);
+    if(!now.is_finite()||!future.is_finite())return;
+
+    // No callbacks while walking the registry. Every queued ID is resolved
+    // again after earlier regions have emitted their signals.
+    enum {Discard, Retire, Inside, Near, Ahead, Keep};
+    work.clear();
+    int pending=0;
+    for(const ObjectID &id:regions){
+        auto *r=Object::cast_to<GammaRegion3D>(ObjectDB::get_instance(id));
+        if(!r||!r->can_process()||r->is_queued_for_deletion()||r->path.is_empty()||
+           r->key==StringName()||r->failed)continue;
+        auto *root=r->get_content();
+        const bool busy=r->pending_stream();
+        if(busy)++pending;
+        const AABB area=r->get_global_transform().xform(r->bounds);
+        const AABB warm=area.grow(r->radius+(root?r->retention:0.0));
+        const bool near_now=warm.has_point(now);
+        const bool wanted=near_now||warm.has_point(future)||(future!=now&&warm.intersects_segment(now,future));
+        if(!wanted&&!root&&!busy)continue;
+        if(wanted&&root&&get_entity(r->key)==root)continue;
+        const auto distance=now.distance_squared_to(now.clamp(area.position,area.get_end()));
+        const int priority=!wanted?(root?Retire:Discard):root?Keep:area.has_point(now)?Inside:near_now?Near:Ahead;
+        work.push_back(RegionWork{id,priority,priority==Retire?-distance:distance});
+    }
+    work.sort();
+    int retire=retire_limit;
+    for(const auto &job:work){
+        if(!is_inside_world()||is_queued_for_deletion())break;
+        auto *r=Object::cast_to<GammaRegion3D>(ObjectDB::get_instance(job.id));
+        if(!r||!regions.has(job.id)||!r->is_inside_tree()||!r->can_process()||r->is_queued_for_deletion()||
+           r->owner_world()!=this||r->failed||r->path.is_empty()||r->key==StringName())continue;
+        const bool wanted=job.priority>=Inside;
+        const bool busy=r->pending_stream();
+        if(job.priority==Retire){
+            if(!retire)continue;
+            --retire;
+        }
+        if(wanted&&!busy&&!r->get_content()&&pending>=load_limit)continue;
+        r->advance(this,wanted);
+        r=Object::cast_to<GammaRegion3D>(ObjectDB::get_instance(job.id));
+        pending+=int(r&&r->pending_stream())-int(busy);
+    }
+}
 
 inline bool GammaWorld3D::is_space_ready(Vector3 point) const {
     if(!point.is_finite())return false;

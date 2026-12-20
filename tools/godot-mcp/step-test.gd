@@ -1383,6 +1383,7 @@ static func prepare_regions(world:GammaR4World) -> Dictionary:
     shared.lookahead=0.0
     shared.observer_path=shared.get_path_to(focus)
     focus.global_position=start
+    if not await check_region_limits(shared,focus):return {}
     var a:=GammaRegion3D.new()
     var b:=GammaRegion3D.new()
     a.region_id=&"west"
@@ -1454,9 +1455,95 @@ static func verify_regions(state:Dictionary) -> bool:
     if not one or not one.sleeping or not one.position.is_equal_approx(Vector3(.13,.15,-.22)):return false
     if one.get_node("Point6199").position!=Vector3(4,5,6) or a.has_deferred_page() or a.is_page_loading():return false
     print("REGIONS RESTORED resident ",pos," unloaded ",one.position," sleeping ",one.sleeping)
+    if not await stress_region_turns(state):return false
     state.shared.observer_path=state.old
     state.shared.lookahead=state.ahead
     state.focus.queue_free()
     a.queue_free()
     b.queue_free()
+    return true
+
+static func check_region_limits(shared:GammaWorld3D,focus:Node3D) -> bool:
+    var path:="user://gre_limits.tscn"
+    var prefab:=PackedScene.new()
+    var node:=Node3D.new()
+    var err:=prefab.pack(node)
+    node.free()
+    if err!=OK or ResourceSaver.save(prefab,path)!=OK:return false
+    var start:=focus.global_position
+    var limits:=[shared.activation_budget,shared.retirement_budget,shared.streaming_limit]
+    shared.activation_budget=1
+    shared.retirement_budget=1
+    shared.streaming_limit=1
+    var opened:=[]
+    var closed:=[]
+    var opened_at:=[]
+    var closed_at:=[]
+    var areas:Array[GammaRegion3D]=[]
+    for offset in [5,2,0]:
+        var area:=GammaRegion3D.new()
+        area.region_id=StringName("strip%d"%offset)
+        area.scene_path=path
+        area.bounds=AABB(-Vector3.ONE*.5,Vector3.ONE)
+        area.radius=8
+        area.retention=0
+        shared.add_child(area)
+        area.global_position=start+Vector3.RIGHT*offset
+        areas.append(area)
+        area.loaded.connect(func(_root):
+            opened.append(offset)
+            opened_at.append(Engine.get_physics_frames()))
+        area.unloaded.connect(func():
+            closed.append(offset)
+            closed_at.append(Engine.get_physics_frames()))
+    for tick in 90:
+        await shared.get_tree().physics_frame
+        if opened.size()==3:break
+    if opened!=[0,2,5] or opened_at[0]>=opened_at[1] or opened_at[1]>=opened_at[2]:return false
+    focus.global_position=start+Vector3.RIGHT*20
+    for tick in 5:
+        await shared.get_tree().physics_frame
+        if closed.size()==3:break
+    if closed!=[0,2,5] or closed_at[0]>=closed_at[1] or closed_at[1]>=closed_at[2]:return false
+    # Both forecast endpoints miss this narrow region.
+    for area in areas:area.radius=0
+    focus.global_position=start+Vector3.LEFT*4
+    shared.lookahead=1.0
+    await shared.get_tree().physics_frame
+    for tick in 16:
+        focus.global_position+=Vector3.RIGHT*.15
+        await shared.get_tree().physics_frame
+        if areas[2].get_content():break
+    if not areas[2].get_content() or focus.global_position.distance_to(start)<1.0:return false
+    print("REGION SCHEDULE ",opened_at," retire ",closed_at," predicted ",focus.global_position.distance_to(start))
+    shared.activation_budget=limits[0]
+    shared.retirement_budget=limits[1]
+    shared.streaming_limit=limits[2]
+    shared.lookahead=0
+    focus.global_position=start
+    for area in areas:area.queue_free()
+    await shared.get_tree().physics_frame
+    return true
+
+static func stress_region_turns(state:Dictionary) -> bool:
+    var shared:GammaWorld3D=state.shared
+    var tree:=shared.get_tree()
+    var count:=tree.get_node_count_in_group(&"gamma_persistent")
+    var begin:=Time.get_ticks_usec()
+    for turn in 16:
+        var near_area:GammaRegion3D=state.b if turn%2==0 else state.a
+        var far_area:GammaRegion3D=state.a if turn%2==0 else state.b
+        var outgoing:=far_area.get_content().get_instance_id()
+        state.focus.global_position=near_area.global_position
+        if not await wait_region_pair(near_area,far_area):return false
+        await tree.physics_frame
+        var body:=near_area.get_content() as RigidBody3D
+        if not body or not body.sleeping or is_instance_id_valid(outgoing):return false
+        if tree.get_node_count_in_group(&"gamma_persistent")!=count or count<6201:return false
+        if shared.get_entity(far_area.region_id) or shared.get_entity(near_area.region_id)!=body:return false
+        var tail:=body.get_node("Point6199") as Node3D
+        if shared.identify(tail)!=near_area.region_id:return false
+        if tail.position!=(Vector3(1,2,3) if turn%2==0 else Vector3(4,5,6)):return false
+        if not body.position.is_equal_approx(Vector3(-.4,.1,.2) if turn%2==0 else Vector3(.13,.15,-.22)):return false
+    print("REGION TURNS 16 persistent ",count," wall ms ",(Time.get_ticks_usec()-begin)/1000)
     return true
