@@ -71,14 +71,19 @@ static func create(host: Node, title: String, path: String, history: EditorUndoR
     if not lang:
         return null
     var content := ""
-    for t in lang.get_blueprint_templates("Node"):
-        if t.name==title:
-            content = t.content
-            break
+    if title=="Gamma Streaming":
+        content=FileAccess.get_file_as_string("res://addons/gamma_core/streaming.torch.txt")
+    else:
+        for t in lang.get_blueprint_templates("Node"):
+            if t.name==title:
+                content = t.content
+                break
     if content.is_empty():
         return null
     var names := {}
     match title:
+        "Gamma Streaming":
+            if not host is GammaWorld3D:return null
         "Gamma Outpost","Gamma Atmosphere":
             if host.get_script()==R4 and title=="Gamma Outpost":
                 names = {"Progress":"","Trigger":"","Patrol":"","Weather":"","PlayerLink":""}

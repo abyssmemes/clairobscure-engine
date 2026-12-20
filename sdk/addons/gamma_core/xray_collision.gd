@@ -6,6 +6,7 @@ class_name GammaXRayCollision
 signal read_failed
 var database:RefCounted
 var archive_id := ""
+var atlas_region: StringName
 var archive_bounds: AABB
 signal window_changed(cell: Vector2i)
 @export_global_file("*.cform") var level_file := ""
@@ -77,7 +78,12 @@ static func read_window(reader: RefCounted, path: String, cell: Vector2i, id: St
     var count := 0
     if not id.is_empty():
         var bytes:PackedByteArray=db.read_file("levels/"+id+"/level.cform",512<<20) if db else _read_archive(id,bounds)
-        if bytes.is_empty():return {}
+        if bytes.size()<36:return {}
+        if db and bounds.has_volume():
+            var lo := Vector3(bytes.decode_float(12),bytes.decode_float(16),-bytes.decode_float(32))
+            var hi := Vector3(bytes.decode_float(24),bytes.decode_float(28),-bytes.decode_float(20))
+            if not lo.is_finite() or not hi.is_finite() or lo.distance_to(bounds.position)>=0.02 or hi.distance_to(bounds.end)>=0.02:
+                return {}
         count = reader.open_memory(bytes)
     elif path.begins_with("res://"):
         var file := FileAccess.open(path, FileAccess.READ)
@@ -158,7 +164,7 @@ func _physics_process(_delta: float):
             _install_window(data)
             _previous = cell
             if is_instance_valid(_registry) and _registry.has_method("set_level_window"):
-                _registry.call("set_level_window",self,_reader,cell)
+                _registry.call("set_level_window",self,_reader,cell,atlas_region,_shape.shape!=null)
             window_changed.emit(cell)
     if _previous!=cell:
         var path := level_file if not source_faces and archive_id.is_empty() else ""
@@ -204,5 +210,4 @@ func gamma_face_flags(face_index: int) -> int:
 func gamma_collision_ready(point: Vector3) -> bool:
     if _live:
         return _shape!=null and _shape.shape!=null and _live_cell==Vector3i((to_local(point)/16.0).floor())
-    var local:=to_local(point)
-    return absi(floori(local.x/32)-_previous.x)<=1 and absi(floori(local.z/32)-_previous.y)<=1
+    return covers_point(point)

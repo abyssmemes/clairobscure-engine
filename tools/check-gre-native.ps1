@@ -1,5 +1,6 @@
 #requires -Version 7.0
-param([string]$Exe,[string]$Mount,[switch]$Compatibility,[switch]$GeometryOnly,[switch]$ExportGeometry,[string]$StaticLevel,[string]$Textures,[string]$ArchiveRoot,[string]$ArchiveLevel,[switch]$LifeGraph,[switch]$Skeleton,[switch]$SharedSkin,[switch]$MipTurn,[switch]$Readback)
+param([string]$Exe,[string]$Mount,[switch]$Compatibility,[switch]$GeometryOnly,[switch]$ExportGeometry,[string]$StaticLevel,[string]$Textures,[string]$ArchiveRoot,[string]$ArchiveLevel,[switch]$LifeGraph,[switch]$Skeleton,[switch]$SharedSkin,[switch]$MipTurn,[switch]$Readback,[string]$AtlasLayout,[string]$ArchiveLayout)
+if($AtlasLayout -and (!$StaticLevel -or $Skeleton -or $LifeGraph -or $ArchiveLevel)){throw 'Atlas needs a layout and a local levels directory'}
 if($Readback -and ($MipTurn -or $SharedSkin -or $Compatibility -or $LifeGraph -or $Skeleton -or $StaticLevel -or $ArchiveRoot -or $GeometryOnly -or $ExportGeometry -or $Mount)){throw 'Readback uses the local headless R4 mount'}
 if($MipTurn -and ($SharedSkin -or $Compatibility -or $LifeGraph -or $Skeleton -or $StaticLevel -or $ArchiveRoot -or $GeometryOnly -or $ExportGeometry -or $Mount)){throw 'MipTurn uses the local D3D12 lab mount'}
 if($SharedSkin -and ($Compatibility -or $LifeGraph -or $Skeleton -or $StaticLevel -or $ArchiveRoot -or $GeometryOnly -or $ExportGeometry)){throw 'SharedSkin requires the embedded D3D12 runtime'}
@@ -49,7 +50,7 @@ eat_satiety = 0.2
 [node name="NavigationRegion" type="Node3D"]
 "@ | Set-Content -LiteralPath "$lab/nav_region.tscn" -Encoding ascii
     }
-    $test=if($Skeleton){'gre-skeleton-test.gd'}elseif($LifeGraph){'gre-life-test.gd'}elseif($checkLevel){'gre-level-test.gd'}else{'gre-geometry-test.gd'}
+    $test=if($AtlasLayout){'xray-level-test.gd'}elseif($Skeleton){'gre-skeleton-test.gd'}elseif($LifeGraph){'gre-life-test.gd'}elseif($checkLevel){'gre-level-test.gd'}else{'gre-geometry-test.gd'}
     Copy-Item -LiteralPath "$root/tools/godot-mcp/$test" -Destination "$lab/test.gd"
     @"
 [application]
@@ -248,6 +249,18 @@ if($GeometryOnly){
         }
         $Exe="$release/Native.exe"
         $work=$release
+    }
+    if($AtlasLayout){
+        $layoutFile=(Resolve-Path -LiteralPath $AtlasLayout).Path
+        $dbLayout=if($ArchiveRoot -and $ArchiveLayout){(Resolve-Path -LiteralPath $ArchiveLayout).Path}else{$layoutFile}
+        $levels=(Resolve-Path -LiteralPath $StaticLevel).Path
+        $db=if($ArchiveRoot){(Resolve-Path -LiteralPath $ArchiveRoot).Path}else{'-'}
+        $stage=if($ExportGeometry){'atlas-player'}else{'atlas'}
+        Invoke-GreNativeStage $stage ('--headless --max-fps 120 --quit-after 5400 -- "'+$levels+'" "'+$layoutFile+'" "'+$db+'" "'+$dbLayout+'"')
+        Get-Content -LiteralPath "$logDir/$stage.log" -Tail 17
+        $expected="XR LEVELS OK standalone "+([bool]$ExportGeometry).ToString().ToLowerInvariant()
+        if(!(Select-String -LiteralPath "$logDir/$stage.log" -SimpleMatch $expected)){throw 'Atlas checks failed'}
+        return
     }
     if($Skeleton){
         $db=(Resolve-Path -LiteralPath $ArchiveRoot).Path

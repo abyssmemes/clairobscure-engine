@@ -48,6 +48,9 @@ func run():
     game.wallet_changed.connect(func(_token,total): reward.append(total))
     root.add_child(stage)
     current_scene = stage
+    if not preload("res://streaming-graph-test.gd").check(stage):
+        quit(4)
+        return
     var start := Time.get_ticks_msec()
     while (reward.is_empty() or alife.is_empty() or weather.parameters().Leaves!=70) and Time.get_ticks_msec()-start<40000:
         await process_frame

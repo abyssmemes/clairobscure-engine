@@ -24,7 +24,7 @@ if($isolated){
     Copy-Item -LiteralPath "$Lab/test.gd" -Destination "$src/player.gd"
     $variant=""
 }else{
-Copy-Item -LiteralPath "$root/tools/godot-mcp/shared-frame-test.gd" -Destination $src
+Copy-Item -LiteralPath "$root/tools/godot-mcp/shared-frame-test.gd","$root/tools/godot-mcp/streaming-graph-test.gd" -Destination $src
 Copy-Item -LiteralPath "$root/sdk/branding" -Destination $src -Recurse
 Copy-Item "$Lab/attempt_*.torch","$Lab/author.tscn" -Destination $src
 # Exercise the exported visual nodes. Change only the isolated copy.

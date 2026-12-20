@@ -15,6 +15,7 @@ param($scratch,$logDir)
 $lab=Join-Path $scratch 'project'
 Write-Host $logDir
 $null=New-Item -ItemType Directory -Force "$lab/addons/gamma_core","$lab/addons/probe"
+Copy-Item -LiteralPath "$root/tools/godot-mcp/streaming-graph-test.gd" -Destination $lab
 if(!$GraphsOnly){Copy-Item -LiteralPath "$root/tools/godot-mcp/step-test.gd" -Destination $lab}
 Copy-Item -LiteralPath "$root/sdk/branding" -Destination $lab -Recurse
 # Serialize the small SVG batch in the isolated lab. Keep Unicode failures fatal.

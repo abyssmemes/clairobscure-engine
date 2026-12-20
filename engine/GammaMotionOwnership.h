@@ -195,11 +195,18 @@ class GammaMotionOwnership {
             l.commanded=false;
             const Vector3 feet=body->get_global_transform().xform(B::read(c.center))-up*(c.size[1]*.5f);
             const Vector3 dv=(l.impulse/MAX(c.mass,.01f)).limit_length(90.f);
-            l.impulse=Vector3();
-            const Vector3 incoming=GammaCharacterBody3D::move_body(body,feet,target,up,dt,
-                    flight?c.airAcceleration:(grounded?38.f:9.f),jump&&!flight?l.jump_speed:0,
-                    flight?0.f:l.step_height,grounded,l.support,dv,!c.ignoreGravity);
+            Vector3 incoming;
             c.hitPower=0;
+            c.impact=0;
+            if(!GammaCharacterBody3D::move_body(incoming,body,feet,target,up,dt,
+                    flight?c.airAcceleration:(grounded?38.f:9.f),jump&&!flight?l.jump_speed:0,
+                    flight?0.f:l.step_height,grounded,l.support,dv,!c.ignoreGravity)){
+                c.stepSeconds=0;
+                B::write(c.position,inverse.xform(body->get_global_position()));
+                B::write(c.velocity,inverse.basis.xform(body->get_velocity()));
+                return GammaR4::controller(session,id,GammaPlay::Commit,c);
+            }
+            l.impulse=Vector3();
             c.impact=GammaCharacterBody3D::resolve_contacts(body,l.contact,incoming,c.mass);
             if(c.impact>0)B::write(c.normal,inverse.basis.xform(l.contact.normal));
             c.grounded=body->is_on_floor()||l.support.active();

@@ -75,6 +75,7 @@ func _ready():
     while Time.get_ticks_msec()-start<45000 and not panel.is_open():
         await get_tree().process_frame
     var ok := panel.choose(0)
+    ok=ok and preload("res://streaming-graph-test.gd").check(stage)
     while Time.get_ticks_msec()-start<50000 and (not optics.has(post_mask) or bursts.is_empty() or items.is_empty() or squad.is_busy() or squad.squad_id<1):
         await get_tree().process_frame
     ok = ok and not OS.has_feature("editor") and items.size()==1 and items[0][0]=="medkit" and items[0][1]>0

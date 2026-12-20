@@ -1384,6 +1384,7 @@ static func prepare_regions(world:GammaR4World) -> Dictionary:
     shared.observer_path=shared.get_path_to(focus)
     focus.global_position=start
     if not await check_region_limits(shared,focus):return {}
+    if not await check_resident_unload(world):return {}
     var a:=GammaRegion3D.new()
     var b:=GammaRegion3D.new()
     a.region_id=&"west"
@@ -1546,4 +1547,54 @@ static func stress_region_turns(state:Dictionary) -> bool:
         if tail.position!=(Vector3(1,2,3) if turn%2==0 else Vector3(4,5,6)):return false
         if not body.position.is_equal_approx(Vector3(-.4,.1,.2) if turn%2==0 else Vector3(.13,.15,-.22)):return false
     print("REGION TURNS 16 persistent ",count," wall ms ",(Time.get_ticks_usec()-begin)/1000)
+    return true
+
+static func check_resident_unload(world:GammaR4World) -> bool:
+    var shared:=world._world_root
+    var stream:GammaALife3D
+    for child in world.get_children():
+        if child is GammaALife3D:
+            stream=child
+            break
+    var created:=not is_instance_valid(stream)
+    if created:
+        stream=GammaALife3D.new()
+        stream.radius=1024
+        stream.scan_budget=256
+        stream.activation_budget=2
+        world.add_child(stream)
+    var old_cap:=stream.max_active
+    stream.max_active=64
+    for i in 60:
+        if not stream.resident_ids().is_empty():break
+        await world.get_tree().physics_frame
+    if stream.resident_ids().is_empty():return false
+    var id:=stream.resident_ids()[0]
+    var key:=world.persistent_id(id)
+    var resident:=stream.get_resident(id)
+    var before:=resident.get_instance_id()
+    var label:=shared.identify(resident)
+    var gate:=GammaRegion3D.new()
+    gate.region_id=&"resident_area"
+    gate.scene_path="user://gre_limits.tscn"
+    gate.bounds=AABB(-Vector3.ONE*5,Vector3.ONE*10)
+    gate.radius=4096
+    gate.position=shared.to_local(resident.global_position)
+    gate.process_mode=Node.PROCESS_MODE_DISABLED
+    shared.add_child(gate)
+    for i in 6:await world.get_tree().physics_frame
+    if stream.get_persistent_resident(key) or shared.get_entity(label) or is_instance_id_valid(before):return false
+    if not key or world.persistent_id(id)!=key:return false
+    gate.process_mode=Node.PROCESS_MODE_INHERIT
+    stream.rescan()
+    for i in 160:
+        await world.get_tree().physics_frame
+        if stream.get_persistent_resident(key):break
+    resident=stream.get_persistent_resident(key)
+    if not gate.get_content() or not resident or shared.get_entity(label)!=resident or stream.get_resident(id)!=resident:return false
+    print("REGION ALIFE RETURN ",id," key ",key," node ",before," -> ",resident.get_instance_id())
+    stream.max_active=old_cap
+    if created:stream.queue_free()
+    gate.queue_free()
+    await world.get_tree().physics_frame
     return true

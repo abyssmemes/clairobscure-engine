@@ -99,9 +99,10 @@ public:
                 ray.from = r.position;
                 ray.to = ray.from + stride;
                 PS3DT::RayResult contact;
-                const bool covered = world.is_space_ready(ray.to);
                 int64_t flags=-1, source_face=-1;
-                const bool hit = !stride.is_zero_approx() && world.intersect(space,ray,contact,flags,source_face);
+                const bool contact_found = !stride.is_zero_approx() && world.intersect(space,ray,contact,flags,source_face);
+                const bool covered = world.path_ready(ray.from,contact_found?contact.position:ray.to,true);
+                const bool hit = contact_found && covered;
                 const real_t fraction = hit && stride.length() > 0 ?
                         CLAMP(ray.from.distance_to(contact.position) / stride.length(), real_t(0), real_t(1)) : 1;
                 const real_t t = h * fraction;

@@ -43,6 +43,10 @@ func check_creation() -> bool:
     var factory = load("res://addons/gamma_core/blueprint_factory.gd")
     var scene := Node3D.new()
     scene.name = "Test"
+    var streaming:=GammaWorld3D.new()
+    streaming.name="Streaming"
+    scene.add_child(streaming)
+    streaming.owner=scene
     for pair in [["Weather",factory.Climate],["World",factory.R4],["Routes",factory.Routes]]:
         var host := Node3D.new()
         host.name = pair[0]
@@ -84,7 +88,7 @@ func check_creation() -> bool:
     var root := EditorInterface.get_edited_scene_root()
     if not root or not root.has_node("Weather"):
         return false
-    for host_name in ["Weather","World","Routes","Inventory","Player","Weapon","ActorModel"]:
+    for host_name in ["Streaming","Weather","World","Routes","Inventory","Player","Weapon","ActorModel"]:
         var selected := root.get_node(host_name)
         EditorInterface.inspect_object(selected)
         for i in 6:
@@ -94,11 +98,11 @@ func check_creation() -> bool:
             if button.text.begins_with("Блюпринт "):
                 actions.append(button.text)
         print("ACTIONS ",host_name," ",actions)
-        if actions.size()!={"Weather":2,"World":9,"Routes":1,"Inventory":1,"Player":1,"Weapon":1,"ActorModel":1}[host_name]:
+        if actions.size()!={"Streaming":1,"Weather":2,"World":9,"Routes":1,"Inventory":1,"Player":1,"Weapon":1,"ActorModel":1}[host_name]:
             return false
     var h := get_undo_redo()
     var undo := h.get_history_undo_redo(h.get_object_history_id(root))
-    for entry in [["Weather","Gamma Outpost"],["Weather","Gamma Atmosphere"],["World","Gamma Stalker"],["World","Gamma R4"],["World","Gamma Dialogue"],["World","Gamma Outpost"],["World","Gamma Rangers"],["World","Gamma Air"],["World","Gamma Optics"],["World","Gamma Simulation"],["World","Gamma Dynamics"],["Routes","Gamma Routes"],["Inventory","Gamma Inventory"],["Player","Gamma Player"],["Weapon","Gamma Weapon"],["ActorModel","Gamma Animation"]]:
+    for entry in [["Streaming","Gamma Streaming"],["Weather","Gamma Outpost"],["Weather","Gamma Atmosphere"],["World","Gamma Stalker"],["World","Gamma R4"],["World","Gamma Dialogue"],["World","Gamma Outpost"],["World","Gamma Rangers"],["World","Gamma Air"],["World","Gamma Optics"],["World","Gamma Simulation"],["World","Gamma Dynamics"],["Routes","Gamma Routes"],["Inventory","Gamma Inventory"],["Player","Gamma Player"],["Weapon","Gamma Weapon"],["ActorModel","Gamma Animation"]]:
         var host := root.get_node(entry[0])
         var count := host.get_child_count()
         var file := "res://attempt_%d_"%OS.get_process_id()+str(entry[0])+"_"+str(entry[1]).to_snake_case()+".torch"
@@ -111,7 +115,7 @@ func check_creation() -> bool:
     EditorInterface.save_scene_as("res://author.tscn",false)
     var check_scene := ResourceLoader.load("res://author.tscn","",ResourceLoader.CACHE_MODE_IGNORE) as PackedScene
     var restored := check_scene.instantiate()
-    var ok: bool = restored.has_node("ActorModel/GammaAnimationRules") and restored.has_node("Weapon/GammaWeaponRules") and restored.has_node("Player/GammaPlayerRules") and restored.has_node("Inventory/GammaInventoryRules") and restored.has_node("Routes/GammaRoutesRules") and restored.has_node("Weather/Trigger/Bounds") and restored.has_node("World/Stalker") and restored.has_node("World/Gameplay") and restored.has_node("World/Supply") and restored.has_node("World/PlayerLink") and restored.has_node("World/Dialogue") and restored.has_node("World/WorldSave") and restored.has_node("World/Rangers") and restored.has_node("World/Emitter") and restored.get_node("World/Emitter").get("air")==restored.get_node("World/Air")
+    var ok: bool = restored.has_node("Streaming/GammaStreamingRules") and restored.has_node("ActorModel/GammaAnimationRules") and restored.has_node("Weapon/GammaWeaponRules") and restored.has_node("Player/GammaPlayerRules") and restored.has_node("Inventory/GammaInventoryRules") and restored.has_node("Routes/GammaRoutesRules") and restored.has_node("Weather/Trigger/Bounds") and restored.has_node("World/Stalker") and restored.has_node("World/Gameplay") and restored.has_node("World/Supply") and restored.has_node("World/PlayerLink") and restored.has_node("World/Dialogue") and restored.has_node("World/WorldSave") and restored.has_node("World/Rangers") and restored.has_node("World/Emitter") and restored.get_node("World/Emitter").get("air")==restored.get_node("World/Air")
     if ok:
         ok = restored.get_node("World/Dialogue").get("progress")==restored.get_node("World/WorldSave").get("progress")
     if ok:

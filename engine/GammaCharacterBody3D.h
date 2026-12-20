@@ -1,5 +1,6 @@
 #pragma once
 #include "core/config/engine.h"
+#include "GammaWorld3D.h"
 #include "scene/3d/physics/rigid_body_3d.h"
 #include "scene/3d/physics/character_body_3d.h"
 #include "servers/physics_3d/direct_states/physics_direct_space_state_3d.h"
@@ -79,6 +80,7 @@ private:
     uint64_t last_tick = UINT64_MAX;
     Vector3 incoming_velocity;
     bool gravity_enabled=true;
+    bool collision_pending=false;
 
     // Probe only after a grounded wall contact. The ordinary movement sweep
     // still owns the horizontal displacement, gravity and the landing.
@@ -132,12 +134,13 @@ protected:
         ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "push_mass", PROPERTY_HINT_RANGE, "0,1000,0.1,suffix:kg"),"set_push_mass","get_push_mass");
         ADD_SIGNAL(MethodInfo("contact_started", PropertyInfo(Variant::FLOAT, "speed"),
                 PropertyInfo(Variant::VECTOR3, "point"), PropertyInfo(Variant::VECTOR3, "normal")));
+        ClassDB::bind_method(D_METHOD("is_collision_pending"), &GammaCharacterBody3D::is_collision_pending);
         ClassDB::bind_method(D_METHOD("is_supported"), &GammaCharacterBody3D::is_supported);
         ClassDB::bind_method(D_METHOD("get_incoming_velocity"), &GammaCharacterBody3D::get_incoming_velocity);
     }
 
 public:
-    static Vector3 move_body(CharacterBody3D *body, const Vector3 &feet, const Vector3 &target,
+    static bool move_body(Vector3 &incoming,CharacterBody3D *body, const Vector3 &feet, const Vector3 &target,
             const Vector3 &up, real_t dt, real_t acceleration, real_t jump, real_t step, bool grounded, StepSupport &tread, Vector3 delta_velocity = Vector3(), bool apply_gravity = true) {
         const Vector3 before = body->get_velocity();
         Vector3 v = before.slide(up).move_toward(target.slide(up), acceleration * dt);
@@ -151,6 +154,11 @@ public:
         // Apply impacts after steering so an idle input cannot cancel a small
         // impulse before the first sweep. A launch breaks stair support.
         v += delta_velocity;
+        // Check the actual displacement after gravity, input and external impulses.
+        // Preserve velocity and support while the destination is streaming.
+        if(auto *world=GammaWorld3D::find_world(body)){
+            if(!world->is_collision_path_ready(feet,feet+v*dt))return false;
+        }
         if (delta_velocity.dot(up) > 0) {
             tread = {};
             step = 0;
@@ -161,9 +169,11 @@ public:
         body->set_velocity(v);
         body->move_and_slide();
         if (body->is_on_floor() || body->is_on_wall()) tread = {};
-        return v;
+        incoming=v;
+        return true;
     }
 
+    bool is_collision_pending() const {return collision_pending;}
     bool is_gravity_enabled() const { return gravity_enabled; }
     void set_gravity_enabled(bool value) { gravity_enabled=value; }
     real_t get_push_mass() const { return push_mass; }
@@ -176,8 +186,9 @@ public:
                 !target.is_finite() || !Math::is_finite(acceleration) || !Math::is_finite(jump) ||
                 !Math::is_finite(step) || acceleration < 0 || jump < 0 || step < 0) return false;
         last_tick = engine->get_physics_frames();
-        incoming_velocity = move_body(this, get_global_position(), target, get(SNAME("up_direction")),
+        collision_pending = !move_body(incoming_velocity,this, get_global_position(), target, get(SNAME("up_direction")),
                 get_physics_process_delta_time(), acceleration, jump, step, is_supported(), support, Vector3(), gravity_enabled);
+        if(collision_pending)return false;
         const real_t speed = resolve_contacts(this, contact, incoming_velocity, push_mass);
         if (speed > 0) emit_signal(SNAME("contact_started"), speed, contact.point, contact.normal);
         return true;

@@ -497,6 +497,7 @@ func _sweep(id:int,a:int,b:int,fraction:float) -> bool:
     if not _can_stand(root,target):return false
     var motion:=target-body.global_position
     if motion.length_squared()<1e-12:return true
+    if not _world.is_collision_path_ready(body.global_position,target):return false
     if body.test_move(body.global_transform,motion,null,body.safe_margin):return false
     body.global_position=target
     return true
@@ -632,6 +633,7 @@ func _walk_cells(id:int,t:Dictionary,end_distance:float) -> bool:
             target=_support(body,target)
         var clear:=target.is_finite()
         if clear and target.distance_squared_to(body.global_position)>1e-12:
+            if not _world.is_collision_path_ready(body.global_position,target):return false
             clear=_sweep_ground(body,target) if follow_floor else not body.test_move(body.global_transform,target-body.global_position,null,body.safe_margin)
         if not clear:
             if _detour(t,i):_rerouted.append(id)

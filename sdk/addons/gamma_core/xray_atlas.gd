@@ -12,6 +12,7 @@ signal region_unavailable(id: String, reason: String)
 
 @export_global_file("*.gru") var layout := ""
 @export_global_dir var levels_directory := ""
+@export_global_dir var archive_root := ""
 @export var mounted_archives := false
 @export var target: Node3D
 @export_flags_3d_physics var collision_layer := 1
@@ -24,6 +25,8 @@ var loaded := {}
 var unavailable := {}
 var _links: Array[Dictionary] = []
 var _last := Vector3.INF
+var _focus_id := 0
+var _database: RefCounted
 var _registry: GammaWorld3D
 var _retiring := {}
 
@@ -121,16 +124,34 @@ static func matches_file(path: String, region: Dictionary) -> bool:
 func _ready():
     _registry = GammaWorld3D.find_world(self)
     var data := parse_layout(layout)
-    if data.is_empty() or (not mounted_archives and levels_directory.is_empty()) or not ClassDB.class_exists("GammaXRayLevel"):
+    if data.is_empty() or not ClassDB.class_exists("GammaXRayLevel"):
         set_physics_process(false)
         push_error("GammaXRayAtlas requires GRE, a GRU layout and a level source")
         return
     regions = data.regions
     _links = data.links
+    if is_instance_valid(_registry):
+        var bounds := {}
+        for id in regions:
+            bounds[id] = regions[id].bounds
+        if not _registry.set_collision_atlas(self,bounds):
+            set_physics_process(false)
+            push_error("Cannot register collision atlas in this world")
+            return
+    if not archive_root.is_empty():
+        _database = ClassDB.instantiate(&"GammaXRayDatabase")
+        if not _database or not _database.mount(archive_root):
+            set_physics_process(false)
+            push_error("Unable to mount the X-Ray database")
+        return
     if mounted_archives:
         if not Collision.mount_available():
             push_error("Missing local X-Ray reader or filesystem")
             set_physics_process(false)
+        return
+    if levels_directory.is_empty():
+        set_physics_process(false)
+        push_error("Missing X-Ray level source")
         return
     for id in regions:
         var path := levels_directory.path_join(id+"/level.cform")
@@ -154,7 +175,9 @@ func _mount(id: String, focus: Node3D):
     body.name = id
     body.target = focus
     body.collision_layer = collision_layer
-    if mounted_archives:
+    body.atlas_region = StringName(id)
+    if _database or mounted_archives:
+        body.database = _database
         body.archive_id = id
         body.archive_bounds = regions[id].bounds
         body.archive_bounds.position -= regions[id].offset
@@ -180,9 +203,10 @@ func _physics_process(delta: float):
         return
     var p := to_local(focus.global_position)
     var ahead := p
-    if _last.is_finite() and delta>0 and p.distance_to(_last)<8:
+    if _focus_id==focus.get_instance_id() and _last.is_finite() and delta>0 and p.distance_to(_last)<8:
         ahead += ((p-_last)*(lookahead/delta)).limit_length(64)
     _last = p
+    _focus_id = focus.get_instance_id()
     var linked := {}
     for link in _links:
         var near := Geometry3D.get_closest_point_to_segment(p,link.start,link.end)
@@ -197,7 +221,7 @@ func _physics_process(delta: float):
         var pad := Vector3(prefetch+margin,24.0+margin,prefetch+margin)
         var bounds: AABB = regions[id].bounds
         var warm := AABB(bounds.position-pad,bounds.size+2*pad)
-        if linked.has(id) or warm.has_point(p) or warm.has_point(ahead):
+        if linked.has(id) or warm.has_point(p) or (p!=ahead and warm.intersects_segment(p,ahead)!=null):
             if not body:
                 _mount(id,focus)
             else:
@@ -238,3 +262,16 @@ func has_region_collision(id: String, world_point: Vector3) -> bool:
 
 func mounted_regions() -> PackedStringArray:
     return PackedStringArray(loaded.keys())
+
+func _exit_tree():
+    if is_instance_valid(_registry):
+        _registry.set_collision_atlas(self,{})
+    for body in loaded.values():
+        if is_instance_valid(body):body.queue_free()
+    loaded.clear()
+    _retiring.clear()
+    unavailable.clear()
+    _database = null
+    _registry = null
+    _last = Vector3.INF
+    request_ready()

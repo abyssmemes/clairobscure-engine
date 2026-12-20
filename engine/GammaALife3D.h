@@ -69,7 +69,8 @@ class GammaALife3D : public Node3D {
             if(!node||node->is_queued_for_deletion()||node->get_parent()!=this||
                runtime->persistent_id(item.id)!=item.identity||
                !lookup(item.id,r)||section(r)!=item.section||manual(item.identity)||int(i)>=cap||
-               eye.distance_squared_to(pose.xform(position(r)))>(radius+retention)*(radius+retention)){
+               eye.distance_squared_to(pose.xform(position(r)))>(radius+retention)*(radius+retention)||
+               !world->is_space_ready(pose.xform(position(r)))){
                 retire(i);
                 continue;
             }

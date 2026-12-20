@@ -51,14 +51,29 @@ class GammaWorld3D : public Node3D {
     struct Window {
         Ref<GammaXRayLevel> data;
         Vector2i cell;
+        bool populated;
+        bool contains(const Vector3 &p) const {
+            return p.x >= (real_t(cell.x)-1)*32 && p.x < (real_t(cell.x)+2)*32 &&
+                   p.z >= (real_t(cell.y)-1)*32 && p.z < (real_t(cell.y)+2)*32;
+        }
     };
     HashMap<ObjectID,Window> windows;
+    struct Zone {
+        AABB bounds;
+        ObjectID body;
+    };
+    // Keep authored bounds registered even while the CFORM worker has no
+    // body. Windows and bodies are owned by the atlas, with no extra shape.
+    using Zones=HashMap<StringName,Zone>;
+    HashMap<ObjectID,Zones> atlases;
 #endif
 
 protected:
     static void _bind_methods() {
 #ifdef WINDOWS_ENABLED
-        ClassDB::bind_method(D_METHOD("set_level_window","body","reader","cell"),&GammaWorld3D::set_level_window);
+        ClassDB::bind_method(D_METHOD("set_collision_atlas","atlas","areas"),&GammaWorld3D::set_collision_atlas);
+        ClassDB::bind_method(D_METHOD("set_level_window","body","reader","cell","region","populated"),
+                &GammaWorld3D::set_level_window,DEFVAL(StringName()),DEFVAL(true));
 #endif
         ClassDB::bind_method(D_METHOD("launch_round","origin","velocities","profile","source"),&GammaWorld3D::launch_round,DEFVAL(Variant()));
         ClassDB::bind_method(D_METHOD("projectile_count"),&GammaWorld3D::projectile_count);
@@ -66,6 +81,7 @@ protected:
         ADD_SIGNAL(MethodInfo("projectile_expired", PropertyInfo(Variant::DICTIONARY,"event")));
         ClassDB::bind_static_method("GammaWorld3D",D_METHOD("find_world","node"),&GammaWorld3D::find_world);
         ClassDB::bind_method(D_METHOD("ray_query","from","to","mask"),&GammaWorld3D::ray_query,DEFVAL(UINT32_MAX));
+        ClassDB::bind_method(D_METHOD("is_collision_path_ready","from","to"),&GammaWorld3D::is_collision_path_ready);
         ClassDB::bind_method(D_METHOD("is_space_ready","point"),&GammaWorld3D::is_space_ready);
         ClassDB::bind_method(D_METHOD("checkpoint_region_pages"),&GammaWorld3D::checkpoint_region_pages);
         ClassDB::bind_method(D_METHOD("_commit_region_pages","before","after"),&GammaWorld3D::commit_region_pages);
@@ -109,7 +125,7 @@ protected:
         if (what==NOTIFICATION_EXIT_TREE) {
             ballistics.clear();
 #ifdef WINDOWS_ENABLED
-            windows.clear();
+            windows.clear();atlases.clear();
 #endif
             objects.clear();reverse.clear();previous=ObjectID();tick=UINT64_MAX;
         }
@@ -129,16 +145,45 @@ public:
         if(!Engine::get_singleton()->is_editor_hint())set_physics_process_internal(true);
     }
     void remove_region(ObjectID id){regions.erase(id);}
-    bool is_space_ready(Vector3 point) const;
+    bool path_ready(const Vector3 &from,const Vector3 &to,bool projectile) const;
+    bool is_space_ready(Vector3 point) const{return path_ready(point,point,false);}
+    bool is_collision_path_ready(Vector3 from,Vector3 to) const{return path_ready(from,to,false);}
     static GammaWorld3D *find_world(Node *node){
         for(Node *p=node;p;p=p->get_parent())if(auto *world=Object::cast_to<GammaWorld3D>(p))return world;
         return nullptr;
     }
 #ifdef WINDOWS_ENABLED
-    void set_level_window(CollisionObject3D *body, const Ref<GammaXRayLevel> &reader, Vector2i cell) {
-        if (!body) return;
-        if (reader.is_null()) windows.erase(body->get_instance_id());
-        else if (find_world(body)==this) windows.insert(body->get_instance_id(), Window{reader,cell});
+    bool set_collision_atlas(Node3D *atlas,const Dictionary &areas){
+        if(!atlas)return false;
+        const ObjectID id=atlas->get_instance_id();
+        if(areas.is_empty()){atlases.erase(id);return true;}
+        if(find_world(atlas)!=this||!atlas->is_inside_world()||atlas->get_world_3d()!=get_world_3d()||
+                areas.size()>256)return false;
+        Zones next;
+        for(const KeyValue<Variant,Variant> &pair:areas){
+            if((pair.key.get_type()!=Variant::STRING_NAME&&pair.key.get_type()!=Variant::STRING)||
+                    pair.value.get_type()!=Variant::AABB)return false;
+            const StringName key=pair.key;
+            const AABB box=pair.value;
+            if(key==StringName()||next.has(key)||!box.is_finite()||!box.has_volume())return false;
+            next.insert(key,Zone{box,ObjectID()});
+        }
+        atlases.insert(id,std::move(next));
+        return true;
+    }
+    void set_level_window(CollisionObject3D *body,const Ref<GammaXRayLevel> &reader,Vector2i cell,
+            const StringName &region=StringName(),bool populated=true) {
+        if(!body)return;
+        const ObjectID id=body->get_instance_id();
+        if(reader.is_null()){windows.erase(id);return;}
+        if(find_world(body)!=this)return;
+        if(region!=StringName()){
+            auto *areas=atlases.getptr(body->get_parent()->get_instance_id());
+            auto *area=areas?areas->getptr(region):nullptr;
+            if(!area)return;
+            area->body=id;
+        }
+        windows.insert(id,Window{reader,cell,populated});
     }
 #endif
     // Merge contacts by actual segment distance. The local mesh remains
@@ -157,12 +202,7 @@ public:
             const auto inverse = pose.affine_inverse();
             const auto a = inverse.xform(query.from);
             const auto b = inverse.xform(hit ? result.position : query.to);
-            auto inside = [&](const Vector3 &p) {
-                const auto &cell = pair.value.cell;
-                return p.x >= (cell.x-1)*32.0 && p.x < (cell.x+2)*32.0 &&
-                       p.z >= (cell.y-1)*32.0 && p.z < (cell.y+2)*32.0;
-            };
-            if (inside(a) && inside(b)) continue;
+            if (pair.value.contains(a) && pair.value.contains(b)) continue;
             GammaCore::LevelContact contact;
             if (!pair.value.data->trace(a,b,contact) || (hit && contact.fraction>=.999999f)) continue;
             result.position=pose.xform(a.lerp(b,contact.fraction));
@@ -724,14 +764,54 @@ inline void GammaWorld3D::stream_regions(){
     }
 }
 
-inline bool GammaWorld3D::is_space_ready(Vector3 point) const {
-    if(!point.is_finite())return false;
+inline bool GammaWorld3D::path_ready(const Vector3 &from,const Vector3 &to,bool projectile) const {
+    if(!from.is_finite()||!to.is_finite())return false;
+    const bool stationary=from==to;
+    // A segment may enter and leave a narrow region in a single step.
+    auto clip=[stationary](const AABB &box,const Vector3 &a,const Vector3 &b,Vector3 &enter,Vector3 &exit){
+        enter=a;exit=b;
+        if(stationary)return box.has_point(a);
+        if(!box.has_point(a)&&!box.intersects_segment(a,b,&enter))return false;
+        return box.has_point(b)||box.intersects_segment(b,a,&exit);
+    };
+#ifdef WINDOWS_ENABLED
+    for(const auto &item:atlases){
+        auto *atlas=Object::cast_to<Node3D>(ObjectDB::get_instance(item.key));
+        if(!atlas||!atlas->is_inside_world()||atlas->is_queued_for_deletion())continue;
+        const Transform3D pose=atlas->get_global_transform();
+        if(Math::is_zero_approx(pose.basis.determinant()))return false;
+        const Transform3D inverse=pose.affine_inverse();
+        const Vector3 a=inverse.xform(from),b=inverse.xform(to);
+        for(const auto &part:item.value){
+            const Zone &zone=part.value;
+            Vector3 enter,exit;
+            if(!clip(zone.bounds,a,b,enter,exit))continue;
+            const auto *w=windows.getptr(zone.body);
+            if(!w)return false;
+            auto *body=Object::cast_to<CollisionObject3D>(ObjectDB::get_instance(zone.body));
+            if(!body||body->get_parent()!=atlas||!body->is_inside_world()||body->is_queued_for_deletion())return false;
+            // Ballistics trace the full resident CFORM beyond the Jolt window.
+            if(projectile)continue;
+            if(!w->populated)return false;
+            const Transform3D relative=body->get_transform();
+            if(Math::is_zero_approx(relative.basis.determinant()))return false;
+            const Transform3D local=relative.affine_inverse();
+            if(!w->contains(local.xform(enter))||!w->contains(local.xform(exit)))return false;
+        }
+    }
+#endif
     for(const ObjectID &id:regions){
         auto *region=Object::cast_to<GammaRegion3D>(ObjectDB::get_instance(id));
-        if(!region||region->get_scene_path().is_empty()||!region->get_bounds().has_point(region->to_local(point)))continue;
+        if(!region||region->get_scene_path().is_empty())continue;
+        Vector3 enter,exit;
+        const Vector3 origin=region->to_local(from);
+        if(!clip(region->get_bounds(),origin,stationary?origin:region->to_local(to),enter,exit))continue;
         Node3D *contents=region->get_content();
-        if(!contents||contents->is_queued_for_deletion())return false;
-        if(contents->has_method("gamma_collision_ready")&&!bool(contents->call("gamma_collision_ready",point)))return false;
+        if(!contents||contents->is_queued_for_deletion()||region->is_queued_for_deletion())return false;
+        if(contents->has_method("gamma_collision_ready")){
+            if(!bool(contents->call("gamma_collision_ready",stationary?from:region->to_global(enter))))return false;
+            if(!stationary&&!bool(contents->call("gamma_collision_ready",region->to_global(exit))))return false;
+        }
     }
     return true;
 }

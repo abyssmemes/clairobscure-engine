@@ -242,7 +242,13 @@ func _covered(point:Vector3) -> bool:
         var window:=level.get_level_collision()
         if not window or not window.covers_point(point):return false
     elif collision_window and not collision_window.covers_point(point):return false
-    return not _world or _world.is_space_ready(point)
+    return true
+
+func _set_waiting(value:bool):
+    if value!=_waiting:
+        _waiting=value
+        waiting_for_collision.emit(value)
+    if value:_sprinting=false
 
 func _physics_process(delta:float):
     if local_input:_poll()
@@ -250,12 +256,8 @@ func _physics_process(delta:float):
     var use:=_use
     _jump=false
     _use=false
-    var waiting:=not _covered(global_position) or not _covered(global_position+velocity*delta)
-    if waiting!=_waiting:
-        _waiting=waiting
-        waiting_for_collision.emit(waiting)
-    if waiting:
-        _sprinting=false
+    if not _covered(global_position) or not _covered(global_position+velocity*delta) or (_world and not _world.is_space_ready(global_position)):
+        _set_waiting(true)
         return
     if actor_condition and actor_condition.automatic:
         actor_condition.advance_wounds(delta,_rates.bleeding_v,_rates.wound_incarnation_v)
@@ -279,7 +281,10 @@ func _physics_process(delta:float):
     jump=jump and mobile and standing and grounded and not _limping
     var accel:float=_motion.walk_accel*(1.0 if grounded else _motion.air_control_param)
     var origin:=global_position
-    if not advance_motion(target,accel,_motion.jump_speed if jump else 0.0,step_height):return
+    if not advance_motion(target,accel,_motion.jump_speed if jump else 0.0,step_height):
+        _set_waiting(is_collision_pending())
+        return
+    _set_waiting(false)
     if not grounded and is_supported():landed.emit(maxf(0,-get_incoming_velocity().y))
     if jump:jumped.emit()
     if alive and metabolism and actor_condition:
