@@ -758,3 +758,88 @@ static func check_leap(world:GammaR4World,marker:GammaR4Spawn,body:CharacterBody
     link.queue_free()
     landing.queue_free()
     return contact and distance<1.1 and resumed.is_on_floor() and not world.monster_leaping(id)
+
+static func check_assembly(game:GammaR4World) -> bool:
+    var id:=-1
+    var config:Dictionary={}
+    var bucket:=-1
+    for key in game.objects:
+        if not game.has_native_assembly(key):continue
+        var info:=game.inspect_motion(key,true)
+        if info.is_empty():continue
+        print("ASSEMBLY ",key," ",game.objects[key].section," bones ",info.bones," fixed ",info.fixed_bones," joints ",info.joints," limits ",info.joint_lower," -> ",info.joint_upper)
+        if not info.native_prop or game.read_entity(key).has_shell():return false
+        if info.joints.size()!=1 or info.joints[0]!=1:continue
+        if game.objects[key].section=="vedro_01":bucket=key
+        if game.objects[key].section=="freezer":
+            id=key
+            config=info
+    if id<0 or bucket<0:return false
+    var pail:=game.adopt_rig(bucket,0,0)
+    if not pail:return false
+    var shell:=game.rig_bone(bucket,0)
+    if not shell or shell.get_child_count()!=3 or not game.rig_bone(bucket,4):return false
+    for collider in shell.get_children():
+        if not collider.shape is CylinderShape3D:return false
+    print("SHAPELESS ROOT ",bucket," colliders ",shell.get_child_count()," mass ",shell.mass)
+    if not game.release_motion(bucket) or game.read_entity(bucket).has_shell():return false
+    var link:=GammaR4Object.new()
+    link.name="AssemblyLink"
+    link.object_id=id
+    game.add_child(link)
+    for tick in 10:
+        await game.get_tree().physics_frame
+        if link.online:break
+    if not link.has_native_assembly():return false
+    var rig:=link.adopt_rig(0,0)
+    if not rig or not rig.get_meta(&"native_prop",false):return false
+    for bone_id in config.bones:
+        var part:=link.rig_bone(bone_id)
+        if not part or part.freeze!=config.fixed_bones.has(bone_id):return false
+        part.gravity_scale=0
+        if not part.freeze:part.sleeping=false
+    if not link.joint_state(1).is_empty() or link.drive_joint(0,1,1,1):return false
+    var before:=link.joint_state(0)
+    if not before.has("angle") or absf(before.angle)>.01:return false
+    if OS.has_feature("editor"):
+        if not link.drive_joint(0,0,1.0,60.0):return false
+    else:
+        var graph:=Node.new()
+        graph.set_script(load("res://drive-hinge-test.torch"))
+        game.add_child(graph)
+        graph.queue_free()
+    for tick in 16:await game.get_tree().physics_frame
+    var after:=link.joint_state(0)
+    if not after.has("angle"):return false
+    var drift:float=after.anchor_a.distance_to(after.anchor_b)
+    print("JOLT HINGE ",id," ",before.angle," -> ",after.angle," drift ",drift," load ",after.force," torque ",after.torque)
+    if after.angle<.025 or after.angle>after.upper+.02 or drift>.02:return false
+    if not link.release_motion() or not link.joint_state(0).is_empty():return false
+    var again:=link.adopt_rig(0,0)
+    if not again or again==rig:return false
+    var resumed:=link.joint_state(0)
+    if not resumed.has("angle"):return false
+    print("HINGE RESUMED ",id," ",resumed.angle," limits ",resumed.lower," ",resumed.upper)
+    if absf(resumed.angle-after.angle)>.003 or resumed.lower!=before.lower or resumed.upper!=before.upper:return false
+    for bone_id in config.bones:link.rig_bone(bone_id).gravity_scale=0
+    if not link.drive_joint(0,0,-1.0,60.0):return false
+    for tick in 12:await game.get_tree().physics_frame
+    var reversed:=link.joint_state(0)
+    if not reversed.has("angle") or reversed.angle>=resumed.angle-.01 or reversed.angle<reversed.lower-.02:return false
+    print("HINGE REVERSED ",id," ",reversed.angle)
+    if not link.drive_joint(0,0,0.0,0.0):return false
+    var service:=GammaR4Gameplay.new()
+    game.add_child(service)
+    var deliveries:=[]
+    var receive:=func(key,bone,impulse,_torque,hits):
+        if key==id:deliveries.append([bone,impulse,hits])
+    game.rig_hit.connect(receive)
+    if service.submit_rig_hit(0,id,"door",5.0,Vector3.RIGHT)<=0:return false
+    for tick in 20:await game.get_tree().physics_frame
+    game.rig_hit.disconnect(receive)
+    service.queue_free()
+    print("HINGE HIT ",id," ",deliveries)
+    if deliveries.size()!=1 or deliveries[0][0]!=2 or deliveries[0][2]!=1 or deliveries[0][1].distance_to(Vector3.RIGHT*5)>.1:return false
+    if not link.release_motion() or game.read_entity(id).has_shell():return false
+    link.queue_free()
+    return true

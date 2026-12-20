@@ -92,7 +92,7 @@ function patch(name,edits) {
   }
   put(name,Buffer.from(src,'latin1'));
 }
-for(const file of ['GammaPlay.h','GammaPlayEngine.inl','GammaPlayStep.inl','GammaPlayDynamics.inl','GammaPlayProps.inl','GammaPlayCharacter.inl','GammaPlayNavigation.inl','GammaPlaySkeleton.inl','GammaPlayAction.h','GammaPlayAction.inl','GammaPlayEntity.inl','GammaPlayGeometry.inl','GammaPlayGame.inl','GammaPlayLights.inl','GammaPlayInput.inl','GammaPlayR4.inl','GammaDeviceR4.inl'])put(file,readFileSync('engine/'+file));
+for(const file of ['GammaPlay.h','GammaPlayEngine.inl','GammaPlayStep.inl','GammaPlayDynamics.inl','GammaPlayProps.inl','GammaPlayAssemblies.inl','GammaPlayCharacter.inl','GammaPlayNavigation.inl','GammaPlaySkeleton.inl','GammaPlayAction.h','GammaPlayAction.inl','GammaPlayEntity.inl','GammaPlayGeometry.inl','GammaPlayGame.inl','GammaPlayLights.inl','GammaPlayInput.inl','GammaPlayR4.inl','GammaDeviceR4.inl'])put(file,readFileSync('engine/'+file));
 const r4Only=code=>'\n#if defined(R_R4) && RENDER == R_R4\n'+code+'\n#endif\n';
 for(const file of ['GammaRasterResources.inl','GammaRasterStreams.h'])
   put('../Layers/xrRender/'+file,readFileSync('engine/'+file));
@@ -597,6 +597,16 @@ const motionHooks=[
   [/Fvector previous_position \{ vPosition \};/,s=>gammaDrive('Fvector().mul(vAccel,0.1f)','jump')+s],
   [/m_character->SetAcceleration\(dir\);/,s=>gammaDrive('Fvector().mul(dir,speed)','0.f')+s]
 ];
+const assemblySpawn='    extern bool GammaSpawnAssembly(CPhysicsShellHolder*,CInifile*,LPCSTR,bool,int,float,bool,int);\n';
+patch('../xrGame/HangingLamp.cpp',[
+  [/#include "HangingLamp.h"/,s=>s+'\n#include "Level.h"'],
+  [/if \(lamp->flags.is\(CSE_ALifeObjectHangingLamp::flPhysic\)\)\s*CreateBody\(lamp\);/,()=>
+    assemblySpawn+'    if(lamp->flags.is(CSE_ALifeObjectHangingLamp::flPhysic)){\n'+
+    '        if(!IsGameTypeSingle()||!GammaSpawnAssembly(this,&lamp->spawn_ini(),*lamp->fixed_bones,true,epotSkeleton,0.f,false,\n'+
+    '            lamp->_flags.test(CSE_PHSkeleton::flSavedData)?int(lamp->saved_bones.bones.size()):-1))CreateBody(lamp);\n    }'],
+  [/if\(m_pPhysicsShell\) m_pPhysicsShell->applyHit\([^;]*;/,s=>s+
+    '\n    else{extern bool GammaRagdollHit(CPhysicsShellHolder*,const SHit&);GammaRagdollHit(this,*pHDS);}']
+]);
 patch('../xrGame/PhysicObject.cpp',[
   [/void\s+CPhysicObject::SpawnInitPhysics\s*\(CSE_Abstract\* D\)\s*\{/,s=>s+
     '\n    extern bool GammaSpawnProp(CPhysicsShellHolder*,CInifile*,bool,float,bool);\n'+
@@ -604,7 +614,10 @@ patch('../xrGame/PhysicObject.cpp',[
     '    if(IsGameTypeSingle()&&source&&(m_type==epotBox||m_type==epotSkeleton)&&\n'+
     '       !source->fixed_bones.size()&&!CScriptBinder::object()&&\n'+
     '       (!source->_flags.test(CSE_PHSkeleton::flSavedData)||source->saved_bones.bones.size()==1)&&\n'+
-    '       GammaSpawnProp(this,&source->spawn_ini(),m_type==epotBox,m_mass,source->_flags.test(CSE_PHSkeleton::flActive)))return;'],
+    '       GammaSpawnProp(this,&source->spawn_ini(),m_type==epotBox,m_mass,source->_flags.test(CSE_PHSkeleton::flActive)))return;\n'+assemblySpawn+
+    '    if(IsGameTypeSingle()&&source&&m_type!=epotBox&&!CScriptBinder::object()&&\n'+
+    '       GammaSpawnAssembly(this,&source->spawn_ini(),*source->fixed_bones,false,int(m_type),m_mass,\n'+
+    '          source->_flags.test(CSE_PHSkeleton::flActive),source->_flags.test(CSE_PHSkeleton::flSavedData)?int(source->saved_bones.bones.size()):-1))return;'],
   [/if \(!PPhysicsShell\(\)->isBreakable\(\)&&/,()=>'if ((!PPhysicsShell()||!PPhysicsShell()->isBreakable())&&'],
   [/if \(m_pPhysicsShell->PPhysicsShellAnimator\(\)\)\s*\{\s*m_pPhysicsShell->AnimatorOnFrame\(\);/,s=>s.replace('if (','if (m_pPhysicsShell && ')]
 ]);
@@ -616,8 +629,8 @@ patch('../xrGame/PhysicsShellHolder.cpp',[
   [/void\s+CPhysicsShellHolder::PHHit\(\s*SHit &H\s*\)\s*\{/,s=>s+
     '\n    if(!m_pPhysicsShell){extern void GammaPropHit(CPhysicsShellHolder*,const SHit&);GammaPropHit(this,H);return;}'],
   [/u16\s+CPhysicsShellHolder::PHGetSyncItemsNumber\(\)\s*\{/,s=>
-    'extern CPHSynchronize* GammaPropSync(CPhysicsShellHolder*);\n'+s+'\n    if(!m_pPhysicsShell&&GammaPropSync(this))return 1;'],
-  [/CPHSynchronize\*\s+CPhysicsShellHolder::PHGetSyncItem\s*\(u16 item\)\s*\{/,s=>s+'\n    if(!m_pPhysicsShell&&!item)return GammaPropSync(this);'],
+    'extern CPHSynchronize* GammaPropSync(CPhysicsShellHolder*);\n'+s+'\n    if(!m_pPhysicsShell){extern unsigned GammaAssemblyCount(CPhysicsShellHolder*);return GammaPropSync(this)?1:u16(GammaAssemblyCount(this));}'],
+  [/CPHSynchronize\*\s+CPhysicsShellHolder::PHGetSyncItem\s*\(u16 item\)\s*\{/,s=>s+'\n    if(!m_pPhysicsShell){extern CPHSynchronize* GammaAssemblySync(CPhysicsShellHolder*,unsigned);\n        if(!item)if(auto* prop=GammaPropSync(this))return prop;\n        return GammaAssemblySync(this,item);\n    }'],
   [/void CPhysicsShellHolder::net_Destroy\(\)\s*\{/,s=>s+'\n    extern void GammaDetachBody(CPhysicsShellHolder*);\n    GammaDetachBody(this);\n    extern void GammaDetachMotion(CPhysicsShellHolder*);\n    GammaDetachMotion(this);']
 ]);
 patch('XR_IOConsole.cpp',[

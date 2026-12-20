@@ -220,13 +220,13 @@ class GammaMotionOwnership {
             if(!(rig.hitMask&(1u<<i)))continue;
             auto* body=lookup<RigidBody3D>(l.parts[i]);
             const auto& hit=rig.impacts[i];
-            if(!body||body->is_queued_for_deletion()||!hit.hits)continue;
+            if(!body||body->is_queued_for_deletion()||rig.fixed[i])continue;
             const Vector3 impulse=frame.xform(B::read(hit.impulse));
             const Vector3 torque=frame.xform(B::read(hit.torque));
             if(!impulse.is_finite()||!torque.is_finite())continue;
             if(!impulse.is_zero_approx())body->apply_central_impulse(impulse);
             if(!torque.is_zero_approx())body->apply_torque_impulse(torque);
-            if(events.size()<128){
+            if(hit.hits&&events.size()<128){
                 Dictionary event;
                 event["id"]=id;event["bone_id"]=int(rig.bones[i]);
                 event["impulse"]=impulse;event["torque"]=torque;
@@ -259,6 +259,7 @@ class GammaMotionOwnership {
             if(!usable(body,root)||body->get_parent()!=holder||
                !body->get_linear_velocity().is_finite()||!body->get_angular_velocity().is_finite())return false;
             auto& d=r.parts[i];
+            d.sleeping=body->is_sleeping();
             Transform3D t=inv*body->get_global_transform();
             B::write(d.origin,t.origin);
             for(int j=0;j<3;++j)B::write(d.axis+3*j,t.basis.get_column(j));
@@ -454,7 +455,17 @@ public:
         }else{
             auto r=std::make_unique<GammaPlay::Rig>();
             if(!GammaR4::rig(session,id,GammaPlay::Inspect,*r))return out;
-            PackedInt32Array bones,types;
+            PackedInt32Array bones,types,fixed,parents,children;
+            out["native_prop"]=bool(r->nativeProp);
+            for(unsigned i=0;i<r->count;++i)if(r->fixed[i])fixed.push_back(r->bones[i]);
+            for(unsigned i=0;i<r->joints;++i){
+                const auto &link=r->links[i];
+                parents.push_back(int(r->bones[link.a]));
+                children.push_back(link.b==GammaPlay::worldAnchor?-1:int(r->bones[link.b]));
+            }
+            out["fixed_bones"]=fixed;
+            out["joint_parents"]=parents;
+            out["joint_children"]=children;
             for(unsigned i=0;i<r->count;++i)bones.push_back(r->bones[i]);
             for(unsigned i=0;i<r->joints;++i)types.push_back(r->links[i].type);
             PackedVector2Array limits;
@@ -485,11 +496,13 @@ public:
             l.node=holder->get_instance_id();
             holder->set_name("Rig_"+String::num_int64(id));
             holder->set_meta("alife_id",id);
+            if(r.nativeProp)holder->set_meta("native_prop",true);
             for(unsigned i=0;i<r.count;++i){
                 auto* body=B::make_part(id,r.parts[i],layer,mask);
                 l.parts[i]=body->get_instance_id();
                 body->set_name("Bone_"+String::num_int64(r.bones[i]));
                 body->set_meta("bone_id",int(r.bones[i]));
+                if(r.nativeProp)body->set_transform(B::pose(r.rest[i]));
                 body->set_freeze_enabled(r.fixed[i]!=0);
                 holder->add_child(body);
             }
@@ -503,15 +516,29 @@ public:
                 joint->set_name("Joint_"+String::num_int64(j));
                 l.joints[j]=joint->get_instance_id();
                 holder->add_child(joint);
-                joint->set_node_a(joint->get_path_to(lookup<RigidBody3D>(l.parts[a.a])));
-                joint->set_node_b(joint->get_path_to(lookup<RigidBody3D>(l.parts[a.b])));
+                auto* first=lookup<RigidBody3D>(l.parts[a.a]);
+                joint->set_node_a(joint->get_path_to(first));
+                joint->set_meta("gamma_frame_a",first->get_transform().inverse()*joint->get_transform());
+                if(a.b!=GammaPlay::worldAnchor){
+                    auto* second=lookup<RigidBody3D>(l.parts[a.b]);
+                    joint->set_node_b(joint->get_path_to(second));
+                    joint->set_meta("gamma_frame_b",second->get_transform().inverse()*joint->get_transform());
+                }
             }
             root->add_child(holder,false,Node::INTERNAL_MODE_BACK);
             for(unsigned i=0;i<r.count;++i){
                 auto *body=lookup<RigidBody3D>(l.parts[i]);
                 if(!body){discard(session,id,l,true);return nullptr;}
+                // Joint3D has now captured the two rest frames during POST_ENTER_TREE.
+                // Return the bodies to their live pose before the first solver step.
+                if(r.nativeProp){
+                    body->set_transform(B::pose(r.parts[i]));
+                    body->reset_physics_interpolation();
+                }
+                if(r.fixed[i])continue;
                 body->set_linear_velocity(root->get_global_basis().xform(B::read(r.parts[i].linear)));
                 body->set_angular_velocity(root->get_global_basis().xform(B::read(r.parts[i].angular)));
+                if(r.nativeProp&&r.parts[i].sleeping)body->set_sleeping(true);
             }
             apply_hits(id,l,root);
         }else{

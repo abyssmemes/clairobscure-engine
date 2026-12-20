@@ -146,6 +146,23 @@ func exercise() -> bool:
                 lightest=state.mass
                 prop_id=id
     print("ACTIVE BODIES ",props)
+    var shells:Dictionary={}
+    var rigs:Dictionary={}
+    for key in game.objects:
+        var snap:=game.read_entity(key)
+        if not snap or snap.parent_id()!=-1 or snap.is_living():continue
+        var label:String=game.objects[key].section
+        if snap.has_shell():
+            shells[label]=shells.get(label,0)+1
+        if snap.has_native_rig() or snap.has_shell():
+            var rig:=game.inspect_motion(key,true)
+            if not rig.is_empty():
+                var kind:=label+" "+str(rig.joints)
+                if not rigs.has(kind):rigs[kind]=[key,0]
+                rigs[kind][1]+=1
+    print("XR SHELLS ",shells)
+    print("OBJECT JOINTS ",rigs)
+    if not await preload("res://step-test.gd").check_assembly(game):return false
     if prop_id<0 or not await contact_test(prop_id):return false
     if not await ownership_test():return false
     var before:=camera.global_position

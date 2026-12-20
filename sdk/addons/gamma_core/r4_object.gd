@@ -210,6 +210,14 @@ func rig_joint(index:int) -> Joint3D:
     if not is_instance_valid(world) or _id!=tracked_id():return null
     return world.rig_joint(_id,index)
 
+func has_native_assembly() -> bool:
+    var row:=read_entity()
+    return row!=null and row.has_native_rig() and not row.is_living()
+
+func joint_state(index:int) -> Dictionary:
+    if not is_instance_valid(world) or _id<0 or _id!=tracked_id():return {}
+    return world.joint_state(_id,index)
+
 func drive_joint(index:int, axis:int, speed:float, effort:float) -> bool:
     return is_instance_valid(world) and _id==tracked_id() and world.drive_joint(_id,index,axis,speed,effort)
 

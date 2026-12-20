@@ -441,7 +441,7 @@ func trace_aim(range_m: float) -> int:
     var start := world.eye_position()
     return trace_segment(start,start+world.look_direction()*range_m,false,true)
 
-## Submit an xrGame strike to an active OGF rig. hit_submitted confirms
+## Submit an xrGame strike to an active prop or character OGF rig. hit_submitted confirms
 ## the game packet. GammaR4World.rig_hit reports delivery to the physical part.
 func submit_rig_hit(source_id:int, receiver_id:int, bone_name:String, impulse:float, direction:Vector3) -> int:
     if not is_instance_valid(world) or source_id<0 or source_id>=65535 or receiver_id<=0 or receiver_id>=65535:
@@ -460,7 +460,7 @@ func submit_rig_hit(source_id:int, receiver_id:int, bone_name:String, impulse:fl
         return _fail("hit","Expected an active native rig")
     return _request("hit","""
 local source,npc=level.object_by_id(%d),level.object_by_id(%d)
-if not source or not npc or not npc:is_entity_alive() or npc:alive() then error('Expected a dead character') end
+if not source or not npc or (npc:is_entity_alive() and npc:alive()) then error('Expected an articulated prop or dead character') end
 local name='%s'
 local bone=npc:get_bone_id(name)
 if not bone or bone<0 or bone>=65535 then error('Unknown bone') end

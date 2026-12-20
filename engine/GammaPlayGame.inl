@@ -150,6 +150,7 @@ static int GammaPlayVertex(lua_State* vm){
 #include "GammaPlayEntity.inl"
 #include "GammaPlayCharacter.inl"
 #include "GammaPlayProps.inl"
+#include "GammaPlayAssemblies.inl"
 #include "GammaPlayAction.inl"
 static int GammaPlayEvent(lua_State* vm){
     size_t n=0,m=0;

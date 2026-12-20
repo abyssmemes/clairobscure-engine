@@ -188,6 +188,7 @@ bool GammaSpawnProp(CPhysicsShellHolder* object,CInifile* config,bool box,float 
 }
 CPHSynchronize* GammaPropSync(CPhysicsShellHolder* object){return GammaProps::find(object);}
 void GammaPropHit(CPhysicsShellHolder* object,const SHit& hit){
+    if(GammaRagdollHit(object,hit))return;
     auto* p=GammaProps::find(object);
     if(!p||!hit.is_valide()||!_valid(hit.direction())||!_valid(hit.phys_impulse())||
        hit.phys_impulse()<=0||!_valid(hit.bone_space_position()))return;
@@ -213,11 +214,40 @@ void retire(CPhysicsShellHolder* o){GammaProps::forget(o);}
 
 float GammaPropMass(CPhysicsShellHolder* o){
     auto* p=GammaProps::find(o);
-    return p?p->data.mass:0.f;
+    if(p)return p->data.mass;
+    auto* a=GammaSkeleton::find(o);
+    float sum=0;
+    if(a&&a->prop)for(const auto& part:a->pieces)sum+=part.mass;
+    return sum;
 }
 bool GammaPropVelocity(CPhysicsShellHolder* o,Fvector& velocity,bool write){
     auto* p=GammaProps::find(o);
-    if(!p)return false;
+    if(!p){
+        auto* a=GammaSkeleton::find(o);
+        if(!a||!a->prop||a->sync.empty())return false;
+        if(!write){velocity=a->sync.front().state.linear_vel;return true;}
+        if(!_valid(velocity))return false;
+        for(unsigned i=0;i<a->pieces.size();++i){
+            if(a->fixed&(1u<<i))continue;
+            auto& d=a->pieces[i];
+            if(a->token){
+                if(Device.dwFrame-a->hitFrame>2)a->hitMask=0;
+                const auto bit=1u<<i;
+                auto& change=a->hits[i];
+                if(!(a->hitMask&bit))change={};
+                Fvector current,delta;GammaDynamics::unpack(current,d.linear);
+                delta.sub(velocity,current).mul(d.mass);
+                if(!_valid(delta))continue;
+                GammaDynamics::pack(change.impulse,delta);
+                a->hitMask|=bit;a->hitFrame=Device.dwFrame;
+            }else{
+                GammaDynamics::pack(d.linear,velocity);
+                d.sleeping=0;
+            }
+            a->sync[i].state.linear_vel=velocity;
+        }
+        return true;
+    }
     if(!write){velocity=p->saved.linear_vel;return true;}
     if(!_valid(velocity))return false;
     if(p->data.token){

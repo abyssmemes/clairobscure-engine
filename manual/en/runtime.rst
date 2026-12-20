@@ -63,7 +63,15 @@ To preview a path from a graph, call **sweep_character** during a physics tick o
 
 In Lua, **gre_character_state(id)** reads the active controller snapshot through the xrGame synchronization interface. It returns twelve numbers in groups of three for position, velocity, previous position and support normal. Coordinates and axes are relative to the GRE world node. If no managed character exists the function returns no values.
 
-Enable **Direct Prop Spawn** before starting **GammaR4World**. With static collision and Jolt active, eligible CPhysicObject props use the mass, center of mass and shapes from the model. Box props use the model bounds and spawn mass. These props have no ODE shell. Fixed, animated, breakable and scripted props and chains retain the previous path.
+Enable **Direct Prop Spawn** before starting **GammaR4World**. With static collision and Jolt active, eligible CPhysicObject props use the mass, center of mass and shapes from the model. Box props use the model bounds and spawn mass. These props have no ODE shell. Animated and breakable models, custom collision rules and scripts that require a physics shell still depend on the previous solver.
+
+For articulated props enable **Direct Prop Spawn** and **Characters and rigs**. GRE activates eligible assemblies inside the static collision window subject to **Motion Radius** and **Motion Limit**. For manual control use **adopt_rig** and **release_motion**.
+
+Call **has_native_assembly()** on **GammaR4Object** to check whether a prop uses its model's shapes and joints without an ODE shell. Before activation call **GammaR4World.inspect_motion(id, true)**. The **bones**, **fixed_bones**, **joint_parents** and **joint_children** fields contain bone IDs. A child ID of −1 denotes a world anchor. Pass a zero-based index into **joints** to **drive_joint** and **joint_state**.
+
+In a **GammaR4Object** graph, call **drive_joint(0, 0, 1.0, 60.0)** to drive the first hinge at 1 rad/s with a torque limit of 60 N·m. Set the effort to zero to disengage the motor. **joint_state(0)** returns the world anchors **anchor_a** and **anchor_b** and the reaction **force** and **torque**. Hinges also report **angle**, **lower** and **upper** in radians. An inactive joint returns an empty dictionary. To hit a moving part call **GammaR4Gameplay.submit_rig_hit** with a bone name. The **rig_hit** signal reports the impulse delivered to the body.
+
+GRE binds joints using the authored pose before restoring the latest pose and velocities. This preserves the original angular limits across activations. Fracture and scripts that require an X-Ray physics shell need separate support.
 
 By default the observer activates up to 24 bodies within 8 m. Use **configure_scene_bodies(limit, radius, layer, mask)** to change the budget and collision filters. A limit of zero disables automatic activation. Outside the window, direct props keep their last pose and velocity until re-entry. They do not integrate motion at a distance.
 
@@ -93,7 +101,7 @@ For a stalker already controlled by GRE, the engine can construct a Jolt rig dir
 
 In a **GammaR4Object** graph, call **rig_bone(bone_id)** or **apply_rig_impulse(impulse, bone_id)**. For **GammaR4World**, pass the object ID first. Use **-1** for the physical root or an OGF bone ID to select an individual body. Specify the impulse in world coordinates in N·s. The **rig_impulsed(id, bone_id, impulse)** signal reports submission to an active body.
 
-To send another xrGame hit, call **GammaR4Gameplay.submit_rig_hit(source_id, receiver_id, bone_name, impulse, direction)**. Supply a live session object as the source, a dead NPC with an active native rig as the receiver, an OGF bone name such as **bip01_pelvis**, an impulse above zero and up to 10,000 N·s and a world direction. The returned token identifies the **hit_submitted** or **command_failed** response. Packet submission and physics delivery are separate events.
+To send another xrGame hit, call **GammaR4Gameplay.submit_rig_hit(source_id, receiver_id, bone_name, impulse, direction)**. Supply a live session object as the source, a dead NPC or articulated prop with an active native rig as the receiver, an OGF bone name such as **bip01_pelvis**, an impulse above zero and up to 10,000 N·s and a world direction. The returned token identifies the **hit_submitted** or **command_failed** response. Packet submission and physics delivery are separate events.
 
 Connect a graph to **GammaR4World.rig_hit(id, bone_id, impulse, torque, hits)** to read the applied linear impulse and angular impulse about the centre of mass. For a welded child, the signal identifies the physical ancestor receiving the hit. **hits** counts the hits combined for that body in this step. Leaving simulation coverage clears pending impulses.
 

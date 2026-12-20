@@ -179,6 +179,9 @@ func _ready():
         print("EXPORTED MUTANTS ",ok)
     if ok:
         ok=await check_native_prop(world)
+    if ok:
+        ok=await preload("res://step-test.gd").check_assembly(world)
+        print("EXPORTED ASSEMBLY ",ok)
     var ending_actor := world.get_motion(0) as CharacterBody3D
     var shutdown_count := []
     world.stopped.connect(func():

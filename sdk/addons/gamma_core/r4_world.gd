@@ -836,6 +836,43 @@ func rig_joint(id:int, index:int) -> Joint3D:
     if not holder or holder.is_queued_for_deletion():return null
     return holder.get_node_or_null("Joint_%d"%index) as Joint3D
 
+## Live constraint frames, in scene coordinates. Hinge angles follow the
+## Godot motor sign. An empty dictionary indicates an inactive constraint.
+func joint_state(id:int, index:int) -> Dictionary:
+    var joint:=rig_joint(id,index)
+    if not joint or not joint.is_inside_tree() or not joint.has_meta(&"gamma_frame_a"):return {}
+    var first:=joint.get_node_or_null(joint.node_a) as RigidBody3D
+    if not first or first.is_queued_for_deletion():return {}
+    var local_a:Transform3D=joint.get_meta(&"gamma_frame_a")
+    var a:=first.global_transform*local_a
+    var b:=joint.global_transform
+    var child:=-1
+    if joint.has_meta(&"gamma_frame_b"):
+        var second:=joint.get_node_or_null(joint.node_b) as RigidBody3D
+        if not second or second.is_queued_for_deletion():return {}
+        var local_b:Transform3D=joint.get_meta(&"gamma_frame_b")
+        b=second.global_transform*local_b
+        child=int(second.get_meta(&"bone_id"))
+    var reaction:=GammaR4Runtime.joint_load(joint)
+    var result:={"bone_a":int(first.get_meta(&"bone_id")),"bone_b":child,
+        "anchor_a":a.origin,"anchor_b":b.origin,"force":reaction.x,"torque":reaction.y}
+    if joint is HingeJoint3D:
+        var axis:=a.basis.z.normalized()
+        var x:=b.basis.x.slide(axis).normalized()
+        if x.is_zero_approx():return {}
+        result.axis=axis
+        result.angle=x.signed_angle_to(a.basis.x,axis)
+        result.lower=joint.get_param(HingeJoint3D.PARAM_LIMIT_LOWER)
+        result.upper=joint.get_param(HingeJoint3D.PARAM_LIMIT_UPPER)
+    elif joint.get_meta(&"gamma_guide",false)==true:
+        result.axis=a.basis.x.normalized()
+        result.travel=(b.origin-a.origin).dot(result.axis)
+    return result
+
+func has_native_assembly(id:int) -> bool:
+    var row:=read_entity(id)
+    return row!=null and row.has_native_rig() and not row.is_living()
+
 ## Speed in m/s for a guide or rad/s for a rotary actuator. Zero effort releases the motor.
 func drive_joint(id:int, index:int, axis:int, speed:float, effort:float) -> bool:
     if not runtime or _resuming:return false

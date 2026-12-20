@@ -8,7 +8,22 @@ struct LinkPose {
     unsigned part;
     Fmatrix local;
 };
+struct Pose;
+struct PartSync final:CPHSynchronize {
+    Pose* pose=nullptr;
+    unsigned index=0;
+    SPHNetState state{};
+    void record(bool reset);
+    void get_State(SPHNetState& out) override{out=state;}
+    void set_State(const SPHNetState& in) override;
+    void cv2bone_Xfrom(const Fquaternion& q,const Fvector& pos,Fmatrix& out) override;
+    void cv2obj_Xfrom(const Fquaternion& q,const Fvector& pos,Fmatrix& out) override;
+};
 struct Pose {
+    bool prop=false;
+    unsigned fixed=0;
+    xr_vector<GammaPlay::RigFrame> rest;
+    xr_vector<PartSync> sync;
     CPhysicsShellHolder* owner=nullptr;
     IKinematics* visual=nullptr;
     unsigned token=0;
@@ -125,16 +140,47 @@ static bool limits(const IBoneData& bone,const Fmatrix& world,IKinematics& visua
     }
     return true;
 }
+static bool propJoint(const IBoneData& bone,const Fmatrix& world,IKinematics& visual,GammaPlay::Articulation& a){
+    const auto& ik=bone.get_IK_data();
+    pack(a.anchor,world.c);
+    if(ik.type==jtCloth){a.type=0;return true;}
+    if(ik.type==jtSlider){
+        // A slider that also rotates is not a prismatic guide.
+        if(!fis_zero(bone.lo_limit(1))||!fis_zero(bone.hi_limit(1)))return false;
+        a.type=4;
+        pack(a.axis,world.k);
+        a.low[0]=ik.limits[0].limit.x;a.high[0]=ik.limits[0].limit.y;
+        return _valid(a.low[0])&&_valid(a.high[0]);
+    }
+    if(!limits(bone,world,visual,a))return false;
+    unsigned movable=0,axis=0;
+    for(unsigned i=0;i<3;++i){
+        if(!fsimilar(bone.lo_limit(i),bone.hi_limit(i))){++movable;axis=i;}
+    }
+    if(movable==1){
+        a.type=1;
+        pack(a.axis,axis==0?world.i:axis==1?world.j:world.k);
+        a.low[0]=a.low[axis];a.high[0]=a.high[axis];
+        for(unsigned i=1;i<3;++i)a.low[i]=a.high[i]=0;
+    }
+    if(ik.friction>0.f&&_valid(ik.friction))
+        for(unsigned i=0;i<a.type;++i)a.effort[i]=ik.friction;
+    return true;
+}
 static bool collect(Pose& pose,u16 id,unsigned parent,const Fvector& velocity){
     auto& visual=*pose.visual;
     if(id>=pose.skin.size())return false;
     const auto& bone=visual.GetBoneData(id);
     const auto& s=bone.get_shape();
+    if(pose.prop&&bone.get_IK_data().ik_flags.test(SJointIKData::flBreakable))return false;
     const auto& local=visual.LL_GetTransform(id);
     if(!_valid(local))return false;
     unsigned index=parent;
     const bool solid=visual.LL_GetBoneVisible(id)&&s.type!=SBoneShape::stNone&&!s.flags.test(SBoneShape::sfNoPhysics);
-    if(solid&&(parent==unsigned(-1)||bone.get_IK_data().type!=jtRigid)){
+    // OGF may attach every collider to rigid children of a shapeless
+    // pivot. The completed part must still have positive mass and shapes.
+    if((parent==GammaPlay::worldAnchor&&(solid||pose.prop))||
+       (parent!=GammaPlay::worldAnchor&&solid&&bone.get_IK_data().type!=jtRigid)){
         if(pose.pieces.size()>=32)return false;
         index=unsigned(pose.pieces.size());
         Fmatrix global;global.mul_43(pose.owner->XFORM(),local);
@@ -147,7 +193,9 @@ static bool collect(Pose& pose,u16 id,unsigned parent,const Fvector& velocity){
             pose.joints.emplace_back(GammaPlay::Articulation{});
             auto& joint=pose.joints.back();
             joint.a=parent;joint.b=index;
-            if(!limits(bone,global,visual,joint))return false;
+            if(pose.prop){
+                if(!propJoint(bone,global,visual,joint))return false;
+            }else if(!limits(bone,global,visual,joint))return false;
         }
     }
     if(index==unsigned(-1))return false;
@@ -184,7 +232,7 @@ static void impact(Pose& pose,const SHit& hit){
     Fvector impulse,moment;
     impulse.mul(hit.direction(),hit.phys_impulse());
     moment.crossproduct(point,impulse);
-    if(!_valid(impulse)||!_valid(moment))return;
+    if(!_valid(impulse)||!_valid(moment)||(pose.fixed&(1u<<part)))return;
     if(Device.dwFrame-pose.hitFrame>2)pose.hitMask=0;
     const unsigned bit=1u<<part;
     auto& out=pose.hits[part];
@@ -243,13 +291,15 @@ static bool begin(CEntityAlive* npc,CPHMovementControl* movement,const SHit* hit
 }
 static bool transfer(Pose& pose,GammaPlay::Ownership mode,GammaPlay::Rig& state){
     auto* living=smart_cast<CEntityAlive*>(pose.owner);
-    if(!living||living->g_Alive()||living->getDestroy()||living->H_Parent()||living->PPhysicsShell())return false;
+    if((!pose.prop&&(!living||living->g_Alive()))||pose.owner->getDestroy()||
+       pose.owner->H_Parent()||pose.owner->PPhysicsShell())return false;
     if(mode==GammaPlay::Acquire||mode==GammaPlay::Inspect){
         if(pose.token)return false;
         state.count=unsigned(pose.pieces.size());state.joints=unsigned(pose.joints.size());
-        state.fracture=0;
+        state.fracture=0;state.nativeProp=pose.prop;
         for(unsigned i=0;i<state.count;++i){
-            state.parts[i]=pose.pieces[i];state.bones[i]=pose.bones[i];state.fixed[i]=0;
+            state.parts[i]=pose.pieces[i];state.bones[i]=pose.bones[i];state.fixed[i]=(pose.fixed>>i)&1u;
+            if(pose.prop)state.rest[i]=pose.rest[i];
         }
         for(unsigned j=0;j<state.joints;++j)state.links[j]=pose.joints[j];
         if(mode==GammaPlay::Acquire){
@@ -274,7 +324,7 @@ static bool transfer(Pose& pose,GammaPlay::Ownership mode,GammaPlay::Rig& state)
     if(!_valid(object))return false;
     inv.invert(object);
     for(unsigned i=0;i<state.count;++i)model[i].mul_43(inv,world[i]);
-    living->XFORM().set(object);
+    pose.owner->XFORM().set(object);
     auto* visual=pose.visual;
     for(u16 i=0;i<pose.skin.size();++i){
         const auto& bind=pose.skin[i];
@@ -284,9 +334,16 @@ static bool transfer(Pose& pose,GammaPlay::Ownership mode,GammaPlay::Rig& state)
         bone.mTransform.mul_43(model[bind.part],bind.local);
     }
     visual->CalculateBones_Invalidate();
+    if(pose.prop){
+        for(unsigned i=0;i<state.count;++i){
+            pose.pieces[i]=state.parts[i];
+            pose.sync[i].record(false);
+        }
+    }
     if(mode==GammaPlay::Commit)deliver(pose,state);
     if(mode==GammaPlay::Return){
         pose.hitMask=0;
+        if(pose.prop){pose.token=0;return true;}
         for(unsigned i=0;i<state.count;++i){
             pose.pieces[i]=state.parts[i];
             for(int d=0;d<3;++d)pose.pieces[i].linear[d]=pose.pieces[i].angular[d]=0;

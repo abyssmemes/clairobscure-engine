@@ -3,7 +3,7 @@
 // boundary only. Neither side retains pointers into the other's object graph.
 namespace GammaFrame12 { struct Scene; }
 namespace GammaPlay {
-constexpr unsigned version=31, limit=4096;
+constexpr unsigned version=32, limit=4096;
 constexpr unsigned spawnCapacity=64;
 constexpr unsigned maxFaces=65536;
 struct CollisionFace {float xyz[9];unsigned flags;};
@@ -83,8 +83,14 @@ struct RigImpact {
     float impulse[3],torque[3];
     unsigned hits;
 };
+// Jolt binds joints in their authored rest frames even when the prop
+// returns to the collision window with an already bent pose.
+struct RigFrame { float axis[9],origin[3]; };
+constexpr unsigned worldAnchor=~0u;
 struct Rig {
     unsigned token,count,joints,fracture;
+    unsigned nativeProp;
+    RigFrame rest[32];
     unsigned hitMask;
     RigImpact impacts[32];
     unsigned bones[32],fixed[32];
