@@ -78,7 +78,14 @@ network/connection/network_mode = 0
     if(!$process.WaitForExit(45000) -or $process.ExitCode -or !(Select-String -LiteralPath "$test/examples.log" -SimpleMatch 'EXAMPLES OK') -or (Select-String -LiteralPath "$test/examples.log" -Pattern 'ERROR:')){throw "Example pack check failed. See $test/examples.log"}
     Get-Content "$test/examples.log" -First 10
     Move-Item -LiteralPath $candidate -Destination "$PWD/out/GRE-win64.zip" -Force
-    Copy-Item -LiteralPath "$PWD/out/GRE-win64.zip" -Destination "$PWD/out/Gamma-Ray-SDK-win64.zip" -Force
+    # Keep the previous download name without storing a second SDK on NTFS.
+    $compatZip="$PWD/out/Gamma-Ray-SDK-win64.zip"
+    try{
+        $null=New-Item -ItemType HardLink -Path $compatZip -Target "$PWD/out/GRE-win64.zip" -Force -ErrorAction Stop
+    }catch{
+        Write-Warning "Cannot link the SDK archive on this filesystem. Falling back to a copy. $_"
+        Copy-Item -LiteralPath "$PWD/out/GRE-win64.zip" -Destination $compatZip -Force
+    }
     Write-Host "$PWD/out/GRE-win64.zip"
     $release="$dir-pack"
     $null=New-Item -ItemType Directory "$release/examples/atmosphere" -Force
