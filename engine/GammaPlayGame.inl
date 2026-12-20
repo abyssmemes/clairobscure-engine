@@ -151,6 +151,7 @@ static int GammaPlayVertex(lua_State* vm){
 #include "GammaPlayProps.inl"
 #include "GammaPlayAssemblies.inl"
 #include "GammaPlayAction.inl"
+#include "GammaTravel.inl"
 static int GammaPlayEvent(lua_State* vm){
     size_t n=0,m=0;
     const char* name=luaL_checklstring(vm,1,&n);
@@ -201,7 +202,11 @@ static bool GammaPlayBody(unsigned id,GammaPlay::Body* out,float x,float y,float
 static void GammaPlayCommand(const GammaPlay::Command& request,const CALifeSimulator* sim,lua_State* vm,GammaPlay::Reply* immediate=nullptr){
     GammaPlay::Reply out{};
     out.token=request.token;
-    if(request.lookup==GammaPlay::taskRequest){
+    if(request.lookup==GammaPlay::travelRequest){
+        GammaPlay::TravelOrder order{};
+        memcpy(&order,request.code,sizeof(order));
+        if(const char* reason=GammaTravel::save(order,vm,out)){out.status=-1;strcpy_s(out.text,reason);}
+    }else if(request.lookup==GammaPlay::taskRequest){
         GammaPlay::TaskOrder order{};
         memcpy(&order,request.code,sizeof(order));
         if(const char* reason=GammaTaskCommand(order,out)){out.status=-1;strcpy_s(out.text,reason);}
@@ -341,7 +346,10 @@ static void GammaPlayPublish(CLevel& level){
     GammaPlay::Command command{};
     GammaInventory::settle();
     for(unsigned n=0;n<4&&!GammaInventory::pending.token&&GammaPlayActive->next(GammaPlayActive->self,&command);++n)
+    {
         GammaPlayCommand(command,ai().get_alife(),ai().script_engine().lua());
+        if(command.lookup==GammaPlay::travelRequest)break;
+    }
     static GammaPlay::State snapshot{};
     if(snapshot.frame && Device.dwFrame-snapshot.frame<4)return;
     snapshot.frame=Device.dwFrame;

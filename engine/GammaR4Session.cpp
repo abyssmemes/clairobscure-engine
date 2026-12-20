@@ -451,6 +451,18 @@ unsigned submit(Session* s,int id,const char* code) noexcept{
     }
     return enqueue(s,id,code,strlen(code)+1);
 }
+unsigned submit_travel(Session* s,GammaPlay::TravelOrder order) noexcept{
+    static_assert(sizeof(order)<=sizeof(GammaPlay::Command::code));
+    order.actor=identity(s,0);
+    if(!order.actor||order.save[25]||order.tag[17]||order.level[63]||!order.level[0])return 0;
+    if(strlen(order.save)!=25||strncmp(order.save,"gre_",4)||order.save[20]!='_'||order.save[23]!='_'||
+       strspn(order.save+4,"0123456789abcdef")!=16||strspn(order.save+21,"0123456789")!=2||
+       order.save[24]!=order.tag[0]||(order.tag[0]!='0'&&order.tag[0]!='1')||
+       strspn(order.tag,"0123456789abcdef")!=17)return 0;
+    if(!std::isfinite(order.x)||!std::isfinite(order.y)||!std::isfinite(order.z)||
+       !(order.radius>0&&order.radius<=1000))return 0;
+    return enqueue(s,GammaPlay::travelRequest,&order,sizeof(order));
+}
 unsigned submit_task(Session* s,GammaPlay::TaskOrder order) noexcept{
     static_assert(sizeof(order)<=sizeof(GammaPlay::Command::code));
     using Op=GammaPlay::TaskOp;

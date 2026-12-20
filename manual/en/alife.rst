@@ -173,5 +173,31 @@ unavailable its trigger is disabled. The last position can be stale.
 
 During load, GRE waits for A-Life squad bindings before sending world_loaded.
 Up to four squads are restored at a time. Commander changes are reflected
-on the next roster update. A spawn marker checks the section. That check
-cannot distinguish a replacement of the same section reusing the same ID.
+on the next roster update. When restoring a spawn marker, GRE checks its
+section and looks up the saved A-Life identity.
+
+Travelling to another level
+---------------------------
+
+Call **GammaR4Save.travel_world(slot, level_name, position, radius)** from a
+graph. Reserve a travel slot from 0 to 99. The operation writes the arrival
+state to this slot. Supply a position in the destination map's local GRE
+coordinates. The search radius for the nearest game graph vertex defaults
+to 50 metres and must be positive and at most 1000 metres.
+
+A true result means the request was accepted. An unknown map or a missing
+vertex raises **operation_failed** and leaves the source level and previous
+slot intact. After committing the new pair, GRE loads the destination in
+the same session. A load failure at that stage has no automatic rollback.
+
+**travel_completed(slot, level_name, graph_point, arrival)** follows
+**world_loaded** on a successful trip. The graph point is the vertex saved
+in the checkpoint. The arrival is the player's position in the restored
+snapshot. For example, the first visit to Jupiter can move the player to
+the guide at Yanov. Wait for **world_restored** on GammaR4World before
+reading the full active object set. Loading the slot later does not emit
+the travel signal again.
+
+This path reloads a level. Tasks can retain a character's persistent key
+across levels. Seamless traversal requires adjacent regions to stay active
+together.

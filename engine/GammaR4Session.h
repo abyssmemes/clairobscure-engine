@@ -3,6 +3,7 @@
 #include "GammaPlayAction.h"
 namespace GammaR4 {
 struct Session;
+unsigned submit_travel(Session*,GammaPlay::TravelOrder) noexcept;
 unsigned submit_task(Session*,GammaPlay::TaskOrder) noexcept;
 unsigned submit_inventory(Session*,GammaPlay::InventoryOrder) noexcept;
 unsigned submit_action(Session*,const GammaPlay::Intent&) noexcept;

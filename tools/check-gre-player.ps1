@@ -1,11 +1,13 @@
 #requires -Version 7.0
-param([Parameter(Mandatory)][string]$Lab,[string]$Exe,[switch]$DXR,[switch]$NativeFrame,[switch]$RegistryScale,[string]$Filesystem)
+param([Parameter(Mandatory)][string]$Lab,[string]$Exe,[switch]$DXR,[switch]$NativeFrame,[switch]$RegistryScale,[switch]$Travel,[string]$Filesystem)
 $ErrorActionPreference='Stop'
 $root=Split-Path $PSScriptRoot
 if(!$Exe){$Exe="$root/.build/gre-source/bin/godot.windows.editor.x86_64.exe"}
 if(!$Filesystem){$Filesystem="$root/.build/gre-cop/fsgame.ltx"}
-if($RegistryScale -and ($DXR -or $NativeFrame)){throw 'RegistryScale runs headless'}
-if(!$RegistryScale -and !(Test-Path "$Lab/author.tscn")){throw 'Expected the isolated project produced by check-gre-blueprints.ps1'}
+$isolated=$RegistryScale -or $Travel
+if($Travel -and $RegistryScale){throw 'Choose one scenario'}
+if($isolated -and ($DXR -or $NativeFrame)){throw 'World tests run headless'}
+if(!$isolated -and !(Test-Path "$Lab/author.tscn")){throw 'Expected the isolated project produced by check-gre-blueprints.ps1'}
 . "$PSScriptRoot/gre-test-workspace.ps1"
 Invoke-GreTestWorkspace player {
 param($folder,$logDir)
@@ -15,8 +17,9 @@ Write-Host $logDir
 $null=New-Item -ItemType Directory -Path "$src/addons",$dest -Force
 # Use the same scripts and resource UIDs as the project that authored the graphs.
 Copy-Item -LiteralPath "$Lab/addons/gamma_core" -Destination "$src/addons" -Recurse
-if($RegistryScale){
-    Copy-Item -LiteralPath "$Lab/task-target-test.torch" -Destination $src
+if($isolated){
+    $graph=if($Travel){'travel-test.torch'}else{'task-target-test.torch'}
+    Copy-Item -LiteralPath "$Lab/$graph" -Destination $src
     Copy-Item -LiteralPath "$Lab/test.gd" -Destination "$src/player.gd"
     $variant=""
 }else{
@@ -99,6 +102,11 @@ foreach($file in 'Launch.exe','Launch.pck','GammaXR/GammaXR.dll','orchestrator.w
 if((Test-Path "$dest/GammaXR/local.txt") -or (Test-Path "$dest/orchestrator.windows.64.editor.dll")){throw 'Leaked local or editor files'}
 $since=[datetime]::UtcNow
 Run-GrePlayerStep "$dest/Launch.exe" 'run' "--max-fps 60 -- `"$Filesystem`"$variant" $dest
+if($Travel){
+    if(!(Select-String -LiteralPath "$logDir/run.log" -SimpleMatch "TRAVEL true standalone true")){throw "Exported travel verification failed"}
+    Get-Content -LiteralPath "$logDir/run.log" -Tail 6
+    return
+}
 if($RegistryScale){
     if(!(Select-String -LiteralPath "$logDir/run.log" -SimpleMatch "REGISTRY SCALE true standalone true")){throw "Exported registry verification failed"}
     Get-Content -LiteralPath "$logDir/run.log" -Tail 4

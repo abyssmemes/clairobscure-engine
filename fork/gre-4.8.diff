@@ -106,10 +106,10 @@ index 0000000..d22f945
 +    pass
 diff --git a/modules/gamma_ray/register_types.cpp b/modules/gamma_ray/register_types.cpp
 new file mode 100644
-index 0000000..7b9c3ac
+index 0000000..92c5d92
 --- /dev/null
 +++ b/modules/gamma_ray/register_types.cpp
-@@ -0,0 +1,1147 @@
+@@ -0,0 +1,1159 @@
 +#include "register_types.h"
 +#include "core/object/class_db.h"
 +#include "core/object/ref_counted.h"
@@ -275,6 +275,7 @@ index 0000000..7b9c3ac
 +        ClassDB::bind_method(D_METHOD("check_item","section"),&GammaR4Runtime::check_item);
 +        ClassDB::bind_method(D_METHOD("give_item","section"),&GammaR4Runtime::give_item);
 +        ClassDB::bind_method(D_METHOD("equip_player_slot","slot"),&GammaR4Runtime::equip_player_slot);
++        ClassDB::bind_method(D_METHOD("_travel_checkpoint","save","tag","level","position","radius"),&GammaR4Runtime::travel_checkpoint);
 +        ClassDB::bind_method(D_METHOD("inspect_task_at","index"),&GammaR4Runtime::inspect_task_at);
 +        ClassDB::bind_method(D_METHOD("inspect_task","task_id"),&GammaR4Runtime::inspect_task);
 +        ClassDB::bind_method(D_METHOD("set_task_target","task_id","identity"),&GammaR4Runtime::set_task_target);
@@ -611,6 +612,17 @@ index 0000000..7b9c3ac
 +        GammaPlay::InventoryOrder order{GammaPlay::InventoryOp::Equip};
 +        order.slot=unsigned(slot);
 +        return GammaR4::submit_inventory(session,order);
++    }
++    unsigned travel_checkpoint(const String &save,const String &tag,const String &level,const Vector3 &position,double radius){
++        GammaPlay::TravelOrder order{};
++        if(!level.is_valid_ascii_identifier()||level.length()>=int(sizeof(order.level))||
++           save.length()!=25||tag.length()!=17||!save.is_valid_ascii_identifier()||
++           !tag.is_valid_hex_number(false)||!position.is_finite()||!(radius>0&&radius<=1000))return 0;
++        memcpy(order.save,save.utf8().get_data(),25);
++        memcpy(order.tag,tag.utf8().get_data(),17);
++        memcpy(order.level,level.utf8().get_data(),level.length());
++        order.x=position.x;order.y=position.y;order.z=position.z;order.radius=float(radius);
++        return GammaR4::submit_travel(session,order);
 +    }
 +    unsigned inspect_task_at(int64_t index){
 +        if(index<0||index>0xffffffffLL)return 0;

@@ -95,7 +95,7 @@ function patch(name,edits) {
   }
   put(name,Buffer.from(src,'latin1'));
 }
-for(const file of ['GammaPlay.h','GammaPlayEngine.inl','GammaPlayStep.inl','GammaPlayDynamics.inl','GammaPlayProps.inl','GammaPlayAssemblies.inl','GammaPlayJoltSave.inl','GammaPlayCharacter.inl','GammaPlayNavigation.inl','GammaPlaySkeleton.inl','GammaPlayAction.h','GammaPlayAction.inl','GammaPlayEntity.inl','GammaPlayGeometry.inl','GammaPlayGame.inl','GammaPlayLights.inl','GammaPlayInput.inl','GammaPlayR4.inl','GammaDeviceR4.inl'])put(file,readFileSync('engine/'+file));
+for(const file of ['GammaPlay.h','GammaPlayEngine.inl','GammaPlayStep.inl','GammaPlayDynamics.inl','GammaPlayProps.inl','GammaPlayAssemblies.inl','GammaPlayJoltSave.inl','GammaPlayCharacter.inl','GammaPlayNavigation.inl','GammaPlaySkeleton.inl','GammaPlayAction.h','GammaPlayAction.inl','GammaTravel.inl','GammaPlayEntity.inl','GammaPlayGeometry.inl','GammaPlayGame.inl','GammaPlayLights.inl','GammaPlayInput.inl','GammaPlayR4.inl','GammaDeviceR4.inl'])put(file,readFileSync('engine/'+file));
 const r4Only=code=>'\n#if defined(R_R4) && RENDER == R_R4\n'+code+'\n#endif\n';
 for(const file of ['GammaRasterResources.inl','GammaRasterStreams.h'])
   put('../Layers/xrRender/'+file,readFileSync('engine/'+file));

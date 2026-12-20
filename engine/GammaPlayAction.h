@@ -4,6 +4,12 @@ namespace GammaPlay {
 constexpr int nativeRequest=-2;
 constexpr int inventoryRequest=-3;
 constexpr int taskRequest=-4;
+constexpr int travelRequest=-5;
+struct TravelOrder {
+    unsigned long long actor=0;
+    char save[26]={},tag[18]={},level[64]={};
+    float x=0,y=0,z=0,radius=0;
+};
 enum class TaskOp:unsigned { At, Read, Bind, Clear };
 struct TaskOrder {
     TaskOp op;

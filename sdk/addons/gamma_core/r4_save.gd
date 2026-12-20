@@ -13,6 +13,11 @@ var _boot := false
 signal checkpoint_capturing(slot:int, tick:int, frame:int)
 signal world_saved(slot: int)
 signal world_loaded(slot: int)
+## Map-local positions. A level's arrival script can move the player away
+## from the graph vertex stored in the checkpoint before the world is ready.
+signal travel_completed(slot:int, level_name:String, graph_point:Vector3, arrival:Vector3)
+var _travel:={}
+var _arriving:=false
 signal operation_failed(slot: int, reason: String)
 var _slot := -1
 var _next := 0
@@ -255,6 +260,19 @@ func _exit_tree():
 func _finish(reason: String):
     var slot := _slot
     var loading := _phase in ["restored","binding"]
+    var depart:=not _travel.is_empty()
+    var arrived:=_arriving
+    var destination:String=_snapshot.get("travel_level","")
+    var point:Vector3=_snapshot.get("travel_point",Vector3.ZERO)
+    var arrival:=Vector3.ZERO
+    if arrived and loading and reason.is_empty():
+        var index:int=world.current.get("ids",[]).find(0)
+        if index<0:
+            reason="Player missing in destination snapshot"
+        else:
+            arrival=world.current.positions[index]
+    _travel={}
+    _arriving=false
     _close_writer(false)
     _waiting.clear()
     _remaining.clear()
@@ -273,11 +291,23 @@ func _finish(reason: String):
         operation_failed.emit(slot,reason)
     elif loading:
         world_loaded.emit(slot)
+        if arrived:travel_completed.emit(slot,destination,point,arrival)
+    elif depart:
+        # Claim the load gate before delivering a callback that might start another save.
+        if _load_checkpoint(slot,true):world_saved.emit(slot)
     else:
         world_saved.emit(slot)
 
 func save_world(slot: int) -> bool:
     return _begin(slot,false)
+
+## Writes the arrival into the requested paired slot. No change to the source
+## level until the new native file, graph manifest and region pages are durable.
+func travel_world(slot:int, level_name:String, position:Vector3, radius:float=50.0) -> bool:
+    if not level_name.is_valid_ascii_identifier() or level_name.length()>63 or not position.is_finite() or not is_finite(radius) or radius<=0 or radius>1000:
+        operation_failed.emit(slot,"Invalid travel destination")
+        return false
+    return _begin(slot,false,{"level":level_name,"position":position,"radius":radius})
 
 func load_world(slot: int) -> bool:
     if is_instance_valid(world) and world.in_menu():
@@ -291,6 +321,10 @@ func _paired(saved:Dictionary) -> bool:
     var tag:String=saved.get("world_tag","")
     if tag.length()!=17 or not tag.is_valid_hex_number(false) or tag.left(1) not in ["0","1"] or is_instance_valid(progress.patrol)==saved.patrol.is_empty():return false
     if saved.has("region_sha256") and (not saved.region_sha256 is String or saved.region_sha256.length()!=64 or not is_instance_valid(world) or not is_instance_valid(world._world_root)):return false
+    if saved.has("travel_level"):
+        if not saved.travel_level is String or not saved.travel_level.is_valid_ascii_identifier() or saved.travel_level.length()>63:return false
+        if not saved.get("travel_point") is Vector3 or not saved.travel_point.is_finite():return false
+        if not saved.get("travel_actor") is int or saved.travel_actor<4294967296:return false
     if not saved.has("regions"):return true
     return saved.regions is Dictionary and is_instance_valid(world) and is_instance_valid(world._world_root) and world._world_root.can_restore_regions(saved.regions)
 
@@ -302,7 +336,7 @@ func checkpoint_slots() -> PackedInt32Array:
             if _paired(progress._read_slot(number)):slots.append(number)
     return slots
 
-func _load_checkpoint(slot:int) -> bool:
+func _load_checkpoint(slot:int, arriving:bool=false) -> bool:
     if is_busy() or not world.runtime or world.has_meta(&"gre_save_owner") or not is_instance_valid(progress) or progress._path(slot).is_empty():
         operation_failed.emit(slot,"Invalid checkpoint request")
         return false
@@ -326,6 +360,7 @@ func _load_checkpoint(slot:int) -> bool:
     _slot=slot
     _tag=tag
     _snapshot=saved
+    _arriving=arriving
     _boot=true
     _phase="starting"
     _deadline=Time.get_ticks_msec()+90000
@@ -336,7 +371,7 @@ func _load_checkpoint(slot:int) -> bool:
     _finish("Checkpoint launch refused")
     return false
 
-func _begin(slot: int, loading: bool) -> bool:
+func _begin(slot: int, loading: bool, destination:Dictionary={}) -> bool:
     if not is_instance_valid(world) or world.is_game_paused() or world._leaving or world.current.is_empty() or world.has_meta(&"gre_save_owner") or not is_instance_valid(progress) or progress._path(slot).is_empty():
         operation_failed.emit(slot,"World busy or configuration invalid")
         return false
@@ -352,6 +387,10 @@ func _begin(slot: int, loading: bool) -> bool:
             operation_failed.emit(slot,"Wait for squad command")
             return false
     if loading:return _load_checkpoint(slot)
+    if not destination.is_empty() and (world._resuming or world.is_loading() or not world.runtime or not world.last_step.get("ready",false)):
+        operation_failed.emit(slot,"World is not ready for travel")
+        return false
+    _travel=destination
     var old := progress._read_slot(slot)
     var prev: String = old.get("world_tag","")
     var prefix := _prefix(slot)
@@ -418,6 +457,11 @@ func _resolve() -> String:
     return "return getFS():update_path('$game_saves$','%s.scop')"%_name
 
 func _queue_native_save():
+    if not _travel.is_empty():
+        _phase="save"
+        _token=world.runtime._travel_checkpoint(_name,_tag,_travel.level,_travel.position,_travel.radius)
+        if not _token:_finish("Travel queue unavailable")
+        return
     _send("save","""
 local actor=level.object_by_id(0)
 if not actor or not actor:alive() or game.get_saves_lock_status() then error('Saving unavailable') end
@@ -454,7 +498,7 @@ func _process(_delta: float):
     if _phase=="saved" and _snapshot.has("world_tick"):
         _send("saved","return valid_saved_game('%s')"%_name)
     elif _phase=="restored":
-        _send("restored","local actor=level.object_by_id(0) return actor and db.actor and xr_logic.pstor_retrieve(actor,'gre_checkpoint') or 'pending'")
+        _send("restored","local a=level.object_by_id(0) local tag=a and db.actor and xr_logic.pstor_retrieve(a,'gre_checkpoint') return tag and tag..'/'..level.name() or 'pending'")
 
 func _reply(token: int, response: Dictionary):
     if not is_busy() or token!=_token:
@@ -473,6 +517,13 @@ func _reply(token: int, response: Dictionary):
             _previous_hash = FileAccess.get_sha256(_native_path) if FileAccess.file_exists(_native_path) else ""
             _queue_native_save()
         "save":
+            if not _travel.is_empty():
+                if not _snapshot.has("world_tick") or response.text!=_travel.level or not response.position.is_finite():
+                    _finish("Missing travel checkpoint receipt")
+                    return
+                _snapshot.travel_level=response.text
+                _snapshot.travel_point=response.position
+                _snapshot.travel_actor=world.persistent_id(0)
             _phase = "saved"
         "saved":
             if response.text=="true":
@@ -486,7 +537,10 @@ func _reply(token: int, response: Dictionary):
                     progress.checkpoint_saved.emit(_slot)
                 if is_busy():_finish("" if ok else "Failed to commit checkpoint")
         "restored":
-            if response.text==_tag:
+            if response.text.begins_with(_tag+"/"):
+                if _snapshot.has("travel_level") and (response.text!=_tag+"/"+_snapshot.travel_level or world.persistent_id(0)!=_snapshot.travel_actor):
+                    _finish("Destination level or actor does not match the checkpoint")
+                    return
                 if not _paired(_snapshot):
                     _finish("World configuration changed while loading")
                     return
