@@ -1,6 +1,6 @@
 #include "../engine/GammaDatabase.cpp"
 #include "../engine/GammaMip12.h"
-#include "../engine/GammaLevel12.h"
+#include "../engine/GammaGeometry12.h"
 #include "../engine/GammaNavigation.h"
 #include "../engine/GammaLtx.h"
 #include <cassert>
@@ -127,15 +127,70 @@ static void test_mips(const Database& db){
     assert(checked[0]+checked[1]&&detailed[0]+detailed[1]);
 }
 
+static void test_geometry(const Database& db){
+    using namespace GammaGeometry12;
+    const char* key="levels/zaton/level.geom";
+    auto data=std::make_shared<Bytes>(file_size(&db,key));
+    assert(!data->empty()&&read_file(&db,key,data->data(),unsigned(data->size())));
+    GammaLevel12::Layout layout;
+    assert(layout.parse({data->data(),data->size()}));
+    // Abandon the consumer while the bounded producer still has work.
+    { Decoder cancelled(data,layout); }
+    assert(data.use_count()==1);
+    auto invalid=layout;
+    --invalid.vb.front().data.n;
+    {
+        Decoder broken(data,std::move(invalid));
+        Slice s;
+        Decoder::State state;
+        do{state=broken.poll(s);std::this_thread::yield();}while(state==Decoder::State::Waiting||state==Decoder::State::Ready);
+        assert(state==Decoder::State::Invalid);
+    }
+    std::weak_ptr<Bytes> mapping=data;
+    size_t bytes=0;
+    unsigned vb=0,ib=0,offset=0,parts=0;
+    {
+        Decoder decoder(data,layout);
+        data.reset();
+        std::vector<GammaFrame12::Vertex> decoded;
+        Slice s;
+        for(;;){
+            auto state=decoder.poll(s);
+            if(state==Decoder::State::Complete)break;
+            if(state==Decoder::State::Waiting){std::this_thread::yield();continue;}
+            assert(state==Decoder::State::Ready&&!mapping.expired());
+            assert(s.offset==offset&&s.size()&&s.size()<=Slice::capacity&&offset+s.size()<=s.total);
+            if(s.vertex()){
+                assert(s.id==vb&&!ib);
+                if(!offset)assert(GammaLevel12::Layout::unpack(layout.vb.at(vb),decoded));
+                assert(s.total==decoded.size()*sizeof(decoded.front()));
+                assert(!std::memcmp(s.data(),reinterpret_cast<const Byte*>(decoded.data())+offset,s.size()));
+            }else{
+                assert(s.id==ib&&vb==layout.vb.size()&&s.total==layout.ib.at(ib).n);
+                assert(!std::memcmp(s.data(),layout.ib.at(ib).p+offset,s.size()));
+            }
+            ++parts;bytes+=s.size();offset+=s.size();
+            if(offset==s.total){
+                if(s.vertex())++vb;else ++ib;
+                offset=0;
+            }
+        }
+    }
+    assert(mapping.expired()&&!offset&&vb==layout.vb.size()&&ib==layout.ib.size());
+    std::cout<<"R4 geometry vb="<<vb<<" ib="<<ib<<" slices="<<parts<<" bytes="<<bytes<<std::endl;
+}
+
 int wmain(int argc,wchar_t** argv) {
     test_codecs();
     test_settings();
     const bool onlyMips=argc>1&&std::wstring(argv[1])==L"--mips";
-    if(onlyMips)assert(argc>2);
-    for (int i=onlyMips?2:1;i<argc;++i) {
+    const bool onlyGeometry=argc>1&&std::wstring(argv[1])==L"--geometry";
+    if(onlyMips||onlyGeometry)assert(argc>2);
+    for (int i=(onlyMips||onlyGeometry)?2:1;i<argc;++i) {
         auto db=std::unique_ptr<Database,decltype(&close_database)>(open_database(argv[i]),close_database);
         assert(db && !file_size(db.get(),"../level"));
         if(onlyMips){test_mips(*db);continue;}
+        if(onlyGeometry){test_geometry(*db);continue;}
         auto read=[&](std::string key){
             Bytes bytes(file_size(db.get(),key.c_str()));
             assert(!bytes.empty() && !read_file(db.get(),key.c_str(),bytes.data(),unsigned(bytes.size()-1)));

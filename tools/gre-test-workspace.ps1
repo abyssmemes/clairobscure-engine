@@ -92,8 +92,17 @@ function Confirm-GreRasterDevice([string]$Log,[bool]$CompatibilityRequested){
 
 function Confirm-GreBaseImages([string]$Log,[string]$Report){
     $rows=@(Select-String -LiteralPath $Log -SimpleMatch 'GRE base DDS: ' | ForEach-Object Line)
-    $rows | Set-Content -LiteralPath $Report
+    $geometry=@(Select-String -LiteralPath $Log -SimpleMatch 'GRE static geometry: ' | ForEach-Object Line)
+    @($geometry)+@($rows) | Set-Content -LiteralPath $Report
     if(!$rows.Count){throw 'No completed native DDS upload'}
+    if($geometry.Count -lt $rows.Count){throw 'Base images published without static geometry'}
+    foreach($entry in $geometry){
+        # Zaton counts and byte sum from the independent full-stream decode in check-db.
+        if($entry -notmatch 'vb=36 ib=13 batches=([1-9]\d*) peak=([1-9]\d*) bytes=99363950$' -or
+           [int]$Matches[2] -gt 8MB -or [long]$Matches[1]*[long]$Matches[2] -lt 99363950){
+            throw "Incomplete or unbounded geometry upload on the CoP fixture $entry"
+        }
+    }
     foreach($row in $rows){
         if($row -notmatch 'files=([1-9]\d*) uploaded=(\d+) compressed=\d+ skipped=0 errors=0 batches=([1-9]\d*)$' -or
            [int]$Matches[1] -ne [int]$Matches[2] -or [int]$Matches[3] -lt [Math]::Ceiling([int]$Matches[1]/64.0)){

@@ -215,6 +215,9 @@ static bool submitWorld(bool directOnly){
     view.weather={e.rain_density,e.wind_direction,e.wind_velocity,GammaPostR4::environment().ripples};
     for(int i=0;i<2;i++)if(env.Current[i])view.sky[i]=env.Current[i]->sky_texture_name.c_str();
     view.reloadSky=loadSky;
+    view.geometryReport=[](unsigned vb,unsigned ib,unsigned batches,unsigned peak,unsigned long long bytes){
+        Msg("* GRE static geometry: vb=%u ib=%u batches=%u peak=%u bytes=%llu",vb,ib,batches,peak,bytes);
+    };
     view.baseReport=[](unsigned files,unsigned uploaded,unsigned compressed,unsigned skipped,unsigned errors,unsigned batches){
         Msg("* GRE base DDS: files=%u uploaded=%u compressed=%u skipped=%u errors=%u batches=%u",
             files,uploaded,compressed,skipped,errors,batches);

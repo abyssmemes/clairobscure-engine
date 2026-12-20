@@ -84,6 +84,7 @@ struct View {
     void (*auditRays)(unsigned,const unsigned*)=nullptr;
     unsigned gradient[256]={};
     float gradientWeight=0;
+    void (*geometryReport)(unsigned,unsigned,unsigned,unsigned,unsigned long long)=nullptr;
     void (*baseReport)(unsigned,unsigned,unsigned,unsigned,unsigned,unsigned)=nullptr;
     void (*mipReport)(unsigned,unsigned,unsigned,unsigned,unsigned,unsigned,unsigned,unsigned,unsigned)=nullptr;
 };

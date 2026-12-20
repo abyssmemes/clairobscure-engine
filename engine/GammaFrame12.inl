@@ -2,6 +2,7 @@
 // fenced command allocators and the local acceleration structure builder.
 #include "GammaDetail12.h"
 #include "GammaMip12.h"
+#include "GammaGeometry12.h"
 namespace GammaFrame12 {
 namespace code=GammaLightR4::code;
 using GammaLightR4::Resource;
@@ -16,6 +17,11 @@ static std::vector<Material> library;
 static std::vector<GammaMip12::File> levelFiles;
 static std::unordered_map<std::string,unsigned> imageNames;
 static std::unique_ptr<GammaMip12::Bases> prepared;
+static std::unique_ptr<GammaGeometry12::Decoder> queuedGeometry;
+bool geometryQueued(){return bool(queuedGeometry);}
+void stageGeometry(std::shared_ptr<void> owner,GammaLevel12::Layout layout){
+    queuedGeometry=std::make_unique<GammaGeometry12::Decoder>(std::move(owner),std::move(layout));
+}
 static std::mutex stateLock;
 static Report state;
 static unsigned lastFrame=~0u;
@@ -165,7 +171,87 @@ struct FrameDriver final:GammaLightR4::Device12 {
         view.reloadSky();flushUpload(true);setSkyNames(view);valid=false;
     }
     UINT64 textureBytes=0,uploadBytes=0;
+    void beginBatch(){
+        auto& slot=slots[cursor];
+        check(slot.alloc->Reset());check(cmd->Reset(slot.alloc.Get(),nullptr));
+        frames[cursor].transit.clear();drawing=true;
+    }
+    void submitBatch(){
+        auto& slot=slots[cursor];
+        check(cmd->Close());
+        ID3D12CommandList* commands[]={cmd.Get()};
+        queue->ExecuteCommandLists(1,commands);
+        check(queue->Signal(fence.Get(),++serial));
+        slot.serial=serial;
+        frames[cursor].transit.swap(staging);uploadBytes=0;drawing=false;
+        cursor=(cursor+1)%3;
+    }
 #include "GammaMip12.inl"
+    std::unique_ptr<GammaGeometry12::Decoder> geometry;
+    unsigned geometryBatches=0,geometryPeak=0,nextOffset=0;
+    UINT64 geometryBytes=0;
+    Resource geometryStaging[3];
+    bool uploadGeometry(const View& view){
+        using namespace GammaGeometry12;
+        if(fence->GetCompletedValue()<slots[cursor].serial)return false;
+        constexpr unsigned budget=8u<<20;
+        auto& page=geometryStaging[cursor];
+        Decoder::State progress=Decoder::State::Waiting;
+        Slice part;
+        // Leave room for a whole slice. All copies are ordered ahead of
+        // the first draw on the same GRE queue, even across multiple batches.
+        for(unsigned i=0;i<32&&uploadBytes<=budget-Slice::capacity;++i){
+            progress=geometry->poll(part);
+            if(progress==Decoder::State::Invalid)throw E_INVALIDARG;
+            if(progress!=Decoder::State::Ready)break;
+            if(!drawing){
+                beginBatch();
+                if(!page)page=buffer(budget,true);
+                staging.push_back(page);
+            }
+            auto& buffers=part.vertex()?vbs:ibs;
+            if(part.offset!=nextOffset||!part.size()||part.offset>=part.total||part.size()>part.total-part.offset)throw E_INVALIDARG;
+            if(!part.offset){
+                if(part.id!=buffers.size())throw E_INVALIDARG;
+                auto desc=page->GetDesc();desc.Width=part.total;
+                buffers.push_back(allocate(desc,D3D12_HEAP_TYPE_DEFAULT,D3D12_RESOURCE_STATE_COPY_DEST));
+            }
+            if(part.id+1!=buffers.size())throw E_INVALIDARG;
+            auto& dst=buffers.back();
+            unsigned char* data=nullptr;
+            D3D12_RANGE empty={};
+            check(page->Map(0,&empty,reinterpret_cast<void**>(&data)));
+            memcpy(data+uploadBytes,part.data(),part.size());
+            D3D12_RANGE written={SIZE_T(uploadBytes),SIZE_T(uploadBytes+part.size())};
+            page->Unmap(0,&written);
+            cmd->CopyBufferRegion(dst.Get(),part.offset,page.Get(),uploadBytes,part.size());
+            uploadBytes+=part.size();
+            nextOffset+=part.size();
+            if(nextOffset==part.total){
+                if(part.vertex()){
+                    transition(dst,D3D12_RESOURCE_STATE_COPY_DEST,D3D12_RESOURCE_STATE_VERTEX_AND_CONSTANT_BUFFER|D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
+                    vertexViews.push_back({dst->GetGPUVirtualAddress(),part.total,sizeof(Vertex)});
+                }else{
+                    transition(dst,D3D12_RESOURCE_STATE_COPY_DEST,D3D12_RESOURCE_STATE_INDEX_BUFFER);
+                    indexViews.push_back({dst->GetGPUVirtualAddress(),part.total,DXGI_FORMAT_R16_UINT});
+                }
+                nextOffset=0;
+            }
+        }
+        if(drawing){
+            geometryPeak=std::max(geometryPeak,unsigned(uploadBytes));
+            geometryBytes+=uploadBytes;
+            submitBatch();
+            ++geometryBatches;
+        }
+        if(progress!=Decoder::State::Complete)return false;
+        if(nextOffset||vertexViews.size()!=geometry->vertexBuffers||indexViews.size()!=geometry->indexBuffers)throw E_FAIL;
+        if(view.geometryReport)view.geometryReport(geometry->vertexBuffers,geometry->indexBuffers,geometryBatches,geometryPeak,geometryBytes);
+        geometry.reset();
+        // In-flight pages remain owned by frames[].transit until their fence.
+        for(auto& buffer:geometryStaging)buffer.Reset();
+        return true;
+    }
     explicit FrameDriver(IDXGIAdapter* adapter,const View& view):
         Device12(adapter,view.present?static_cast<ID3D12CommandQueue*>(view.hostQueue):nullptr,D3D12_FENCE_FLAG_NONE),w(view.camera.w),h(view.camera.h),detail(view.mode.detail),hdr(view.mode.peak>1.f){
         if(sizeof(code::worldVS)<4)throw E_NOINTERFACE;
@@ -991,7 +1077,7 @@ static void attach(const Scene* source){
     attachedPoses.resize(source->partCount);
 }
 void endLevel(){
-    prepared.reset();levelFiles.clear();imageNames.clear();
+    queuedGeometry.reset();prepared.reset();levelFiles.clear();imageNames.clear();
     detach();native.reset();meshes.clear();library.clear();lastFrame=~0u;failed=false;publish({});
 }
 void beginLevel(){endLevel();}
@@ -1102,6 +1188,7 @@ void FrameDriver::updateSubmission(const Scene* next,Output& out){
 bool render(IDXGIAdapter* adapter,const View& input,GammaLightR4::Geometry geo){
     auto view=input;
     if(!view.mode.distance){
+        queuedGeometry.reset();prepared.reset();
         if(native||failed){native.reset();failed=false;publish({});}
         return false;
     }
@@ -1130,12 +1217,17 @@ bool render(IDXGIAdapter* adapter,const View& input,GammaLightR4::Geometry geo){
             native->bases=std::move(prepared);
             // Skinned surfaces upload their vertex buffers and materials on
             // first visibility in prepareSkins, after static level loading.
-            if(!view.load()||native->ibs.empty()||(!skeletonOnly&&(native->vbs.empty()||(!native->bases&&native->surfaces.empty()))))throw E_FAIL;
+            if(!view.load())throw E_FAIL;
+            native->geometry=std::move(queuedGeometry);
+            if(!native->geometry&&(native->ibs.empty()||(!skeletonOnly&&native->vbs.empty())))throw E_FAIL;
+            if(!skeletonOnly&&!native->bases&&native->surfaces.empty())throw E_FAIL;
             native->uploadCover(view);
-            native->flushUpload(true);native->setSkyNames(view);
+            if(native->geometry)native->submitBatch();
+            else native->flushUpload(true);
+            native->setSkyNames(view);
         }
-        if(native->bases&&!native->uploadBases(view)){
-            // Keep the last complete host frame until material uploads finish.
+        if((native->geometry&&!native->uploadGeometry(view))||(native->bases&&!native->uploadBases(view))){
+            // Keep the last complete host frame until all static data is queued.
             lastFrame=view.frame;publish(native->stats);
             return true;
         }
@@ -1146,6 +1238,7 @@ bool render(IDXGIAdapter* adapter,const View& input,GammaLightR4::Geometry geo){
         return true;
     }catch(HRESULT hr){Report r{};r.error=hr;publish(r);}
     catch(...){Report r{};r.error=E_FAIL;publish(r);}
+    queuedGeometry.reset();prepared.reset();
     failed=true;native.reset();return false;
 }
 }

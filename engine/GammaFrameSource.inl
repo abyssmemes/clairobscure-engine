@@ -1,6 +1,6 @@
 // Read the level before the legacy loader creates any visuals or materials.
-// No references into the archive survive the call.
-#include "GammaLevel12.h"
+// Retain the geometry reader until the last stream is decoded or cancelled.
+#include "GammaGeometry12.h"
 #include "GammaDetail12.h"
 #include <memory>
 #include "../../xrEngine/Environment.h"
@@ -46,12 +46,17 @@ static void prepareImages(){
     const auto mode=controls();
     if(mode.distance)startTextures(mode.detail);
 }
-static bool prepareLevel(IReader* fs){
+static std::shared_ptr<IReader> openGeometry(){
     auto* file=FS.r_open("$level$","level.geom");
+    if(!file)return {};
+    return {file,[](IReader* reader){FS.r_close(reader);}};
+}
+static bool prepareLevel(IReader* fs){
+    auto file=openGeometry();
     if(!file)return false;
     GammaLevel12::Layout layout;
     GammaLevel12::Level level;
-    const bool ok=layout.parse(contents(file))&&level.parse(contents(fs),layout,false);
+    const bool ok=layout.parse(contents(file.get()))&&level.parse(contents(fs),layout,false);
     if(ok&&FS.exist("$level$","level.details")){
         if(auto* details=FS.r_open("$level$","level.details")){
             auto field=std::make_unique<GammaDetail12::Field>();
@@ -62,8 +67,8 @@ static bool prepareLevel(IReader* fs){
             FS.r_close(details);
         }
     }
-    FS.r_close(file);
     if(!ok){Msg("! GRE: unsupported static level data, using compatibility renderer");return false;}
+    if(controls().distance)stageGeometry(std::move(file),std::move(layout));
     for(unsigned i=0;i<level.materials.size();++i){
         const auto& mat=level.materials[i];
         material(i,mat.shader.c_str(),mat.texture.c_str());
@@ -73,23 +78,6 @@ static bool prepareLevel(IReader* fs){
     for(const auto& m:level.meshes)mesh(m);
     Msg("* GRE Frame12: decoded %u static meshes and %u materials before legacy visual creation",
         unsigned(level.meshes.size()),unsigned(level.materials.size()));
-    return true;
-}
-static bool loadGeometry(GammaLevel12::Bytes data){
-    GammaLevel12::Layout layout;
-    if(!layout.parse(data))return false;
-    std::vector<Vertex> decoded;
-    for(unsigned i=0;i<layout.vb.size();++i){
-        if(!GammaLevel12::Layout::unpack(layout.vb[i],decoded))return false;
-        vertices(i,decoded.data(),unsigned(decoded.size()));
-    }
-    std::vector<u16> decodedIndices;
-    for(unsigned i=0;i<layout.ib.size();++i){
-        const auto& span=layout.ib[i];
-        decodedIndices.resize(span.n/2);
-        std::memcpy(decodedIndices.data(),span.p,span.n);
-        indices(i,decodedIndices.data(),unsigned(decodedIndices.size()));
-    }
     return true;
 }
 void loadSky(){
@@ -104,11 +92,14 @@ void loadSky(){
     }
 }
 bool loadLevel(){
-    auto* src=FS.r_open("$level$","level.geom");
-    if(!src)return false;
-    const bool ok=loadGeometry(contents(src));
-    FS.r_close(src);
-    if(!ok)return false;
+    // A new driver after a resize needs a fresh source. Initial loading
+    // already started the decoder from the metadata reader.
+    if(!geometryQueued()){
+        auto file=openGeometry();
+        GammaLevel12::Layout layout;
+        if(!file||!layout.parse(contents(file.get())))return false;
+        stageGeometry(std::move(file),std::move(layout));
+    }
     loadSky();
     return true;
 }

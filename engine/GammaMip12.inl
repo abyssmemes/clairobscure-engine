@@ -148,10 +148,7 @@ bool uploadBases(const View& view){
             else ++baseFailures;
             continue;
         }
-        if(!drawing){
-            check(slot.alloc->Reset());check(cmd->Reset(slot.alloc.Get(),nullptr));
-            frames[cursor].transit.clear();drawing=true;
-        }
+        if(!drawing)beginBatch();
         auto& mat=library.at(file.id);
         dds(mat,job.data.data(),unsigned(job.data.size()));
         if(!mat.slot){++baseSkipped;continue;}
@@ -159,13 +156,7 @@ bool uploadBases(const View& view){
         ++baseCount;
     }
     if(drawing){
-        check(cmd->Close());
-        ID3D12CommandList* commands[]={cmd.Get()};
-        queue->ExecuteCommandLists(1,commands);
-        check(queue->Signal(fence.Get(),++serial));
-        slot.serial=serial;
-        frames[cursor].transit.swap(staging);uploadBytes=0;drawing=false;
-        cursor=(cursor+1)%3;
+        submitBatch();
         ++baseBatches;
     }
     if(!finished)return false;
