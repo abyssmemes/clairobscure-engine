@@ -1,5 +1,6 @@
 #requires -Version 7.0
-param([string]$Exe, [string]$Filesystem, [switch]$Cycle, [switch]$SpawnFallback, [switch]$NpcBudget, [switch]$NpcDeath, [ValidatePattern('^[A-Za-z0-9_]+(,[A-Za-z0-9_]+)*$')][string]$Mutants)
+param([string]$Exe, [string]$Filesystem, [switch]$Cycle, [switch]$RegistryScale, [switch]$SpawnFallback, [switch]$NpcBudget, [switch]$NpcDeath, [ValidatePattern('^[A-Za-z0-9_]+(,[A-Za-z0-9_]+)*$')][string]$Mutants)
+if($RegistryScale -and ($Cycle -or $Mutants -or $NpcDeath -or $NpcBudget -or $SpawnFallback)){throw "Choose only RegistryScale"}
 if($Cycle -and ($Mutants -or $NpcDeath -or $NpcBudget -or $SpawnFallback)){throw "Choose only Cycle"}
 if($Mutants -and ($NpcDeath -or $NpcBudget)){throw 'Select a single world scenario'}
 if($NpcDeath -or $Mutants){$NpcBudget=$true}
@@ -17,7 +18,7 @@ $null=New-Item -ItemType Directory -Path "$lab/addons/gamma_core" -Force
 "config_version=5`n[physics]`n3d/physics_engine=`"Jolt Physics`"`njolt_physics_3d/queries/enable_ray_cast_face_index=true"|Set-Content "$lab/project.godot"
 Copy-Item "$root/sdk/addons/gamma_core/*" "$lab/addons/gamma_core" -Recurse -Force
 Copy-Item -LiteralPath "$root/tools/godot-mcp/step-test.gd" -Destination $lab
-$scenario=if($Cycle){'gre-cycle-test.gd'}elseif($NpcBudget){'gre-npc-budget-test.gd'}elseif($SpawnFallback){'gre-spawn-fallback-test.gd'}else{'gre-world-r4-test.gd'}
+$scenario=if($RegistryScale){'gre-registry-scale-test.gd'}elseif($Cycle){'gre-cycle-test.gd'}elseif($NpcBudget){'gre-npc-budget-test.gd'}elseif($SpawnFallback){'gre-spawn-fallback-test.gd'}else{'gre-world-r4-test.gd'}
 Copy-Item -LiteralPath "$root/tools/godot-mcp/$scenario" -Destination "$lab/test.gd"
 function Invoke-GreLab([string]$label,[string]$options){
     $log="$logDir/$label.log"
@@ -26,7 +27,7 @@ function Invoke-GreLab([string]$label,[string]$options){
     if(!$p.WaitForExit(160000)){$p.Kill($true);$p.WaitForExit();throw 'Timeout'}
     Get-Content $log -Tail 15
     Write-Host "Exit $($p.ExitCode)"
-    $expected=if($Cycle){'WORLD CYCLE true'}elseif($Mutants){'MUTANTS true'}elseif($NpcDeath){'NPC DEATH true'}elseif($NpcBudget){'NPC BUDGET true'}elseif($SpawnFallback){'SPAWN FALLBACK true -> true'}else{'LIVE WORLD true'}
+    $expected=if($RegistryScale){'REGISTRY SCALE true'}elseif($Cycle){'WORLD CYCLE true'}elseif($Mutants){'MUTANTS true'}elseif($NpcDeath){'NPC DEATH true'}elseif($NpcBudget){'NPC BUDGET true'}elseif($SpawnFallback){'SPAWN FALLBACK true -> true'}else{'LIVE WORLD true'}
     if($p.ExitCode -or (Select-String -Path $log -Pattern 'ERROR:') -or
         ($label -eq 'world-live' -and !(Select-String -Path $log -Pattern $expected))){throw "$label failed $($p.ExitCode)"}
 }
