@@ -184,7 +184,12 @@ class GammaMotionOwnership {
             const Basis basis=root->get_global_basis();
             const Vector3 up=basis.get_column(1);
             const Vector3 target=l.commanded?l.input:basis.xform(B::read(c.desired));
-            const bool grounded=!l.placed&&(body->is_on_floor()||c.grounded);
+            const bool flight=c.ballistic!=0;
+            const bool grounded=!flight&&!l.placed&&(body->is_on_floor()||c.grounded);
+            if(flight)l.support={};
+            const Vector3 gravity=body->get_gravity();
+            c.gravity=gravity.slide(up).length_squared()<.0001f?-gravity.dot(up):0.f;
+            c.stepSeconds=float(dt);
             l.placed=false;
             const bool jump=l.commanded?l.input.y>0:c.jump!=0;
             l.commanded=false;
@@ -192,7 +197,8 @@ class GammaMotionOwnership {
             const Vector3 dv=(l.impulse/MAX(c.mass,.01f)).limit_length(90.f);
             l.impulse=Vector3();
             const Vector3 incoming=GammaCharacterBody3D::move_body(body,feet,target,up,dt,
-                    grounded?38.f:9.f,jump?l.jump_speed:0,l.step_height,grounded,l.support,dv,!c.ignoreGravity);
+                    flight?c.airAcceleration:(grounded?38.f:9.f),jump&&!flight?l.jump_speed:0,
+                    flight?0.f:l.step_height,grounded,l.support,dv,!c.ignoreGravity);
             c.hitPower=0;
             c.impact=GammaCharacterBody3D::resolve_contacts(body,l.contact,incoming,c.mass);
             if(c.impact>0)B::write(c.normal,inverse.basis.xform(l.contact.normal));
@@ -639,6 +645,8 @@ public:
                 requested.token=l->control.token;
                 const bool scripted=GammaR4::controller(session,id,GammaPlay::ReadRelocation,requested);
                 l->control.ignoreGravity=requested.ignoreGravity;
+                l->control.ballistic=requested.ballistic;
+                l->control.airAcceleration=requested.airAcceleration;
                 if(valid)l->impulse+=root->get_global_basis().xform(B::read(requested.kick));
                 auto* body=lookup<CharacterBody3D>(l->node);
                 const Vector3 velocity=requested.overrideVelocity?B::read(requested.velocity):Vector3();

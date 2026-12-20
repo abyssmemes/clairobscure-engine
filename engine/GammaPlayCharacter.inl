@@ -78,6 +78,8 @@ struct Loan {
     bool directSpawn=false;
     unsigned waitingTicks=0;
     bool navigation=false;
+    bool ballistic=false,grounded=false;
+    float gravity=0.f,stepSeconds=0.f,airAcceleration=0.f;
     u32 vertex=u32(-1);
 };
 static xr_map<unsigned,Loan> actors;
@@ -184,6 +186,8 @@ static bool transfer(unsigned id,GammaPlay::Ownership mode,GammaPlay::Controller
         it->second.impulse.set(0,0,0);
         auto& sync=it->second.sync;
         state->ignoreGravity=!it->second.control->GammaUsesGravity();
+        state->ballistic=it->second.ballistic&&!sync.relocating;
+        state->airAcceleration=it->second.airAcceleration;
         state->overrideVelocity=sync.setVelocity;
         if(sync.setVelocity)GammaDynamics::pack(state->velocity,sync.velocity);
         sync.setVelocity=false;
@@ -246,6 +250,7 @@ static bool transfer(unsigned id,GammaPlay::Ownership mode,GammaPlay::Controller
             monster->get_movement().detail().make_inactual();
             if(monster->animation_movement_controlled())monster->destroy_anim_mov_ctrl();
         }
+        loan.ballistic=loan.grounded=false;loan.airAcceleration=0.f;
         loan.sync.relocating=false;
         loan.desired.set(0,0,0);loan.jump=false;loan.last=Device.dwFrame;
         o->Position().set(p);
@@ -325,6 +330,10 @@ static bool transfer(unsigned id,GammaPlay::Ownership mode,GammaPlay::Controller
             state->floorMaterial=-1;
         loan.floorMaterial=state->floorMaterial;
         if(loan.floorMaterial>=0)m->PHCharacter()->GammaSetFloorMaterial(u16(loan.floorMaterial));
+        loan.gravity=state->gravity;
+        loan.stepSeconds=state->stepSeconds;
+        loan.grounded=state->grounded!=0;
+        if(loan.grounded){loan.ballistic=false;loan.airAcceleration=0.f;}
         loan.sync.publish(p,v,false);
         GammaDynamics::unpack(loan.sync.floor,state->floorNormal);
         if(!state->grounded||!_valid(loan.sync.floor)||loan.sync.floor.square_magnitude()<.5f)
@@ -399,8 +408,42 @@ bool GammaMotionFloor(CPHMovementControl* m,Fvector& normal){
     auto* l=GammaMotion::managed(m);if(!l)return false;
     normal=l->sync.floor;return true;
 }
+static bool GammaCanLeap(const GammaMotion::Loan& l){
+    return l.token&&l.grounded&&!l.ballistic&&!l.sync.relocating&&l.control->GammaUsesGravity()&&
+        l.gravity>.01f&&l.gravity<=200.f&&l.stepSeconds>0.f&&l.stepSeconds<=.25f;
+}
+// -1 leaves an unmanaged xrGame character alone. Managed AI without a Jolt
+// capsule cannot launch or start an attack animation that requires a landing.
+int GammaLeapState(CPHMovementControl* m){
+    auto* l=GammaMotion::managed(m);
+    if(!l)return -1;
+    return l->ballistic?2:(GammaCanLeap(*l)?1:0);
+}
+float GammaLeapGravity(CPHMovementControl* m){
+    auto* l=GammaMotion::managed(m);
+    return l?l->gravity:physics_world()->Gravity();
+}
+bool GammaLeapAirControl(CPHMovementControl* m,float acceleration){
+    auto* l=GammaMotion::managed(m);
+    if(!l)return false;
+    if(_valid(acceleration))l->airAcceleration=clampr(acceleration,0.f,100.f);
+    return true;
+}
+bool GammaLeapVelocity(CPHMovementControl* m,const Fvector& velocity,bool aimed){
+    auto* l=GammaMotion::managed(m);
+    if(!l)return false;
+    if(!GammaCanLeap(*l)||!_valid(velocity)||velocity.square_magnitude()>10000.f)return true;
+    l->sync.velocity=velocity;
+    // Semi-implicit integration applies gravity before the first sweep.
+    // Only compensate a calculated trajectory, never an explicit velocity.
+    if(aimed)l->sync.velocity.y+=.5f*l->gravity*l->stepSeconds;
+    l->sync.setVelocity=true;
+    l->ballistic=true;l->jump=false;
+    return true;
+}
 bool GammaMotionVelocity(CPHMovementControl* m,const Fvector& velocity){
     auto* l=GammaMotion::managed(m);if(!l)return false;
+    if(l->ballistic)return true;
     if(_valid(velocity)&&velocity.square_magnitude()<=1.e5f){
         if(!l->token){
             l->sync.publish(l->sync.current.position,velocity,true);
@@ -444,6 +487,36 @@ bool GammaMotionSweep(CPHMovementControl* m,const Fvector& target,Fvector& resul
         GammaDynamics::unpack(result,out);
     else result=l->sync.current.position;
     return true;
+}
+// Target is in GRE level space. The normal xrGame jump path uses the same
+// trajectory and the same one-shot velocity transfer as monster attacks.
+static int GammaMonsterLeap(lua_State* vm){
+    const int id=luaL_checkint(vm,1);
+    Fvector target;
+    target.set(float(luaL_checknumber(vm,2)),float(luaL_checknumber(vm,3)),-float(luaL_checknumber(vm,4)));
+    const float seconds=float(luaL_checknumber(vm,5));
+    auto it=GammaMotion::actors.find(unsigned(id));
+    bool ok=false;
+    if(id>0&&id<65535&&it!=GammaMotion::actors.end()&&GammaCanLeap(it->second)&&
+       g_pGameLevel&&Level().Objects.net_Find(u16(id))==it->second.object&&
+       _valid(target)&&_valid(seconds)&&seconds>=.1f&&seconds<=3.f&&
+       Level().ObjectSpace.GetBoundingVolume().contains(target)){
+        auto& loan=it->second;
+        auto* npc=smart_cast<CEntityAlive*>(loan.object);
+        if(GammaMotion::groundMonster(npc)&&npc->g_Alive()&&!npc->getDestroy()&&!npc->H_Parent()&&
+           target.distance_to_sqr(loan.sync.current.position)<=900.f){
+            loan.control->Jump(target,seconds);
+            ok=loan.ballistic;
+        }
+    }
+    lua_pushboolean(vm,ok);
+    return 1;
+}
+static int GammaMonsterLeaping(lua_State* vm){
+    const int id=luaL_checkint(vm,1);
+    auto it=GammaMotion::actors.find(unsigned(id));
+    lua_pushboolean(vm,id>0&&id<65535&&it!=GammaMotion::actors.end()&&it->second.ballistic);
+    return 1;
 }
 // Root motion for an animation graph controlling a lightweight NPC. A step
 // must stay inside the connected walkable surface and cannot teleport.

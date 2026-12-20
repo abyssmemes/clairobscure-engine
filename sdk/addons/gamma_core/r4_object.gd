@@ -187,6 +187,14 @@ func uses_navigation() -> bool:
 func navigation_step(displacement:Vector3) -> bool:
     return is_instance_valid(world) and _id>0 and _id==tracked_id() and world.navigation_step(_id,displacement)
 
+func leap_to(marker_node:Node3D, seconds:float) -> bool:
+    if not is_instance_valid(world) or _id<=0 or _id!=tracked_id():return false
+    if not is_instance_valid(marker_node) or not marker_node.is_inside_tree() or marker_node.is_queued_for_deletion():return false
+    return marker_node.get_world_3d()==world.get_world_3d() and world.monster_leap(_id,marker_node.global_position,seconds)
+
+func is_leaping() -> bool:
+    return is_instance_valid(world) and _id>0 and _id==tracked_id() and world.monster_leaping(_id)
+
 func rig_bone(bone_id:int=-1) -> RigidBody3D:
     if not is_instance_valid(world) or _id<0 or _id!=tracked_id():return null
     return world.rig_bone(_id,bone_id)

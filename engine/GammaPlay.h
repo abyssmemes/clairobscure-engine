@@ -3,7 +3,7 @@
 // boundary only. Neither side retains pointers into the other's object graph.
 namespace GammaFrame12 { struct Scene; }
 namespace GammaPlay {
-constexpr unsigned version=28, limit=4096;
+constexpr unsigned version=29, limit=4096;
 constexpr unsigned spawnCapacity=64;
 constexpr unsigned maxFaces=65536;
 struct CollisionFace {float xyz[9];unsigned flags;};
@@ -57,6 +57,10 @@ struct Controller {
     FitCapsule fit;
     bool (*sweep)(void*,unsigned,unsigned,const float*,float*);
     unsigned overrideVelocity,ignoreGravity;
+    // Jolt reports the acceleration along level -Y and the last physics step.
+    // xrGame supplies launch velocity once and optional steering until landing.
+    float gravity,stepSeconds,airAcceleration;
+    unsigned ballistic;
     float floorNormal[3];
     int grabTarget;
     int floorMaterial; // Runtime GMLib index, -1 without a mapped contact.

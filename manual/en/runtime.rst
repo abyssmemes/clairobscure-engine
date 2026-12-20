@@ -93,6 +93,10 @@ Connect a graph to **GammaR4World.rig_hit(id, bone_id, impulse, torque, hits)** 
 
 For ground mutants, set **GammaR4Spawn** to a section with a visual and species, such as **dog_normal**, **boar_normal**, **flesh_normal** or **gigant_normal**. Enable **Direct NPC Spawn** and **Characters and rigs**. When all slots are in use, the character follows the level graph. GRE creates a Jolt capsule once a slot becomes available within the configured radius. On death, GRE reads the physical root from the supported OGF skeleton. Call **rig_bone(-1)** on **GammaR4Object** in a graph to select the root regardless of its name. Flying mutants and phantoms are excluded.
 
+To direct a ground mutant from a graph, bind **GammaR4Object** to its spawn marker. Wait for floor contact on the Jolt capsule and call **leap_to(marker, seconds)**. Place a **Marker3D** at ground height in the same world. **GammaR4World.monster_leap(id, destination, seconds)** accepts a GRE world position. Use 0.1 to 3 seconds, up to 30 m of displacement and a launch speed up to 100 m/s. For automatic capsule management, the destination must lie within loaded collision coverage with 3 m of clearance to its boundary.
+
+A **true** result means the command was accepted. Poll **is_leaping()** on the object or **monster_leaping(id)** on the world. Walls, ceilings and other supports can change where a character lands. The capsule cannot jump again in flight. If you reduce the radius or capsule limit midair, GRE defers retirement until landing while local collision remains available.
+
 Lua can call **gre_character_backend(id)**. A result of **jolt** means GRE owns the controller and the old body is gone. **ode** indicates an xrGame body. **conflict** indicates a mismatch between controller state and the physical body. The function returns no values for a missing controller.
 
 In a graph, use **GammaR4World.floor_material(id)** or **GammaR4Object.floor_material()** to read the support material. **floor_material_changed(id, material)** reports changes during movement. A value of −1 means there is no mapped support. In automatic mode use **motion_left** to detect release.

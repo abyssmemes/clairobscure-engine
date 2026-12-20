@@ -767,7 +767,6 @@ func _adopt_motion(id: int, rig: bool, layer: int, mask: int) -> Node3D:
             return null
     return body
 
-## Joint indices follow inspect_motion(id, true).joints, not bone IDs.
 ## World-space root motion for an online walking NPC outside the capsule budget.
 ## A step cannot cross a disconnected surface or move more than 75 cm.
 func navigation_step(id:int, displacement:Vector3) -> bool:
@@ -777,6 +776,24 @@ func navigation_step(id:int, displacement:Vector3) -> bool:
     var result:=invoke_lua("return gre_navigation_step(%d,%.8f,%.8f)"%[id,local.x,local.z])
     return result.get("status",-1)==0 and result.get("text","")=="true"
 
+## Aim a grounded mutant's Jolt capsule at a world position. Contacts can interrupt the arc.
+func monster_leap(id:int, destination:Vector3, seconds:float) -> bool:
+    if not runtime or _resuming or id<=0 or id>=65535 or not destination.is_finite():return false
+    if not is_finite(seconds) or seconds<.1 or seconds>3.0:return false
+    var body:=get_motion(id) as CharacterBody3D
+    if not body or body.is_queued_for_deletion() or body.global_position.distance_squared_to(destination)>900.0:return false
+    if _managed_motion.has(id) and (not is_instance_valid(_collision) or not _covers_body(destination,3.0)):return false
+    var local:=to_local(destination)
+    if not local.is_finite():return false
+    var result:=invoke_lua("return gre_monster_leap(%d,%.8f,%.8f,%.8f,%.8f)"%[id,local.x,local.y,local.z,seconds])
+    return result.get("status",-1)==0 and result.get("text","")=="true"
+
+func monster_leaping(id:int) -> bool:
+    if not runtime or _resuming or id<=0 or id>=65535:return false
+    var result:=invoke_lua("return gre_monster_leaping(%d)"%id)
+    return result.get("status",-1)==0 and result.get("text","")=="true"
+
+## Joint indices follow inspect_motion(id, true).joints, not bone IDs.
 func rig_joint(id:int, index:int) -> Joint3D:
     if index<0 or index>=32:return null
     var holder:=get_motion(id)
@@ -1235,7 +1252,12 @@ func _update_motion(eye:Vector3):
             keep=is_instance_valid(old.anchor) and not old.anchor.is_queued_for_deletion()
             if keep:
                 var point:Vector3=old.anchor.global_position
-                keep=point.distance_to(eye)<motion_radius+2.0 and _covers_body(point,3.0)
+                keep=_covers_body(point,3.0)
+                # Do not retire a jumping character in midair when only the
+                # radius or the budget shrinks. Retire on the first floor contact.
+                if keep and id>0 and not old.rig and (point.distance_to(eye)>=motion_radius+2.0 or _managed_motion.size()>motion_limit):
+                    if monster_leaping(id):continue
+                keep=keep and point.distance_to(eye)<motion_radius+2.0
         if not keep or (id!=0 and _managed_motion.size()>motion_limit):
             if enabled and motion_policy==3 and not body and not old.rig:
                 _pending_ragdolls[id]=30

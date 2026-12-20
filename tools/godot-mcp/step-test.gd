@@ -628,6 +628,7 @@ static func check_mutants(world:GammaR4World,center:Vector3,sections:PackedStrin
         var state:=world.invoke_lua("return gre_character_backend(%d)"%id)
         print("MUTANT NAV ",id," ",state)
         if not data or not data.is_monster() or not data.alive() or not data.uses_navigation() or state.get("text","")!="navigation":return false
+        if world.monster_leap(id,marker.global_position,.6):return false
         if not world.navigation_step(id,world.global_basis*Vector3(.06,0,0)):return false
         if not world.configure_motion(3,32,9.0,layer,mask):return false
         for tick in 90:
@@ -637,6 +638,10 @@ static func check_mutants(world:GammaR4World,center:Vector3,sections:PackedStrin
         state=world.invoke_lua("local b,d=gre_character_backend(%d,true) return d and b or 'indirect'"%id)
         print("MUTANT JOLT ",id," ",state," capsule ",capsule)
         if not capsule or state.get("text","")!="jolt" or world.get_motion(0)!=player:return false
+        if section=="dog_normal":
+            if not await check_leap(world,marker,capsule):return false
+            capsule=world.get_motion(id) as CharacterBody3D
+            if not capsule or world.get_motion(0)!=player:return false
         var command:=world.invoke_lua("local npc=level.object_by_id(%d) if npc and npc:alive() then npc:kill(npc) return 'sent' end"%id)
         if command.get("text","")!="sent":return false
         for tick in 120:
@@ -662,3 +667,94 @@ static func check_mutants(world:GammaR4World,center:Vector3,sections:PackedStrin
                 if not is_instance_valid(body) or not body.global_position.is_finite() or body.global_position.distance_to(origin)>10:return false
         print("MUTANT STABLE ",section," root ",root.get_meta("bone_id")," parts ",parts.size()," joints ",joints.size())
     return ok and world.get_motion(0)==player
+
+static func check_leap(world:GammaR4World,marker:GammaR4Spawn,body:CharacterBody3D) -> bool:
+    var id:=marker.spawned_id
+    var tree:=world.get_tree()
+    var link:=GammaR4Object.new()
+    link.name="MutantLink"
+    if not link.follow_spawn(marker):return false
+    world.add_child(link)
+    var landing:=Marker3D.new()
+    landing.name="Landing"
+    world.add_child(landing)
+    for tick in 45:
+        await tree.physics_frame
+        if body.is_on_floor() and link.online:break
+    var start:=body.global_position
+    var offset:=world.global_basis*Vector3(0,0,1.25)
+    landing.global_position=start+offset
+    print("LEAP READY ",id," ",start," floor ",body.is_on_floor()," online ",link.online," gravity ",body.get_gravity())
+    if not body.is_on_floor() or not link.online or link.is_leaping():return false
+    if world.monster_leap(0,start,.6) or world.monster_leap(id,start+offset*27,.6) or link.leap_to(landing,0.0):return false
+    if OS.has_feature("editor"):
+        if not link.leap_to(landing,.6):return false
+    else:
+        var graph:=Node.new()
+        graph.set_script(load("res://leap-test.torch"))
+        world.add_child(graph)
+        graph.queue_free()
+    if not link.is_leaping() or link.leap_to(landing,.6):return false
+    var peak:=0.0
+    var ticks:=0
+    for tick in 90:
+        await tree.physics_frame
+        if world.get_motion(id)!=body:return false
+        var delta:=body.global_position-start
+        if not delta.is_finite() or delta.length()>2.0:return false
+        peak=maxf(peak,delta.dot(world.global_basis.y))
+        ticks+=1
+        if not link.is_leaping():break
+    var miss:=(body.global_position-landing.global_position).slide(world.global_basis.y).length()
+    print("LEAP LANDED ",id," ticks ",ticks," peak ",peak," horizontal error ",miss," floor ",body.is_on_floor())
+    if link.is_leaping() or not body.is_on_floor() or peak<.27 or miss>.24:return false
+    # Shrink the budget on the return jump. A real landing must precede retirement.
+    landing.global_position=start
+    if not link.leap_to(landing,.6):return false
+    for tick in 6:await tree.physics_frame
+    if not world.configure_motion(3,1,1.0,world.motion_layer,world.motion_mask):return false
+    var retained:=0
+    for tick in 80:
+        await tree.physics_frame
+        if not world.get_motion(id):break
+        if world.get_motion(id)!=body:return false
+        retained+=1
+    var data:=world.read_entity(id)
+    print("LEAP RETIRE ",id," retained ",retained," navigation ",data!=null and data.uses_navigation())
+    if retained<12 or world.get_motion(id) or not data or not data.uses_navigation() or link.is_leaping():return false
+    if not world.configure_motion(3,32,9.0,world.motion_layer,world.motion_mask):return false
+    for tick in 45:
+        await tree.physics_frame
+        if world.get_motion(id):break
+    var resumed:=world.get_motion(id) as CharacterBody3D
+    if not resumed or resumed.global_position.distance_to(start)>.4:return false
+    # A GRE-only obstacle does not exist in xrGame's level collision database.
+    # The capsule must hit it and land on the starting side.
+    var obstacle:=StaticBody3D.new()
+    obstacle.collision_layer=world.static_layer
+    var collider:=CollisionShape3D.new()
+    var box:=BoxShape3D.new()
+    box.size=Vector3(2.0,3.0,.1)
+    collider.shape=box
+    obstacle.add_child(collider)
+    obstacle.position=world.to_local(start)+Vector3(0,1,1.1)
+    world.add_child(obstacle)
+    for tick in 20:
+        await tree.physics_frame
+        if resumed.is_on_floor():break
+    landing.global_position=start+offset*1.8
+    if not link.leap_to(landing,.6):return false
+    var contact:=false
+    var distance:=0.0
+    for tick in 90:
+        await tree.physics_frame
+        if world.get_motion(id)!=resumed:return false
+        distance=maxf(distance,(resumed.global_position-start).dot(world.global_basis.z))
+        for i in resumed.get_slide_collision_count():
+            if resumed.get_slide_collision(i).get_collider()==obstacle:contact=true
+        if not link.is_leaping():break
+    print("LEAP OBSTACLE ",id," contact ",contact," farthest ",distance," floor ",resumed.is_on_floor())
+    obstacle.queue_free()
+    link.queue_free()
+    landing.queue_free()
+    return contact and distance<1.1 and resumed.is_on_floor() and not world.monster_leaping(id)

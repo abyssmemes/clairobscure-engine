@@ -478,8 +478,42 @@ patch('../xrGame/movement_manager_physic.cpp',[
     'extern bool GammaMotionSteer(CPHMovementControl*,const Fvector&,Fvector&);\n'+
     '    if(!GammaMotionSteer(movement_control,velocity,dest_position)){\n    '+s+'\n    }']
 ]);
+// A Jolt-owned ground monster uses the same jump contract from AI and Lua.
+// Object-space feet come from the last committed capsule, even at direct spawn.
+const leapHooks=[
+  'int GammaLeapState(CPHMovementControl*);',
+  'float GammaLeapGravity(CPHMovementControl*);',
+  'bool GammaLeapAirControl(CPHMovementControl*,float);',
+  'bool GammaLeapVelocity(CPHMovementControl*,const Fvector&,bool);'
+];
+patch('../xrGame/ai/monsters/control_jump.cpp',[
+  [/#include "\.\.\/\.\.\/\.\.\/xrPhysics\/PHCharacter\.h"/,s=>s+'\n'+leapHooks.join('\n')+
+    '\nstatic void GammaSetJumpControl(CPHMovementControl* m,float factor){\n    if(!GammaLeapAirControl(m,factor))m->PHCharacter()->SetAirControlFactor(factor);\n}'],
+  ...['0.f','100.f * m_auto_aim_factor'].map(factor=>[
+    new RegExp('m_object->character_physics_support\\(\\)->get_movement\\(\\)->PHCharacter\\(\\)->SetAirControlFactor\\('+factor.replace('*','\\*')+'\\);'),
+    ()=>'GammaSetJumpControl(m_object->character_physics_support()->get_movement(),'+factor+');']),
+  [/bool CControlJump::can_jump\(Fvector const& target, bool const aggressive_jump\)\s*\{/,s=>s+
+    '\n    const int launch=GammaLeapState(m_object->character_physics_support()->get_movement());\n    if(launch>=0&&launch!=1)return false;'],
+  [/if \(m_time_started == 0\) return false;/,s=>s+
+    '\n    auto* movement=m_object->character_physics_support()->get_movement();\n    const int flight=GammaLeapState(movement);\n    if(flight>=0)return flight!=2&&movement->Environment()==CPHMovementControl::peOnGround;'],
+  [/TransferenceToThrowVel\s*\(velocity,m_jump_time,physics_world\(\)->Gravity\(\)\);/,
+    ()=>'TransferenceToThrowVel(velocity,m_jump_time,GammaLeapGravity(m_object->character_physics_support()->get_movement()));']
+]);
 const motionHooks=[
+  [/void CPHMovementControl::Jump\(const Fvector &end_point, float time\)[\s\S]*?void CPHMovementControl::SetMaterial/,s=>s
+    .replaceAll('smart_cast<CGameObject*>(m_character->PhysicsRefObject())->Position()','(GammaMotionOwns(this)?vPosition:smart_cast<CGameObject*>(m_character->PhysicsRefObject())->Position())')
+    .replaceAll('physics_world()->Gravity()','GammaLeapGravity(this)')
+    .replace('Fvector velosity;', 'if(!_valid(time)||time<=0.f)return;\n    Fvector velosity;')
+    .replace(/Fvector velosity;velosity\.sub\([^\n]+\n\s*TransferenceToThrowVel\(velosity,time,GammaLeapGravity\(this\)\);/,
+      'const float gravity=GammaLeapGravity(this);\n    if(!_valid(time)||time<=0.f||!(gravity>.01f)){velocity.set(0,0,0);type=jtStrait;return;}\n    velocity.sub(end_point,GammaMotionOwns(this)?vPosition:smart_cast<CGameObject*>(m_character->PhysicsRefObject())->Position());\n    TransferenceToThrowVel(velocity,time,gravity);')
+    .replace('velosity.y/GammaLeapGravity(this)','velocity.y/gravity')
+    .replace('JumpV(velosity);','if(!GammaLeapVelocity(this,velosity,true))JumpV(velosity);')
+    .replace('return ThrowMinVelTime','if(GammaMotionOwns(this)&&!(GammaLeapGravity(this)>.01f))return 0.f;\n    return ThrowMinVelTime')],
+  ...['JumpState','PhysicsOnlyMode'].map(name=>[
+    new RegExp('bool\\s+CPHMovementControl::'+name+'\\(\\s*\\)\\s*\\{'),
+    s=>s+'\n    const int flight=GammaLeapState(this);\n    if(flight>=0)return flight==2;']),
   [/#include "phmovementcontrol.h"/,s=>s+'\n'+[
+    ...leapHooks,
     'bool GammaMotionOwns(const CPHMovementControl*);',
     'void GammaMotionRetire(CPHMovementControl*);',
     'IPHCapture* GammaMotionGrip(CPHMovementControl*);',
@@ -515,7 +549,7 @@ const motionHooks=[
     [new RegExp('void\\s+CPHMovementControl::\\s*'+name+'\\s*\\([^\\{]+\\{'),s=>s+'\n        if(GammaMotionOwns(this)){'+out+'='+field+';return;}']),
   [/void\s+CPHMovementControl::SetPosition\(const Fvector &P\)\s*\{/,s=>s+'\n    if(GammaMotionPosition(this,P))return;'],
   [/void\s+CPHMovementControl::SetCharacterVelocity\s*\(const Fvector& v\)\s*\{/,s=>s+'\n        if(GammaMotionVelocity(this,v))return;'],
-  [/void CPHMovementControl::JumpV\(const Fvector &jump_velocity\)\s*\{/,s=>s+'\n    if(GammaMotionVelocity(this,jump_velocity))return;'],
+  [/void CPHMovementControl::JumpV\(const Fvector &jump_velocity\)\s*\{/,s=>s+'\n    if(GammaLeapVelocity(this,jump_velocity,false))return;'],
   [/void CPHMovementControl::VirtualMoveTo\([^{]+\{/,s=>s+'\n    if(GammaMotionSweep(this,in_pos,out_pos))return;'],
   [/m_character->IPosition\(new_position\);/,s=>'if(GammaMotionOwns(this))new_position=vPosition;else '+s],
   [/m_character->SetMaximumVelocity\(speed\);/,s=>'if(!GammaMotionOwns(this))'+s],
