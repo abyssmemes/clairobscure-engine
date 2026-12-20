@@ -75,6 +75,8 @@ func exercise() -> bool:
     if not await wait_for_frame(true,true):return false
     print("NATIVE COLOR ",world.texture.get_class())
     if RenderingServer.get_current_rendering_driver_name()=="d3d12" and not world.texture is Texture2DRD:return false
+    if OS.get_cmdline_user_args().has("mip-turn"):
+        return await check_mip_turn()
     if OS.get_cmdline_user_args().has("shared-skin"):
         if not world.configure_native_characters(true,false,10,true):return false
         var probe:=preload("res://shared-frame-test.gd")
@@ -268,4 +270,22 @@ func check_characters() -> bool:
     world._input(press)
     world.set_player_input(false,false)
     world.configure_native_characters(false,false,90)
+    return true
+
+func check_mip_turn() -> bool:
+    var start:=Time.get_ticks_msec()
+    var prior:=Vector3.ZERO
+    for yaw in [PI,0.0,PI]:
+        if not world.execute_lua("db.actor:set_actor_direction(%f) return true" % yaw):
+            return false
+        var target:=int(draw[0])+225
+        while int(draw[0])<target:
+            if Time.get_ticks_msec()-start>60000 or draw[6]!=0:return false
+            world.request_horizon_state()
+            await create_timer(.1).timeout
+        var direction:=world.look_direction().normalized()
+        print("MIP TURN ",direction," frame ",draw[0])
+        if direction.is_zero_approx() or (not prior.is_zero_approx() and prior.dot(direction)>-.7):
+            return false
+        prior=direction
     return true

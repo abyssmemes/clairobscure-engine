@@ -1,5 +1,6 @@
 #requires -Version 7.0
-param([string]$Exe,[string]$Mount,[switch]$Compatibility,[switch]$GeometryOnly,[switch]$ExportGeometry,[string]$StaticLevel,[string]$Textures,[string]$ArchiveRoot,[string]$ArchiveLevel,[switch]$LifeGraph,[switch]$Skeleton,[switch]$SharedSkin)
+param([string]$Exe,[string]$Mount,[switch]$Compatibility,[switch]$GeometryOnly,[switch]$ExportGeometry,[string]$StaticLevel,[string]$Textures,[string]$ArchiveRoot,[string]$ArchiveLevel,[switch]$LifeGraph,[switch]$Skeleton,[switch]$SharedSkin,[switch]$MipTurn)
+if($MipTurn -and ($SharedSkin -or $Compatibility -or $LifeGraph -or $Skeleton -or $StaticLevel -or $ArchiveRoot -or $GeometryOnly -or $ExportGeometry -or $Mount)){throw 'MipTurn uses the local D3D12 lab mount'}
 if($SharedSkin -and ($Compatibility -or $LifeGraph -or $Skeleton -or $StaticLevel -or $ArchiveRoot -or $GeometryOnly -or $ExportGeometry)){throw 'SharedSkin requires the embedded D3D12 runtime'}
 if($Skeleton -and (!$ArchiveRoot -or $LifeGraph -or $StaticLevel -or $ArchiveLevel)){throw 'Specify only the archive root for the skeleton test'}
 if($LifeGraph -and (!$ArchiveRoot -or $StaticLevel -or $ArchiveLevel)){throw 'Specify only the archive root for the graph test'}
@@ -92,6 +93,19 @@ function Confirm-GreLevelResidency([datetime]$since,[bool]$restore){
         Where-Object {Select-String -LiteralPath $_.FullName -SimpleMatch 'GRE Frame12: decoded' -Quiet})
     if($logs.Count -ne 1){throw "Expected a single fresh level log, found $($logs.Count)"}
     Confirm-GreRasterDevice $logs[0].FullName $restore
+    $mips=@(Select-String -LiteralPath $logs[0].FullName -SimpleMatch 'GRE mip residency:' | ForEach-Object Line)
+    $mips | Set-Content -LiteralPath "$logDir/mips.log"
+    if($MipTurn){
+        $evicted=-1
+        $returned=$false
+        foreach($row in $mips){
+            if($row -notmatch 'sources=[1-9]\d* uploads=(\d+) released=(\d+) obsolete=\d+ errors=0 baseKiB=(\d+) highKiB=(\d+)'){throw "Invalid streaming counters $row"}
+            if([long]$Matches[3]+[long]$Matches[4] -gt 524288){throw 'Level texture budget exceeded'}
+            if($evicted -ge 0 -and [int]$Matches[1] -gt $evicted){$returned=$true}
+            if($evicted -lt 0 -and [int]$Matches[2] -gt 0){$evicted=[int]$Matches[1]}
+        }
+        if(!$returned){throw 'Expected high mips to be released and uploaded again after turning'}
+    }
     $ui=@(Select-String -LiteralPath $logs[0].FullName -Pattern 'GRE UI: ' | ForEach-Object Line)
     if(!($ui -match 'renderer backend=none') -or !($ui -match 'shutdown backend=none') -or ($ui -match 'backend=unexpected')){
         throw 'Unexpected embedded ImGui renderer state'
@@ -201,7 +215,7 @@ function Invoke-GreNativeStage([string]$stage,[string]$arguments){
     if($p.ExitCode -or !(Test-Path $log) -or (Select-String -LiteralPath $log -Pattern 'ERROR:')){
         throw "Failed $stage. See $log"
     }
-    if($stage -in 'shared-skin','native-world'){Confirm-GreLevelResidency $since ($stage -eq 'native-world')}
+    if($stage -in 'shared-skin','native-world','mip-turn'){Confirm-GreLevelResidency $since ($stage -eq 'native-world')}
 }
 Invoke-GreNativeStage 'import' '--headless --import'
 $driver=if($Compatibility){'--rendering-method gl_compatibility'}else{'--rendering-method forward_plus --rendering-driver d3d12'}
@@ -248,6 +262,12 @@ if($GeometryOnly){
     Invoke-GreNativeStage 'geometry' ($driver+' --resolution 640x360 --max-fps 60')
     if(!(Select-String -LiteralPath "$logDir/geometry.log" -Pattern 'NATIVE GEOMETRY true')){throw 'Native geometry test failed'}
     Get-Content -LiteralPath "$logDir/geometry.log" -Tail 10
+    return
+}
+if($MipTurn){
+    Invoke-GreNativeStage 'mip-turn' ($driver+' --resolution 1280x720 --max-fps 60 --script "'+$root+'/tools/godot-mcp/blueprint-native-test.gd" -- "'+$Mount+'" mip-turn')
+    Get-Content -LiteralPath "$logDir/mips.log"
+    Select-String -LiteralPath "$logDir/mip-turn.log" -SimpleMatch 'MIP TURN ' | ForEach-Object Line
     return
 }
 if($SharedSkin){

@@ -215,6 +215,10 @@ static bool submitWorld(bool directOnly){
     view.weather={e.rain_density,e.wind_direction,e.wind_velocity,GammaPostR4::environment().ripples};
     for(int i=0;i<2;i++)if(env.Current[i])view.sky[i]=env.Current[i]->sky_texture_name.c_str();
     view.reloadSky=loadSky;
+    view.mipReport=[](unsigned count,unsigned ready,unsigned released,unsigned obsolete,unsigned errors,unsigned base,unsigned high){
+        Msg("* GRE mip residency: sources=%u uploads=%u released=%u obsolete=%u errors=%u baseKiB=%u highKiB=%u",
+            count,ready,released,obsolete,errors,base,high);
+    };
     view.cover=groundCover();view.coverDistance=GammaPlayActive->coverDistance;
     view.gather=gatherSkins;view.readSkin=readSkin;
     if(GammaPlayActive->gradientWeight>0){

@@ -84,6 +84,7 @@ struct View {
     void (*auditRays)(unsigned,const unsigned*)=nullptr;
     unsigned gradient[256]={};
     float gradientWeight=0;
+    void (*mipReport)(unsigned,unsigned,unsigned,unsigned,unsigned,unsigned,unsigned)=nullptr;
 };
 void gatherSkins(const Controls&,void*,Visit);
 void readSkin(const char*);
@@ -96,6 +97,7 @@ void vertices(unsigned,const Vertex*,unsigned);
 void indices(unsigned,const unsigned short*,unsigned);
 void skyTexture(unsigned,const unsigned char*,unsigned);
 void texture(unsigned,const unsigned char*,unsigned);
+void textureFile(unsigned,const unsigned char*,unsigned,const char*,unsigned);
 unsigned materials();
 const char* textureName(unsigned);
 bool render(IDXGIAdapter*,const View&,GammaLightR4::Geometry);

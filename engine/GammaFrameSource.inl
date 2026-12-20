@@ -87,10 +87,24 @@ bool loadLevel(){
         auto* name=textureName(id);
         if(!name||!*name)continue;
         string_path file;sprintf_s(file,"%s.dds",name);
-        auto* tex=FS.r_open("$level$",file);
-        if(!tex)tex=FS.r_open("$game_textures$",file);
-        if(tex){
-            texture(id,(const unsigned char*)tex->pointer(),tex->length());
+        string_path resolved;
+        const auto* entry=FS.exist(resolved,"$level$",file);
+        if(!entry)entry=FS.exist(resolved,"$game_textures$",file);
+        if(!entry)continue;
+        // Resolve overrides while the level is mounted. The worker only sees
+        // an owned file name and a bounded, independently seekable range.
+        const char* source=nullptr;
+        unsigned offset=0;
+        if(entry->vfs==~0u)source=entry->real_file_path.size()?entry->real_file_path.c_str():resolved;
+        else if(entry->vfs<FS.m_archives.size()&&entry->size_compressed==entry->size_real){
+            const auto& archive=FS.m_archives[entry->vfs];
+            if(entry->ptr<=archive.size&&entry->size_real<=archive.size-entry->ptr){
+                source=archive.path.c_str();
+                offset=entry->ptr;
+            }
+        }
+        if(auto* tex=FS.r_open(resolved)){
+            textureFile(id,(const unsigned char*)tex->pointer(),tex->length(),source,offset);
             FS.r_close(tex);
         }
     }

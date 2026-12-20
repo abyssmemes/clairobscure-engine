@@ -137,6 +137,11 @@ if($NativeFrame -and $DXR){
 }
 if($NativeFrame){
     Confirm-GreRasterDevice $logs[0].FullName $false
+    $mips=@(Select-String -LiteralPath $logs[0].FullName -SimpleMatch 'GRE mip residency:' | ForEach-Object Line)
+    $mips | Set-Content -LiteralPath "$logDir/player-mips.log"
+    if(!($mips -match 'sources=[1-9]\d* uploads=[1-9]\d* .*highKiB=[1-9]') -or ($mips -match 'errors=[1-9]')){
+        throw 'Missing native level texture uploads or failed background reads'
+    }
     $residency=Select-String -LiteralPath $logs[0].FullName -Pattern 'GRE native resources: deferred files=[1-9]\d* sky frames=[1-9]\d*'
     if(!$residency){throw 'Native texture and environment deferral missing'}
     $late=Select-String -LiteralPath $logs[0].FullName -Pattern 'Load Texture:.*\\(ui|map|sky|grad|wm)\\|GRE textures: compatibility batch restored'

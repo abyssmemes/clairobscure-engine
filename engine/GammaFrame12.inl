@@ -1,6 +1,7 @@
 // Compiled in the light backend translation unit to share device selection,
 // fenced command allocators and the local acceleration structure builder.
 #include "GammaDetail12.h"
+#include "GammaMip12.h"
 namespace GammaFrame12 {
 namespace code=GammaLightR4::code;
 using GammaLightR4::Resource;
@@ -107,7 +108,7 @@ struct FrameDriver final:GammaLightR4::Device12 {
     Report stats{};
     bool canTrace=false,drawing=false,audit=false;
     Resource zeroCounters;
-    unsigned loggedFrames=0;
+    unsigned loggedFrames=0,loggedUpgrades=0;
     static constexpr unsigned counterBytes=10*sizeof(unsigned);
     void readCounters(Output& out,const View& view){
         // Called only after the owning slot's GPU fence has completed.
@@ -161,6 +162,7 @@ struct FrameDriver final:GammaLightR4::Device12 {
         view.reloadSky();flushUpload(true);setSkyNames(view);valid=false;
     }
     UINT64 textureBytes=0,uploadBytes=0;
+#include "GammaMip12.inl"
     explicit FrameDriver(IDXGIAdapter* adapter,const View& view):
         Device12(adapter,view.present?static_cast<ID3D12CommandQueue*>(view.hostQueue):nullptr,D3D12_FENCE_FLAG_NONE),w(view.camera.w),h(view.camera.h),detail(view.mode.detail),hdr(view.mode.peak>1.f){
         if(sizeof(code::worldVS)<4)throw E_NOINTERFACE;
@@ -200,7 +202,7 @@ struct FrameDriver final:GammaLightR4::Device12 {
         check(serialize(&sig,D3D_ROOT_SIGNATURE_VERSION_1,&bytes,nullptr));
         check(device->CreateRootSignature(0,bytes->GetBufferPointer(),bytes->GetBufferSize(),IID_PPV_ARGS(&root)));
         levelEnd=unsigned(library.size())-(view.authored?view.authored->imageCount:0u)+2+512;
-        D3D12_DESCRIPTOR_HEAP_DESC dh={D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV,extra()+6+(shared?3*bankSize:0u),D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE};
+        D3D12_DESCRIPTOR_HEAP_DESC dh={D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV,mipStart()+mipCapacity,D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE};
         check(device->CreateDescriptorHeap(&dh,IID_PPV_ARGS(&heap)));
         dh={D3D12_DESCRIPTOR_HEAP_TYPE_RTV,4};check(device->CreateDescriptorHeap(&dh,IID_PPV_ARGS(&rtvs)));
         dh={D3D12_DESCRIPTOR_HEAP_TYPE_DSV,1};check(device->CreateDescriptorHeap(&dh,IID_PPV_ARGS(&dsv)));
@@ -372,7 +374,8 @@ struct FrameDriver final:GammaLightR4::Device12 {
         desc.Shader4ComponentMapping=D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;desc.TextureCube.MipLevels=1;
         device->CreateShaderResourceView(cube.Get(),&desc,descriptor(extra()+id));
     }
-    void dds(Material& mat,const unsigned char* data,unsigned length,Resource* owned=nullptr,unsigned slot=0){
+    void dds(Material& mat,const unsigned char* data,unsigned length,Resource* owned=nullptr,unsigned slot=0,
+             UINT64* charge=nullptr,unsigned edge=0){
         if(!owned){
             const auto found=lookup.find(mat.name);
             if(found!=lookup.end()){mat.slot=found->second;return;}
@@ -397,7 +400,7 @@ struct FrameDriver final:GammaLightR4::Device12 {
         auto rowBytes=[&](unsigned x){return block?((x+3)/4)*block:x*4;};
         auto numRows=[&](unsigned y){return block?(y+3)/4:y;};
         size_t at=128;
-        unsigned maxSize=256u<<std::min(detail,3u);
+        unsigned maxSize=edge?edge:256u<<std::min(detail,3u);
         while(levels>1&&std::max(width,height)>maxSize){
             at+=size_t(rowBytes(width))*numRows(height);--levels;
             width=std::max(1u,width/2);height=std::max(1u,height/2);
@@ -410,7 +413,9 @@ struct FrameDriver final:GammaLightR4::Device12 {
         d.Format=fmt;d.DepthOrArraySize=1;d.MipLevels=UINT16(levels);d.SampleDesc.Count=1;
         D3D12_PLACED_SUBRESOURCE_FOOTPRINT rows[16]={};UINT64 bytes=0;
         device->GetCopyableFootprints(&d,0,levels,0,rows,nullptr,nullptr,&bytes);
-        if(!bytes||bytes>((owned?64ull:32ull)<<20)||(!owned&&(textureBytes+bytes>(512ull<<20)||surfaces.size()+2>=extra())))return;
+        if(!bytes||bytes>((owned?64ull:32ull)<<20)||(!owned&&surfaces.size()+2>=extra()))return;
+        const UINT64 allocated=device->GetResourceAllocationInfo(0,1,&d).SizeInBytes;
+        if((!owned||charge)&&(allocated>imageLimit||textureBytes+promotedBytes+allocated>imageLimit))return;
         auto tmp=buffer(bytes,true);unsigned char* ptr=nullptr;
         check(tmp->Map(0,nullptr,reinterpret_cast<void**>(&ptr)));
         for(unsigned level=0;level<levels;level++){
@@ -433,12 +438,13 @@ struct FrameDriver final:GammaLightR4::Device12 {
         transition(image,D3D12_RESOURCE_STATE_COPY_DEST,D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
         staging.push_back(tmp);uploadBytes+=bytes;
         if(owned){
+            if(charge)*charge=allocated;
             mat.slot=slot;
             device->CreateShaderResourceView(image.Get(),nullptr,descriptor(slot));
             *owned=image;
             return;
         }
-        textureBytes+=bytes;
+        textureBytes+=allocated;
         mat.slot=unsigned(surfaces.size())+2;
         device->CreateShaderResourceView(image.Get(),nullptr,descriptor(mat.slot));
         if(mat.name.find("grnd_dry_gr_01")!=std::string::npos)
@@ -691,7 +697,7 @@ struct FrameDriver final:GammaLightR4::Device12 {
         for(const auto& s:c.species){
             const auto count=UINT(s.instances.size()/2);
             if(count&&s.material<library.size()&&library[s.material].slot){
-                cmd->SetGraphicsRootDescriptorTable(2,gpuAt(library[s.material].slot));
+                cmd->SetGraphicsRootDescriptorTable(2,gpuAt(resident(library[s.material].slot)));
                 cmd->SetGraphicsRootShaderResourceView(7,address);
                 cmd->DrawIndexedInstanced(s.count,count,s.start,s.base,0);
                 if(!depthOnly){stats.coverInstances+=count;stats.triangles+=s.count/3*count;++stats.coverDraws;}
@@ -703,6 +709,10 @@ struct FrameDriver final:GammaLightR4::Device12 {
     void list(const View& view){
         const Params& p=view.camera;
         opaque.clear();alpha.clear();
+        for(auto& s:streams)s.demand=0;
+        if(view.cover&&view.coverDistance)
+            for(const auto& species:view.cover->species)
+                if(species.material<library.size()&&!species.instances.empty())requestMip(library[species.material].slot,512.f);
         auto dot=[](Vec a,Vec b){return a.x*b.x+a.y*b.y+a.z*b.z;};
         for(unsigned i=0;i<view.rigidCount;++i){
             const auto& part=view.rigid[i];
@@ -722,7 +732,13 @@ struct FrameDriver final:GammaLightR4::Device12 {
             float z=dot(v,p.forward),r=m.bounds.w;
             if(z+r<.07f||z-r>view.mode.distance||std::abs(dot(v,p.right))>z*p.right.w+r*(1+p.right.w)||
                 std::abs(dot(v,p.up))>z*p.up.w+r*(1+p.up.w))continue;
+            if(r>0&&p.up.w>0)requestMip(mat.slot,float(p.h)*r/(p.up.w*std::max(.1f,z-r)));
             (type&2?alpha:opaque).push_back({&m,z,mat.slot?mat.slot:1,type|(mat.slot?0u:8u)});
+        }
+        if(!streams.empty()){
+            updateMips();
+            for(auto& b:opaque)b.slot=resident(b.slot);
+            for(auto& b:alpha)b.slot=resident(b.slot);
         }
         std::sort(opaque.begin(),opaque.end(),[](const Batch& a,const Batch& b){
             return a.slot==b.slot?a.depth<b.depth:a.slot<b.slot;
@@ -809,6 +825,11 @@ struct FrameDriver final:GammaLightR4::Device12 {
         if(trace&&((view.mode.rayGeometry&&stats.bodies)||view.rigidCount))traceDynamic(view,out,lightReport);
         trace=trace&&(scene->top||stats.rayTriangles);
         stats.opaque=unsigned(opaque.size())+stats.hands+stats.bodies;stats.transparent=unsigned(alpha.size());
+        if(view.mipReport&&(!stats.frames||(stats.frames%120==0)||(upgrades&&!loggedUpgrades))){
+            view.mipReport(unsigned(streams.size()),upgrades,released,obsolete,ioFailures,
+                unsigned(textureBytes>>10),unsigned(promotedBytes>>10));
+            loggedUpgrades=upgrades;
+        }
         stats.triangles=0;stats.textures=unsigned(surfaces.size())+(view.authored?view.authored->imageCount:0);
         cmd->SetDescriptorHeaps(1,heap.GetAddressOf());
         cmd->SetGraphicsRootSignature(root.Get());
@@ -970,6 +991,17 @@ const char* textureName(unsigned id){
 }
 void skyTexture(unsigned id,const unsigned char* data,unsigned bytes){if(native)native->cube(id,data,bytes);}
 void texture(unsigned id,const unsigned char* data,unsigned bytes){if(native&&id<library.size())native->dds(library[id],data,bytes);}
+void textureFile(unsigned id,const unsigned char* data,unsigned bytes,const char* path,unsigned offset){
+    if(!native||id>=library.size())return;
+    auto& mat=library[id];
+    GammaMip12::Source source;
+    if(path)source.path=path;
+    source.offset=offset;
+    if(mat.name.find("grnd_dry_gr_01")==std::string::npos&&source.plan(data,bytes,256u<<std::min(native->detail,3u))){
+        native->dds(mat,data,bytes,nullptr,0,nullptr,source.chain.back().edge());
+        if(mat.slot)native->registerStream(mat.slot,std::move(source));
+    }else native->dds(mat,data,bytes);
+}
 void skinTexture(const char* name,const unsigned char* data,unsigned bytes){
     Material mat{name};
     if(native)native->dds(mat,data,bytes);
