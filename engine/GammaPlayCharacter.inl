@@ -151,6 +151,9 @@ static void pollSpawn(CLevel& level){
         if(loan.token)continue;
         const unsigned id=it->first;
         if(level.Objects.net_Find(u16(id))!=loan.object||loan.object->getDestroy()){removeLoan(it);continue;}
+        // Direct player ownership lasts through missing CFORM windows. A
+        // timeout must never create another controller behind GRE's back.
+        if(!id&&loan.directSpawn)continue;
         if(loan.navigation&&h.spawnRadius>0.f){
             updateNavigation(loan);
             if(h.spawnSlots&&(h.spawnEyeReady||player))
@@ -158,19 +161,39 @@ static void pollSpawn(CLevel& level){
             continue;
         }
         if(!loan.navigation&&++loan.waitingTicks<=120){
-            if(!id)continue;
             if(inSpawnWindow(level,loan.object->Position())){
                 offer(h,distances,id,focus.distance_to_sqr(loan.object->Position()));
                 continue;
             }
         }
-        if(!id)Msg("! GRE player: spawn window unavailable, returning control to xrGame");
         restore(loan);
         removeLoan(it);
     }
 }
 static void handBack(decltype(actors)::iterator it){
-    if(GammaPlayActive&&!GammaPlayActive->stopping(GammaPlayActive->self)&&useNavigation(it->second))return;
+    if(GammaPlayActive&&!GammaPlayActive->stopping(GammaPlayActive->self)){
+        auto& loan=it->second;
+        if(!it->first&&loan.directSpawn){
+            auto* living=smart_cast<CEntityAlive*>(loan.object);
+            if(!living||!living->g_Alive()||living->getDestroy()){
+                removeLoan(it);
+                return;
+            }
+            // Preserve the stable sync item, pose, velocity and outstanding
+            // relocation. No input, support or callbacks from the retired body.
+            loan.grip.Release();
+            loan.token=0;
+            loan.space=nullptr;loan.fit=nullptr;loan.sweep=nullptr;
+            loan.desired.set(0,0,0);loan.jump=false;
+            loan.stance=-1;loan.floorMaterial=-1;
+            loan.grounded=loan.ballistic=false;
+            loan.gravity=loan.stepSeconds=loan.airAcceleration=0.f;
+            loan.sync.floor.set(0,1,0);
+            loan.control->GammaPublishPose(loan.sync.current.position,loan.sync.current.linear_vel,false,0);
+            return;
+        }
+        if(useNavigation(loan))return;
+    }
     restore(it->second);
     removeLoan(it);
 }
@@ -205,6 +228,10 @@ static bool transfer(unsigned id,GammaPlay::Ownership mode,GammaPlay::Controller
     auto it=actors.find(id);
     if(it!=actors.end()&&(it->second.object!=o||it->second.control!=m)){
         removeLoan(it);return false;
+    }
+    if(mode==GammaPlay::PlayerPending){
+        return !id&&it!=actors.end()&&it->second.directSpawn&&!it->second.token&&
+               o&&!o->getDestroy()&&m&&m->PHCharacter()&&!m->PHCharacter()->b_exist&&!m->PHCharacter()->get_body();
     }
     const bool start=mode==GammaPlay::Inspect||mode==GammaPlay::Acquire;
     if(!start&&(!state->token||it==actors.end()||it->second.token!=state->token))return false;
@@ -270,8 +297,8 @@ static bool transfer(unsigned id,GammaPlay::Ownership mode,GammaPlay::Controller
     GammaDynamics::pack(state->center,center);
     state->size[0]=size.x;state->size[1]=size.y;state->size[2]=size.z;
     if(start){
-        GammaDynamics::pack(state->position,o->Position());
-        GammaDynamics::pack(state->velocity,m->GetVelocity());
+        GammaDynamics::pack(state->position,pending?it->second.sync.current.position:o->Position());
+        GammaDynamics::pack(state->velocity,pending?it->second.sync.current.linear_vel:m->GetVelocity());
         state->mass=m->GetMass();
         state->minimum=READ_IF_EXISTS(pSettings,r_float,*o->cNameSect(),"ph_crash_speed_min",10.f);
         state->maximum=READ_IF_EXISTS(pSettings,r_float,*o->cNameSect(),"ph_crash_speed_max",30.f);
@@ -672,7 +699,7 @@ bool GammaMotionRequest(CPHMovementControl* m,const Fvector& desired,float jump,
     if(auto* current=GammaMotion::managed(m)){
         auto& loan=*current;
         if(_valid(desired))loan.desired.set(desired);
-        loan.jump|=jump>0;
+        loan.jump|=loan.token&&jump>0;
         loan.minimum=minimum;loan.maximum=maximum;loan.blocked=blocked;
         loan.last=Device.dwFrame;
         if(loan.navigation&&_valid(desired)&&desired.square_magnitude()<1.e5f){

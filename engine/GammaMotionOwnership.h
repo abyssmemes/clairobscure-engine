@@ -528,6 +528,7 @@ public:
             out["size"]=B::read(c.size);out["center"]=B::read(c.center);
             out["position"]=B::read(c.position);out["velocity"]=B::read(c.velocity);
             out["grounded"]=bool(c.grounded);
+            if(id==0)out["pending_jolt"]=GammaR4::controller(session,id,GammaPlay::PlayerPending,c);
             out["mass"]=c.mass;out["min_crash_speed"]=c.minimum;out["max_crash_speed"]=c.maximum;
         }else{
             auto r=std::make_unique<GammaPlay::Rig>();

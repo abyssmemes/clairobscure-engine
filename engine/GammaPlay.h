@@ -99,7 +99,7 @@ struct Rig {
     Dynamics parts[32];
     Articulation links[32];
 };
-enum Ownership : unsigned { Inspect, Acquire, Commit, Return, Cancel, ReadRelocation, Relocate, RequestStance, Gravity, Grip };
+enum Ownership : unsigned { Inspect, Acquire, Commit, Return, Cancel, ReadRelocation, Relocate, RequestStance, Gravity, Grip, PlayerPending };
 struct Host {
     unsigned abi;
     void* self;

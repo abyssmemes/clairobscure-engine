@@ -1,11 +1,12 @@
 #requires -Version 7.0
-param([Parameter(Mandatory)][string]$Lab,[string]$Exe,[switch]$DXR,[switch]$NativeFrame,[switch]$RegistryScale,[switch]$Travel,[string]$Filesystem,[switch]$Readback)
+param([Parameter(Mandatory)][string]$Lab,[string]$Exe,[switch]$DXR,[switch]$NativeFrame,[switch]$RegistryScale,[switch]$Travel,[switch]$SpawnResume,[string]$Filesystem,[switch]$Readback)
 if($Readback -and !$NativeFrame){throw 'Readback requires -NativeFrame'}
 $ErrorActionPreference='Stop'
 $root=Split-Path $PSScriptRoot
 if(!$Exe){$Exe="$root/.build/gre-source/bin/godot.windows.editor.x86_64.exe"}
 if(!$Filesystem){$Filesystem="$root/.build/gre-cop/fsgame.ltx"}
-$isolated=$RegistryScale -or $Travel
+$isolated=$RegistryScale -or $Travel -or $SpawnResume
+if($SpawnResume -and ($Travel -or $RegistryScale)){throw 'Choose one scenario'}
 if($Travel -and $RegistryScale){throw 'Choose one scenario'}
 if($isolated -and ($DXR -or $NativeFrame)){throw 'World tests run headless'}
 if(!$isolated -and !(Test-Path "$Lab/author.tscn")){throw 'Expected the isolated project produced by check-gre-blueprints.ps1'}
@@ -20,7 +21,7 @@ $null=New-Item -ItemType Directory -Path "$src/addons",$dest -Force
 Copy-Item -LiteralPath "$Lab/addons/gamma_core" -Destination "$src/addons" -Recurse
 if($isolated){
     $graph=if($Travel){'travel-test.torch'}else{'task-target-test.torch'}
-    Copy-Item -LiteralPath "$Lab/$graph" -Destination $src
+    if(!$SpawnResume){Copy-Item -LiteralPath "$Lab/$graph" -Destination $src}
     Copy-Item -LiteralPath "$Lab/test.gd" -Destination "$src/player.gd"
     $variant=""
 }else{
@@ -111,6 +112,11 @@ if(Test-Path -LiteralPath "$dest/GammaXR/d3dx11_43.dll"){throw 'Export still shi
 if((Test-Path "$dest/GammaXR/local.txt") -or (Test-Path "$dest/orchestrator.windows.64.editor.dll")){throw 'Leaked local or editor files'}
 $since=[datetime]::UtcNow
 Run-GrePlayerStep "$dest/Launch.exe" 'run' "--max-fps 60 -- `"$Filesystem`"$variant" $dest
+if($SpawnResume){
+    if(!(Select-String -LiteralPath "$logDir/run.log" -SimpleMatch "SPAWN RESUME true standalone true")){throw "Exported spawn recovery failed"}
+    Get-Content -LiteralPath "$logDir/run.log" -Tail 5
+    return
+}
 if($Travel){
     Confirm-GreSimulation $Filesystem $since "$logDir/player-simulation.log"
     if(!(Select-String -LiteralPath "$logDir/run.log" -SimpleMatch "TRAVEL true standalone true")){throw "Exported travel verification failed"}

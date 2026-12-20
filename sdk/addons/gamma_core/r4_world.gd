@@ -884,6 +884,12 @@ func inspect_motion(id: int, rig: bool=false) -> Dictionary:
             state.bone_angular_velocities=angular
     return state
 
+## Direct player reservation, including pauses while the static window moves.
+## Check this after a published step, before attempting manual acquisition.
+func is_player_motion_pending() -> bool:
+    if not runtime or _resuming or get_motion(0):return false
+    return bool(runtime.inspect_motion(0,false).get("pending_jolt",false))
+
 func get_motion(id: int) -> Node3D:
     return runtime.get_motion(id) if runtime else null
 
