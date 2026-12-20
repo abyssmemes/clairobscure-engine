@@ -217,6 +217,14 @@ static bool submitWorld(bool directOnly){
     view.reloadSky=loadSky;
     view.cover=groundCover();view.coverDistance=GammaPlayActive->coverDistance;
     view.gather=gatherSkins;view.readSkin=readSkin;
+    static const bool audit=[](){
+        char value[2]={};
+        return GetEnvironmentVariableA("GRE_AUDIT_DXR",value,2)==1&&value[0]=='1';
+    }();
+    if(audit)view.auditRays=[](unsigned frame,const unsigned* c){
+        Msg("* GRE inline DXR frame=%u shadow=%u/%u reflection=%u/%u bounce=%u/%u second=%u/%u fog=%u/%u",
+            frame,c[0],c[1],c[2],c[3],c[4],c[5],c[6],c[7],c[8],c[9]);
+    };
     if(g_pGamePersistent->m_pGShaderConstants&&mode.hands){
         float aim=std::clamp(g_pGamePersistent->m_pGShaderConstants->hud_params.x,0.f,1.f);
         view.camera.quality|=unsigned(aim*1000.f+.5f)<<8;

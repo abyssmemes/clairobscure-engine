@@ -148,6 +148,13 @@ Build boundaries
 
 The Windows development build keeps the upstream OpenGL and Vulkan paths. Horizon selects D3D11 or D3D12 independently. Upstream export templates do not contain the GRE classes. The bundle includes the GRE Windows x64 release player. See :doc:`build` before following upstream platform and export instructions.
 
+Depth and ray tracing in Native Level
+-----------------------------------------
+
+With DXR active, a depth pass selects visible surfaces before shading. Level geometry, characters and ground cover share poses, wind and foliage masks across both passes. Water and translucent materials draw after opaque geometry. The pixel shader traces rays inline. The **dispatches** field in **lighting_report** counts separate compute dispatches and can stay at zero while inline DXR is active.
+
+To check a Windows export, run **tools/check-gre-player.ps1** with the prepared graph project and **-NativeFrame -DXR**. The xrGame log records query and hit counts for shadows, reflections, first and second bounces and fog. These numbers verify the effects. Measure frame time in a normal run with counters disabled.
+
 R4 geometry without a game session
 -----------------------------------------
 

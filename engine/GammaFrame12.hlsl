@@ -24,13 +24,27 @@ float3 hitPoint(uint i,bool animated){
     if(animated)return asfloat(posedTriangles.Load3(i*12));
     return asfloat(triangles.Load3(i*12));
 }
-float hit(float3 p,float3 d,float range,out float3 n){
+#if GRE_RAY == 2
+// The audit PSO is used only by the Windows DXR integration check.
+// Count completed inline queries and committed hits, once per active lane.
+RWByteAddressBuffer rayCounts:register(u1);
+#endif
+float hit(float3 p,float3 d,float range,out float3 n,uint channel){
     RayDesc r={p,.04,d,range};
     RayQuery<RAY_FLAG_FORCE_OPAQUE> q;
     q.TraceRayInline(geometry,0,255,r);
     while(q.Proceed()){}
     n=0;
-    if(q.CommittedStatus()!=COMMITTED_TRIANGLE_HIT)return -1;
+    bool found=q.CommittedStatus()==COMMITTED_TRIANGLE_HIT;
+#if GRE_RAY == 2
+    uint queries=WaveActiveCountBits(true);
+    uint hits=WaveActiveCountBits(found);
+    if(WaveIsFirstLane()){
+        rayCounts.InterlockedAdd(channel*8,queries);
+        if(hits)rayCounts.InterlockedAdd(channel*8+4,hits);
+    }
+#endif
+    if(!found)return -1;
     uint i=q.CommittedPrimitiveIndex()*3;
     bool animated=q.CommittedInstanceID()==1;
     float3 a=hitPoint(i,animated);
@@ -148,12 +162,25 @@ float4 skyPS(float4 pos:SV_Position):SV_Target{
 float3 indirect(float3 n){
     return max(.008,sky.rgb*(.21+.24*saturate(n.y))+.14*haze.rgb);
 }
+// The DXR depth pass uses the same wind, pose, UV derivatives and cutout
+// threshold as the colour pass. It never writes through a transparent leaf.
+void testCoverage(uint kind,float alpha){
+    if((kind&1)&&!(kind&4))clip(alpha-.38);
+}
+void worldDepthPS(Pixel i){
+    uint kind=(uint)translation.w;
+    if(kind&1)testCoverage(kind,base.Sample(filtered,i.uv).a);
+}
+#ifdef GRE_RAY
+// All ray-enabled colour passes have depth writes disabled.
+[earlydepthstencil]
+#endif
 float4 worldPS(Pixel i,bool face:SV_IsFrontFace):SV_Target{
     uint kind=(uint)translation.w;
     bool water=(kind&4)!=0;
     bool blend=(kind&2)!=0;
     float4 albedo=base.Sample(filtered,i.uv);
-    if((kind&1)&&!water)clip(albedo.a-.38);
+    testCoverage(kind,albedo.a);
     bool hands=(kind&64)!=0;
     if(kind&8)albedo=float4(.17,.19,.15,1);
     if(kind&128)albedo.rgb*=saturate(length(i.normal));
@@ -193,9 +220,11 @@ float4 worldPS(Pixel i,bool face:SV_IsFrontFace):SV_Target{
     float3 start=p+n*.055;
     float3 h;
     if(!hands&&dist<32){
-        if((flags&1024)&&nl>0&&hit(start,sun.xyz,18,h)>0)visible=smoothstep(22,32,dist);
+        if((flags&1024)&&nl>0){
+            if(hit(start,sun.xyz,18,h,0)>0)visible=smoothstep(22,32,dist);
+        }
         if((flags&2048)&&wet>.01&&(!water||(flags&1073741824u))){
-            float z=hit(start,r,20,h);
+            float z=hit(start,r,20,h,1);
             if(z>0){
                 float3 reflected=indirect(h)+.19*light.rgb*saturate(dot(sun.xyz,h));
                 // Reuse the shaded colour only when the hit is actually
@@ -215,12 +244,12 @@ float4 worldPS(Pixel i,bool face:SV_IsFrontFace):SV_Target{
         }
         if((flags&4096)&&dist<14){
             float3 b=normalize(n+float3(.2,.26,.17));
-            float z=hit(start,b,6,h);
+            float z=hit(start,b,6,h,2);
             if(z>0){
                 float3 spill=indirect(h)+light.rgb*saturate(dot(sun.xyz,h))*.33;
                 if(flags&32768){
                     float3 b2=normalize(h+float3(.14,.25,-.23)),h2;
-                    if(hit(start+b*z+h*.04,b2,5,h2)>0)spill+=indirect(h2)*.28;
+                    if(hit(start+b*z+h*.04,b2,5,h2,3)>0)spill+=indirect(h2)*.28;
                 }
                 fill+=spill*.27*(1-z/6)*(1-smoothstep(9,14,dist));
             }
@@ -231,7 +260,7 @@ float4 worldPS(Pixel i,bool face:SV_IsFrontFace):SV_Target{
             float occluded=0;
             [loop]for(uint k=0;k<samples;k++){
                 float3 samplePos=eye.xyz+v*((k+.5)/samples);
-                if(hit(samplePos,sun.xyz,18,h)>0)occluded+=1;
+                if(hit(samplePos,sun.xyz,18,h,4)>0)occluded+=1;
             }
             litFog-=.82*(1-smoothstep(15,32,dist))*occluded/samples;
         }

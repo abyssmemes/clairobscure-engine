@@ -72,7 +72,11 @@ function Run-GrePlayerStep([string]$file,[string]$name,[string]$options,[string]
     $log="$logDir/$name.log"
     [IO.File]::WriteAllText($log, "")
     $mode=if($NativeFrame -and $name -eq 'run'){'--rendering-method forward_plus --rendering-driver d3d12 --resolution 1280x720'}else{'--headless'}
-    $p=Start-Process -FilePath $file -PassThru -WindowStyle Hidden -WorkingDirectory $cwd -ArgumentList "$mode --audio-driver Dummy --log-file `"$log`" $options"
+    $extra=@{}
+    if($NativeFrame -and $DXR -and $name -eq 'run'){
+        $extra.Environment=@{GRE_AUDIT_DXR='1'}
+    }
+    $p=Start-Process @extra -FilePath $file -PassThru -WindowStyle Hidden -WorkingDirectory $cwd -ArgumentList "$mode --audio-driver Dummy --log-file `"$log`" $options"
     if(!$p.WaitForExit(120000)){$p.Kill($true);$p.WaitForExit();throw "$name timeout"}
     if($p.ExitCode -or !(Test-Path $log) -or (Select-String -LiteralPath $log -Pattern 'ERROR:')){throw "Failed $name. See $log"}
 }
@@ -88,6 +92,24 @@ if(!(Select-String -LiteralPath "$logDir/run.log" -Pattern 'GRE PLAYER OK')){thr
 $logs=@(Get-ChildItem -LiteralPath "$root/.build/gre-cop/mfs_userdata/logs" -File -Filter "xray_*.log" |
     Where-Object {$_.LastWriteTimeUtc -ge $since})
 if($logs.Count -ne 1){throw "Expected a single fresh gameplay log"}
+if($NativeFrame -and $DXR){
+    # Inline ray queries execute inside draws. The legacy dispatch count
+    # cannot prove that any shadow, reflection, bounce or fog ray ran.
+    $lines=@(Select-String -LiteralPath $logs[0].FullName -SimpleMatch 'GRE inline DXR frame=' | ForEach-Object Line)
+    if(!$lines.Count){throw 'No completed inline DXR queries were reported by the GPU'}
+    foreach($effect in 'shadow','reflection','bounce','second','fog'){
+        $queries=0L
+        $hits=0L
+        foreach($line in $lines){
+            if($line -notmatch (" "+$effect+"=(\d+)/(\d+)")){throw "Missing $effect counts in $line"}
+            if([long]$Matches[2] -gt [long]$Matches[1]){throw "Invalid $effect counters in $line"}
+            $queries+=[long]$Matches[1]
+            $hits+=[long]$Matches[2]
+        }
+        Write-Host "Inline DXR $effect $queries queries, $hits hits"
+        if(!$queries -or !$hits){throw "No GPU evidence for $effect on the DXR test route"}
+    }
+}
 $physics=@(Select-String -LiteralPath $logs[0].FullName -Pattern 'GRE player: ' | ForEach-Object Line)
 $physics | Set-Content -LiteralPath "$logDir/player-physics.log"
 if(!($physics -match 'acquired direct spawn id=0 legacy_body=0') -or

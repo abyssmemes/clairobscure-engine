@@ -81,6 +81,7 @@ struct View {
     const Scene* authored=nullptr;
     GammaDetail12::Field* cover=nullptr;
     unsigned coverDistance=0;
+    void (*auditRays)(unsigned,const unsigned*)=nullptr;
 };
 void gatherSkins(const Controls&,void*,Visit);
 void readSkin(const char*);

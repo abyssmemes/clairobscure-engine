@@ -64,9 +64,13 @@ struct FrameDriver final:GammaLightR4::Device12 {
     };
     std::shared_ptr<SceneBuffers> activeSet;
     ComPtr<ID3D12PipelineState> solid[2],glass[2],skinned[2],coverPSO[2],skinCompute,dome,outputPSO[2];
+    ComPtr<ID3D12PipelineState> depthSolid,depthSkin,depthCover;
     Resource coverVertices,coverIndices;
     struct Output {
         Resource pixels,z,parameters,pose,plants;
+        Resource counters,counterReadback;
+        unsigned auditFrame=0;
+        bool countersReady=false,coverReady=false;
         Resource triangles,bottom,top,scratch,objects;
         std::weak_ptr<GammaLightR4::Accel> rigidScene;
         std::vector<Rigid> rigidPose;
@@ -92,7 +96,50 @@ struct FrameDriver final:GammaLightR4::Device12 {
     std::vector<Batch> opaque,alpha;
     std::unordered_map<std::string,unsigned> lookup;
     Report stats{};
-    bool canTrace=false,drawing=false;
+    bool canTrace=false,drawing=false,audit=false;
+    Resource zeroCounters;
+    unsigned loggedFrames=0;
+    static constexpr unsigned counterBytes=10*sizeof(unsigned);
+    void readCounters(Output& out,const View& view){
+        // Called only after the owning slot's GPU fence has completed.
+        if(!out.countersReady)return;
+        out.countersReady=false;
+        if(!view.auditRays||loggedFrames>=12)return;
+        unsigned counts[10];
+        void* mapped=nullptr;
+        D3D12_RANGE read={0,counterBytes},written={0,0};
+        check(out.counterReadback->Map(0,&read,&mapped));
+        memcpy(counts,mapped,counterBytes);
+        out.counterReadback->Unmap(0,&written);
+        view.auditRays(out.auditFrame,counts);
+        ++loggedFrames;
+    }
+    void beginCounters(Output& out,unsigned frame){
+        if(!zeroCounters){
+            zeroCounters=buffer(counterBytes,true);
+            void* mapped=nullptr;
+            check(zeroCounters->Map(0,nullptr,&mapped));
+            memset(mapped,0,counterBytes);
+            zeroCounters->Unmap(0,nullptr);
+        }
+        if(!out.counters){
+            out.counters=buffer(counterBytes,false);
+            auto desc=out.counters->GetDesc();
+            desc.Flags=D3D12_RESOURCE_FLAG_NONE;
+            out.counterReadback=allocate(desc,D3D12_HEAP_TYPE_READBACK,D3D12_RESOURCE_STATE_COPY_DEST);
+        }
+        out.auditFrame=frame;
+        transition(out.counters,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,D3D12_RESOURCE_STATE_COPY_DEST);
+        cmd->CopyBufferRegion(out.counters.Get(),0,zeroCounters.Get(),0,counterBytes);
+        transition(out.counters,D3D12_RESOURCE_STATE_COPY_DEST,D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+        cmd->SetGraphicsRootUnorderedAccessView(12,out.counters->GetGPUVirtualAddress());
+    }
+    void finishCounters(Output& out){
+        transition(out.counters,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,D3D12_RESOURCE_STATE_COPY_SOURCE);
+        cmd->CopyBufferRegion(out.counterReadback.Get(),0,out.counters.Get(),0,counterBytes);
+        transition(out.counters,D3D12_RESOURCE_STATE_COPY_SOURCE,D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+        out.countersReady=true;
+    }
     std::string skyNames[2];
     void setSkyNames(const View& view){
         for(int i=0;i<2;i++)skyNames[i]=view.sky[i]?view.sky[i]:"";
@@ -118,7 +165,10 @@ struct FrameDriver final:GammaLightR4::Device12 {
             }
         }
         D3D12_DESCRIPTOR_RANGE srv={D3D12_DESCRIPTOR_RANGE_TYPE_SRV,1,0,0,0};
-        D3D12_ROOT_PARAMETER params[12]={};
+        audit=view.auditRays!=nullptr;
+        D3D12_ROOT_PARAMETER params[13]={};
+        params[12].ParameterType=D3D12_ROOT_PARAMETER_TYPE_UAV;params[12].Descriptor={1,0};
+        params[12].ShaderVisibility=D3D12_SHADER_VISIBILITY_PIXEL;
         for(unsigned i=8;i<=10;i++){
             params[i].ParameterType=D3D12_ROOT_PARAMETER_TYPE_SRV;params[i].Descriptor={i+1,0};
         }
@@ -136,7 +186,7 @@ struct FrameDriver final:GammaLightR4::Device12 {
         sampler.AddressU=sampler.AddressV=sampler.AddressW=D3D12_TEXTURE_ADDRESS_MODE_WRAP;
         sampler.Filter=D3D12_FILTER_ANISOTROPIC;sampler.MaxAnisotropy=4;
         sampler.MaxLOD=D3D12_FLOAT32_MAX;sampler.ComparisonFunc=D3D12_COMPARISON_FUNC_ALWAYS;
-        D3D12_ROOT_SIGNATURE_DESC sig={12,params,1,&sampler,D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT};
+        D3D12_ROOT_SIGNATURE_DESC sig={audit?13u:12u,params,1,&sampler,D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT};
         ComPtr<ID3DBlob> bytes;
         check(serialize(&sig,D3D_ROOT_SIGNATURE_VERSION_1,&bytes,nullptr));
         check(device->CreateRootSignature(0,bytes->GetBufferPointer(),bytes->GetBufferSize(),IID_PPV_ARGS(&root)));
@@ -228,9 +278,12 @@ struct FrameDriver final:GammaLightR4::Device12 {
         g.DSVFormat=DXGI_FORMAT_D32_FLOAT;g.DepthStencilState.DepthEnable=TRUE;
         g.DepthStencilState.DepthFunc=D3D12_COMPARISON_FUNC_LESS_EQUAL;
         for(unsigned i=0;i<=(canTrace?1u:0u);i++){
-            if(i)g.PS={code::worldRayPS,sizeof(code::worldRayPS)};else g.PS={code::worldPS,sizeof(code::worldPS)};
+            if(i&&audit)g.PS={code::worldRayAuditPS,sizeof(code::worldRayAuditPS)};
+            else if(i)g.PS={code::worldRayPS,sizeof(code::worldRayPS)};
+            else g.PS={code::worldPS,sizeof(code::worldPS)};
             b.BlendEnable=FALSE;b.RenderTargetWriteMask=D3D12_COLOR_WRITE_ENABLE_ALL;
-            g.DepthStencilState.DepthWriteMask=D3D12_DEPTH_WRITE_MASK_ALL;
+            g.DepthStencilState.DepthWriteMask=i?D3D12_DEPTH_WRITE_MASK_ZERO:D3D12_DEPTH_WRITE_MASK_ALL;
+            g.DepthStencilState.DepthFunc=i?D3D12_COMPARISON_FUNC_EQUAL:D3D12_COMPARISON_FUNC_LESS_EQUAL;
             check(device->CreateGraphicsPipelineState(&g,IID_PPV_ARGS(&solid[i])));
             auto grass=g;grass.VS={code::coverVS,sizeof(code::coverVS)};
             check(device->CreateGraphicsPipelineState(&grass,IID_PPV_ARGS(&coverPSO[i])));
@@ -240,6 +293,17 @@ struct FrameDriver final:GammaLightR4::Device12 {
                 {"BLENDWEIGHT",0,DXGI_FORMAT_R32G32B32A32_FLOAT,0,40}};
             auto skin=g;skin.InputLayout={skinLayout,5};skin.VS={code::skinVS,sizeof(code::skinVS)};
             check(device->CreateGraphicsPipelineState(&skin,IID_PPV_ARGS(&skinned[i])));
+            if(i){
+                auto depth=[&](D3D12_GRAPHICS_PIPELINE_STATE_DESC d,ComPtr<ID3D12PipelineState>& dst){
+                    d.PS={code::worldDepthPS,sizeof(code::worldDepthPS)};
+                    d.BlendState.RenderTarget[0].RenderTargetWriteMask=0;
+                    d.DepthStencilState.DepthFunc=D3D12_COMPARISON_FUNC_LESS_EQUAL;
+                    d.DepthStencilState.DepthWriteMask=D3D12_DEPTH_WRITE_MASK_ALL;
+                    check(device->CreateGraphicsPipelineState(&d,IID_PPV_ARGS(&dst)));
+                };
+                depth(g,depthSolid);depth(grass,depthCover);depth(skin,depthSkin);
+            }
+            g.DepthStencilState.DepthFunc=D3D12_COMPARISON_FUNC_LESS_EQUAL;
             b.BlendEnable=TRUE;b.SrcBlend=D3D12_BLEND_SRC_ALPHA;b.DestBlend=D3D12_BLEND_INV_SRC_ALPHA;
             b.SrcBlendAlpha=D3D12_BLEND_ONE;b.DestBlendAlpha=D3D12_BLEND_ZERO;
             b.BlendOp=b.BlendOpAlpha=D3D12_BLEND_OP_ADD;b.RenderTargetWriteMask=7;
@@ -566,9 +630,9 @@ struct FrameDriver final:GammaLightR4::Device12 {
             out.rigidTriangles=stats.rayTriangles;
         }
     }
-    void submitSkins(Output& out,bool hands,bool trace){
+    void submitSkins(Output& out,bool hands,bool trace,bool depthOnly=false){
         if(!(hands?stats.hands:stats.bodies))return;
-        cmd->SetPipelineState(skinned[trace].Get());
+        cmd->SetPipelineState(depthOnly?depthSkin.Get():skinned[trace].Get());
         for(const auto& item:instances){
             if(item.hands!=hands)continue;
             const auto& m=*item.shape;
@@ -579,7 +643,7 @@ struct FrameDriver final:GammaLightR4::Device12 {
             cmd->SetGraphicsRootDescriptorTable(2,gpuAt(m.slot?m.slot:1));
             cmd->SetGraphicsRoot32BitConstants(1,16,item.model,0);
             cmd->DrawIndexedInstanced(m.indices,1,0,0,0);
-            stats.triangles+=m.indices/3;
+            if(!depthOnly)stats.triangles+=m.indices/3;
         }
     }
     void uploadCover(const View& view){
@@ -588,7 +652,8 @@ struct FrameDriver final:GammaLightR4::Device12 {
         coverVertices=upload(c.vertices.data(),UINT(c.vertices.size()*sizeof(Vertex)),D3D12_RESOURCE_STATE_VERTEX_AND_CONSTANT_BUFFER);
         coverIndices=upload(c.indices.data(),UINT(c.indices.size()*2),D3D12_RESOURCE_STATE_INDEX_BUFFER);
     }
-    void submitCover(const View& view,Output& out,bool trace){
+    void prepareCover(const View& view,Output& out){
+        out.coverReady=false;
         stats.coverInstances=stats.coverDraws=0;
         if(!view.cover||!view.coverDistance||!coverVertices||!coverIndices)return;
         auto& c=*view.cover;
@@ -602,10 +667,15 @@ struct FrameDriver final:GammaLightR4::Device12 {
             memcpy(data,s.instances.data(),s.instances.size()*sizeof(Vec));data+=s.instances.size();
         }
         out.plants->Unmap(0,nullptr);
+        out.coverReady=true;
+    }
+    void submitCover(const View& view,Output& out,bool trace,bool depthOnly=false){
+        if(!out.coverReady)return;
+        auto& c=*view.cover;
         const D3D12_VERTEX_BUFFER_VIEW vb={coverVertices->GetGPUVirtualAddress(),UINT(c.vertices.size()*sizeof(Vertex)),sizeof(Vertex)};
         const D3D12_INDEX_BUFFER_VIEW ib={coverIndices->GetGPUVirtualAddress(),UINT(c.indices.size()*2),DXGI_FORMAT_R16_UINT};
         cmd->IASetVertexBuffers(0,1,&vb);cmd->IASetIndexBuffer(&ib);
-        cmd->SetPipelineState(coverPSO[trace].Get());
+        cmd->SetPipelineState(depthOnly?depthCover.Get():coverPSO[trace].Get());
         Vec model[4];memcpy(model,c.axes,sizeof model);model[3].w=129.f;
         cmd->SetGraphicsRoot32BitConstants(1,16,model,0);
         UINT64 address=out.plants->GetGPUVirtualAddress();
@@ -615,7 +685,7 @@ struct FrameDriver final:GammaLightR4::Device12 {
                 cmd->SetGraphicsRootDescriptorTable(2,gpuAt(library[s.material].slot));
                 cmd->SetGraphicsRootShaderResourceView(7,address);
                 cmd->DrawIndexedInstanced(s.count,count,s.start,s.base,0);
-                stats.coverInstances+=count;stats.triangles+=s.count/3*count;++stats.coverDraws;
+                if(!depthOnly){stats.coverInstances+=count;stats.triangles+=s.count/3*count;++stats.coverDraws;}
             }
             address+=s.instances.size()*sizeof(Vec);
         }
@@ -650,7 +720,7 @@ struct FrameDriver final:GammaLightR4::Device12 {
         });
         std::sort(alpha.begin(),alpha.end(),[](const Batch& a,const Batch& b){return a.depth>b.depth;});
     }
-    void submit(const std::vector<Batch>& batches,ID3D12PipelineState* pso){
+    void submit(const std::vector<Batch>& batches,ID3D12PipelineState* pso,bool depthOnly=false){
         cmd->SetPipelineState(pso);
         unsigned vb=~0u,ib=~0u,slot=~0u;
         for(const Batch& b:batches){
@@ -661,7 +731,7 @@ struct FrameDriver final:GammaLightR4::Device12 {
             Vec object[4];memcpy(object,m.model,sizeof object);object[3].w=float(b.kind);
             cmd->SetGraphicsRoot32BitConstants(1,16,object,0);
             cmd->DrawIndexedInstanced(m.length,1,m.start,m.base,0);
-            stats.triangles+=m.length/3;
+            if(!depthOnly)stats.triangles+=m.length/3;
         }
     }
     void copy(Resource& dst,const D3D12_PLACED_SUBRESOURCE_FOOTPRINT& row,Resource& src){
@@ -710,6 +780,7 @@ struct FrameDriver final:GammaLightR4::Device12 {
         if(!shared)deliver(view);
         auto& slot=slots[cursor];auto& out=frames[cursor];
         if(fence->GetCompletedValue()<slot.serial)return;
+        if(audit)readCounters(out,view);
         check(slot.alloc->Reset());check(cmd->Reset(slot.alloc.Get(),nullptr));
         out.transit.clear();drawing=true;
         updateSubmission(view.authored,out);
@@ -747,6 +818,7 @@ struct FrameDriver final:GammaLightR4::Device12 {
         cmd->SetGraphicsRootConstantBufferView(0,out.parameters->GetGPUVirtualAddress());
         cmd->SetGraphicsRootDescriptorTable(6,gpuAt(extra()+4+(write^1)));
         if(trace){
+            if(audit)beginCounters(out,view.frame);
             cmd->SetGraphicsRootShaderResourceView(3,(stats.rayTriangles?out.top:scene->top)->GetGPUVirtualAddress());
             cmd->SetGraphicsRootShaderResourceView(10,(stats.rayTriangles?out.triangles:scene->vertices)->GetGPUVirtualAddress());
             cmd->SetGraphicsRootShaderResourceView(4,(scene->vertices?scene->vertices:out.triangles)->GetGPUVirtualAddress());
@@ -760,6 +832,14 @@ struct FrameDriver final:GammaLightR4::Device12 {
         cmd->OMSetRenderTargets(1,&hdrRT,FALSE,&ds);
         D3D12_VIEWPORT worldDepth={0,0,float(w),float(h),.02f,1};
         cmd->RSSetViewports(1,&worldDepth);
+        prepareCover(view,out);
+        // Reuse all prepared instance/pose data. Resolve opaque visibility
+        // before inline rays. Blended surfaces retain their back-to-front pass.
+        if(trace){
+            submit(opaque,depthSolid.Get(),true);
+            submitCover(view,out,true,true);
+            submitSkins(out,false,true,true);
+        }
         submit(opaque,solid[trace].Get());
         submitCover(view,out,trace);
         submitSkins(out,false,trace);
@@ -773,6 +853,7 @@ struct FrameDriver final:GammaLightR4::Device12 {
             cmd->OMSetRenderTargets(1,&hdrRT,FALSE,&ds);
             submit(alpha,glass[trace].Get());
         }
+        if(trace&&audit)finishCounters(out);
         if(stats.hands){
             D3D12_VIEWPORT handDepth={0,0,float(w),float(h),0,.02f};
             cmd->RSSetViewports(1,&handDepth);
