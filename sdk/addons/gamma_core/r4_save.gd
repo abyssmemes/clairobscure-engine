@@ -219,6 +219,7 @@ func _ready():
     if not world:
         world = get_parent() as GammaR4World
     if world:
+        if progress:progress.world=world
         world.reply.connect(_reply)
         world.stopped.connect(_level_stopped)
         world.new_game_starting.connect(_new_campaign)

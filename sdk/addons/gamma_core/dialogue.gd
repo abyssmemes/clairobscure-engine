@@ -16,12 +16,14 @@ class_name GammaDialogue
 signal memory_failed(character: String, subject: String)
 signal opened
 signal selected(index: int, actor_id: int)
+signal resident_selected(index:int, identity:int)
 signal accepted(actor_id: int)
 signal declined(actor_id: int)
 signal cancelled
 var _panel: PanelContainer
 var _focus: WeakRef
 var _actor := -1
+var _identity := 0
 var _controls := false
 var _capture := false
 var _answers: Array[Button] = []
@@ -43,9 +45,20 @@ func is_open() -> bool:
     return is_instance_valid(_panel)
 
 func show_for(actor_id: int) -> bool:
-    if actor_id>=0 and (not is_instance_valid(world) or not world.has_active_object(actor_id)):
+    if actor_id>=0 and not _matches(actor_id,world.persistent_id(actor_id) if is_instance_valid(world) else 0):
         return false
     return _open(actor_id,speaker,next_line(),choices)
+
+func show_for_identity(identity:int) -> bool:
+    if not is_instance_valid(world):return false
+    var slot:=world.resolve_id(identity)
+    return slot>=0 and _matches(slot,identity) and show_for(slot)
+
+func speaker_identity() -> int:
+    return _identity
+
+func _matches(slot:int, identity:int) -> bool:
+    return identity>0 and is_instance_valid(world) and not world._resuming and not world.is_loading() and not world._leaving and world.persistent_id(slot)==identity and world.objects.get(slot,{}).get("identity")==identity
 
 func next_line() -> String:
     if is_instance_valid(progress) and not character_key.is_empty():
@@ -68,6 +81,7 @@ func _open(actor_id: int, who: String, text: String, answers: PackedStringArray)
         return false
     view.set_meta(&"gre_dialogue",get_instance_id())
     _actor = actor_id
+    _identity = world.persistent_id(actor_id) if actor_id>=0 else 0
     var prev := view.gui_get_focus_owner()
     _focus = weakref(prev) if prev else null
     if is_instance_valid(world):
@@ -152,12 +166,20 @@ func choose(index: int) -> bool:
     if not is_open() or index<0 or index>=_answers.size():
         return false
     var id := _actor
+    var identity:=_identity
+    if id>=0 and not _matches(id,identity):
+        close_dialogue()
+        return false
     _dismiss()
     if is_instance_valid(progress) and not character_key.is_empty():
         var delta := trust_changes[index] if index<trust_changes.size() else 0
         if not progress.remember_encounter(character_key,topic,index,delta):
             memory_failed.emit(character_key,topic)
+    if identity:
+        resident_selected.emit(index,identity)
+        if not _matches(id,identity):return true
     selected.emit(index,id)
+    if identity and not _matches(id,identity):return true
     if index==0:
         accepted.emit(id)
     elif index==1:
@@ -176,6 +198,7 @@ func _dismiss():
     _panel.queue_free()
     _panel = null
     _actor = -1
+    _identity = 0
     _answers.clear()
     get_viewport().remove_meta(&"gre_dialogue")
     if is_instance_valid(world):

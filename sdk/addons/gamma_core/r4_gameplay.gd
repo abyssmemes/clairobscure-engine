@@ -52,9 +52,16 @@ func _fail(action: String, reason: String) -> int:
     command_failed.emit(0,action,reason)
     return 0
 
-func _request(action: String, code: String, key := "") -> int:
+func _request(action: String, code: String, key := "", participants:Array[int]=[]) -> int:
     if not is_instance_valid(world) or world.current.is_empty():
         return _fail(action,"World is not ready")
+    # Recheck both ends of an event in Lua before touching either live object.
+    if not participants.is_empty() and world.has_meta(&"gre_save_owner"):
+        return _fail(action,"Checkpoint in progress")
+    for slot in participants:
+        var identity:=world.persistent_id(slot)
+        if identity<=0:return _fail(action,"Missing A-Life participant")
+        code="assert(level.gamma_id(%d)=='%016x','Participant changed')\n"%[slot,identity]+code
     var token := world.execute_lua(code)
     if not token:
         return _fail(action,"Queue unavailable")
@@ -333,12 +340,12 @@ func faction_goodwill(community: String, delta: int) -> int:
 local delta=%d
 if delta~=0 then relation_registry.change_community_goodwill(community,actor:id(),delta) end
 return relation_registry.community_goodwill(community,actor:id())
-"""%delta,community)
+"""%delta,community,[0])
 
 func set_stalker_faction(id: int, community: String) -> int:
     if id<=0 or id>=65535 or community not in ["stalker","bandit","military","dolg","freedom","killer","ecolog","monolith"]:
         return _fail("npc","Invalid stalker or faction")
-    return _request("npc",ACTOR+STALKER%id+COMMUNITY%community+"npc:set_character_community(community,npc:squad(),npc:group()) "+NPC_RESULT,str(id))
+    return _request("npc",ACTOR+STALKER%id+COMMUNITY%community+"npc:set_character_community(community,npc:squad(),npc:group()) "+NPC_RESULT,str(id),[0,id])
 
 func configure_stalker(id: int, talk: bool, trade: bool, vision: bool) -> int:
     if id<=0 or id>=65535:
@@ -429,7 +436,7 @@ h.impulse=%.6f
 h.direction=vector():set(%.8f,%.8f,%.8f)
 npc:hit(h)
 return npc:id()
-"""%[source_id,receiver_id,bone_name,impulse,d.x,d.y,-d.z])
+"""%[source_id,receiver_id,bone_name,impulse,d.x,d.y,-d.z],"",[source_id,receiver_id])
 
 ## Send an xrGame hit to an active direct Jolt prop. A hit without a
 ## named bone acts on the rigid body. Direction is in GRE world space.
@@ -453,7 +460,7 @@ h.impulse=%.6f
 h.direction=vector():set(%.8f,%.8f,%.8f)
 prop:hit(h)
 return prop:id()
-"""%[source_id,receiver_id,impulse,d.x,d.y,-d.z])
+"""%[source_id,receiver_id,impulse,d.x,d.y,-d.z],"",[source_id,receiver_id])
 
 func submit_hit(source_id: int, receiver_id: int, kind: String, power: float, impulse: float, direction: Vector3) -> int:
     if not is_instance_valid(world) or source_id<0 or source_id>=65535 or receiver_id<0 or receiver_id>=65535 or kind not in ["burn","shock","strike","wound","radiation","telepatic","chemical_burn","explosion","fire_wound","light_burn"]:
@@ -474,7 +481,7 @@ h.impulse=%.6f
 h.direction=vector():set(%.8f,%.8f,%.8f)
 target:hit(h)
 return target:id()
-"""%[source_id,receiver_id,kind,power,impulse,d.x,d.y,-d.z])
+"""%[source_id,receiver_id,kind,power,impulse,d.x,d.y,-d.z],"",[source_id,receiver_id])
 
 func inspect_active_weapon() -> int:
     return _native("active")

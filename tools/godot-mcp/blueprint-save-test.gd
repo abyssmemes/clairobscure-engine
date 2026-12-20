@@ -73,9 +73,9 @@ func go():
         stable=stable and lua_key.get("text","")=="%016x"%key and world.read_persistent(key)!=null
         print("COLD KEY ","%016x"%key," slot ",bound," Lua ",lua_key," stable ",stable)
         print("SPAWN LINK ",link.tracked_id()," ",link.online," ",link.section)
-        var ok := stable and link.tracked_id()==bound and link.online and link.section==marker.section and restored==58 and result=="loaded" and started==0 and spawned==0 and bound>0 and bound==marker.spawned_id and bound==progress.counter("npc") and amount==progress.counter("wallet") and signals_seen==0 and progress.objective_state("trader")==2 and world.active_object_section(bound)==marker.section
+        var ok := stable and link.tracked_id()==bound and link.online and link.section==marker.section and restored==58 and result=="loaded" and started==0 and spawned==0 and bound>0 and bound==marker.spawned_id and bound==progress.objective_slot("meet") and progress.objective_target("meet")==key and progress.reference_identity("npc")==key and progress.reference_slot("npc")==bound and progress.objective_progress("meet")==1 and amount==progress.counter("wallet") and signals_seen==0 and progress.objective_state("trader")==2 and world.active_object_section(bound)==marker.section
         ok=ok and await preload("res://step-test.gd").check_prop_save(world,progress)
-        print("BOOT ",result," ",restored," starter ",started," spawned ",spawned," bound ",bound," stored ",progress.counter("npc")," balance ",amount," section ",world.active_object_section(bound))
+        print("BOOT ",result," ",restored," starter ",started," spawned ",spawned," bound ",bound," stored ",progress.reference_identity("npc")," balance ",amount," section ",world.active_object_section(bound))
         world.shutdown()
         if ok:
             print("GRE RESUME OK")
@@ -93,7 +93,15 @@ func go():
     progress.start_objective("trader",1)
     progress.advance_objective("trader",1)
     progress.add_to_counter("runs",3)
-    progress.add_to_counter("npc",marker.spawned_id)
+    var targeted:=progress.start_target_objective("meet",2,npc_key) and progress.bind_reference("npc",npc_key)
+    targeted=targeted and not progress.advance_objective("meet",1) and not progress.advance_target_objective("meet",1,actor_key)
+    targeted=targeted and progress.advance_target_objective("meet",1,npc_key)
+    var dialogue:=GammaDialogue.new()
+    world.add_child(dialogue)
+    var choices:=[]
+    dialogue.resident_selected.connect(func(index,identity):choices.append([index,identity]))
+    targeted=targeted and dialogue.show_for_identity(npc_key) and dialogue.speaker_identity()==npc_key and dialogue.choose(0) and choices==[[0,npc_key]]
+    print("NPC OBJECTIVE ",targeted," dialogue ",choices)
     progress.add_to_counter("wallet",saved)
     if not await preload("res://step-test.gd").prepare_prop_save(world,progress):
         world.shutdown()
@@ -104,12 +112,13 @@ func go():
         quit(2)
         return
     saves.save_world(58)
-    var ok := await wait_done(saves)=="saved" and npc_key>4294967296 and actor_key>4294967296 and npc_key!=actor_key
+    var ok := await wait_done(saves)=="saved" and npc_key>4294967296 and actor_key>4294967296 and npc_key!=actor_key and targeted
     if ok:ok=preload("res://step-test.gd").check_fall_checkpoint(world,saves,58)
     if ok:
         game.change_money(15)
         await game.wallet_changed
         progress.add_to_counter("runs",1)
+        ok=ok and progress.fail_objective("meet") and progress.clear_reference("npc") and not progress.objective_target("meet")
         var disturbed:=world.physics_body(progress.counter("moving_slot"),Vector3(2,0,0))
         print("PRELOAD ",saved," ",amount)
         ok = not disturbed.is_empty() and amount==saved+15 and not progress.load_checkpoint(58)
@@ -136,6 +145,7 @@ func go():
         ok=ok and accepted and closed and restored==58 and leaving==[1] and menus.is_empty() and started==1 and spawned==1 and same_core==world.runtime and world.last_step.get("load_cycle",-1)==cycle+1
         game.change_money(0)
         await game.wallet_changed
+        ok=ok and progress.objective_target("meet")==npc_key and progress.reference_identity("npc")==npc_key and progress.objective_slot("meet")==bound and progress.objective_progress("meet")==1
         ok=ok and actor_key==world.persistent_id(0) and npc_key==marker.spawned_identity and world.resolve_id(npc_key)==bound
         ok=ok and await preload("res://step-test.gd").check_prop_save(world,progress)
         var fresh:=await grant_and_watch(world,game)
@@ -145,6 +155,13 @@ func go():
         print("RESTORE ",amount," ",progress.counter("runs")," ",signals_seen)
         ok = ok and loaded=="loaded" and amount==saved and progress.counter("runs")==3 and signals_seen==1
         var bad := progress._read_slot(58)
+        var invalid:=bad.duplicate(true)
+        invalid.targets.meet=bound
+        ok=ok and not progress._valid_data(invalid)
+        invalid.targets.meet=npc_key
+        invalid.targets.trader=npc_key
+        ok=ok and not progress._valid_data(invalid)
+        ok=ok and progress.advance_target_objective("meet",1,npc_key) and progress.objective_target("meet")==0 and signals_seen==2
         var previous: String = bad.world_sha256
         bad.world_sha256 = "damaged"
         progress._write_slot(58,bad,bad.world_tag)

@@ -77,6 +77,17 @@ Checkpoints
 
 GammaProgress stores flags, counters and objectives. Choose a unique ASCII identifier for Campaign. Use start_objective followed by advance_objective or fail_objective. The objective_state values are 0 for missing, 1 for active, 2 for complete and 3 for failed. Repeat completion is rejected.
 
+Objectives bound to A-Life residents
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Pass the persistent key from spawned_identity or persistent_id to start_target_objective(key, goal, identity). Credit events through advance_target_objective(key, amount, identity). Ordinary advance_objective rejects bound objectives. Read the key with objective_target and resolve the current server slot with objective_slot. A missing slot returns −1. Offline residents retain their server records.
+
+When a record disappears, objective_target_lost supplies the objective name and previous key. Use set_objective_target to assign a replacement or fail_objective to fail the quest. Until the graph decides, the objective stays active with a zero key. Completion and failure clear the binding. For dialogue use show_for_identity and the resident_selected signal. Choices require the original speaker.
+
+Scripts can store named references through bind_reference. Read the key with reference_identity and the slot with reference_slot. clear_reference drops a reference explicitly. Removal of a resident emits reference_lost. The node checks up to 16 bindings per step and validates the recipient again when crediting an event. GammaR4Save sets World on startup. For a separate graph assign World in the inspector. Save bindings with save_world.
+
+For trusted Lua call GammaR4World.execute_for_resident(identity, code). Inside the command gre_key holds 16 hexadecimal digits and gre_id holds the slot resolved at execution. A zero ticket means submission failed. Check status in the reply signal. With arbitrary execute_lua code the author must preserve the key and verify the recipient.
+
 Use save_checkpoint and load_checkpoint with slots 0–99 under user://. Assign Patrol to include the district simulation snapshot and closed gates. Incompatible routes and damaged data produce checkpoint_failed. Refresh the UI on checkpoint_loaded. Loading does not replay completion rewards. Player position, wallet, inventory, full X-Ray simulation and suspended graph execution remain outside these slots.
 
 Dialogue and gameplay actions

@@ -444,6 +444,13 @@ func _input(event: InputEvent):
             if event.button_index==MOUSE_BUTTON_WHEEL_DOWN:
                 _wheel -= 120
 
+## Queue trusted story code with the current server slot resolved at execution.
+## gre_key is a 16-digit hex string. gre_id is valid only for this call.
+func execute_for_resident(identity:int, code:String) -> int:
+    if code.strip_edges().is_empty() or resolve_id(identity)<0 or _loading or has_meta(&"gre_save_owner"):return 0
+    var prefix:="local gre_key='%016x';local gre_id=assert(level.gamma_slot(gre_key),'Resident retired')\n"%identity
+    return execute_lua(prefix+code)
+
 func execute_lua(code: String) -> int:
     return 0 if _resuming else _service_lua(code)
 
