@@ -1,12 +1,16 @@
 #requires -Version 7.0
-param([string]$Exe,[switch]$Capture,[switch]$GraphsOnly)
+param([string]$Exe,[switch]$Capture,[switch]$GraphsOnly,[switch]$RunPlayer,[switch]$NativeFrame,[switch]$DXR)
+if(($NativeFrame -or $DXR) -and !$RunPlayer){throw 'Use -RunPlayer with -NativeFrame or -DXR'}
 $ErrorActionPreference='Stop'
 $root=Split-Path $PSScriptRoot
 if(!$Exe){$Exe="$root/.build/gre-source/bin/godot.windows.editor.x86_64.exe"}
 $mount="$root/.build/gre-cop/fsgame.ltx"
 if(!(Test-Path -LiteralPath $mount)){throw 'Prepare the local X-Ray mount first'}
-$lab=Join-Path $root ('.build/blueprints-'+[guid]::NewGuid().ToString('N').Substring(0,8))
-Write-Host $lab
+. "$PSScriptRoot/gre-test-workspace.ps1"
+Invoke-GreTestWorkspace blueprints {
+param($scratch,$logDir)
+$lab=Join-Path $scratch 'project'
+Write-Host $logDir
 $null=New-Item -ItemType Directory -Force "$lab/addons/gamma_core","$lab/addons/probe"
 Copy-Item -LiteralPath "$root/sdk/branding" -Destination $lab -Recurse
 "config_version=5`n[physics]`n3d/physics_engine=`"Jolt Physics`"`njolt_physics_3d/queries/enable_ray_cast_face_index=true"|Set-Content "$lab/project.godot" -Encoding ascii
@@ -22,9 +26,9 @@ version="1"
 script="plugin.gd"
 "@ | Set-Content -LiteralPath "$lab/addons/probe/plugin.cfg" -Encoding ascii
 function Invoke-GammaBlueprintCheck([string]$Stage,[string[]]$Options){
-    $log="$lab/$Stage.log"
+    $log="$logDir/$Stage.log"
     $p=Start-Process -FilePath $Exe -WorkingDirectory $lab -WindowStyle Hidden -PassThru -ArgumentList (@('--audio-driver','Dummy','--path',('"' + $lab + '"'),'--log-file',('"' + $log + '"'))+$Options)
-    if(!$p.WaitForExit(150000)){$p.Kill();throw "Timeout in $Stage"}
+    if(!$p.WaitForExit(150000)){$p.Kill($true);$p.WaitForExit();throw "Timeout in $Stage"}
     $text=Get-Content -Raw -LiteralPath $log
     $markers=@{optics='GRE OPTICS OK';air='GRE AIR OK';airResume='GRE AIR OK';squad='GRE SQUAD OK';squadResume='GRE SQUAD OK';resume='GRE RESUME OK';save='GRE SAVE OK';systems='BLUEPRINT SYSTEMS OK';gameplay='GRE GAMEPLAY OK';game='GRAPH RESULT 0.75 0.5';editor='BLUEPRINT EDITOR visible nodes 9';reopen='GRE AUTHOR PLAY OK'}
     if($p.ExitCode -or $text -match 'ERROR:|SCRIPT ERROR:' -or ($markers.ContainsKey($Stage) -and !$text.Contains($markers[$Stage]))){
@@ -63,3 +67,8 @@ $display=if($Capture){@('--rendering-method','gl_compatibility','--resolution','
 Invoke-GammaBlueprintCheck 'reopen' ($display+@('--max-fps','60','--script',('"' + $root + '/tools/godot-mcp/blueprint-roundtrip-test.gd"'),'--',('"' + $mount + '"')))
 if($Capture){Copy-Item -LiteralPath "$lab/dialogue.png" -Destination "$root/out/GRE-Dialogue.png" -Force}
 if($Capture){Copy-Item -LiteralPath "$lab/graph.png" -Destination "$root/out/GRE-Blueprints.png" -Force}
+# Export directly from this run. No lab directory survives a failure or success.
+if($RunPlayer){
+    & "$root/tools/check-gre-player.ps1" -Exe $Exe -Lab $lab -NativeFrame:$NativeFrame -DXR:$DXR
+}
+}

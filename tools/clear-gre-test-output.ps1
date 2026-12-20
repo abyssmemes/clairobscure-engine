@@ -5,7 +5,7 @@ param([switch]$Apply)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 $build = Join-Path $root '.build'
-$pattern = '^(gre-player|gre-unified|gamma-sdk|g0-window|sdk-test|cold-gre|world-core|native-r4)-[0-9a-f]{8}(-gre| Проверка GRE|-player|-pack)?$'
+$pattern = '^(?:(gre-player|gre-unified|gamma-sdk|g0-window|sdk-test|cold-gre|world-core|native-r4|blueprints)-[0-9a-f]{8}(-gre| Проверка GRE|-player|-pack)?|addon-check-[0-9a-f]{32}|skin-compare-(old|new)[0-9a-f]{5})$'
 foreach ($folder in $root,$build) {
     $item = Get-Item -LiteralPath $folder -Force
     if (!$item.PSIsContainer -or $item.FullName -ne $folder -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
@@ -74,6 +74,31 @@ function Test-GreOutput([IO.DirectoryInfo]$Dir) {
             return (Test-GreFiles $path 'source/test.gd','source/project.godot','import.log') -and
                 (Test-GreNames $path '^(import-\d|player|source|\w+\.log)$')
         }
+        '^blueprints-[a-f0-9]{8}$' {
+            return (Test-GreFiles $path 'project.godot','addons/probe/plugin.cfg','addons/gamma_core/environment_preset.gd','import.log') -and
+                (Select-String -Quiet -LiteralPath "$path/addons/probe/plugin.cfg" -SimpleMatch 'name="GRE graph test"') -and
+                (Test-GreNames "$path/addons" '^(gamma_core|orchestrator|probe)$') -and
+                (Test-GreNames $path '^(\.godot|addons|branding|project\.godot|author\.tscn|[\w-]+\.log|(attempt_\d+_\w+|gamma_outpost|rules)\.torch|(dialogue|graph)\.png(\.import)?)$')
+        }
+        '^addon-check-[a-f0-9]{32}$' {
+            return (Test-GreFiles $path 'project.godot','native/gamma.gdextension','addons/gamma_core/plugin.cfg') -and
+                (Select-String -Quiet -LiteralPath "$path/project.godot" -SimpleMatch 'config/name="Gamma-Ray SDK"') -and
+                (Test-GreNames "$path/addons" '^(gamma_core|dialogue_manager|limboai|phantom_camera|terrain_3d)$') -and
+                (Test-GreNames $path '^(\.godot|addons|branding|native|project\.godot)$')
+        }
+        '^(native-r4-[a-f0-9]{8}|skin-compare-(old|new)[a-f0-9]{5})$' {
+            # Only generated test scenes with the known harness and frame names.
+            $frames='alpha[0-3]|glass|level-[0-2]|native(-aim(-off)?|-level|-no-cover|-restored|-shore|-skins-before-restore|-skins-restored|-solid|-weather--?\d+)?|restore|settled|parts-[01]-[01](-[01])?|shared-(behind|moved|r4|replaced)|skin-(behind|hidden|posed|replaced|restored|shared)'
+            if((Test-Path -LiteralPath "$path/test-config") -and !(Test-GreNames "$path/test-config" '^(base|system)\.ltx$')){return $false}
+            $harness=(Test-GreFiles $path 'shared-frame-test.gd') -or
+                ((Test-GreFiles $path 'project.godot') -and ([IO.File]::ReadAllText("$path/project.godot").Trim() -eq 'config_version=5'))
+            foreach($script in 'test.gd','trace.gd'){
+                if((Test-GreFiles $path $script) -and (Select-String -Quiet -LiteralPath "$path/$script" -SimpleMatch 'GammaR4Geometry3D.new()')){$harness=$true}
+            }
+            return $harness -and (Test-GreFiles $path 'project.godot','addons/gamma_core/plugin.cfg','import.log') -and
+                (Test-GreNames "$path/addons" '^(gamma_core|orchestrator)$') -and
+                (Test-GreNames $path ('^(\.godot|addons|project\.godot|[\w-]+\.log|test-config|actor\.scn|(main|empty|nav_region)\.tscn|export_presets\.cfg|(fall|inventory|motion|player|routes|weapon)\.torch|(test|shared-frame-test|trace)\.gd(\.uid)?|('+ $frames +')\.png)$'))
+        }
         '^native-r4-[a-f0-9]{8}-player$' {
             return (Test-GreFiles $path 'Native.exe','Native.pck') -and
                 (Test-GreNames $path '^(Native\.(exe|pck)|orchestrator\.windows\.64\.release\.dll)$')
@@ -81,7 +106,7 @@ function Test-GreOutput([IO.DirectoryInfo]$Dir) {
         default { return $false }
     }
 }
-# Retain captured frames and authored projects. Only discard the generated tool copies beside them.
+# Keep authored projects and captures outside recognized disposable test runs.
 function Get-GreOutputPath([IO.DirectoryInfo]$Dir) {
     if (Test-GreOutput $Dir) { return $Dir.FullName }
     if ($Dir.Parent.FullName -ne $build -or $Dir.LinkType) { return }
@@ -120,7 +145,7 @@ $targets = foreach ($dir in Get-ChildItem -LiteralPath $build -Directory -Force)
     $bytes = ($files | Measure-Object -Sum -Property Length).Sum
     $total += $bytes
     Write-Verbose $output
-    [pscustomobject]@{Base=$dir.FullName;Path=$output;Bytes=$bytes;Files=$files.Count;Group=($dir.Name -replace '-[0-9a-f]{8}','')}
+    [pscustomobject]@{Base=$dir.FullName;Path=$output;Bytes=$bytes;Files=$files.Count;Group=($dir.Name -replace '-([0-9a-f]{32}|[0-9a-f]{8}|(old|new)[0-9a-f]{5})$','')}
 }
 $targets | Group-Object Group | ForEach-Object {
     [pscustomobject]@{Kind=$_.Name;Folders=$_.Count;GiB=[math]::Round(($_.Group | Measure-Object Bytes -Sum).Sum/1GB,2)}
