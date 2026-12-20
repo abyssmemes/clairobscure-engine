@@ -2,7 +2,10 @@
 $ErrorActionPreference='Stop'
 Push-Location (Split-Path $PSScriptRoot)
 try{
-    $dir=Join-Path $PWD.Path ('.build/gamma-sdk-'+[guid]::NewGuid().ToString('N').Substring(0,8))
+    . "$PSScriptRoot/gre-test-workspace.ps1"
+    Invoke-GreTestWorkspace sdk {
+    param($workDir,$logDir)
+    $dir=Join-Path $workDir 'sdk'
     $null=New-Item -ItemType Directory -Force "$dir/addons","$dir/native","$dir/branding","out"
     Copy-Item -LiteralPath sdk/project.godot,sdk/README.md -Destination $dir
     Copy-Item -LiteralPath sdk/ai -Destination $dir -Recurse
@@ -12,7 +15,7 @@ try{
     if(!(Test-Path -LiteralPath $fork)){throw 'Build the GRE fork with tools/build-gre.ps1 first'}
     function Write-GammaPackage([string]$File,[string]$Folder){
         $dest=Join-Path $PWD.Path "out/$File.zip"
-        $tmp=Join-Path $PWD.Path ".build/$File-$([guid]::NewGuid()).zip"
+        $tmp=Join-Path $workDir "$File.zip"
         [IO.Compression.ZipFile]::CreateFromDirectory($Folder,$tmp)
         Move-Item -LiteralPath $tmp -Destination $dest -Force
         Write-Host $dest
@@ -51,8 +54,8 @@ interface/theme/accent_color = Color(1, 0.51, 0.18, 1)
 network/connection/network_mode = 0
 '@ | Set-Content -LiteralPath "$engine/editor_data/editor_settings-4.8.tres" -Encoding utf8
     $exe=Join-Path $PWD.Path '.build/gre-source/bin/godot.windows.editor.x86_64.console.exe'
-    & $exe --headless --path sdk --script "$PWD/tools/godot-mcp/editor-licenses.gd" --quit-after 10 -- "$stage/Licenses" *> "$dir-licenses.log"
-    if($LASTEXITCODE -or !(Test-Path "$stage/Licenses/Godot-THIRDPARTY.txt") -or (Select-String -Path "$dir-licenses.log" -Pattern 'ERROR:')){throw 'Editor credits unavailable'}
+    & $exe --headless --path sdk --script "$PWD/tools/godot-mcp/editor-licenses.gd" --quit-after 10 -- "$stage/Licenses" *> "$logDir/licenses.log"
+    if($LASTEXITCODE -or !(Test-Path "$stage/Licenses/Godot-THIRDPARTY.txt") -or (Select-String -Path "$logDir/licenses.log" -Pattern 'ERROR:')){throw 'Editor credits unavailable'}
     Copy-Item -LiteralPath $dir -Destination "$engine/Template" -Recurse
     $templates="$engine/editor_data/export_templates/4.8.stable"
     $null=New-Item -ItemType Directory -Path $templates -Force
@@ -64,7 +67,10 @@ network/connection/network_mode = 0
     [IO.Compression.ZipFile]::ExtractToDirectory($candidate,$test)
     $launcher="$test/Gamma Ray Editor.exe"
     $process=Start-Process -FilePath $launcher -PassThru -WindowStyle Hidden -ArgumentList '--import'
-    if(!$process.WaitForExit(90000) -or $process.ExitCode -or !(Test-Path "$test/import.log") -or (Select-String -LiteralPath "$test/import.log" -Pattern 'ERROR:')){throw "Portable GRE startup failed. See $test/import.log"}
+    if(!$process.WaitForExit(90000)){$process.Kill($true);$process.WaitForExit();throw 'Portable GRE startup timed out'}
+    if(!(Test-Path -LiteralPath "$test/import.log")){throw 'Portable GRE produced no import log'}
+    Move-Item -LiteralPath "$test/import.log" -Destination "$logDir/import.log" -Force
+    if($process.ExitCode -or (Select-String -LiteralPath "$logDir/import.log" -Pattern 'ERROR:')){throw "Portable GRE startup failed. See $logDir/import.log"}
     $dir="$test/Projects/Workspace"
     $extensions=Get-Content -LiteralPath "$dir/.godot/extension_list.cfg" -Raw
     if($extensions.Contains("native/gamma.gdextension") -or (Test-Path "$dir/native/GammaStudio.exe")){throw 'Unexpected legacy renderer or extension'}
@@ -74,9 +80,11 @@ network/connection/network_mode = 0
     Write-Host "GRE imported $dir"
     $null=New-Item -ItemType Directory "$dir/examples"
     Copy-Item -LiteralPath godot/examples/atmosphere,godot/examples/patrol -Destination "$dir/examples" -Recurse
-    $process=Start-Process -FilePath "$test/Engine/Gamma Ray Engine.exe" -PassThru -WindowStyle Hidden -ArgumentList @('--headless','--path',"`"$dir`"",'--script',"`"$PWD/tools/godot-mcp/package-test.gd`"",'--quit-after','60','--log-file',"`"$test/examples.log`"")
-    if(!$process.WaitForExit(45000) -or $process.ExitCode -or !(Select-String -LiteralPath "$test/examples.log" -SimpleMatch 'EXAMPLES OK') -or (Select-String -LiteralPath "$test/examples.log" -Pattern 'ERROR:')){throw "Example pack check failed. See $test/examples.log"}
-    Get-Content "$test/examples.log" -First 10
+    [IO.File]::WriteAllText("$logDir/examples.log", "")
+    $process=Start-Process -FilePath "$test/Engine/Gamma Ray Engine.exe" -PassThru -WindowStyle Hidden -ArgumentList @('--headless','--path',"`"$dir`"",'--script',"`"$PWD/tools/godot-mcp/package-test.gd`"",'--quit-after','60','--log-file',"`"$logDir/examples.log`"")
+    if(!$process.WaitForExit(45000)){$process.Kill($true);$process.WaitForExit();throw 'Examples timed out'}
+    if($process.ExitCode -or !(Select-String -LiteralPath "$logDir/examples.log" -SimpleMatch 'EXAMPLES OK') -or (Select-String -LiteralPath "$logDir/examples.log" -Pattern 'ERROR:')){throw "Example pack check failed. See $logDir/examples.log"}
+    Get-Content "$logDir/examples.log" -First 10
     Move-Item -LiteralPath $candidate -Destination "$PWD/out/GRE-win64.zip" -Force
     # Keep the previous download name without storing a second SDK on NTFS.
     $compatZip="$PWD/out/Gamma-Ray-SDK-win64.zip"
@@ -94,4 +102,5 @@ network/connection/network_mode = 0
     Write-GammaPackage 'Gamma-Ray-Environment-Examples' $release
     Copy-Item -LiteralPath godot/examples/patrol -Destination "$release/examples" -Recurse
     Write-GammaPackage 'Gamma-Ray-Examples' $release
+    }
 }finally{Pop-Location}

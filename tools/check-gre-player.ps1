@@ -4,10 +4,12 @@ $ErrorActionPreference='Stop'
 $root=Split-Path $PSScriptRoot
 if(!$Exe){$Exe="$root/.build/gre-source/bin/godot.windows.editor.x86_64.exe"}
 if(!(Test-Path "$Lab/author.tscn")){throw 'Expected the isolated project produced by check-gre-blueprints.ps1'}
-$folder="$root/.build/gre-player-"+[guid]::NewGuid().ToString('N').Substring(0,8)
+. "$PSScriptRoot/gre-test-workspace.ps1"
+Invoke-GreTestWorkspace player {
+param($folder,$logDir)
 $src="$folder/source"
 $dest="$folder/release"
-Write-Host $folder
+Write-Host $logDir
 $null=New-Item -ItemType Directory -Path "$src/addons",$dest -Force
 Copy-Item -LiteralPath "$root/sdk/addons/gamma_core" -Destination "$src/addons" -Recurse
 Copy-Item -LiteralPath "$root/tools/godot-mcp/shared-frame-test.gd" -Destination $src
@@ -67,10 +69,11 @@ debug/export_console_wrapper=0
 gamma_ray/include_r4=true
 "@|Set-Content "$src/export_presets.cfg" -Encoding utf8
 function Run-GrePlayerStep([string]$file,[string]$name,[string]$options,[string]$cwd){
-    $log="$folder/$name.log"
+    $log="$logDir/$name.log"
+    [IO.File]::WriteAllText($log, "")
     $mode=if($NativeFrame -and $name -eq 'run'){'--rendering-method forward_plus --rendering-driver d3d12 --resolution 1280x720'}else{'--headless'}
     $p=Start-Process -FilePath $file -PassThru -WindowStyle Hidden -WorkingDirectory $cwd -ArgumentList "$mode --audio-driver Dummy --log-file `"$log`" $options"
-    if(!$p.WaitForExit(120000)){$p.Kill();throw "$name timeout"}
+    if(!$p.WaitForExit(120000)){$p.Kill($true);$p.WaitForExit();throw "$name timeout"}
     if($p.ExitCode -or !(Test-Path $log) -or (Select-String -LiteralPath $log -Pattern 'ERROR:')){throw "Failed $name. See $log"}
 }
 Run-GrePlayerStep $Exe 'import' '--import' $src
@@ -81,14 +84,15 @@ foreach($file in 'Launch.exe','Launch.pck','GammaXR/GammaXR.dll','orchestrator.w
 if((Test-Path "$dest/GammaXR/local.txt") -or (Test-Path "$dest/orchestrator.windows.64.editor.dll")){throw 'Leaked local or editor files'}
 $since=[datetime]::UtcNow
 Run-GrePlayerStep "$dest/Launch.exe" 'run' "--max-fps 60 -- `"$root/.build/gre-cop/fsgame.ltx`"$variant" $dest
-if(!(Select-String -LiteralPath "$folder/run.log" -Pattern 'GRE PLAYER OK')){throw 'Graph did not finish'}
+if(!(Select-String -LiteralPath "$logDir/run.log" -Pattern 'GRE PLAYER OK')){throw 'Graph did not finish'}
 $logs=@(Get-ChildItem -LiteralPath "$root/.build/gre-cop/mfs_userdata/logs" -File -Filter "xray_*.log" |
     Where-Object {$_.LastWriteTimeUtc -ge $since})
 if($logs.Count -ne 1){throw "Expected a single fresh gameplay log"}
 $physics=@(Select-String -LiteralPath $logs[0].FullName -Pattern 'GRE player: ' | ForEach-Object Line)
-$physics | Set-Content -LiteralPath "$folder/player-physics.log"
+$physics | Set-Content -LiteralPath "$logDir/player-physics.log"
 if(!($physics -match 'acquired direct spawn id=0 legacy_body=0') -or
    @($physics -match 'shutdown legacy_body=0').Count -ne 1 -or ($physics -match 'returning control|shutdown legacy_body=1')){
     throw 'Unexpected player ownership at startup or shutdown'
 }
-Get-Content "$folder/run.log" -Tail 4
+Get-Content "$logDir/run.log" -Tail 4
+}

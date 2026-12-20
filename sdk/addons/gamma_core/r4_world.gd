@@ -68,10 +68,13 @@ var _sent_stance:=-1
 @export_flags_3d_physics var motion_mask := 6
 signal motion_entered(id:int, body:Node3D)
 signal motion_left(id:int)
+## The old capsule has stopped colliding before this rig enters the scene.
+signal ragdoll_entered(id:int, rig:Node3D)
 signal relocation_resolved(id:int, destination:Vector3, accepted:bool)
 signal character_impact(id:int, speed:float, power:float, point:Vector3, normal:Vector3)
 signal rig_fractured(id:int, joint_index:int, force:float, torque:float)
 var _managed_motion: Dictionary={}
+var _pending_ragdolls: Dictionary={}
 var _jolt_space := false
 var _motion_ids: Array=[]
 var _motion_index:=0
@@ -1078,7 +1081,7 @@ func _physics_process(delta: float):
     var focus := _world_root.get_observer() if is_instance_valid(_world_root) else null
     var eye:=focus.global_position if focus else to_global(_eye)
     _collision.sync_runtime(eye)
-    if motion_policy or not _managed_motion.is_empty():
+    if motion_policy or not _managed_motion.is_empty() or not _pending_ragdolls.is_empty():
         _update_motion(eye)
     # Give an explicit grab priority over the rotating proximity scan.
     if runtime and not _resuming:_sync_grip(delta)
@@ -1103,6 +1106,10 @@ func _return_motion(id:int):
     _managed_motion.erase(id)
     if body and previous.instance==body.get_instance_id():
         release_motion(id)
+    elif is_instance_id_valid(previous.instance):
+        # The native sync may retire a body before this world sees the death.
+        # Free the key before track_entity sees the replacement in this tick.
+        _untrack_retired(instance_from_id(previous.instance) as Node3D,"motion",id)
     motion_left.emit(id)
 
 func release_local_motion():
@@ -1110,6 +1117,7 @@ func release_local_motion():
         if _managed_motion.has(id):_return_motion(id)
     _motion_ids.clear()
     _motion_index=0
+    _pending_ragdolls.clear()
 
 func _sync_spawn_window():
     var enabled := static_collision==1 or (static_collision==0 and is_instance_valid(_world_root))
@@ -1142,28 +1150,71 @@ func _near_motion(id:int,eye:Vector3,reserved:bool=false) -> bool:
     if not data or data.parent_id()!=-1:return false
     var rig:=not (data.is_living() and data.alive())
     if rig and (motion_policy!=3 or not data.has_shell()):return false
+    return _manage_motion(id,rig)
+
+func _manage_motion(id:int,rig:bool) -> bool:
     var mask:=motion_mask|static_layer
     var body:=_adopt_motion(id,rig,motion_layer,mask)
     if not body:return false
-    _managed_motion[id]={"instance":body.get_instance_id(),"rig":rig,"layer":motion_layer,"mask":mask}
+    # A rig holder is at the world origin. Remember its first physical bone
+    # before graph callbacks can attach helpers or change the child order.
+    var anchor:Node3D=body.get_child(0,true) as RigidBody3D if rig and body.get_child_count(true)>0 else body
+    if rig and not anchor is RigidBody3D:
+        release_motion(id)
+        return false
+    _managed_motion[id]={"instance":body.get_instance_id(),"rig":rig,"anchor":anchor,"layer":motion_layer,"mask":mask}
     motion_entered.emit(id,body)
+    if rig and runtime and is_instance_valid(body) and get_motion(id)==body:
+        var data:=read_entity(id)
+        if data and data.is_living() and not data.alive():
+            ragdoll_entered.emit(id,body)
     return true
+
+func _claim_ragdoll(eye:Vector3) -> bool:
+    # A shell may appear several ticks after death. Retry only recent losses,
+    # rechecking ID, type and distance before allocating any Jolt nodes.
+    for id in _pending_ragdolls.keys():
+        var data:=read_entity(id)
+        if not data or not data.is_living() or data.alive() or data.parent_id()!=-1 or get_motion(id) or get_body(id):
+            _pending_ragdolls.erase(id)
+            continue
+        var p:=to_global(data.position())
+        if p.distance_to(eye)>motion_radius+2.0 or not _covers_body(p,3.0):
+            _pending_ragdolls.erase(id)
+            continue
+        if data.has_shell() and _manage_motion(id,true):
+            _pending_ragdolls.erase(id)
+            return true
+    return false
 
 func _update_motion(eye:Vector3):
     var enabled:=motion_policy>0 and motion_layer!=0 and static_layer!=0
+    # Age every candidate even when the collision window or budget is full.
+    for id in _pending_ragdolls.keys():
+        _pending_ragdolls[id]-=1
+        if _pending_ragdolls[id]<=0:_pending_ragdolls.erase(id)
     for id in _managed_motion.keys():
         if not _managed_motion.has(id):continue
         var body:=get_motion(id)
         var old:Dictionary=_managed_motion[id]
-        var keep:bool=enabled and body!=null and body.get_instance_id()==old.instance and (not old.rig or objects.has(id))
+        var keep:bool=enabled and body!=null and body.get_instance_id()==old.instance
         keep=keep and (id==0 or motion_policy>=2) and (not old.rig or motion_policy==3)
         keep=keep and old.layer==motion_layer and old.mask==(motion_mask|static_layer)
         if keep:
-            var point:=to_global(objects[id].position) if old.rig else body.global_position
-            keep=point.distance_to(eye)<motion_radius+2.0 and _covers_body(point,3.0)
-        if not keep or (id!=0 and _managed_motion.size()>motion_limit):_return_motion(id)
+            keep=is_instance_valid(old.anchor) and not old.anchor.is_queued_for_deletion()
+            if keep:
+                var point:Vector3=old.anchor.global_position
+                keep=point.distance_to(eye)<motion_radius+2.0 and _covers_body(point,3.0)
+        if not keep or (id!=0 and _managed_motion.size()>motion_limit):
+            if enabled and motion_policy==3 and not body and not old.rig:
+                _pending_ragdolls[id]=30
+            _return_motion(id)
+            if not runtime or _resuming:return
+    if not enabled or motion_policy!=3:_pending_ragdolls.clear()
     if not enabled or not is_instance_valid(_collision) or not _collision.gamma_collision_ready(eye):return
     if _managed_motion.size()<motion_limit:_near_motion(0,eye)
+    if not runtime or _resuming:return
+    if _managed_motion.size()<motion_limit and not _pending_ragdolls.is_empty() and _claim_ragdoll(eye):return
     if motion_policy<2 or _managed_motion.size()>=motion_limit:return
     # Give reservations priority over adoption of already simulated objects.
     for id in last_step.get("pending_characters",[]):

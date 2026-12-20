@@ -352,3 +352,48 @@ static func check_grip(world:GammaR4World,body:CharacterBody3D,actor:GammaR4Obje
     prop.linear_velocity=info.linear_velocity
     prop.angular_velocity=info.angular_velocity
     return world.release_body(id)
+
+static func check_death(game:GammaR4World,id:int) -> bool:
+    var capsule:=game.get_motion(id) as CharacterBody3D
+    if not capsule or game.motion_policy!=3:return false
+    var center:=capsule.global_position
+    var tree:=game.get_tree()
+    var old:=capsule.get_instance_id()
+    var transitions:Array[int]=[]
+    game.ragdoll_entered.connect(func(key:int,rig:Node3D):
+        if key==id and (not is_instance_valid(capsule) or capsule.collision_layer==0):
+            transitions.append(rig.get_instance_id()))
+    var command:=game.invoke_lua("local npc=level.object_by_id(%d) if npc and npc:alive() then npc:kill(npc) return 'sent' end"%id)
+    print("NPC DEATH ",id," ",command)
+    if command.get("text","")!="sent":return false
+    var start:=-1
+    for i in 240:
+        await tree.physics_frame
+        var data:=game.read_entity(id)
+        if not data or data.alive():continue
+        if start<0:start=i
+        var rig:=game.get_motion(id)
+        if not rig or rig.get_instance_id()==old:continue
+        var nodes:=rig.get_children(true)
+        var bones:=nodes.filter(func(n):return n is RigidBody3D)
+        var joints:=nodes.filter(func(n):return n is Joint3D)
+        print("NPC RIG ",id," delay ",i-start," bones ",bones.size()," joints ",joints.size())
+        print("NPC RIG EVENTS ",transitions," expected ",rig.get_instance_id()," snapshot ",game.objects.has(id))
+        if i-start>2 or transitions!=[rig.get_instance_id()]:return false
+        if bones.size()<2 or joints.size()!=bones.size()-1:return false
+        if is_instance_valid(capsule) and (capsule.collision_layer!=0 or capsule.collision_mask!=0):return false
+        for joint:Joint3D in joints:
+            var a:=joint.get_node_or_null(joint.node_a)
+            var b:=joint.get_node_or_null(joint.node_b)
+            if not bones.has(a) or not bones.has(b) or a==b:return false
+        for j in 30:
+            await tree.physics_frame
+            if not is_instance_valid(rig) or game.get_motion(id)!=rig:
+                print("RIG LOST tick ",j," snapshot ",game.objects.has(id)," current ",game.get_motion(id)," shell ",game.inspect_motion(id,true).keys())
+                return false
+            for bone in bones:
+                if not bone.global_position.is_finite() or bone.global_position.distance_to(center)>12:
+                    print("RIG DIVERGED ",j," ",bone.global_position)
+                    return false
+        return transitions==[rig.get_instance_id()] and not game._pending_ragdolls.has(id)
+    return false

@@ -156,6 +156,9 @@ func _ready():
     ok=ok and absf(carriage.position.x-.3)<.02 and world.load_fraction()==1.0
     if native_mode and ok:
         ok=await preload("res://shared-frame-test.gd").check(world)
+    if ok:
+        ok=await preload("res://step-test.gd").check_death(world,follower.tracked_id())
+        print("EXPORTED NPC DEATH ",ok)
     var ending_actor := world.get_motion(0) as CharacterBody3D
     var shutdown_count := []
     world.stopped.connect(func():

@@ -77,6 +77,8 @@ On shutdown GRE stops simulation and transfers the last pose without rebuilding 
 
 In **Characters** or **Characters and rigs** mode, enable **Direct NPC Spawn** to start nearby living NPCs under Jolt. **Motion Radius** measures distance from the observer. During initial loading the player serves as the reference. **Motion Limit** includes the player. If no slots are available, new characters stay in xrGame. While characters await acquisition, **last_step.pending_characters** lists their IDs. Use **motion_entered** to work with a ready capsule in a graph.
 
+In **Characters and rigs** mode, connect a graph to **ragdoll_entered(id, rig)**. When a capsule retires, GRE checks for the dead character's rig for up to 30 physics ticks. Admission depends on current position, collision coverage and the body budget. The signal provides the node containing the physical bones and joints. The previous capsule has stopped colliding. GRE measures distance from the physical root bone. Leaving the radius and coming back may emit the signal again.
+
 Lua can call **gre_character_backend(id)**. A result of **jolt** means GRE owns the controller and the old body is gone. **ode** indicates an xrGame body. **conflict** indicates a mismatch between controller state and the physical body. The function returns no values for a missing controller.
 
 In a graph, use **GammaR4World.floor_material(id)** or **GammaR4Object.floor_material()** to read the support material. **floor_material_changed(id, material)** reports changes during movement. A value of −1 means there is no mapped support. In automatic mode use **motion_left** to detect release.

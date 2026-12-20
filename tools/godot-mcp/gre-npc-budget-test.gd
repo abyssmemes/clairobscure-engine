@@ -21,11 +21,23 @@ func backend(id:int) -> String:
     var result:=game.invoke_lua("local b,d=gre_character_backend(%d,true) return d and 'direct' or b"%id)
     return str(result.get("text",""))
 
+func death_test() -> bool:
+    if not game.configure_motion(3,12,6.0,4,8):return false
+    var marker:=spawn_at(center+Vector3(1.8,0,0))
+    for i in 180:
+        await physics_frame
+        if marker.spawned_id>0 and game.get_motion(marker.spawned_id):break
+    var id:=marker.spawned_id
+    var capsule:=game.get_motion(id) as CharacterBody3D
+    if not capsule or backend(id)!="direct":return false
+    return await preload("res://step-test.gd").check_death(game,id)
+
 func exercise() -> bool:
     var until:=Time.get_ticks_msec()+60000
     while Time.get_ticks_msec()<until and not game.get_motion(0):
         await physics_frame
     if not game.get_motion(0) or game.current.is_empty():return false
+    if OS.get_cmdline_user_args().has("death"):return await death_test()
     if not game.configure_motion(2,2,4.0,4,8):return false
     var a:=spawn_at(center+Vector3(1.8,0,0))
     var b:=spawn_at(center+Vector3(-.84,0,2.42))
@@ -77,5 +89,5 @@ func run():
     game.shutdown()
     world.queue_free()
     await process_frame
-    print("NPC BUDGET ",ok)
+    print("NPC DEATH " if OS.get_cmdline_user_args().has("death") else "NPC BUDGET ",ok)
     quit(0 if ok else 3)
