@@ -717,34 +717,12 @@ put('GammaStairWalk.inl',readFileSync('engine/GammaStairWalk.inl'));
 put('GammaDoorSurvey.inl',readFileSync('engine/GammaDoorSurvey.inl'));
 put('GammaTransit.inl',readFileSync('engine/GammaTransit.inl'));
 put('GammaZoneTour.inl',readFileSync('engine/GammaZoneTour.inl'));
+put('../Layers/xrRender/GammaScreenshot.inl',readFileSync('engine/GammaScreenshot.inl'));
 patch('../Layers/xrRender/r__screenshot.cpp',[
-  [/#ifdef USE_DX11\s*void CRender::ScreenshotImpl/,s=>'#include "../../xrEngine/GammaPlay.h"\nnamespace GammaFrame12 {bool savePreview(unsigned,unsigned*);}\n'+s],
-  [/auto VP = HW.viewPortsRTZB.find\(MAIN_VIEWPORT\);/,s=>[
-    '#if defined(R_R4) && RENDER == R_R4',
-    '    if(mode==IRender_interface::SM_NORMAL&&GammaPlayActive&&GammaPlayActive->event){',
-    '        GammaPlayActive->event(GammaPlayActive->self,"gre.frame.screenshot","");',
-    '        return;',
-    '    }',
-    '    if(mode==IRender_interface::SM_FOR_GAMESAVE&&name&&save_screenshot_size>0&&save_screenshot_size<=2048){',
-    '        const unsigned side=save_screenshot_size,blocks=(side+3)/4;',
-    '        xr_vector<unsigned> dds(32+blocks*blocks*2);',
-    '        if(GammaFrame12::savePreview(side,dds.data())){',
-    '            if(auto* file=FS.w_open(name)){',
-    '                file->w(dds.data(),u32(dds.size()*sizeof(unsigned)));FS.w_close(file);',
-    '                Msg("* GRE save preview: D3D12 BC1 %ux%u",side,side);',
-    '            }else Msg("! GRE save preview: write failed");',
-    '            return;',
-    '        }',
-    '    }',
-    '#endif',
-    '    '+s,
-    '    if(VP==HW.viewPortsRTZB.end()||!VP->second.baseRT){Msg("! R4 capture requested without a rendered view");return;}'
-  ].join('\n')],
-  [/ID3DTexture2D\*\s*pTex = Target->t_ss_async;\s*HW\.pContext->CopyResource/,s=>
-    '#if defined(R_R4) && RENDER == R_R4\n            if(!Target->GammaEnsureTargets()){FS.w_close(fs);break;}\n#endif\n            '+s],
-  [/ID3DTexture2D\*\s*pTex = Target->t_ss_async;\s*D3D_MAPPED_TEXTURE2D/,s=>s.replace(';',';\n    if(!pTex)return;')],
-  [/ID3DBlob\* saved = 0;\s*CHK_DX\(D3DX11SaveTextureToMemory\(HW.pContext, pSrcTexture, D3DX11_IFF_JPG/,s=>
-    'if(name&&strstr(Core.Params,"-gamma_zone_tour")&&!strncmp(name,"gr-zone-",8)&&strlen(name)==16&&strspn(name+8,"0123456789")==4&&!strcmp(name+12,".jpg"))xr_sprintf(buf,sizeof(buf),"%s",name);\n                    '+s]
+  [/#ifdef USE_DX11\s*void CRender::ScreenshotImpl[\s\S]*?(?=#else\s*\/\/\s*USE_DX11\s*void CRender::ScreenshotImpl)/,()=>
+    '#ifdef USE_DX11\n#include "GammaScreenshot.inl"\n\n'],
+  [/void CRender::ScreenshotAsyncBegin\(\)[\s\S]*?#else\s*\/\/\s*USE_DX11\s*(?=void CRender::ScreenshotAsyncEnd)/,s=>
+    '#ifndef USE_DX11\n'+s.slice(0,s.indexOf('#ifdef USE_DX11'))]
 ]);
 put('GammaSeam.inl',readFileSync('engine/GammaSeam.inl'));
 put('GammaTerrainWalk.inl',readFileSync('engine/GammaTerrainWalk.inl'));
@@ -1040,6 +1018,15 @@ patch('../Layers/xrRenderDX10/dx10ResourceManager_Resources.cpp',[
   }]
 ]);
 patch('../Layers/xrRenderDX10/dx10Texture.cpp',[
+  // TW_Save is an uncalled debug dump. Keep XRayDDSLoader as the sole
+  // loader, so a build define cannot reintroduce the obsolete D3DX11 path.
+  [/void\s+TW_Save\s*\(ID3DTexture2D\* T,[\s\S]*?D3DX11SaveTextureToFile[^}]+\}/,()=> ''],
+  [/\/\/\s*Moved here just to avoid warning\s*D3DX11_IMAGE_INFO\s+IMG;\s*ZeroMemory\(&IMG, sizeof\(IMG\)\);/,()=> ''],
+  [/ID3DBaseTexture\*\s+CRender::texture_load[\s\S]+/,s=>{
+    const branches=/#ifdef OLD_LOADER_DDS[\s\S]*?#else\s*([\s\S]*?)#endif/g;
+    if(s.match(branches)?.length!==3)throw Error('DDS loader layout changed');
+    return s.replace(branches,'$1').replace(/#ifndef OLD_LOADER_DDS\s*FS\.r_close\(S\);\s*goto _DDS;\s*#endif\s*goto\s+_DDS_2D;/g,'FS.r_close(S);\n            goto _DDS;');
+  }],
   [/if \(FS.exist\(fn,"\$level\$",\s*fname,\s*".dds"\)\)/,s=>
     'if(strstr(Core.Params,"-gamma_atlas")&&(!strcmp(fname,"terrain\\\\terrain_jupiter")||!strcmp(fname,"terrain\\\\terrain_pripyat"))){string_path scoped;xr_sprintf(scoped,sizeof(scoped),"%s\\\\%s",fname+16,fname);if(FS.exist(fn,"$game_levels$",scoped,".dds"))goto _DDS;}\n    if((strstr(fname,"\\\\level_lods")||!strncmp(fname,"jupiter\\\\lmap#",13)||!strncmp(fname,"pripyat\\\\lmap#",13)||!strncmp(fname,"labx8\\\\lmap#",11)||!strncmp(fname,"jupiter_underground\\\\lmap#",25))&&FS.exist(fn,"$game_levels$",fname,".dds"))goto _DDS;\n    '+s]
 ]);
@@ -1054,7 +1041,7 @@ put(r4+'GammaVolumeR4.inc',volumeR4Shaders());
 put(r4+'GammaWaterR4.inc',waterR4Shaders());
 put(r4+'GammaSurfaceR4.inc',surfaceR4Shaders());
 put(r4+'GammaCloudsR4.inc',cloudsR4Shaders());
-for(const file of ['GammaCloudsR4.h','GammaCloudsR4.cpp','GammaClouds.inl','GammaBudget.h','GammaPostR4.h','GammaPostR4.cpp','GammaPostHostR4.inl','GammaDevice12.inl','GammaLighting12.h','GammaLevel12.h','GammaDetail12.h','GammaLightR4.h','GammaLightR4.cpp','GammaFrame12.h','GammaFrame12.inl','GammaSave12.inl','GammaFrameSource.inl','GammaLevelResidency.inl','GammaTargetsR4.inl','GammaAuxiliaryR4.inl','GammaSkinSource.inl'])
+for(const file of ['GammaCloudsR4.h','GammaCloudsR4.cpp','GammaClouds.inl','GammaBudget.h','GammaPostR4.h','GammaPostR4.cpp','GammaPostHostR4.inl','GammaDevice12.inl','GammaLighting12.h','GammaLevel12.h','GammaDetail12.h','GammaLightR4.h','GammaLightR4.cpp','GammaFrame12.h','GammaFrame12.inl','GammaCapture.h','GammaSave12.inl','GammaFrameSource.inl','GammaLevelResidency.inl','GammaTargetsR4.inl','GammaAuxiliaryR4.inl','GammaSkinSource.inl'])
   put(r4+file,readFileSync('engine/'+file));
 for(const file of ['GammaAirBindR4.inl','GammaVolumeR4.h','GammaVolumeHostR4.inl','GammaAirApi.h'])
   put(r4+file,readFileSync('engine/'+file));

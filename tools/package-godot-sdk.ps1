@@ -40,6 +40,7 @@ try{
     foreach($required in 'GammaXR','xrRender_R4','xrGame','xrScripts'){
         if(!(Test-Path -LiteralPath "$xr/$required.dll")){throw "Missing private X-Ray runtime $required"}
     }
+    if(Test-Path -LiteralPath "$xr/d3dx11_43.dll"){throw 'Rebuild xrRender_R4 with link-gre-xray.ps1 before packaging'}
     # Do not package a local mount, user data or a game installation.
     Get-ChildItem -LiteralPath $xr -Filter *.dll -File | Copy-Item -Destination "$engine/GammaXR"
     $null=New-Item -ItemType File "$engine/_sc_"

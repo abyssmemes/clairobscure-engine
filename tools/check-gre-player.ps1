@@ -99,6 +99,7 @@ Run-GrePlayerStep $Exe 'export' '--export-release GRE' $src
 foreach($file in 'Launch.exe','Launch.pck','GammaXR/GammaXR.dll','orchestrator.windows.64.release.dll'){
     if(!(Test-Path "$dest/$file")){throw "Missing $file"}
 }
+if(Test-Path -LiteralPath "$dest/GammaXR/d3dx11_43.dll"){throw 'Export still ships D3DX11'}
 if((Test-Path "$dest/GammaXR/local.txt") -or (Test-Path "$dest/orchestrator.windows.64.editor.dll")){throw 'Leaked local or editor files'}
 $since=[datetime]::UtcNow
 Run-GrePlayerStep "$dest/Launch.exe" 'run' "--max-fps 60 -- `"$Filesystem`"$variant" $dest

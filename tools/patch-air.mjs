@@ -66,6 +66,7 @@ static struct GammaOpticsBinder : public R_constant_setup {
     [/r_Constant\("wind_params", &binder_wind_params\);/,s=>s+'\n#ifdef USE_DX11\n    r_Constant("gammaWeatherOptics", &gammaOptics);\n#endif']
   ]);
   patch(r4+'xrRender_R4.vcxproj',[
+    [/[\s\S]+/,s=>s.replaceAll('d3dx11.lib;','')],
     [/<ClCompile Include="r4\.cpp" \/>/,s=>s+'\n    <ClCompile Include="GammaLightR4.cpp"><PrecompiledHeader>NotUsing</PrecompiledHeader><ExceptionHandling>Sync</ExceptionHandling></ClCompile>\n    <ClCompile Include="GammaPostR4.cpp"><PrecompiledHeader>NotUsing</PrecompiledHeader><ExceptionHandling>Sync</ExceptionHandling></ClCompile>\n    <ClCompile Include="GammaCloudsR4.cpp"><PrecompiledHeader>NotUsing</PrecompiledHeader><ExceptionHandling>Sync</ExceptionHandling></ClCompile>']
   ]);
   // Keep the original R4 resource creation sequence intact. The controller
@@ -89,6 +90,24 @@ static struct GammaOpticsBinder : public R_constant_setup {
       '    unsigned GammaPostSurfaces();',s].join('\n')]
   ]);
   patch(r4+'r4_rendertarget.cpp',[
+    [/\/\/\s*Autogen mipmaps\s*desc.MipLevels = 0;[\s\S]*?D3DX11FilterTexture\([^;]+;/,()=>`// Point sample the original SNORM jitter texels. Preserve the byte
+                // patterns and upload all levels in one texture creation.
+                static_assert(TEX_jitter>0 && !(TEX_jitter&(TEX_jitter-1)), "Power-of-two jitter required");
+                D3D_SUBRESOURCE_DATA chain[D3D11_REQ_MIP_LEVELS]={};
+                u32 smaller[TEX_jitter*TEX_jitter];
+                chain[0]={tempData[0],subData[0].SysMemPitch,0};
+                desc.MipLevels=1;
+                u32* next=smaller;
+                for(unsigned n=TEX_jitter/2;n;n/=2){
+                    unsigned stride=TEX_jitter/n;
+                    for(unsigned y=0;y<n;++y)for(unsigned x=0;x<n;++x)
+                        next[y*n+x]=tempData[0][(y*stride+stride/2)*TEX_jitter+x*stride+stride/2];
+                    chain[desc.MipLevels++]={next,UINT(n*sizeof(u32)),0};
+                    next+=n*n;
+                }
+                R_CHK(HW.pDevice->CreateTexture2D(&desc,chain,&t_noise_surf_mipped));
+                t_noise_mipped=dxRenderDeviceRender::Instance().Resources->_CreateTexture(r2_jitter_mipped);
+                t_noise_mipped->surface_set(t_noise_surf_mipped);`],
     [/CRenderTarget::CRenderTarget\s*\(\s*\)\s*\{[\s\S]*?(?=CRenderTarget::~CRenderTarget)/,s=>{
       const split=s.indexOf('dxRenderDeviceRender::Instance().Resources->Evict');
       if(split<0)throw Error('Missing resource creation boundary');

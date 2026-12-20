@@ -42,12 +42,12 @@ try {
         }
         if($project -eq 'xrEngine'){
             $flags+='"'+$PWD.Path+'\.build\vendor\dlss\lib\windows_x86_64\x64\nvsdk_ngx_d.lib"'
-            $flags+='/NODEFAULTLIB:LIBCMT d3dx9.lib d3dx10.lib d3dx11.lib DiscordRPC.lib soft_oal.lib vfw32.lib windowscodecs.lib libogg_static.lib libtheora_static.lib oalib.lib xrAPI.lib xrNetServer.lib xrSound.lib'
+            $flags+='/NODEFAULTLIB:LIBCMT d3dx9.lib d3dx10.lib /NODEFAULTLIB:d3dx11.lib DiscordRPC.lib soft_oal.lib vfw32.lib windowscodecs.lib libogg_static.lib libtheora_static.lib oalib.lib xrAPI.lib xrNetServer.lib xrSound.lib'
             $flags+='"'+$int+'\resource.res"'
         }else{
             $flags+='AdvancedXRay.lib crypto.lib jpeg.lib CxImage.lib'
             if($project -eq 'xrGame'){$flags+='xrAPI.lib xrGameSpy.lib xrNetServer.lib xrPhysics.lib xrXMLParser.lib'}
-            else{$flags+='dxerr.lib d3dx9.lib d3dx10.lib d3dx11.lib dxguid.lib d3dcompiler.lib d3d11.lib dxgi.lib nvapi.lib d3d10.lib'}
+            else{$flags+='dxerr.lib d3dx9.lib d3dx10.lib /NODEFAULTLIB:d3dx11.lib dxguid.lib d3dcompiler.lib d3d11.lib dxgi.lib nvapi.lib d3d10.lib'}
         }
         $rsp="$private\$project.rsp"
         Set-Content -LiteralPath $rsp -Encoding Unicode -Value ($flags+$objects)
@@ -56,8 +56,22 @@ try {
         Push-Location $cwd
         try { & $env:ComSpec /d /c "call ""$vc"" >nul && link @""$rsp""" } finally {Pop-Location}
         if($LASTEXITCODE){throw "Cannot link $name"}
+        if($project -eq 'xrRender_R4'){
+            $imports=& $env:ComSpec /d /c "call ""$vc"" >nul && dumpbin /nologo /imports ""$out\$name.dll"""
+            if($LASTEXITCODE -or !($imports -match '^\s*kernel32\.dll\s*$')){throw 'Cannot inspect R4 imports'}
+            if($imports -match '(?i)^\s*d3dx11(?:_\d+)?\.dll\s*$'){throw 'D3DX11 dependency returned to R4'}
+            # Retire only the old packaging step's own local copy.
+            $obsolete=Join-Path $out 'd3dx11_43.dll'
+            if(Test-Path -LiteralPath $obsolete){
+                $owned=Join-Path $bin 'd3dx11_43.dll'
+                if(!(Test-Path -LiteralPath $owned) -or (Get-FileHash -LiteralPath $obsolete).Hash -ne (Get-FileHash -LiteralPath $owned).Hash){
+                    throw "Unexpected local DLL $obsolete"
+                }
+                Remove-Item -LiteralPath $obsolete -Force
+            }
+        }
     }
-    foreach($file in 'xrCore','xrAPI','xrScripts','xrParticles','xrSound','xrCDB','xrNetServer','xrGameSpy','xrPhysics','xrXMLParser','ode','tbb','imgui','jpeg62','OpenAL32','D3DCompiler_43','d3dx10_43','d3dx11_43','d3dx9_43'){
+    foreach($file in 'xrCore','xrAPI','xrScripts','xrParticles','xrSound','xrCDB','xrNetServer','xrGameSpy','xrPhysics','xrXMLParser','ode','tbb','imgui','jpeg62','OpenAL32','D3DCompiler_43','d3dx10_43','d3dx9_43'){
         Copy-Item -LiteralPath "$bin\$file.dll" -Destination $out -Force
     }
 }finally{Pop-Location}

@@ -45,6 +45,15 @@ struct FrameDriver final:GammaLightR4::Device12 {
         check(image->SetPrivateData(tag,sizeof(version),&version));
     }
     Resource sceneColor,zBuffer,display,opaqueImage,cubes[2];
+    // Hold the copy and its allocator until the fence completes. Destruction
+    // already drains the driver on a level change or viewport resize.
+    struct CaptureCopy {
+        Resource staging;
+        ComPtr<ID3D12CommandAllocator> allocator;
+        D3D12_PLACED_SUBRESOURCE_FOOTPRINT row{};
+        UINT64 serial=0;
+        bool hdr=false;
+    } pendingCapture;
     // Keep level, skin and history descriptor offsets fixed across scene edits.
     static constexpr unsigned bankSize=4096;
     unsigned levelEnd=0;
