@@ -143,7 +143,10 @@ class GammaMotionOwnership {
         next.grounded=next.jump=0;next.hitPower=next.impact=0;
         l.control=next;
         l.ladder_cooldown=0;
-        if(!id)body->set_meta(SNAME("gamma_ladder_id"),0);
+        if(!id){
+            body->set_meta(SNAME("gamma_ladder_id"),0);
+            if(body->has_meta(SNAME("gamma_water")))body->remove_meta(SNAME("gamma_water"));
+        }
         l.commanded=false;l.support={};l.contact={};l.placed=true;l.impulse=Vector3();
         body->set_velocity(root->get_global_basis().xform(velocity));
         body->set_global_transform(target);
@@ -232,6 +235,17 @@ class GammaMotionOwnership {
         velocity=axis*travel+correction.limit_length(dt*1.4f)/dt;
         return frame.id;
     }
+    // Integrate a critically damped spring around the player's floating
+    // draft. This changes velocity only. Jolt resolves obstructions and
+    // collisions during the same checked sweep as walking and climbing.
+    static Vector3 swim_velocity(const Vector3& before,const Vector3& input,const Vector3& up,
+            real_t depth,real_t draft,real_t speed,real_t dt,bool jump){
+        const Vector3 lateral=before.slide(up).move_toward(input.slide(up).limit_length(speed),dt*5.f);
+        const real_t w=6.f;
+        const real_t v=CLAMP(before.dot(up),-4.f,4.f);
+        const real_t vertical=(v+w*(w*(depth-draft)-v)*dt)*Math::exp(-w*dt);
+        return lateral+up*(jump?MAX(vertical,2.4f):CLAMP(vertical,-3.f,3.f));
+    }
     static bool move(GammaR4::Session* session,int id,Link& l,Node3D* root,double dt,bool closing){
         auto *body=lookup<CharacterBody3D>(l.node);
         if(!usable(body,root)||body->get_parent()!=root||!prepare(body,l))return false;
@@ -240,7 +254,7 @@ class GammaMotionOwnership {
         if(!closing){
             const Basis basis=root->get_global_basis();
             const Vector3 up=basis.get_column(1);
-            const Vector3 target=l.commanded?l.input:basis.xform(B::read(c.desired));
+            Vector3 target=l.commanded?l.input:basis.xform(B::read(c.desired));
             const bool flight=c.ballistic!=0;
             const bool grounded=!flight&&!l.placed&&(body->is_on_floor()||c.grounded);
             if(flight)l.support={};
@@ -252,17 +266,29 @@ class GammaMotionOwnership {
             l.commanded=false;
             const Vector3 feet=body->get_global_transform().xform(B::read(c.center))-up*(c.size[1]*.5f);
             Vector3 dv=(l.impulse/MAX(c.mass,.01f)).limit_length(90.f);
-            Vector3 climb;
-            const unsigned ladder=id==0&&dt>0?ladder_velocity(l,root,feet,target,jump,dt,climb,dv):0;
+            Vector3 constrained_velocity;
+            const unsigned ladder=id==0&&dt>0?ladder_velocity(l,root,feet,target,jump,dt,constrained_velocity,dv):0;
+            const real_t depth=c.water.material?MAX(0.f,c.water.surface-inverse.xform(feet).y):0.f;
+            const real_t height=c.size[1];
+            const real_t draft=height*.74f;
+            const bool swim=depth>height*(c.swimming?.54f:.68f)&&!ladder&&!flight&&!c.ignoreGravity;
+            if(swim){
+                const double speed=root->get_meta(SNAME("gamma_swim_speed"),2.2);
+                constrained_velocity=swim_velocity(body->get_velocity(),target,up,depth,draft,
+                        speed>0&&speed<=10?real_t(speed):2.2f,dt,jump);
+            }else if(depth>0.f&&!ladder&&!flight&&!c.ignoreGravity){
+                target*=1.f-.45f*MIN(1.f,depth/draft);
+            }
+            const bool constrained=ladder||swim;
             const real_t snap=body->get_floor_snap_length();
-            if(ladder)body->set_floor_snap_length(0);
+            if(constrained)body->set_floor_snap_length(0);
             Vector3 incoming;
             c.hitPower=0;
             c.impact=0;
             const bool moved=GammaCharacterBody3D::move_body(incoming,body,feet,target,up,dt,
                     flight?c.airAcceleration:(grounded?38.f:9.f),jump&&!flight&&!c.climbing?l.jump_speed:0,
-                    flight?0.f:l.step_height,grounded,l.support,dv,!c.ignoreGravity,ladder?&climb:nullptr);
-            if(ladder)body->set_floor_snap_length(snap);
+                    flight?0.f:l.step_height,grounded,l.support,dv,!c.ignoreGravity,constrained?&constrained_velocity:nullptr);
+            if(constrained)body->set_floor_snap_length(snap);
             if(!moved){
                 c.stepSeconds=0;
                 B::write(c.position,inverse.xform(body->get_global_position()));
@@ -271,11 +297,17 @@ class GammaMotionOwnership {
             }
             if(c.climbing!=ladder)body->set_meta(SNAME("gamma_ladder_id"),int(ladder));
             c.climbing=ladder;
+            c.swimming=swim?1:0;
             l.impulse=Vector3();
             c.impact=GammaCharacterBody3D::resolve_contacts(body,l.contact,incoming,c.mass);
             if(c.impact>0)B::write(c.normal,inverse.basis.xform(l.contact.normal));
             c.grounded=body->is_on_floor()||l.support.active();
             const Vector3 current_feet=body->get_global_transform().xform(B::read(c.center))-up*(c.size[1]*.5f);
+            if(!id){
+                const real_t wet=c.water.material?c.water.surface-inverse.xform(current_feet).y:0.f;
+                if(wet>0.f)body->set_meta(SNAME("gamma_water"),Vector3(wet,c.water.material-1,swim?1.f:0.f));
+                else if(body->has_meta(SNAME("gamma_water")))body->remove_meta(SNAME("gamma_water"));
+            }
             c.floorMaterial=c.grounded?support_material(body,current_feet,up,l.support):-1;
             B::write(c.floorNormal,body->is_on_floor()?inverse.basis.xform(body->get_floor_normal()):Vector3(0,1,0));
         }
@@ -826,6 +858,17 @@ public:
                 l->control.ignoreGravity=requested.ignoreGravity;
                 l->control.ballistic=requested.ballistic;
                 l->control.ladder=requested.ladder;
+                l->control.water=requested.water;
+                // The host samples authored water volumes in the same Jolt space
+                // immediately before step(). Higher overlapping surfaces win.
+                if(!id&&valid&&root->has_meta(SNAME("gamma_liquid_column"))){
+                    const Vector2 column=root->get_meta(SNAME("gamma_liquid_column"));
+                    if(column.is_finite()&&column.y>=0&&column.y<16384&&
+                       (!requested.water.material||column.x>requested.water.surface)){
+                        l->control.water.surface=column.x;
+                        l->control.water.material=unsigned(column.y)+1;
+                    }
+                }
                 l->control.airAcceleration=requested.airAcceleration;
                 if(valid)l->impulse+=root->get_global_basis().xform(B::read(requested.kick));
                 auto* body=lookup<CharacterBody3D>(l->node);

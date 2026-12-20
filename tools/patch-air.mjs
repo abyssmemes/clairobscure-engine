@@ -20,6 +20,19 @@ export function patchAir(patch,r4){
       '                GammaAirApi::contact(m_object->Position(),m_object->material().last_material_idx(),.07f*m_step_info.params.step[i].power);\n            '+s]
   ]);
   patch('../xrGame/Actor_Movement.cpp',[airHeader,
+    [/if \(!\(mstate_real&mcFall\) && \(character_physics_support\(\)->get_movement\(\)->Environment\(\)==CPHMovementControl::peInAir\)\)/,s=>
+      'extern bool GammaActorSwimming(CPHMovementControl*);\n'+
+      '    const bool swimming=GammaActorSwimming(character_physics_support()->get_movement());\n'+
+      '    if(swimming){\n'+
+      '        mstate_real&=~(mcFall|mcJump|mcSprint|mcLanding|mcLanding2);\n'+
+      '        m_fFallTime=s_fFallTime;\n'+
+      '    }else '+s],
+    [/CPHMovementControl::EEnvironment curr_env\s*=\s*character_physics_support\(\)->get_movement\(\)->Environment\(\);/,s=>s+
+      '\n    if(swimming){\n'+
+      '        mstate_real=(mstate_real&~mcAnyMove)|(mstate_wf&mcAnyMove);\n'+
+      '        if(vControlAccel.square_magnitude()>EPS)vControlAccel.normalize().mul(100.f);\n'+
+      '        Jump=(mstate_wf&mcJump)&&CanMove()?1.f:0.f;\n'+
+      '    }else'],
     ...['ValidateMState','CheckControls'].map(name=>[new RegExp('void CActor::g_cl_'+name+'\\([^\\{]+\\{'),s=>s+
       '\n    extern int GammaActorStance(CPHMovementControl*);\n    const int pose=GammaActorStance(character_physics_support()->get_movement());\n    if(pose==0)mstate_wf&=~mcCrouch;\n    else if(pose>0){\n        mstate_wf|=mcCrouch;\n        if(pose==2)mstate_wf|=mcAccel;else mstate_wf&=~mcAccel;\n    }']),
     [/#include "actor.h"/,s=>s+'\n#include "material_manager.h"'],

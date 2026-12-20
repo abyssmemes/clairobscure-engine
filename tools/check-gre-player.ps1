@@ -1,12 +1,13 @@
 #requires -Version 7.0
-param([Parameter(Mandatory)][string]$Lab,[string]$Exe,[switch]$DXR,[switch]$NativeFrame,[switch]$RegistryScale,[switch]$Travel,[switch]$SpawnResume,[switch]$Ladder,[switch]$NpcBudget,[string]$Filesystem,[switch]$Readback)
+param([Parameter(Mandatory)][string]$Lab,[string]$Exe,[switch]$DXR,[switch]$NativeFrame,[switch]$RegistryScale,[switch]$Travel,[switch]$SpawnResume,[switch]$Ladder,[switch]$Water,[switch]$NpcBudget,[string]$Filesystem,[switch]$Readback)
 if($Readback -and !$NativeFrame){throw 'Readback requires -NativeFrame'}
 $ErrorActionPreference='Stop'
 $root=Split-Path $PSScriptRoot
 if(!$Exe){$Exe="$root/.build/gre-source/bin/godot.windows.editor.x86_64.exe"}
 if(!$Filesystem){$Filesystem="$root/.build/gre-cop/fsgame.ltx"}
-$isolated=$RegistryScale -or $Travel -or $SpawnResume -or $NpcBudget -or $Ladder
-if($Ladder -and ($Travel -or $RegistryScale -or $SpawnResume -or $NpcBudget)){throw 'Choose one scenario'}
+$isolated=$RegistryScale -or $Travel -or $SpawnResume -or $NpcBudget -or $Ladder -or $Water
+if($Water -and $Ladder){throw 'Choose only one scenario'}
+if(($Ladder -or $Water) -and ($Travel -or $RegistryScale -or $SpawnResume -or $NpcBudget)){throw 'Choose one scenario'}
 if($NpcBudget -and ($Travel -or $RegistryScale -or $SpawnResume)){throw 'Choose one scenario'}
 if($SpawnResume -and ($Travel -or $RegistryScale)){throw 'Choose one scenario'}
 if($Travel -and $RegistryScale){throw 'Choose one scenario'}
@@ -22,8 +23,8 @@ $null=New-Item -ItemType Directory -Path "$src/addons",$dest -Force
 # Use the same scripts and resource UIDs as the project that authored the graphs.
 Copy-Item -LiteralPath "$Lab/addons/gamma_core" -Destination "$src/addons" -Recurse
 if($isolated){
-    $graph=if($Travel){'travel-test.torch'}else{'task-target-test.torch'}
-    if($Travel -or $RegistryScale){Copy-Item -LiteralPath "$Lab/$graph" -Destination $src}
+    $graph=if($Water){'swim-test.torch'}elseif($Travel){'travel-test.torch'}else{'task-target-test.torch'}
+    if($Travel -or $RegistryScale -or $Water){Copy-Item -LiteralPath "$Lab/$graph" -Destination $src}
     if($NpcBudget){Copy-Item -LiteralPath "$Lab/step-test.gd" -Destination $src}
     Copy-Item -LiteralPath "$Lab/test.gd" -Destination "$src/player.gd"
     $variant=""
@@ -115,6 +116,11 @@ if(Test-Path -LiteralPath "$dest/GammaXR/d3dx11_43.dll"){throw 'Export still shi
 if((Test-Path "$dest/GammaXR/local.txt") -or (Test-Path "$dest/orchestrator.windows.64.editor.dll")){throw 'Leaked local or editor files'}
 $since=[datetime]::UtcNow
 Run-GrePlayerStep "$dest/Launch.exe" 'run' "--max-fps 60 -- `"$Filesystem`"$variant" $dest
+if($Water){
+    if(!(Select-String -LiteralPath "$logDir/run.log" -SimpleMatch "WATER true standalone true")){throw "Exported water failed"}
+    Get-Content -LiteralPath "$logDir/run.log" -Tail 9
+    return
+}
 if($Ladder){
     if(!(Select-String -LiteralPath "$logDir/run.log" -SimpleMatch "LADDER true standalone true")){throw "Exported ladder failed"}
     Get-Content -LiteralPath "$logDir/run.log" -Tail 9

@@ -239,6 +239,8 @@ static void GammaPlayCommand(const GammaPlay::Command& request,const CALifeSimul
         lua_register(vm,"gre_character_state",GammaCharacterState);
         lua_register(vm,"gre_character_backend",GammaCharacterBackend);
         lua_register(vm,"gre_ladder_frame",GammaLadderFrame);
+        lua_register(vm,"gre_water_column",GammaWaterColumn);
+        lua_register(vm,"gre_swimming",GammaSwimming);
         lua_register(vm,"gre_navigation_step",GammaNavigationStep);
         lua_register(vm,"gre_monster_leap",GammaMonsterLeap);
         lua_register(vm,"gre_monster_leaping",GammaMonsterLeaping);
@@ -277,19 +279,20 @@ static void GammaPlayCollision(CLevel& level){
     CDB::COLLIDER c;
     c.box_options(CDB::OPT_FULL_TEST);
     c.box_query(model,centre,extent);
+    auto solid=[host](const CDB::RESULT& triangle){
+        const auto id=unsigned(triangle.id);
+        if(host->firstAuthored && id>=host->firstAuthored && id-host->firstAuthored<host->authoredCount)return false;
+        return GammaSolidMaterial(triangle.material);
+    };
     unsigned count=0;
-    for(int i=0;i<c.r_count();++i){
-        const auto id=unsigned(c.r_begin()[i].id);
-        if(!host->firstAuthored || id<host->firstAuthored || id-host->firstAuthored>=host->authoredCount)++count;
-    }
+    for(int i=0;i<c.r_count();++i)if(solid(c.r_begin()[i]))++count;
     if(count>GammaPlay::maxFaces){host->publishWindow(host->self,w,nullptr,count);return;}
     xr_vector<GammaPlay::CollisionFace> faces;
     faces.resize(count);
     unsigned written=0;
     for(int i=0;i<c.r_count();++i){
         const auto &triangle=c.r_begin()[i];
-        const auto id=unsigned(triangle.id);
-        if(host->firstAuthored && id>=host->firstAuthored && id-host->firstAuthored<host->authoredCount)continue;
+        if(!solid(triangle))continue;
         auto& dst=faces[written++];
         dst.flags=unsigned(triangle.dummy);
         for(unsigned j=0;j<3;++j){

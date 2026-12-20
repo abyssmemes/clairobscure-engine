@@ -81,6 +81,7 @@ struct Loan {
     bool directSpawn=false;
     unsigned waitingTicks=0;
     unsigned ladder=0;
+    bool swimming=false;
     bool navigation=false;
     bool ballistic=false,grounded=false;
     float gravity=0.f,stepSeconds=0.f,airAcceleration=0.f;
@@ -183,7 +184,7 @@ static void handBack(decltype(actors)::iterator it){
             // Preserve the stable sync item, pose, velocity and outstanding
             // relocation. No input, support or callbacks from the retired body.
             loan.grip.Release();
-            loan.token=0;loan.ladder=0;
+            loan.token=0;loan.ladder=0;loan.swimming=false;
             loan.space=nullptr;loan.fit=nullptr;loan.sweep=nullptr;
             loan.desired.set(0,0,0);loan.jump=false;
             loan.stance=-1;loan.floorMaterial=-1;
@@ -204,13 +205,17 @@ static void forget(CPhysicsShellHolder* object){
 }
 }
 #include "GammaPlayLadders.inl"
+#include "GammaPlayWater.inl"
 namespace GammaMotion {
 static bool transfer(unsigned id,GammaPlay::Ownership mode,GammaPlay::Controller* state){
     if(!g_pGameLevel||!state||id>=65535)return false;
     if(mode==GammaPlay::ReadRelocation){
         auto it=actors.find(id);
         if(it==actors.end()||!state->token||it->second.token!=state->token)return false;
-        if(!id)probeLadder(it->second,state->ladder);
+        if(!id){
+            probeLadder(it->second,state->ladder);
+            state->water=sampleWater(it->second.sync.current.position);
+        }
         // The controller polls once before movement. Impulses do not require
         // a position change, and are consumed exactly once for this token.
         GammaDynamics::pack(state->kick,it->second.impulse);
@@ -288,6 +293,7 @@ static bool transfer(unsigned id,GammaPlay::Ownership mode,GammaPlay::Controller
         loan.ballistic=loan.grounded=false;loan.airAcceleration=0.f;
         loan.sync.relocating=false;
         loan.ladder=state->climbing=0;
+        loan.swimming=false;state->water={};state->swimming=0;
         loan.desired.set(0,0,0);loan.jump=false;loan.last=Device.dwFrame;
         o->Position().set(p);
         loan.sync.publish(p,speed,true);
@@ -377,6 +383,7 @@ static bool transfer(unsigned id,GammaPlay::Ownership mode,GammaPlay::Controller
         const int previousEnvironment=int(m->Environment());
         m->GammaPublishPose(p,v,state->grounded!=0,state->impact);
         if(!id){
+            loan.swimming=state->swimming!=0;
             auto rung=ladders.find(state->climbing);
             loan.ladder=rung!=ladders.end()?rung->first:0;
             if(loan.ladder){
@@ -641,6 +648,10 @@ static int GammaCharacterState(lua_State* vm){
         lua_pushnumber(vm,v.x);lua_pushnumber(vm,v.y);lua_pushnumber(vm,-v.z);
     }
     return 12;
+}
+bool GammaActorSwimming(CPHMovementControl* movement){
+    const auto* loan=GammaMotion::managed(movement);
+    return loan&&loan->token&&loan->swimming;
 }
 int GammaActorStance(CPHMovementControl* movement){
     const auto* loan=GammaMotion::managed(movement);

@@ -141,11 +141,11 @@ protected:
 
 public:
     static bool move_body(Vector3 &incoming,CharacterBody3D *body, const Vector3 &feet, const Vector3 &target,
-            const Vector3 &up, real_t dt, real_t acceleration, real_t jump, real_t step, bool grounded, StepSupport &tread, Vector3 delta_velocity = Vector3(), bool apply_gravity = true, const Vector3 *climb_velocity = nullptr) {
+            const Vector3 &up, real_t dt, real_t acceleration, real_t jump, real_t step, bool grounded, StepSupport &tread, Vector3 delta_velocity = Vector3(), bool apply_gravity = true, const Vector3 *constrained_velocity = nullptr) {
         const Vector3 before = body->get_velocity();
         Vector3 v = before.slide(up).move_toward(target.slide(up), acceleration * dt);
-        if (climb_velocity) {
-            v = *climb_velocity;
+        if (constrained_velocity) {
+            v = *constrained_velocity;
             step = 0;
         } else if (grounded && jump > 0) {
             v += up * jump;

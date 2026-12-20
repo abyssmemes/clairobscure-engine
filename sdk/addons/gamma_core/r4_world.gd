@@ -72,6 +72,16 @@ var _grip_attached:=false
 signal player_stance_changed(stance:int)
 signal ladder_changed(id:int)
 var _last_ladder:=0
+## Dry, wading or swimming. Emitted only when the player's state changes.
+signal water_state_changed(state:int)
+enum WaterState { DRY, WADING, SWIMMING }
+var _last_water_state:=WaterState.DRY
+## Maximum horizontal player speed in deep water.
+@export_range(0.1,10.0,0.1,"suffix:m/s") var swim_speed:=2.2:
+    set(value):
+        if not is_finite(value):return
+        swim_speed=clampf(value,0.1,10.0)
+        set_meta(&"gamma_swim_speed",swim_speed)
 ## A contact with a mapped floor changed or was lost (-1).
 signal floor_material_changed(id:int, material:int)
 var _last_stance:=-1
@@ -84,6 +94,9 @@ var _sent_stance:=-1
         if not is_finite(value):return
         ladder_speed=clampf(value,0.0,6.0)
         set_meta(&"gamma_ladder_speed",ladder_speed)
+## Collision layers queried for GammaWater3D volumes.
+@export_flags_3d_physics var water_mask:int=1<<30
+var _water_query:PhysicsPointQueryParameters3D
 @export_range(1,64,1) var motion_limit := 12
 @export_range(1.0,12.0,0.5,"suffix:m") var motion_radius := 10.0
 @export_flags_3d_physics var motion_layer := 4
@@ -1040,6 +1053,69 @@ func drive_character(id: int, velocity: Vector3, jump: bool=false, jump_speed: f
     velocity.y=0
     return runtime.drive_character(id,velocity,jump,jump_speed)
 
+func _volume_column(point:Vector3) -> Dictionary:
+    if not water_mask or not is_inside_tree() or not get_tree().has_group(&"gamma_water_volumes"):return {}
+    if not Engine.is_in_physics_frame():return {}
+    if not _water_query:
+        _water_query=PhysicsPointQueryParameters3D.new()
+        _water_query.collide_with_bodies=false
+        _water_query.collide_with_areas=true
+    _water_query.collision_mask=water_mask
+    _water_query.position=point
+    var best:={}
+    var up:=global_basis.y.normalized()
+    for hit in get_world_3d().direct_space_state.intersect_point(_water_query,32):
+        var area:=hit.collider as GammaWater3D
+        if not area:continue
+        var sample:=area.sample_column(point,up,hit.shape)
+        if sample.is_empty():continue
+        if best.is_empty() or up.dot(sample.surface-best.surface)>0.0:best=sample
+    return best
+
+func _sync_water():
+    var body:=get_motion(0) as CharacterBody3D
+    if body and not _resuming:
+        var column:=_volume_column(body.global_position)
+        if not column.is_empty():
+            set_meta(&"gamma_liquid_column",Vector2(to_local(column.surface).y,column.material))
+            return
+    if has_meta(&"gamma_liquid_column"):remove_meta(&"gamma_liquid_column")
+
+## Query at a world-space point during a physics tick. A volume's base is
+## a boundary, while an X-Ray bed is an actual CFORM hit below the point.
+func water_column(point:Vector3) -> Dictionary:
+    if not runtime or _resuming or not point.is_finite():return {}
+    var volume:=_volume_column(point)
+    var p:=to_local(point)
+    var reply:=invoke_lua("return table.concat({gre_water_column(%f,%f,%f)},',')"%[p.x,p.y,-p.z])
+    var values:=str(reply.get("text","")).split_floats(",")
+    if values.size()<2 or (not volume.is_empty() and to_local(volume.surface).y>values[0]):return volume
+    var sample:={"surface":to_global(Vector3(p.x,values[0],p.z)),"material":int(values[1])}
+    if values.size()==3:sample.bed=to_global(Vector3(p.x,values[2],p.z))
+    return sample
+
+func set_swim_speed(speed:float) -> bool:
+    if not is_finite(speed) or speed<0.1 or speed>10.0:return false
+    swim_speed=speed
+    return true
+
+func _water_sample() -> Vector3:
+    var body:=get_motion(0) if not _resuming else null
+    return body.get_meta(&"gamma_water",Vector3.ZERO) if body else Vector3.ZERO
+
+func water_state() -> WaterState:
+    var sample:=_water_sample()
+    if sample.x<=0.0:return WaterState.DRY
+    return WaterState.SWIMMING if sample.z>0.0 else WaterState.WADING
+
+## Vertical distance from the player capsule's feet to the surface in metres.
+func immersion_depth() -> float:
+    return _water_sample().x
+
+func water_material() -> int:
+    var sample:=_water_sample()
+    return int(sample.y) if sample.x>0.0 else -1
+
 ## First online X-Ray ladder at or after first_id. Dimensions are in metres.
 ## Iterate with the returned id + 1. Coordinates and directions are world-space.
 func next_ladder(first_id:int=1) -> Dictionary:
@@ -1330,6 +1406,7 @@ func _physics_process(delta: float):
             _last_cover=ground_cover_distance
         _sync_stance()
         _sync_spawn_window()
+        _sync_water()
         last_step=runtime.step(delta)
         if last_step.has("observer_position"):
             _eye=last_step.observer_position
@@ -1356,6 +1433,11 @@ func _physics_process(delta: float):
             _update_loading()
             if not runtime:return
         if not last_step.is_empty() and last_step.ready and not _resuming:
+            var water:=water_state()
+            if water!=_last_water_state:
+                _last_water_state=water
+                water_state_changed.emit(water)
+                if not runtime or _resuming:return
             var ladder:=active_ladder()
             if ladder!=_last_ladder:
                 _last_ladder=ladder
@@ -1702,6 +1784,7 @@ func _open_world(fresh:bool) -> bool:
     _post_check=false
     _last_stance=-1
     _last_ladder=0
+    _last_water_state=WaterState.DRY
     _sent_stance=-1
     _prior_mouse=Input.mouse_mode
     set_process(true)

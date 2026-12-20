@@ -3,7 +3,7 @@
 // boundary only. Neither side retains pointers into the other's object graph.
 namespace GammaFrame12 { struct Scene; }
 namespace GammaPlay {
-constexpr unsigned version=39;
+constexpr unsigned version=40;
 // Only the GRE tick boundary may request a level transition.
 enum class WorldPhase : unsigned { Running, Leave, Menu, Start };
 constexpr unsigned spawnCapacity=64;
@@ -62,7 +62,14 @@ struct Ladder {
     unsigned id;
     float center[3],axis[3],normal[3],halfHeight,halfWidth,depth;
 };
+// Water samples are local level heights. A zero material token means dry.
+struct Water {
+    unsigned material;
+    float surface;
+};
 struct Controller {
+    Water water;
+    unsigned swimming;
     Ladder ladder;
     unsigned climbing;
     void* space;
