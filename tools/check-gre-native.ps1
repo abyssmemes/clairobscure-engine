@@ -91,6 +91,7 @@ function Confirm-GreLevelResidency([datetime]$since,[bool]$restore){
         Where-Object LastWriteTimeUtc -ge $since |
         Where-Object {Select-String -LiteralPath $_.FullName -SimpleMatch 'GRE Frame12: decoded' -Quiet})
     if($logs.Count -ne 1){throw "Expected a single fresh level log, found $($logs.Count)"}
+    Confirm-GreRasterDevice $logs[0].FullName $restore
     $ui=@(Select-String -LiteralPath $logs[0].FullName -Pattern 'GRE UI: ' | ForEach-Object Line)
     if(!($ui -match 'renderer backend=none') -or !($ui -match 'shutdown backend=none') -or ($ui -match 'backend=unexpected')){
         throw 'Unexpected embedded ImGui renderer state'
@@ -142,7 +143,11 @@ function Confirm-GreLevelResidency([datetime]$since,[bool]$restore){
     }
     $batches=@(Select-String -LiteralPath $logs[0].FullName -Pattern 'GRE textures: |CResourceManager::DeferredUpload .*START|t-report - base:' | ForEach-Object Line)
     $batches | Set-Content -LiteralPath "$logDir/texture-batches.log"
-    if(!($batches -match 'native registered=\d+ deferred=[1-9]\d*')){throw 'Missing deferred texture batch'}
+    # Named materials remain CPU descriptions at startup. Only internal slots
+    # should exist before game objects register their late file textures.
+    if(!($batches -match 'native registered=[1-9]\d* deferred=0$') -or !($batches -match 't-report - base:\s*\d+, 0 K$')){
+        throw 'Unexpected compatibility texture residency at native startup'
+    }
     $starts=@($batches -match 'DeferredUpload .*START')
     $flushes=@($batches -match 'compatibility batch restored')
     if($starts.Count -ne [int]$restore -or $flushes.Count -ne [int]$restore){

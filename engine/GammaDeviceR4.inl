@@ -1,24 +1,20 @@
 // Standalone R4 owns its swap chain. Inside GRE only the host presents.
-// The remaining D3D11 boot and UI commands use the host's D3D12 queue.
 #include "../../xrEngine/GammaPlay.h"
-HRESULT GammaRasterOnHost(void*,ID3D11Device**,ID3D11DeviceContext**,D3D_FEATURE_LEVEL*);
+HRESULT GammaHostLevel(void*,D3D_FEATURE_LEVEL*);
+static bool GammaStartNative(DXGI_SWAP_CHAIN_DESC& desc,D3D_FEATURE_LEVEL& level){
+    auto* host=GammaPlayActive;
+    void* queue=nullptr;
+    if(!host||!host->surface||!host->surface(host->self,&queue,nullptr,nullptr,0,nullptr)||!queue)return false;
+    const HRESULT hr=GammaHostLevel(queue,&level);
+    R_ASSERT2(SUCCEEDED(hr),"GRE requires a direct queue supporting R4");
+    desc.Windowed=TRUE;
+    return true;
+}
 static HRESULT GammaRasterDevice(D3D_DRIVER_TYPE driver,UINT flags,D3D_FEATURE_LEVEL* levels,UINT count,
         DXGI_SWAP_CHAIN_DESC* desc,IDXGISwapChain** chain,ID3D11Device** device,
         D3D_FEATURE_LEVEL* level,ID3D11DeviceContext** context){
     *chain=nullptr;
     auto* host=GammaPlayActive;
-    if(host&&host->surface){
-        void* queue=nullptr;
-        if(host->surface(host->self,&queue,nullptr,nullptr,0,nullptr)&&queue){
-            const auto hr=GammaRasterOnHost(queue,device,context,level);
-            if(SUCCEEDED(hr)){
-                desc->Windowed=TRUE;
-                Msg("* GRE: legacy R4 raster commands routed to host D3D12 queue");
-                return hr;
-            }
-            Msg("! GRE: D3D11On12 unavailable (0x%08x), using compatibility raster",hr);
-        }
-    }
     static HMODULE d3d=LoadLibraryExW(L"d3d11.dll",nullptr,LOAD_LIBRARY_SEARCH_SYSTEM32);
     if(!d3d)return E_NOINTERFACE;
     if(host){
@@ -30,6 +26,26 @@ static HRESULT GammaRasterDevice(D3D_DRIVER_TYPE driver,UINT flags,D3D_FEATURE_L
     auto standalone=reinterpret_cast<decltype(&D3D11CreateDeviceAndSwapChain)>(GetProcAddress(d3d,"D3D11CreateDeviceAndSwapChain"));
     if(!standalone)return E_NOINTERFACE;
     return standalone(nullptr,driver,nullptr,flags,levels,count,D3D11_SDK_VERSION,desc,chain,device,level,context);
+}
+bool GammaOpenRaster(){
+    if(HW.pDevice)return true;
+    D3D_FEATURE_LEVEL requested=D3D_FEATURE_LEVEL_11_0,level={};
+    ID3D11Device* gpu=nullptr;
+    ID3D11DeviceContext* ctx=nullptr;
+    IDXGISwapChain* chain=nullptr;
+    auto hr=GammaRasterDevice(HW.m_DriverType,0,&requested,1,&HW.m_ChainDesc,&chain,&gpu,&level,&ctx);
+    if(FAILED(hr)){
+        Msg("! GRE raster: cannot create compatibility device (0x%08x)",hr);
+        return false;
+    }
+    HW.pDevice=gpu;
+    HW.pContext=ctx;
+    HW.m_pSwapChain=chain;
+    HW.FeatureLevel=level;
+    Msg("* GRE raster: compatibility device created");
+    extern void GammaCreateRasterResources();
+    GammaCreateRasterResources();
+    return true;
 }
 static HRESULT GammaOffscreen(ID3D11Device* gpu,const DXGI_SWAP_CHAIN_DESC& source,ID3D11Texture2D** out){
     D3D11_TEXTURE2D_DESC d={};

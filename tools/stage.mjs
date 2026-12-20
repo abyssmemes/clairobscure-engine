@@ -93,7 +93,32 @@ function patch(name,edits) {
   put(name,Buffer.from(src,'latin1'));
 }
 for(const file of ['GammaPlay.h','GammaPlayEngine.inl','GammaPlayStep.inl','GammaPlayDynamics.inl','GammaPlayCharacter.inl','GammaPlayNavigation.inl','GammaPlaySkeleton.inl','GammaPlayAction.h','GammaPlayAction.inl','GammaPlayEntity.inl','GammaPlayGeometry.inl','GammaPlayGame.inl','GammaPlayLights.inl','GammaPlayInput.inl','GammaPlayR4.inl','GammaDeviceR4.inl'])put(file,readFileSync('engine/'+file));
+const r4Only=code=>'\n#if defined(R_R4) && RENDER == R_R4\n'+code+'\n#endif\n';
+for(const file of ['GammaRasterResources.inl','GammaRasterStreams.h'])
+  put('../Layers/xrRender/'+file,readFileSync('engine/'+file));
+function streamBindings(count){
+  return [
+    [/#include "stdafx.h"/i,s=>s+r4Only('#include "GammaRasterStreams.h"')],
+    [/[\s\S]+/,source=>{
+      let n=0;
+      const result=source.replace(/(\w+)\.create\s*\(([^,\n]+),\s*RCache\.Vertex\.Buffer\(\),\s*(RCache\.QuadIB|RCache\.Index\.Buffer\(\)|0|NULL)\s*\);/g,
+        (s,name,decl,index)=>{
+          ++n;
+          const mode=index==='RCache.QuadIB'?'Quad':index==='RCache.Index.Buffer()'?'Dynamic':'None';
+          return '\n#if defined(R_R4) && RENDER == R_R4\n    GammaRaster::bind('+name+','+decl.trim()+',GammaRaster::Indices::'+mode+');\n#else\n    '+s+'\n#endif\n';
+        });
+      if(n!==count)throw Error('Unexpected R4 dynamic stream binding count '+n+' vs '+count);
+      return result;
+    }]
+  ];
+}
+for(const [name,count] of Object.entries({dxConsoleRender:1,dxFontRender:1,dxLensFlareRender:1,
+    dxStatGraphRender:2,dxThunderboltRender:2,FLOD:1,ParticleEffect:1,r__sector_traversal:1,WallmarksEngine:1}))
+  patch('../Layers/xrRender/'+name+'.cpp',streamBindings(count));
 patch('../Layers/xrRender/ResourceManager.cpp',[
+  [/Shader\*\s*CResourceManager::Create\s*\(LPCSTR s_shader,[^)]*\)\s*\{/,s=>
+    r4Only('#include "GammaRasterResources.inl"')+s+r4Only('    if(!HW.pDevice)return GammaRaster::describe(s_shader,s_textures,s_constants,s_matrices);')],
+  [/void CResourceManager::Delete\(const Shader\* S\)\s*\{/,s=>s+r4Only('    if(!HW.pDevice)GammaRaster::forget(S);')],
   [/void CResourceManager::DeferredUpload\(\)\s*\{\s*if \(!RDEVICE.b_is_Ready\) return;/,s=>
     '#if defined(R_R4) && RENDER == R_R4\nnamespace GammaLevelResidency { bool deferTextureBatch(); }\n#endif\n'+s+
     '\n#if defined(R_R4) && RENDER == R_R4\n'+
@@ -111,9 +136,16 @@ patch('../Layers/xrRenderDX10/dx10SH_Texture.cpp',[
   [/ID3DBaseTexture\*\s*CTexture::surface_get\s*\(\)\s*\{\s*if \(!this\)\s*return nullptr;/,s=>
     '#if defined(R_R4) && RENDER == R_R4\nnamespace GammaLevelResidency { bool deferred(); }\n#endif\n'+s+
     '\n#if defined(R_R4) && RENDER == R_R4\n'+
-    '    if(!flags.bLoaded&&!pSurface&&cName.size()&&cName.c_str()[0]!=\'$\'&&GammaLevelResidency::deferred())Load();\n#endif']
+    '    if(HW.pDevice&&!flags.bLoaded&&!pSurface&&cName.size()&&cName.c_str()[0]!=\'$\'&&GammaLevelResidency::deferred())Load();\n#endif']
 ]);
 patch('../Layers/xrRender/dxRenderDeviceRender.cpp',[
+  [/RCache.OnDeviceCreate\s*\(\);/,s=>r4Only('    if(HW.pDevice)')+s],
+  [/RCache.OnDeviceDestroy\s*\(\);/,s=>r4Only('    if(HW.pDevice)')+s],
+  [/DUImpl.OnDeviceCreate\s*\(\);/,s=>r4Only('        if(HW.pDevice)')+s],
+  [/void dxRenderDeviceRender::OnDeviceCreate\(LPCSTR shName\)/,s=>r4Only(
+    'namespace GammaRaster { void activate(); }\n'+
+    'void GammaCreateRasterResources(){\n    RCache.OnDeviceCreate();\n    GammaRaster::activate();\n    DUImpl.OnDeviceCreate();\n}')+s],
+  ...['Begin','End'].map(name=>[new RegExp('void dxRenderDeviceRender::'+name+'\\(\\)\\s*\\{'),s=>s+r4Only('    if(!HW.pDevice)return;')]),
   [/void dxRenderDeviceRender::Clear\(\)\s*\{\s*#ifdef USE_DX11/,s=>s+'\n    if(!RCache.get_ZB())return;'],
   [/void dxRenderDeviceRender::ClearTarget\(\)\s*\{\s*#ifdef USE_DX11/,s=>s+'\n    if(!RCache.get_RT())return;'],
   [/if \(psDeviceFlags.test\(rsClearBB\)\)/,s=>s.replace('if (','if (RCache.get_RT() && ')],
@@ -614,7 +646,7 @@ patch('../Layers/xrRender/r__screenshot.cpp',[
     '    if(VP==HW.viewPortsRTZB.end()||!VP->second.baseRT){Msg("! R4 capture requested without a rendered view");return;}'
   ].join('\n')],
   [/ID3DTexture2D\*\s*pTex = Target->t_ss_async;\s*HW\.pContext->CopyResource/,s=>
-    '#if defined(R_R4) && RENDER == R_R4\n            Target->GammaEnsureTargets();\n#endif\n            '+s],
+    '#if defined(R_R4) && RENDER == R_R4\n            if(!Target->GammaEnsureTargets()){FS.w_close(fs);break;}\n#endif\n            '+s],
   [/ID3DTexture2D\*\s*pTex = Target->t_ss_async;\s*D3D_MAPPED_TEXTURE2D/,s=>s.replace(';',';\n    if(!pTex)return;')],
   [/ID3DBlob\* saved = 0;\s*CHK_DX\(D3DX11SaveTextureToMemory\(HW.pContext, pSrcTexture, D3DX11_IFF_JPG/,s=>
     'if(name&&strstr(Core.Params,"-gamma_zone_tour")&&!strncmp(name,"gr-zone-",8)&&strlen(name)==16&&strspn(name+8,"0123456789")==4&&!strcmp(name+12,".jpg"))xr_sprintf(buf,sizeof(buf),"%s",name);\n                    '+s]
@@ -710,6 +742,7 @@ patch('../Layers/xrRender/dxRainRender.h',[
   [/virtual ~dxRainRender\(\);/,s=>s+'\n#if RENDER==R_R4\n    static void startLevel();\n    static void finishLevel(bool audit);\n#endif']
 ]);
 patch('../Layers/xrRender/dxRainRender.cpp',[
+  ...streamBindings(4),
   [/int current_items;/,s=>s+'\n#include "GammaRainRelease.inl"']
 ]);
 put(r4+'GammaFoliage.inl',readFileSync('engine/GammaFoliage.inl'));
@@ -779,7 +812,7 @@ patch('../Layers/xrRenderDX10/3DFluid/dx103DFluidManager.h',[
 ]);
 // The native scene does not draw the legacy HUD. Keep its owned material
 // description until the UI, debug renderer or a wallmark actually binds it.
-const r4Only=code=>'\n#if defined(R_R4) && RENDER == R_R4\n'+code+'\n#endif\n';
+
 const r4Host='#include "../../xrEngine/GammaPlay.h"';
 patch('../Layers/xrRender/dxUIShader.h',[
   [/virtual bool inited\(\) \{return hShader;\}/,()=> 'virtual bool inited() {return hShader || gammaShader.size()!=0;}'],
@@ -825,6 +858,7 @@ patch(r4+'CSCompiler.cpp',[
     'if(auto* surface=texture->surface_get())surface->Release();\n    '+s]
 ]);
 patch(r4+'r4.cpp',[
+  ...['Normal','Near','Far'].map(name=>[new RegExp('void\\s+CRender::rm'+name+'\\s*\\(\\)\\s*\\{'),s=>s+'\n    if(!HW.pContext)return;']),
   [/surface\.Surface = texture->get_SRView\(\);/,s=>
     'if(auto* resource=texture->surface_get())resource->Release();\n    '+s],
   [/add_StaticWallmark\s*\(pShader->hShader,/,s=>s.replace('hShader','gammaBind()')],
@@ -895,9 +929,13 @@ patch(r4+'r2_R_sun.cpp',[
 // The PS and GS fallback checks already opened the selected shader. Use
 // that same reader for compilation so the existing r_close balances it.
 patch('../Layers/xrRenderDX10/dx10ResourceManager_Resources.cpp',[
+  [/R_ASSERT\s*\(decl && vb\);/,s=>r4Only('    if(HW.pDevice)')+s],
+  [/SGeometry& G\s*=\s*\*\(v_geoms\[it\]\);/,s=>s+r4Only('        if(!vb)break;')],
+  [/void\s+CResourceManager::DeleteGeom\s*\(const SGeometry\* Geom\)\s*\{/,s=>
+    r4Only('namespace GammaRaster { void forget(const SGeometry*); }')+s+r4Only('    if(!HW.pDevice)GammaRaster::forget(Geom);')],
   [/#include "stdafx.h"/,s=>s+r4Only('namespace GammaLevelResidency {bool deferFile(const char*);}')],
   [/if \(Device.b_is_Ready && !bDeferredLoad\) T->Load\(\);/,()=> 'if(Device.b_is_Ready&&!bDeferredLoad'+r4Only(
-      '            &&!GammaLevelResidency::deferFile(Name)')+'        )T->Load();'],
+      '            &&!GammaLevelResidency::deferFile(Name)&&HW.pDevice')+'        )T->Load();'],
   [/[\s\S]+/,source=>{
     const open=/IReader\*\s+R\s*=\s*FS\.r_open\(cname\);[^{}]*if \(!R\)\s*\{[^{}]*R\s*=\s*FS\.r_open\(cname\);\s*\}\s*IReader\* file\s*=\s*FS\.r_open\(cname\);/g;
     const sites=source.match(open);
@@ -938,7 +976,7 @@ patch(r4+'r4_loader.cpp',[
   [/#include "\.\.\/xrRenderDX10\/3DFluid\/dx103DFluidVolume.h"/,s=>s+'\nnamespace GammaLevelResidency {void ensureFluid();}'],
   [/(if\(version == 3\)\s*\{\s*u32 cnt = F->r_u32\(\);)(?=\s*for[^{]*\{\s*dx103DFluidVolume)/,s=>s+'\n            if(cnt)GammaLevelResidency::ensureFluid();'],
   [/void CRender::level_Load\(IReader\* fs\)/,s=>'#include "../xrRender/dxRainRender.h"\n'+s],
-  [/R_ASSERT\s*\(!b_loaded\);/,s=>s+'\n    GammaFrame12::beginLevel();\n    if(GammaPlayActive){\n        GammaPlayActive->horizon=GammaPostR4::GammaHorizonOptionsV1;\n        GammaPlayActive->drawLevel12=GammaFrame12::prepareLevel(fs)?GammaFrame12::drawLevel12:nullptr;\n    }\n    GammaLevelResidency::begin();\n    dxRainRender::startLevel();'],
+  [/R_ASSERT\s*\(!b_loaded\);/,s=>s+'\n    GammaFrame12::beginLevel();\n    if(GammaPlayActive){\n        GammaPlayActive->horizon=GammaPostR4::GammaHorizonOptionsV1;\n        GammaPlayActive->drawLevel12=GammaFrame12::prepareLevel(fs)?GammaFrame12::drawLevel12:nullptr;\n    }\n    GammaLevelResidency::begin();\n    if(!HW.pDevice&&!GammaLevelResidency::deferred()){bool ready=Target->GammaEnsureTargets();R_ASSERT(ready);}\n    dxRainRender::startLevel();'],
   [/Shaders\.clear_and_free\s*\(\);/,s=>s+'\n    extern void GammaCollectShaderTemps(); GammaCollectShaderTemps();'],
   [/void CRender::level_Unload\(\)/,s=>'#include "GammaR4Release.inl"\n'+s],
   [/Puddles->Load\(\);/,()=> 'if(Puddles){Puddles->Unload();xr_delete(Puddles);}\n    GammaR4Release::release(*this);'],
@@ -1182,7 +1220,12 @@ patch('../Layers/xrRenderDX10/dx10HW.cpp',[
     new RegExp('ImGui_ImplDX11_'+name+'\\(\\);'),s=>'if(!GammaPlayActive)'+s]),
 
   [/#include "..\/xrRender\/HW.h"/,s=>s+'\n#include "../../xrEngine/GammaDeviceR4.inl"'],
-  [/R =  D3D11CreateDeviceAndSwapChain\([^;]+;/,()=> 'R=GammaRasterDevice(m_DriverType,createDeviceFlags,pFeatureLevels,3,&sd,&m_pSwapChain,&pDevice,&FeatureLevel,&pContext);'],
+  [/R =  D3D11CreateDeviceAndSwapChain\([^;]+;[\s\S]*?R_CHK\(R\);/,s=>
+    'if(GammaStartNative(sd,FeatureLevel)){\n'+
+    '        pDevice=nullptr;pContext=nullptr;m_pSwapChain=nullptr;\n'+
+    '        Msg("* GRE raster: native queue device11=%u context11=%u",unsigned(pDevice!=nullptr),unsigned(pContext!=nullptr));FlushLog();\n'+
+    '    }else{\n        R=GammaRasterDevice(m_DriverType,createDeviceFlags,pFeatureLevels,3,&sd,&m_pSwapChain,&pDevice,&FeatureLevel,&pContext);'+s.slice(s.indexOf(';')+1)+'\n    }'],
+  [/void CHW::DestroyDevice\(\)\s*\{/,s=>s+'\n    if(GammaPlayActive)Msg("* GRE raster: shutdown device11=%u context11=%u",unsigned(pDevice!=nullptr),unsigned(pContext!=nullptr));'],
   [/if \(!m_ChainDesc.Windowed\) m_pSwapChain/,()=> 'if (m_pSwapChain && !m_ChainDesc.Windowed) m_pSwapChain'],
   [/m_pSwapChain->SetFullscreenState\(!bWindowed, NULL\);/,s=>'if(m_pSwapChain){'+s+'}else cd.Windowed=TRUE;'],
   [/CHK_DX\(m_pSwapChain->ResizeTarget\(&desc\)\);/,s=>'if(m_pSwapChain){'+s+'}'],

@@ -141,7 +141,7 @@ Only run trusted projects. On Start loads a local Lua file in preference to Star
 
 Use short, nonblocking scripts. The queue holds 32 requests. Up to four run per game tick. Each chunk accepts at most 8,191 UTF-8 bytes and returns one string, number, boolean or nil. Text is limited to 2,047 bytes. Script errors return a nonzero status. The VM is shared with the game.
 
-A session starts a new game and runs once per play process. Stop play before restarting. X-Ray audio is disabled. R4 requires D3D11 at startup. Native Level keeps color and depth on the GPU when sharing a D3D12 queue. Other paths transfer frames through CPU memory. See the shared world section for collision, impulses, A-Life queries and Lua events. Ordinary viewport meshes use depth compositing. To include rigid and skinned meshes in the R4 lighting and ray passes, use **GammaR4Geometry3D** with **Game World**. Client snapshots contain at most 4,096 objects. Editing spawn files and navigation graphs is outside this interface.
+A session starts a new game and runs once per play process. Stop play before restarting. X-Ray audio is disabled. With a shared D3D12 queue, Native Level starts R4 without creating a D3D11 device. Native Level keeps color and depth on the GPU when sharing a D3D12 queue. Other paths transfer frames through CPU memory. See the shared world section for collision, impulses, A-Life queries and Lua events. Ordinary viewport meshes use depth compositing. To include rigid and skinned meshes in the R4 lighting and ray passes, use **GammaR4Geometry3D** with **Game World**. Client snapshots contain at most 4,096 objects. Editing spawn files and navigation graphs is outside this interface.
 
 Build boundaries
 ----------------
@@ -288,7 +288,7 @@ For a level with version 3 ``level.details``, set **Ground Cover Distance** on *
 
 The renderer batches plants by model and reconstructs placement from the density grid and terrain triangles. Provide the model textures, usually ``build_details.dds``. Placement may differ from the original R4. Plants grow on terrain only. They have no colliders and are excluded from ray acceleration structures.
 
-The standalone frame uses only D3D12 and nine Shader Model 6 programs. Build it with the Windows SDK including DXC. The compiler dependency check rejects D3D11 headers in the two native graphics units. Switching between SDR and HDR replaces the output surface and resets temporal history while retaining geometry and ray acceleration structures. The full game loader still needs D3D11.
+The standalone frame uses only D3D12 and nine Shader Model 6 programs. Build it with the Windows SDK including DXC. The compiler dependency check rejects D3D11 headers in the two native graphics units. Switching between SDR and HDR replaces the output surface and resets temporal history while retaining geometry and ray acceleration structures.
 
 Presentation in the Windows editor
 ----------------------------------
@@ -315,4 +315,6 @@ In Native Level mode the engine defers the legacy R4 texture batch alongside geo
 
 GRE draws the project interface in the embedded game. Legacy ImGui calls retain a CPU context and font atlas. Embedded R4 skips the ImGui font upload to the GPU, the D3D11 draw calls for those windows and their device reset handling. The old ImGui debug windows are hidden in GRE. Game menus can still use the compatibility renderer.
 
-The original device setup, resource loader, menu and secondary viewport still require the compatibility renderer. When available, D3D11On12 submits these passes on the GRE queue. GRE alone presents the viewport. With no shared queue the embedded compatibility renderer uses an offscreen D3D11 target. Standalone X-Ray retains its swap chain. The editor, player and R4 module have no direct D3D11 import, but starting xrGame still loads the D3D11 runtime dynamically. The log records whether the native queue was accepted.
+GRE checks the shared D3D12 queue type and GPU feature level. R4 registers materials and vertex layouts in CPU memory. It retains skin data for characters loaded before the level opens. A single-camera Native Level session on a supported level can run from startup to shutdown without a D3D11 device or context.
+
+The first compatibility draw creates an offscreen D3D11 device, binds the stream buffers and compiles the remaining live materials. This can cause a hitch. Later switches reuse that device until shutdown. Legacy menus, secondary views and multi-map configurations that edit geometry at load time may need this path. With no shared queue, compatibility mode starts immediately. Embedded R4 no longer uses D3D11On12. GRE owns presentation. Standalone X-Ray retains its swap chain.

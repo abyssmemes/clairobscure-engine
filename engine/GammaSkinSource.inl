@@ -104,7 +104,8 @@ void restoreSkinMaterials(){
     r.pending.clear();
 }
 bool deferSkin(){
-    if(!GammaLevelResidency::deferred())return false;
+    // HUD rigs are loaded before the level has a residency record.
+    if(HW.pDevice&&!GammaLevelResidency::deferred())return false;
     auto& r=registry();std::lock_guard<std::mutex> guard(r.lock);
     ++r.deferred;
     return true;

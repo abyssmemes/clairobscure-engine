@@ -36,3 +36,18 @@ function Invoke-GreTestWorkspace {
         Remove-Item -LiteralPath $scratch -Recurse -Force -ErrorAction Stop
     }
 }
+
+function Confirm-GreRasterDevice([string]$Log,[bool]$CompatibilityRequested){
+    $lines=@(Select-String -LiteralPath $Log -SimpleMatch 'GRE raster: ' | ForEach-Object Line)
+    $expected=if($CompatibilityRequested){4}else{2}
+    $state=[int]$CompatibilityRequested
+    if($lines.Count -ne $expected -or $lines[0] -notmatch 'native queue device11=0 context11=0$' -or
+        $lines[-1] -notmatch "shutdown device11=$state context11=$state$"){
+        throw "Unexpected GRE device lifetime $lines"
+    }
+    if($CompatibilityRequested -and ($lines[1] -notmatch 'compatibility device created$' -or
+        $lines[2] -notmatch 'activated layouts=[1-9]\d* materials=[1-9]\d*$')){
+        throw "Expected one R4 device and live bindings on first compatibility draw $lines"
+    }
+    $lines | ForEach-Object {Write-Host $_}
+}

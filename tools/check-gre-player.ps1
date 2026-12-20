@@ -111,6 +111,7 @@ if($NativeFrame -and $DXR){
     }
 }
 if($NativeFrame){
+    Confirm-GreRasterDevice $logs[0].FullName $false
     $residency=Select-String -LiteralPath $logs[0].FullName -Pattern 'GRE native resources: deferred files=[1-9]\d* sky frames=[1-9]\d*'
     if(!$residency){throw 'Native texture and environment deferral missing'}
     $late=Select-String -LiteralPath $logs[0].FullName -Pattern 'Load Texture:.*\\(ui|map|sky|grad|wm)\\|GRE textures: compatibility batch restored'

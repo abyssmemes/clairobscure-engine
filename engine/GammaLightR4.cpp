@@ -1,7 +1,6 @@
 #define NOMINMAX
 #include "GammaLightR4.h"
 #include <d3d11_4.h>
-#include <d3d11on12.h>
 #include "GammaDevice12.inl"
 
 namespace GammaLightR4 {
@@ -361,21 +360,19 @@ ID3D11ShaderResourceView* compute(ID3D11Device* dev,ID3D11DeviceContext* ctx,ID3
 #include "GammaFrame12.inl"
 #include "GammaSave12.inl"
 
-HRESULT GammaRasterOnHost(void* raw,ID3D11Device** device,ID3D11DeviceContext** context,D3D_FEATURE_LEVEL* level){
-    static HMODULE module=LoadLibraryExW(L"d3d11.dll",nullptr,LOAD_LIBRARY_SEARCH_SYSTEM32);
-    auto create=module?reinterpret_cast<decltype(&D3D11On12CreateDevice)>(GetProcAddress(module,"D3D11On12CreateDevice")):nullptr;
-    if(!create||!raw)return E_NOINTERFACE;
+// Use the queue supplied by GRE to check the actual R4 feature baseline.
+// The legacy R4 option code only understands levels up to 11_0.
+HRESULT GammaHostLevel(void* raw,D3D_FEATURE_LEVEL* level){
     auto* queue=static_cast<ID3D12CommandQueue*>(raw);
-    if(queue->GetDesc().Type!=D3D12_COMMAND_LIST_TYPE_DIRECT)return E_INVALIDARG;
+    if(!queue||queue->GetDesc().Type!=D3D12_COMMAND_LIST_TYPE_DIRECT)return E_INVALIDARG;
     Microsoft::WRL::ComPtr<ID3D12Device> gpu;
     auto hr=queue->GetDevice(IID_PPV_ARGS(&gpu));
     if(FAILED(hr))return hr;
-    IUnknown* queues[]={queue};
     D3D_FEATURE_LEVEL requested=D3D_FEATURE_LEVEL_11_0;
-    Microsoft::WRL::ComPtr<ID3D11Device> raster;
-    Microsoft::WRL::ComPtr<ID3D11DeviceContext> commands;
-    hr=create(gpu.Get(),D3D11_CREATE_DEVICE_BGRA_SUPPORT,&requested,1,queues,1,0,&raster,&commands,level);
+    D3D12_FEATURE_DATA_FEATURE_LEVELS features={1,&requested};
+    hr=gpu->CheckFeatureSupport(D3D12_FEATURE_FEATURE_LEVELS,&features,sizeof(features));
     if(FAILED(hr))return hr;
-    *device=raster.Detach();*context=commands.Detach();
+    if(features.MaxSupportedFeatureLevel<requested)return DXGI_ERROR_UNSUPPORTED;
+    *level=features.MaxSupportedFeatureLevel;
     return S_OK;
 }
