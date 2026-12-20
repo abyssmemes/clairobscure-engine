@@ -104,6 +104,7 @@ var _world_root: GammaWorld3D
 signal world_restored(slot: int)
 signal resume_failed(slot: int, reason: String)
 var _resume_owner: Node
+var _restart_file:=""
 var _resuming := false
 var _restored_slot := -1
 var _markers: Array[WeakRef] = []
@@ -442,10 +443,14 @@ func _input(event: InputEvent):
                 _wheel -= 120
 
 func execute_lua(code: String) -> int:
-    return runtime.execute_lua(code) if runtime and not _owns_pause and not _leaving and not _boot_menu_pending else 0
+    return 0 if _resuming else _service_lua(code)
+
+# Only checkpoint binding and scene initialization run while resuming.
+func _service_lua(code:String) -> int:
+    return runtime.execute_lua(code) if runtime and not _owns_pause and not _leaving and not _boot_menu_pending and not _in_menu and not _shutting_down else 0
 
 func query_alife(id: int) -> int:
-    var token: int = runtime.query_alife(id) if runtime else 0
+    var token: int = runtime.query_alife(id) if runtime and not _resuming and not _leaving else 0
     if token:
         _lookups[token] = id
     return token
@@ -1215,7 +1220,12 @@ func _physics_process(delta: float):
         return
     if _in_menu or _owns_pause:return
     if _leaving:
-        _finish_level(true)
+        var checkpoint:=_restart_file
+        _restart_file=""
+        _finish_level(true,not checkpoint.is_empty())
+        if not checkpoint.is_empty() and _resuming and is_instance_valid(_resume_owner):
+            if not runtime or not _in_menu or not runtime._start_checkpoint(checkpoint) or not _open_world(false):
+                if is_instance_valid(_resume_owner):_resume_owner._finish("Checkpoint restart refused")
         return
     if runtime and delta>0:
         if _gradient_dirty and not _resuming:
@@ -1560,10 +1570,18 @@ func new_game() -> bool:
     return _open_world(true)
 
 func _start_checkpoint(owner_node:Node, checkpoint:String) -> bool:
-    if not runtime or not _in_menu or _shutting_down or _resuming or not runtime._start_checkpoint(checkpoint):return false
+    if not runtime or _shutting_down or _resuming or _leaving or _loading:return false
+    if _in_menu:
+        if not runtime._start_checkpoint(checkpoint):return false
+    else:
+        if current.is_empty() or not last_step.get("ready",false):return false
+        # Request now, retire at the next physics boundary. Leave only the
+        # level, keeping the core, asset mount and GPU queue in this process.
+        _restart_file=checkpoint
+        _leaving=true
     _resuming=true
     _resume_owner=owner_node
-    return _open_world(false)
+    return _leaving or _open_world(false)
 
 func _open_world(fresh:bool) -> bool:
     _in_menu=false
@@ -1589,11 +1607,12 @@ func _open_world(fresh:bool) -> bool:
 func shutdown():
     _finish_level(false)
 
-func _finish_level(keep_core:bool):
+func _finish_level(keep_core:bool,restarting:bool=false):
     if _shutting_down:return
     _shutting_down = true
     _resume_tree()
     _boot_menu_pending=false
+    _restart_file=""
     var was_menu:=_in_menu
     _leaving=false
     # Both transitions retire physics. A live handback here would create
@@ -1647,7 +1666,7 @@ func _finish_level(keep_core:bool):
         _restored_slot=-1
         if not was_menu:stopped.emit()
     _shutting_down = false
-    if _in_menu:menu_entered.emit()
+    if _in_menu and not restarting:menu_entered.emit()
 
 func _exit_tree():
     shutdown()

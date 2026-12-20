@@ -118,7 +118,7 @@ func _ready():
         world = get_parent() as GammaR4World
     if world:
         world.reply.connect(_reply)
-        world.stopped.connect(_release)
+        world.stopped.connect(_level_stopped)
         world.new_game_starting.connect(_new_campaign)
         if not world.start_in_menu and resume_slot>=0 and progress and progress.has_checkpoint(resume_slot):
             if not world._register_resume(self):
@@ -137,6 +137,10 @@ func _resume():
 
 func is_busy() -> bool:
     return _slot>=0
+
+func _level_stopped():
+    if _boot and _phase=="starting" and world._resume_owner==self and world.in_menu():return
+    _release()
 
 func _release():
     if is_busy():
@@ -174,7 +178,7 @@ func save_world(slot: int) -> bool:
 
 func load_world(slot: int) -> bool:
     if is_instance_valid(world) and world.in_menu():
-        return _load_from_menu(slot)
+        return _load_checkpoint(slot)
     return _begin(slot,true)
 
 func _prefix(slot:int) -> String:
@@ -195,8 +199,8 @@ func checkpoint_slots() -> PackedInt32Array:
             if _paired(progress._read_slot(number)):slots.append(number)
     return slots
 
-func _load_from_menu(slot:int) -> bool:
-    if is_busy() or world.has_meta(&"gre_save_owner") or not is_instance_valid(progress) or progress._path(slot).is_empty():
+func _load_checkpoint(slot:int) -> bool:
+    if is_busy() or not world.runtime or world.has_meta(&"gre_save_owner") or not is_instance_valid(progress) or progress._path(slot).is_empty():
         operation_failed.emit(slot,"Invalid checkpoint request")
         return false
     var saved:=progress._read_slot(slot)
@@ -244,24 +248,14 @@ func _begin(slot: int, loading: bool) -> bool:
         if nodes[path].is_busy():
             operation_failed.emit(slot,"Wait for squad command")
             return false
+    if loading:return _load_checkpoint(slot)
     var old := progress._read_slot(slot)
     var prev: String = old.get("world_tag","")
     var prefix := _prefix(slot)
-    if loading and not _paired(old):
-        operation_failed.emit(slot,"Incompatible or missing paired checkpoint")
-        return false
-    if loading and not _read_regions(slot,old):
-        operation_failed.emit(slot,"Region checkpoint missing, altered or incompatible")
-        return false
     _slot = slot
     world.set_meta(&"gre_save_owner",get_instance_id())
     _deadline = Time.get_ticks_msec()+45000
     set_process(true)
-    if loading:
-        _snapshot = old
-        _tag = prev
-        _name = prefix+prev.left(1)
-        return _send("verify",_resolve())
     # Commands may sit in the service queue for several physics steps.
     # Do not freeze any authored state until the native writer closes.
     _snapshot = {"campaign":progress.campaign}
@@ -327,7 +321,7 @@ return 'queued'
 
 func _send(phase: String, code: String) -> bool:
     _phase = phase
-    _token = world.execute_lua(code)
+    _token = world._service_lua(code)
     if not _token:
         _finish("Native queue unavailable")
         return false
@@ -364,30 +358,15 @@ func _reply(token: int, response: Dictionary):
         return
     _next = Time.get_ticks_msec()+150
     match _phase:
-        "verify","prepare":
+        "prepare":
             _native_path = str(response.text).replace("\\","/")
             if not _native_path.is_absolute_path() or _native_path.get_file()!=_name+".scop":
                 _finish("Invalid X-Ray save path")
                 return
             _previous_hash = FileAccess.get_sha256(_native_path) if FileAccess.file_exists(_native_path) else ""
-            if _phase=="prepare":
-                _queue_native_save()
-                return
-            if _previous_hash.is_empty() or _previous_hash!=_snapshot.get("world_sha256",""):
-                _finish("Native checkpoint missing or altered")
-                return
-            _send("load","""
-local name='%s'
-if not valid_saved_game(name) then error('Missing or damaged native save') end
-local actor=level.object_by_id(0)
-if actor then xr_logic.pstor_store(actor,'gre_checkpoint','pending') end
-get_console():execute('load '..name)
-return 'queued'
-"""%_name)
+            _queue_native_save()
         "save":
             _phase = "saved"
-        "load":
-            _phase = "restored"
         "saved":
             if response.text=="true":
                 var digest := FileAccess.get_sha256(_native_path)

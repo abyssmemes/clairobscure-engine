@@ -334,7 +334,10 @@ bool boot_menu(Session* s) noexcept{
     return running(s)&&s->host.owner==s->owner&&s->host.world==GammaPlay::WorldPhase::Menu&&s->host.checkSave;
 }
 bool checkpoint_path(Session* s,const char* name,wchar_t* path,unsigned size) noexcept{
-    if(!running(s)||s->retiring||s->host.world!=GammaPlay::WorldPhase::Menu||
+    // Verify a selected checkpoint before retiring the current level. Both
+    // menu and live requests run on the owning thread at a host yield.
+    if(!running(s)||s->retiring||GetCurrentThreadId()!=s->owner||
+       (s->host.world!=GammaPlay::WorldPhase::Menu&&!can_leave(s))||
        !s->host.checkSave||!path||!size||!name)return false;
     // Only paired campaign slots, never paths or arbitrary launch options.
     if(strlen(name)!=25||strncmp(name,"gre_",4)||name[20]!='_'||name[23]!='_'||

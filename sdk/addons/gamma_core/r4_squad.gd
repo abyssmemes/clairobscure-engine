@@ -185,7 +185,7 @@ for member in s:squad_members() do b:setup_squad_and_group(member.object) end
         code += APPLY%step
     if not stance.is_empty():
         code += "s:set_squad_relation('%s')\n"%stance
-    _token = world.execute_lua(code+SNAPSHOT)
+    _token = world._service_lua(code+SNAPSHOT) if op=="restore" else world.execute_lua(code+SNAPSHOT)
     if not _token:
         return _reject("Queue unavailable")
     _pending = {"op":op,"points":points.duplicate(),"repeat":repeat,"stance":stance,"section":section}

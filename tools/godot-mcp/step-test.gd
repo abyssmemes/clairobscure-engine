@@ -1022,13 +1022,34 @@ static func checkpoint_menu(world:GammaR4World,saves:GammaR4Save,marker:GammaR4S
     while failed.is_empty() and world.runtime and (not replies.size() or not world.get_motion(0)) and Time.get_ticks_msec()<deadline:
         await tree.process_frame
     print("CHECKPOINT ",replies," errors ",failed," new events ",left," visits ",saves.progress.counter("visits")," actor ",original," -> ",world.persistent_id(0)," marker ",item," -> ",marker.spawned_identity)
+    if replies!=[47] or not failed.is_empty() or not left.is_empty() or saves.progress.counter("visits")!=9 or world.persistent_id(0)!=original or marker.spawned_identity!=item or world.last_step.load_cycle!=cycle+1:return false
+    if not await check_prop_save(world,saves.progress):return false
+    if not world.get_motion(0) is CharacterBody3D:return false
+    var retired:=world.get_motion(0).get_instance_id()
+    var menu_events:=[]
+    var stops:=[]
+    var menu_cb:=func():menu_events.append(1)
+    var stop_cb:=func():stops.append(1)
+    world.menu_entered.connect(menu_cb)
+    world.stopped.connect(stop_cb)
+    saves.progress.add_to_counter("visits",3)
+    regions.shared.reset_regions()
+    if not saves.load_world(47):return false
+    if world.execute_lua("return 'stale'") or world.query_alife(0):return false
+    deadline=Time.get_ticks_msec()+70000
+    while failed.is_empty() and world.runtime and (replies.size()<2 or not world.get_motion(0)) and Time.get_ticks_msec()<deadline:
+        await tree.process_frame
+    world.menu_entered.disconnect(menu_cb)
+    world.stopped.disconnect(stop_cb)
     world.world_ready.disconnect(born)
     marker.spawned.disconnect(spawned)
     world.world_restored.disconnect(cb)
     saves.operation_failed.disconnect(fail)
+    print("LIVE CHECKPOINT ",replies," errors ",failed," starts ",left," stops ",stops," menus ",menu_events," retired ",not is_instance_id_valid(retired))
+    if not menu_events.is_empty() or stops!=[1] or is_instance_id_valid(retired) or not failed.is_empty():return false
     if not await check_prop_save(world,saves.progress):return false
     if not await verify_regions(regions):return false
-    return world.runtime==core and replies==[47] and failed.is_empty() and left.is_empty() and saves.progress.counter("visits")==9 and world.persistent_id(0)==original and marker.spawned_identity==item and marker.spawned_id>0 and world.get_motion(0) is CharacterBody3D and world.last_step.load_cycle==cycle+1
+    return world.runtime==core and replies==[47,47] and left.is_empty() and saves.progress.counter("visits")==9 and world.persistent_id(0)==original and marker.spawned_identity==item and marker.spawned_id>0 and world.get_motion(0) is CharacterBody3D and world.last_step.load_cycle==cycle+2
 
 # Keep the active solver window out of the comparison. Release commits the
 # exact settled and moving poses at the boundary, before the native save.

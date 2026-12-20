@@ -44,7 +44,8 @@ func _reject(message: String) -> int:
 func _submit(parameters: String, axes: Variant=null) -> int:
     if not is_instance_valid(world) or world._air!=self or world.current.is_empty():
         return _reject("World unavailable")
-    var token := world.execute_lua("return gre_air("+parameters+")")
+    var code:="return gre_air("+parameters+")"
+    var token := world._service_lua(code) if axes!=null else world.execute_lua(code)
     if token:
         _pending[token] = axes
         return token

@@ -124,14 +124,16 @@ if($NativeFrame){
 $physics=@(Select-String -LiteralPath $logs[0].FullName -Pattern 'GRE player: ' | ForEach-Object Line)
 $physics | Set-Content -LiteralPath "$logDir/player-physics.log"
 $cycles=@(Select-String -LiteralPath $logs[0].FullName -SimpleMatch 'GRE world: ' | ForEach-Object Line)
-if($cycles.Count -ne 5 -or $cycles[0] -notmatch 'new game frame=' -or $cycles[1] -notmatch 'level released frame=' -or
+if($cycles.Count -ne 7 -or $cycles[0] -notmatch 'new game frame=' -or $cycles[1] -notmatch 'level released frame=' -or
     $cycles[2] -notmatch 'new game frame=' -or $cycles[3] -notmatch 'level released frame=' -or $cycles[4] -notmatch 'checkpoint frame=' -or
+    $cycles[5] -notmatch 'level released frame=' -or $cycles[6] -notmatch 'checkpoint frame=' -or
+    !(Select-String -LiteralPath "$logDir/run.log" -SimpleMatch 'LIVE CHECKPOINT [47, 47] errors [] starts [] stops [1] menus [] retired true') -or
     !(Select-String -LiteralPath "$logDir/run.log" -SimpleMatch 'EXPORTED MENU RESTORE true') -or
     !(Select-String -LiteralPath "$logDir/run.log" -SimpleMatch 'EXPORTED WORLD CYCLE true')){
     throw "Incomplete menu cycle $cycles"
 }
-if(@($physics -match 'acquired direct spawn id=0 legacy_body=0').Count -ne 3 -or
-   @($physics -match 'shutdown legacy_body=0').Count -ne 3 -or ($physics -match 'returning control|shutdown legacy_body=1')){
+if(@($physics -match 'acquired direct spawn id=0 legacy_body=0').Count -ne 4 -or
+   @($physics -match 'shutdown legacy_body=0').Count -ne 4 -or ($physics -match 'returning control|shutdown legacy_body=1')){
     throw 'Unexpected player ownership at startup or shutdown'
 }
 Get-Content "$logDir/run.log" -Tail 4

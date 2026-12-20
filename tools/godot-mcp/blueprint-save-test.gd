@@ -113,8 +113,20 @@ func go():
         var disturbed:=world.physics_body(progress.counter("moving_slot"),Vector3(2,0,0))
         print("PRELOAD ",saved," ",amount)
         ok = not disturbed.is_empty() and amount==saved+15 and not progress.load_checkpoint(58)
-        saves.load_world(58)
+        var leaving:=[]
+        var menus:=[]
+        var same_core:=world.runtime
+        var cycle:int=world.last_step.load_cycle
+        world.stopped.connect(func():leaving.append(1))
+        world.menu_entered.connect(func():menus.append(1))
+        var accepted:=saves.load_world(58)
+        var closed:=world.execute_lua("return 'old level'")==0 and world.query_alife(0)==0
         var loaded := await wait_done(saves)
+        for frame in 120:
+            if restored==58:break
+            await process_frame
+        print("LIVE RELOAD ",accepted," gated ",closed," stopped ",leaving," menus ",menus," restored ",restored," cycle ",cycle," -> ",world.last_step.get("load_cycle",-1))
+        ok=ok and accepted and closed and restored==58 and leaving==[1] and menus.is_empty() and started==1 and spawned==1 and same_core==world.runtime and world.last_step.get("load_cycle",-1)==cycle+1
         game.change_money(0)
         await game.wallet_changed
         ok=ok and actor_key==world.persistent_id(0) and npc_key==marker.spawned_identity and world.resolve_id(npc_key)==bound
@@ -126,8 +138,8 @@ func go():
         var previous: String = bad.world_sha256
         bad.world_sha256 = "damaged"
         progress._write_slot(58,bad,bad.world_tag)
-        saves.load_world(58)
-        ok = await wait_done(saves)=="Native checkpoint missing or altered" and ok
+        var denied:=not saves.load_world(58)
+        ok = await wait_done(saves)=="Native checkpoint missing or altered" and ok and denied and leaving==[1] and not world._resuming and world.persistent_id(0)==actor_key
         bad.world_sha256 = previous
         progress._write_slot(58,bad,bad.world_tag)
     world.shutdown()
