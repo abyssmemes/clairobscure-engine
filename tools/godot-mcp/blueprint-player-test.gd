@@ -92,6 +92,27 @@ func _ready():
         await RenderingServer.frame_post_draw
         print("EXPORTED OUTPUT ",driver," HDR REQUEST ",world.display_hdr," LINEAR ",get_window().get_output_max_linear_value())
         ok = ok and driver=="d3d12" and world.native_level and world.display_hdr and not native_frames.is_empty() and world.texture is Texture2DRD
+        var source := world.texture as Texture2DRD
+        if not source:
+            get_tree().quit(1)
+            return
+        var fmt := RenderingServer.get_rendering_device().texture_get_format(source.texture_rd_rid)
+        var usage := RenderingDevice.TEXTURE_USAGE_SAMPLING_BIT | RenderingDevice.TEXTURE_USAGE_CAN_COPY_FROM_BIT
+        print("EXPORTED SHARED TEXTURE FLAGS ",fmt.usage_bits)
+        ok = ok and fmt.usage_bits == usage
+        var shots:Array[Image]=[]
+        world.world_frame_captured.connect(func(image:Image):shots.append(image),CONNECT_ONE_SHOT)
+        var frame_graph:=Node.new()
+        frame_graph.set_script(load("res://frame-test.torch"))
+        world.add_child(frame_graph)
+        var duplicate_rejected := not world.request_world_frame()
+        for i in 60:
+            if not shots.is_empty():break
+            await get_tree().process_frame
+        var shot_ok := shots.size()==1 and shots[0]!=null and shots[0].get_size()==Vector2i(world.texture.get_size())
+        print("EXPORTED FRAME GRAPH ",shot_ok," DUPLICATE REJECTED ",duplicate_rejected)
+        ok=ok and shot_ok and duplicate_rejected
+        frame_graph.queue_free()
         var plants:=world.ground_cover_instances()
         var cover_graph:=Node.new()
         cover_graph.set_script(load("res://cover-test.torch"))

@@ -261,6 +261,10 @@ With a shared D3D12 queue, R4 frame parameters are available at startup. **CRend
 
 With a shared queue, save thumbnails use the last D3D12 frame. For an HDR display, the renderer converts linear color to SDR for the thumbnail. The BC1 DDS uses **gamesave_screenshot_size** from 1 to 2048 pixels. Readback is synchronous and may stall the game while saving. If no frame is ready and no legacy buffer exists, the renderer skips the request and logs the reason.
 
+On **GammaR4World**, **request_world_frame()** requests a copy of the next world image before GRE canvas composition. Connect **world_frame_captured(image)** to the graph before requesting. In HDR the image retains linear RGBAH values. The method returns false during loading or for a duplicate request on the same frame. Closing the world cancels pending requests.
+
+**request_screenshot()** writes to **user://screenshots**. Choose PNG or JPEG under **Screenshot Format**. The **screenshot_saved(path, error)** signal returns the path and result code. The embedded R4 screenshot command uses this same path. Both requests share a single texture readback. Readback and encoding can stall a frame, so trigger them on demand.
+
 GRE synchronizes native frames on the D3D12 queue. R4 creates legacy event queries on the first compatibility world pass for the main view. With legacy fluid simulation enabled, R4 creates its simulation grid when loading the first volume from a version 3 **level.fog_vol** file. Horizon volumetric lighting operates independently of this grid.
 
 In Native Level mode the engine defers the legacy R4 texture batch alongside geometry. An individual texture can still load on first use. On the first switch to compatibility rendering the remaining batch runs before geometry restoration. This switch can cause a hitch. Unloading the level without switching cancels the pending batch.

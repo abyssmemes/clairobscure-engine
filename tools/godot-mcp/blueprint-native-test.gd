@@ -175,7 +175,22 @@ return true"""
             if world.texture and world.texture.get_meta(&"gamma_format",-1)==Image.FORMAT_RGBAH:break
         if not world.texture or world.texture.get_meta(&"gamma_format",-1)!=Image.FORMAT_RGBAH:return false
         var during_hdr:=await preload("res://shared-frame-test.gd").frame_id(world)
-        var half := world.texture.get_image()
+        var shots:Array[Image]=[]
+        world.world_frame_captured.connect(func(image:Image):shots.append(image),CONNECT_ONE_SHOT)
+        var saved_files:Array[String]=[]
+        world.screenshot_saved.connect(func(path:String,code:int):
+            if code==OK:saved_files.append(path),CONNECT_ONE_SHOT)
+        if not world.request_world_frame() or world.request_world_frame():return false
+        if not world.request_screenshot() or world.request_screenshot():return false
+        for i in 60:
+            if not shots.is_empty():break
+            await process_frame
+        if shots.size()!=1 or not shots[0] or shots[0].get_format()!=Image.FORMAT_RGBAH:return false
+        var half := shots[0]
+        if saved_files.size()!=1:return false
+        var png:=Image.load_from_file(saved_files[0])
+        if not png or png.get_size()!=half.get_size() or png.get_format()!=Image.FORMAT_RGB8:return false
+        print("WORLD SCREENSHOT ",png.get_size()," ",saved_files[0])
         var high := 0.0
         for y in range(0,half.get_height(),4):
             for x in range(0,half.get_width(),4):

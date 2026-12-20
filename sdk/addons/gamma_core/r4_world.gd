@@ -18,6 +18,12 @@ var _load_cycle:=0
 var _load_fraction:=-1.0
 signal simulation_advanced(tick: int, frame: int, time_ms: int)
 signal script_event(topic: String, payload: String)
+## Fired only on explicit readback. The image contains the world before the GRE canvas.
+signal world_frame_captured(image: Image)
+signal screenshot_saved(path: String, error: int)
+@export_enum("PNG", "JPEG") var screenshot_format := 0
+var _capture_pending := false
+var _screenshot_pending := false
 var last_step: Dictionary = {}
 signal resident_changed(id: int, record: Dictionary)
 signal resident_removed(id: int)
@@ -494,6 +500,43 @@ func _display_peak() -> int:
     var peak := floori(16.0*DisplayServer.window_get_output_max_linear_value(id))
     return mini(peak,511) if peak>16 else 0
 
+## Request one CPU copy of the next presented world image, preserving linear HDR values.
+func request_world_frame() -> bool:
+    if not runtime or not runtime.active() or _resuming or _loading or _capture_pending:
+        return false
+    _capture_pending = true
+    return true
+
+## Save to a generated filename in user://screenshots. Share readback with a graph request.
+func request_screenshot() -> bool:
+    if _screenshot_pending or (not _capture_pending and not request_world_frame()):
+        return false
+    _screenshot_pending = true
+    return true
+
+func _deliver_world_frame():
+    var save := _screenshot_pending
+    _capture_pending = false
+    _screenshot_pending = false
+    var image := texture.get_image() if texture else null
+    var path := ""
+    var result := ERR_UNAVAILABLE
+    if save and image and not image.is_empty():
+        var folder := "user://screenshots"
+        result = DirAccess.make_dir_recursive_absolute(folder)
+        if result == OK:
+            var stamp := Time.get_datetime_string_from_system().replace(":","-")
+            var ext := "jpg" if screenshot_format == 1 else "png"
+            path = folder.path_join("%s-%d-%d.%s" % [stamp,OS.get_process_id(),Time.get_ticks_usec(),ext])
+            var output := image.duplicate() as Image
+            if output.get_format() in [Image.FORMAT_RGBH, Image.FORMAT_RGBAH]:
+                output.linear_to_srgb()
+            output.convert(Image.FORMAT_RGB8)
+            result = output.save_jpg(path,0.95) if screenshot_format == 1 else output.save_png(path)
+    world_frame_captured.emit(image)
+    if save:
+        screenshot_saved.emit(path,result)
+
 func _present(frame: Dictionary):
     var revision:int=frame.get("scene_revision",0)
     if revision!=_geometry_revision:
@@ -572,6 +615,9 @@ func _process(delta: float):
     # Drain warm-up surfaces without displaying the rotating precache camera.
     if not frame.is_empty() and not _resuming and not _loading:
         _present(frame)
+        if runtime and _capture_pending:
+            _deliver_world_frame()
+        if not runtime:return
     for i in 32:
         var result: Dictionary = runtime.poll()
         if result.is_empty():
@@ -996,7 +1042,10 @@ func _physics_process(delta: float):
                 var message: Dictionary=runtime.pop_event()
                 if message.is_empty():
                     break
-                script_event.emit(message.name,message.data)
+                if message.name=="gre.frame.screenshot":
+                    request_screenshot()
+                else:
+                    script_event.emit(message.name,message.data)
     var enabled := static_collision==1 or (static_collision==0 and is_instance_valid(_world_root))
     if not enabled or not runtime or current.is_empty() or _resuming:
         if not _resuming:
@@ -1157,6 +1206,8 @@ func _update_local_bodies(eye: Vector3, delta: float):
             acquired+=1
 
 func shutdown():
+    _capture_pending = false
+    _screenshot_pending = false
     _end_grip()
     _geometry_revision=0
     if _loading and is_instance_valid(loading_screen):loading_screen.hide()

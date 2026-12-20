@@ -525,9 +525,13 @@ put('GammaDoorSurvey.inl',readFileSync('engine/GammaDoorSurvey.inl'));
 put('GammaTransit.inl',readFileSync('engine/GammaTransit.inl'));
 put('GammaZoneTour.inl',readFileSync('engine/GammaZoneTour.inl'));
 patch('../Layers/xrRender/r__screenshot.cpp',[
-  [/#ifdef USE_DX11\s*void CRender::ScreenshotImpl/,s=>'namespace GammaFrame12 {bool savePreview(unsigned,unsigned*);}\n'+s],
+  [/#ifdef USE_DX11\s*void CRender::ScreenshotImpl/,s=>'#include "../../xrEngine/GammaPlay.h"\nnamespace GammaFrame12 {bool savePreview(unsigned,unsigned*);}\n'+s],
   [/auto VP = HW.viewPortsRTZB.find\(MAIN_VIEWPORT\);/,s=>[
     '#if defined(R_R4) && RENDER == R_R4',
+    '    if(mode==IRender_interface::SM_NORMAL&&GammaPlayActive&&GammaPlayActive->event){',
+    '        GammaPlayActive->event(GammaPlayActive->self,"gre.frame.screenshot","");',
+    '        return;',
+    '    }',
     '    if(mode==IRender_interface::SM_FOR_GAMESAVE&&name&&save_screenshot_size>0&&save_screenshot_size<=2048){',
     '        const unsigned side=save_screenshot_size,blocks=(side+3)/4;',
     '        xr_vector<unsigned> dds(32+blocks*blocks*2);',

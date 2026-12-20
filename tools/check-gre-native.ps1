@@ -182,7 +182,12 @@ function Confirm-GreLevelResidency([datetime]$since,[bool]$restore){
 function Invoke-GreNativeStage([string]$stage,[string]$arguments){
     $since=[datetime]::UtcNow
     $log="$lab/$stage.log"
-    $p=Start-Process -FilePath $Exe -WorkingDirectory $work -PassThru -WindowStyle Hidden -ArgumentList ('--audio-driver Dummy --log-file "'+$log+'" '+$arguments)
+    # Keep user:// output from the screenshot check in this run's isolated lab.
+    $appDataBefore=$env:APPDATA
+    try{
+        if($stage -eq 'native-world'){$env:APPDATA="$lab/.godot/user-data"}
+        $p=Start-Process -FilePath $Exe -WorkingDirectory $work -PassThru -WindowStyle Hidden -ArgumentList ('--audio-driver Dummy --log-file "'+$log+'" '+$arguments)
+    }finally{$env:APPDATA=$appDataBefore}
     if(!$p.WaitForExit(150000)){$p.Kill();throw "Timeout in $stage"}
     if($p.ExitCode -or !(Test-Path $log) -or (Select-String -LiteralPath $log -Pattern 'ERROR:')){
         throw "Failed $stage. See $log"
