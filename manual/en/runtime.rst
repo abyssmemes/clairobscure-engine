@@ -79,6 +79,10 @@ In **Characters** or **Characters and rigs** mode, enable **Direct NPC Spawn** t
 
 In **Characters and rigs** mode, connect a graph to **ragdoll_entered(id, rig)**. When a capsule retires, GRE checks for the dead character's rig for up to 30 physics ticks. Admission depends on current position, collision coverage and the body budget. The signal provides the node containing the physical bones and joints. The previous capsule has stopped colliding. GRE measures distance from the physical root bone. Leaving the radius and coming back may emit the signal again.
 
+For a stalker already controlled by GRE, the engine can construct a Jolt rig directly from the OGF model. Enable **Direct NPC Spawn** and **Characters and rigs**. Supported models use a **bip01_pelvis** root, box, sphere or cylinder shapes, welded parts and nonbreakable **jtJoint** joints. In this case **read_entity(id).has_native_rig()** returns true while **has_shell()** stays false. When simulation coverage ends, the live xrGame object retains the pose in memory. On reactivation, joints restart at that pose with zero velocity. The pose is currently absent from save files.
+
+In a **GammaR4Object** graph, call **rig_bone(bone_id)** or **apply_rig_impulse(impulse, bone_id)**. For **GammaR4World**, pass the object ID first. Use **-1** for the physical root or an OGF bone ID to select an individual body. Specify the impulse in world coordinates in N·s. The **rig_impulsed(id, bone_id, impulse)** signal reports submission to an active body.
+
 Lua can call **gre_character_backend(id)**. A result of **jolt** means GRE owns the controller and the old body is gone. **ode** indicates an xrGame body. **conflict** indicates a mismatch between controller state and the physical body. The function returns no values for a missing controller.
 
 In a graph, use **GammaR4World.floor_material(id)** or **GammaR4Object.floor_material()** to read the support material. **floor_material_changed(id, material)** reports changes during movement. A value of −1 means there is no mapped support. In automatic mode use **motion_left** to detect release.

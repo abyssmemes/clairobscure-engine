@@ -538,7 +538,8 @@ bool GammaMotionRequest(CPHMovementControl* m,const Fvector& desired,float jump,
     }
     return false;
 }
-void GammaDetachMotion(CPhysicsShellHolder* o){GammaMotion::forget(o);}
+#include "GammaPlaySkeleton.inl"
+void GammaDetachMotion(CPhysicsShellHolder* o){GammaSkeleton::retire(o);GammaMotion::forget(o);}
 
 namespace GammaDynamics {
 static bool readDrive(CPhysicsJoint* joint,GammaPlay::Articulation& link,bool fixedFirst){
@@ -555,6 +556,7 @@ static bool readDrive(CPhysicsJoint* joint,GammaPlay::Articulation& link,bool fi
 static bool rig(unsigned id,GammaPlay::Ownership mode,GammaPlay::Rig* state){
     if(!g_pGameLevel||!state||id>=65535)return false;
     auto* o=smart_cast<CPhysicsShellHolder*>(Level().Objects.net_Find(u16(id)));
+    if(auto* pose=GammaSkeleton::find(o))return GammaSkeleton::transfer(*pose,mode,*state);
     auto* shell=o?o->PPhysicsShell():nullptr;
     auto it=owned.find(id);
     if(it!=owned.end()&&(it->second.holder!=o||it->second.shell!=shell)){

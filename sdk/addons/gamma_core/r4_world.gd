@@ -70,6 +70,7 @@ signal motion_entered(id:int, body:Node3D)
 signal motion_left(id:int)
 ## The old capsule has stopped colliding before this rig enters the scene.
 signal ragdoll_entered(id:int, rig:Node3D)
+signal rig_impulsed(id:int, bone_id:int, impulse:Vector3)
 signal relocation_resolved(id:int, destination:Vector3, accepted:bool)
 signal character_impact(id:int, speed:float, power:float, point:Vector3, normal:Vector3)
 signal rig_fractured(id:int, joint_index:int, force:float, torque:float)
@@ -780,9 +781,26 @@ func drive_joint(id:int, index:int, axis:int, speed:float, effort:float) -> bool
     if guide and axis!=0:return false
     return GammaR4Runtime.set_joint_drive(joint,axis,speed,effort,guide)
 
-func rig_bone(id: int, bone_id: int) -> RigidBody3D:
+## Pass -1 for the physical root or an OGF bone ID for a specific body.
+func rig_bone(id:int, bone_id:int=-1) -> RigidBody3D:
     var holder:=get_motion(id)
-    return holder.get_node_or_null("Bone_%d"%bone_id) as RigidBody3D if holder and bone_id>=0 else null
+    if not holder or holder.is_queued_for_deletion() or bone_id< -1:return null
+    if bone_id>=0:return holder.get_node_or_null("Bone_%d"%bone_id) as RigidBody3D
+    if _managed_motion.has(id) and _managed_motion[id].rig:
+        var root=_managed_motion[id].anchor
+        return root as RigidBody3D if is_instance_valid(root) else null
+    for child in holder.get_children(true):
+        if child is RigidBody3D and child.has_meta(&"bone_id"):return child
+    return null
+
+## World-space impulse in N·s. The solver distributes it through connected joints.
+func apply_rig_impulse(id:int, impulse:Vector3, bone_id:int=-1) -> bool:
+    if not runtime or _resuming or not impulse.is_finite() or impulse.length_squared()>1.0e10:return false
+    var body:=rig_bone(id,bone_id)
+    if not body or body.freeze or body.is_queued_for_deletion() or not body.is_inside_tree():return false
+    body.apply_central_impulse(impulse)
+    rig_impulsed.emit(id,int(body.get_meta(&"bone_id")),impulse)
+    return true
 
 ## Override horizontal intent for one tick. Without an override the GRE body follows xrGame input.
 func drive_character(id: int, velocity: Vector3, jump: bool=false, jump_speed: float=5.0) -> bool:
@@ -1131,7 +1149,7 @@ func _sync_spawn_window():
     var ready := is_instance_valid(_collision) and _collision.gamma_collision_ready(to_global(focus))
     if not ready and is_instance_valid(_collision):
         slots=0
-    runtime.set_spawn_window(focus,motion_radius,slots,ready)
+    runtime.set_spawn_window(focus,motion_radius,slots,ready,motion_policy==3)
 
 func _near_motion(id:int,eye:Vector3,reserved:bool=false) -> bool:
     if get_motion(id) or get_body(id):return false
@@ -1149,7 +1167,7 @@ func _near_motion(id:int,eye:Vector3,reserved:bool=false) -> bool:
     if not data:data=read_entity(id)
     if not data or data.parent_id()!=-1:return false
     var rig:=not (data.is_living() and data.alive())
-    if rig and (motion_policy!=3 or not data.has_shell()):return false
+    if rig and (motion_policy!=3 or not (data.has_native_rig() or data.has_shell())):return false
     return _manage_motion(id,rig)
 
 func _manage_motion(id:int,rig:bool) -> bool:
@@ -1182,7 +1200,7 @@ func _claim_ragdoll(eye:Vector3) -> bool:
         if p.distance_to(eye)>motion_radius+2.0 or not _covers_body(p,3.0):
             _pending_ragdolls.erase(id)
             continue
-        if data.has_shell() and _manage_motion(id,true):
+        if (data.has_native_rig() or data.has_shell()) and _manage_motion(id,true):
             _pending_ragdolls.erase(id)
             return true
     return false

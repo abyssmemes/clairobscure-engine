@@ -92,7 +92,7 @@ function patch(name,edits) {
   }
   put(name,Buffer.from(src,'latin1'));
 }
-for(const file of ['GammaPlay.h','GammaPlayEngine.inl','GammaPlayStep.inl','GammaPlayDynamics.inl','GammaPlayCharacter.inl','GammaPlayAction.h','GammaPlayAction.inl','GammaPlayEntity.inl','GammaPlayGeometry.inl','GammaPlayGame.inl','GammaPlayLights.inl','GammaPlayInput.inl','GammaPlayR4.inl','GammaDeviceR4.inl'])put(file,readFileSync('engine/'+file));
+for(const file of ['GammaPlay.h','GammaPlayEngine.inl','GammaPlayStep.inl','GammaPlayDynamics.inl','GammaPlayCharacter.inl','GammaPlaySkeleton.inl','GammaPlayAction.h','GammaPlayAction.inl','GammaPlayEntity.inl','GammaPlayGeometry.inl','GammaPlayGame.inl','GammaPlayLights.inl','GammaPlayInput.inl','GammaPlayR4.inl','GammaDeviceR4.inl'])put(file,readFileSync('engine/'+file));
 patch('../Layers/xrRender/ResourceManager.cpp',[
   [/void CResourceManager::DeferredUpload\(\)\s*\{\s*if \(!RDEVICE.b_is_Ready\) return;/,s=>
     '#if defined(R_R4) && RENDER == R_R4\nnamespace GammaLevelResidency { bool deferTextureBatch(); }\n#endif\n'+s+
@@ -405,7 +405,25 @@ patch('../xrGame/Actor.cpp',[
   [/void CActor::reinit\s*\(\)\s*\{\s*character_physics_support\(\)->get_movement\(\)->CreateCharacter\s*\(\);/,s=>
     s.replace('character_physics_support()', 'extern bool GammaSpawnPlayer(CActor*,CPHMovementControl*);\n    if(!GammaSpawnPlayer(this,character_physics_support()->get_movement()))\n        character_physics_support()')]
 ]);
+const gammaRagdollStart=hit=>[
+  '    extern bool GammaHasRagdoll(CPhysicsShellHolder*);',
+  '    extern bool GammaStartRagdoll(CEntityAlive*,CPHMovementControl*,const SHit*);',
+  '    if(GammaHasRagdoll(&m_EntityAlife))return;',
+  '    if(m_eType==etStalker&&!m_pPhysicsShell&&!m_physics_skeleton&&',
+  '       GammaStartRagdoll(&m_EntityAlife,get_movement(),'+hit+')){',
+  '        xr_delete(m_collision_activating_delay);',
+  '        xr_delete(m_interactive_animation);',
+  '        destroy_animation_collision();',
+  '        DestroyIKController();',
+  '        m_PhysicMovementControl->DestroyCharacter();',
+  '        m_flags.set(fl_death_anim_on,FALSE);',
+  '        m_eState=esDead;',
+  '        return;',
+  '    }'
+].join('\n');
 patch('../xrGame/CharacterPhysicsSupport.cpp',[
+  [/void CCharacterPhysicsSupport::ActivateShell\s*\(\s*CObject\* who\s*\)\s*\{/,s=>s+'\n'+gammaRagdollStart('nullptr')],
+  [/void CCharacterPhysicsSupport::KillHit\s*\(\s*SHit\s*&H\s*\)\s*\{/,s=>s+'\n'+gammaRagdollStart('&H')],
   [/HACK_TERRIBLE_DONOT_COLLIDE_ON_SPAWN\( m_EntityAlife \)[^\n]*\n\s*return;\s*CreateCharacterSafe\(\);/,
     s=>s.replace('CreateCharacterSafe();','extern bool GammaSpawnNPC(CEntityAlive*,CPHMovementControl*);\n    if(m_eType!=etActor&&GammaSpawnNPC(&m_EntityAlife,get_movement()))return;\n    CreateCharacterSafe();')],
   [/void CCharacterPhysicsSupport::ForceTransform\s*\([^}]+?VERIFY\(_valid\(m\)\);/,s=>s+

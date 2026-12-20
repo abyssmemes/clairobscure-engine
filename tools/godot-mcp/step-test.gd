@@ -379,6 +379,8 @@ static func check_death(game:GammaR4World,id:int) -> bool:
         var joints:=nodes.filter(func(n):return n is Joint3D)
         print("NPC RIG ",id," delay ",i-start," bones ",bones.size()," joints ",joints.size())
         print("NPC RIG EVENTS ",transitions," expected ",rig.get_instance_id()," snapshot ",game.objects.has(id))
+        print("NPC NATIVE RIG ",data.has_native_rig()," XR SHELL ",data.has_shell())
+        if not data.has_native_rig() or data.has_shell():return false
         if i-start>2 or transitions!=[rig.get_instance_id()]:return false
         if bones.size()<2 or joints.size()!=bones.size()-1:return false
         if is_instance_valid(capsule) and (capsule.collision_layer!=0 or capsule.collision_mask!=0):return false
@@ -386,6 +388,20 @@ static func check_death(game:GammaR4World,id:int) -> bool:
             var a:=joint.get_node_or_null(joint.node_a)
             var b:=joint.get_node_or_null(joint.node_b)
             if not bones.has(a) or not bones.has(b) or a==b:return false
+        var initial:=data.position()
+        var root_bone:=bones[0] as RigidBody3D
+        if game.rig_bone(id)!=root_bone or game.apply_rig_impulse(id,Vector3(NAN,0,0)) or game.apply_rig_impulse(id,Vector3.UP,65535):return false
+        var commands:=[]
+        game.rig_impulsed.connect(func(key,bone,delta):commands.append([key,bone,delta]),Object.CONNECT_ONE_SHOT)
+        if OS.has_feature("editor"):
+            if not game.apply_rig_impulse(id,Vector3(9,14,2),root_bone.get_meta("bone_id")):return false
+        else:
+            var graph:=Node.new()
+            graph.set_script(load("res://rig-impulse-test.torch"))
+            game.add_child(graph)
+            graph.queue_free()
+        print("RIG IMPULSE ",commands)
+        if commands!=[[id,root_bone.get_meta("bone_id"),Vector3(9,14,2)]]:return false
         for j in 30:
             await tree.physics_frame
             if not is_instance_valid(rig) or game.get_motion(id)!=rig:
@@ -395,5 +411,24 @@ static func check_death(game:GammaR4World,id:int) -> bool:
                 if not bone.global_position.is_finite() or bone.global_position.distance_to(center)>12:
                     print("RIG DIVERGED ",j," ",bone.global_position)
                     return false
-        return transitions==[rig.get_instance_id()] and not game._pending_ragdolls.has(id)
+        data=game.read_entity(id)
+        if not data or not data.has_native_rig() or data.has_shell() or data.position().distance_to(initial)<.005:return false
+        if transitions!=[rig.get_instance_id()] or game._pending_ragdolls.has(id):return false
+        # Retire only rigs. The player must retain the same Jolt controller.
+        var actor:=game.get_motion(0)
+        var last:=root_bone.global_position
+        var layer:=game.motion_layer
+        var mask:=game.motion_mask
+        if not game.configure_motion(2,game.motion_limit,game.motion_radius,layer,mask):return false
+        for tick in 3:await tree.physics_frame
+        data=game.read_entity(id)
+        if not data or not data.has_native_rig() or data.has_shell() or game.get_motion(id):return false
+        var again:=game.adopt_rig(id,layer,mask|game.static_layer)
+        if not again or not game.get_motion(0) or actor!=game.get_motion(0):return false
+        var resumed:=again.get_child(0,true) as RigidBody3D
+        if not resumed:return false
+        var drift:=resumed.global_position.distance_to(last)
+        print("NPC RIG RESUME ",id," delta ",drift)
+        if drift>.25 or not game.release_motion(id):return false
+        return game.configure_motion(3,game.motion_limit,game.motion_radius,layer,mask)
     return false

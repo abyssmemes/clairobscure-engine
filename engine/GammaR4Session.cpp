@@ -248,12 +248,12 @@ bool player_spawn(Session* s,bool enabled) noexcept{
     s->host.spawnPlayerInJolt=enabled;
     return true;
 }
-bool spawn_window(Session* s,float x,float y,float z,float radius,unsigned slots,bool ready) noexcept{
+bool spawn_window(Session* s,float x,float y,float z,float radius,unsigned slots,bool ready,bool directRigs) noexcept{
     if(!running(s)||s->retiring||slots>GammaPlay::spawnCapacity||!std::isfinite(radius)||radius<0||radius>12||
        !std::isfinite(x)||!std::isfinite(y)||!std::isfinite(z))return false;
     auto& h=s->host;
     h.spawnEye[0]=x;h.spawnEye[1]=y;h.spawnEye[2]=-z;
-    h.spawnRadius=radius;h.spawnSlots=slots;h.spawnEyeReady=ready;
+    h.spawnRadius=radius;h.spawnSlots=slots;h.spawnEyeReady=ready;h.directRigs=directRigs&&ready;
     return true;
 }
 unsigned pending_characters(Session* s,unsigned* ids,unsigned capacity) noexcept{

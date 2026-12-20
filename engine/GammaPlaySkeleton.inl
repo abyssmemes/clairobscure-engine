@@ -1,0 +1,251 @@
+// Construct Jolt parts directly from the model's OGF bone descriptions.
+// Only live xrGame objects own poses. Releasing the collision window drops
+// the solver token and preserves the last pose without waking an ODE shell.
+namespace GammaSkeleton {
+using GammaDynamics::pack;
+using GammaDynamics::unpack;
+struct LinkPose {
+    unsigned part;
+    Fmatrix local;
+};
+struct Pose {
+    CPhysicsShellHolder* owner=nullptr;
+    IKinematics* visual=nullptr;
+    unsigned token=0;
+    Fmatrix pelvisInverse;
+    xr_vector<LinkPose> skin;
+    xr_vector<GammaPlay::Dynamics> pieces;
+    xr_vector<unsigned> bones;
+    xr_vector<GammaPlay::Articulation> joints;
+};
+static xr_map<unsigned,Pose> poses;
+static Pose* find(CPhysicsShellHolder* object){
+    if(!object)return nullptr;
+    auto it=poses.find(object->ID());
+    if(it==poses.end()||it->second.owner!=object||!object->Visual()||
+       object->Visual()->dcast_PKinematics()!=it->second.visual)return nullptr;
+    return &it->second;
+}
+static void retire(CPhysicsShellHolder* object){
+    auto it=poses.find(object->ID());
+    if(it==poses.end()||it->second.owner!=object)return;
+    if(auto* p=find(object)){
+        for(u16 i=0;i<p->visual->LL_BoneCount();++i){
+            auto& b=p->visual->LL_GetBoneInstance(i);
+            if(b.callback_type()==bctCustom&&b.callback_overwrite()&&!b.callback())b.reset_callback();
+        }
+    }
+    poses.erase(it);
+}
+static void axes(float* dst,const Fmatrix& m){
+    pack(dst,m.i);pack(dst+3,m.j);pack(dst+6,m.k,-1);
+}
+static void matrix(const GammaPlay::Dynamics& part,Fmatrix& m){
+    m.identity();
+    unpack(m.i,part.axis);unpack(m.j,part.axis+3);unpack(m.k,part.axis+6,-1);
+    unpack(m.c,part.origin);
+}
+static bool shape(const IBoneData& bone,const Fmatrix& offset,GammaPlay::Dynamics& part){
+    if(part.shapeCount>=32)return false;
+    auto& prim=part.shapes[part.shapeCount++];
+    const auto& s=bone.get_shape();
+    Fmatrix form,relative;
+    form.identity();
+    Fvector size;
+    switch(s.type){
+        case SBoneShape::stBox:
+            prim.kind=GammaPlay::Cuboid;
+            s.box.xform_get(form);
+            size.mul(s.box.m_halfsize,2.f);
+            break;
+        case SBoneShape::stSphere:
+            prim.kind=GammaPlay::Ball;
+            form.c=s.sphere.P;
+            size.set(1,1,1).mul(2.f*s.sphere.R);
+            break;
+        case SBoneShape::stCylinder:{
+            prim.kind=GammaPlay::Cylinder;
+            const auto& c=s.cylinder;
+            if(c.m_direction.square_magnitude()<.001f)return false;
+            form.c=c.m_center;
+            form.j.normalize(c.m_direction);
+            Fvector up;up.set(0,1,0);
+            if(_abs(form.j.y)>.95f)up.set(0,0,1);
+            form.i.crossproduct(form.j,up).normalize_safe();
+            form.k.crossproduct(form.i,form.j);
+            size.set(2.f*c.m_radius,c.m_height,2.f*c.m_radius);
+            break;
+        }
+        default:return false;
+    }
+    relative.mul_43(offset,form);
+    if(!_valid(relative)||!_valid(size)||size.x<.001f||size.y<.001f||size.z<.001f||
+       size.square_magnitude()>400.f||relative.c.square_magnitude()>400.f)return false;
+    axes(prim.axis,relative);pack(prim.origin,relative.c);
+    prim.size[0]=size.x;prim.size[1]=size.y;prim.size[2]=size.z;
+    const float mass=bone.get_mass();
+    if(!_valid(mass)||mass<0.f||mass>1.e5f)return false;
+    if(mass>0.f){
+        Fvector local,center;
+        offset.transform_tiny(local,bone.get_center_of_mass());
+        if(!_valid(local)||local.square_magnitude()>400.f)return false;
+        unpack(center,part.massCenter);
+        center.mul(part.mass).mad(local,mass);
+        part.mass+=mass;
+        center.div(part.mass);
+        pack(part.massCenter,center);
+    }
+    return true;
+}
+static bool limits(const IBoneData& bone,const Fmatrix& world,IKinematics& visual,GammaPlay::Articulation& a){
+    const auto& ik=bone.get_IK_data();
+    if(ik.ik_flags.test(SJointIKData::flBreakable)||ik.type!=jtJoint)return false;
+    Fmatrix inverse,local,delta;
+    inverse.invert(visual.LL_GetTransform(bone.GetParentID()));
+    local.mul_43(inverse,visual.LL_GetTransform(bone.GetSelfID()));
+    inverse.invert(bone.get_bind_transform());
+    delta.mul_43(inverse,local);
+    Fvector angles;delta.getXYZ(angles);
+    if(!_valid(angles))return false;
+    pack(a.anchor,world.c);
+    a.type=3;
+    // Rotation axes are axial vectors. Mirroring Z reverses X and Y.
+    axes(a.axis,world);
+    const float angle[]={angles.x,angles.y,angles.z};
+    for(u8 j=0;j<3;++j){
+        float low=bone.lo_limit(j),high=bone.hi_limit(j);
+        if(!_valid(low)||!_valid(high))return false;
+        if(low>high||high-low>=2.f*PI-.001f){a.low[j]=-PI;a.high[j]=PI;continue;}
+        low-=angle[j];high-=angle[j];
+        if(j!=2){float old=low;low=-high;high=-old;}
+        a.low[j]=_max(-PI,_min(0.f,low));
+        a.high[j]=_min(PI,_max(0.f,high));
+    }
+    return true;
+}
+static bool collect(Pose& pose,u16 id,unsigned parent,const Fvector& velocity){
+    auto& visual=*pose.visual;
+    if(id>=pose.skin.size())return false;
+    const auto& bone=visual.GetBoneData(id);
+    const auto& s=bone.get_shape();
+    const auto& local=visual.LL_GetTransform(id);
+    if(!_valid(local))return false;
+    unsigned index=parent;
+    const bool solid=visual.LL_GetBoneVisible(id)&&s.type!=SBoneShape::stNone&&!s.flags.test(SBoneShape::sfNoPhysics);
+    if(solid&&(parent==unsigned(-1)||bone.get_IK_data().type!=jtRigid)){
+        if(pose.pieces.size()>=32)return false;
+        index=unsigned(pose.pieces.size());
+        Fmatrix global;global.mul_43(pose.owner->XFORM(),local);
+        if(!_valid(global))return false;
+        pose.pieces.emplace_back(GammaPlay::Dynamics{});
+        pose.bones.push_back(id);
+        auto& part=pose.pieces.back();
+        pack(part.origin,global.c);axes(part.axis,global);pack(part.linear,velocity);
+        if(parent!=unsigned(-1)){
+            pose.joints.emplace_back(GammaPlay::Articulation{});
+            auto& joint=pose.joints.back();
+            joint.a=parent;joint.b=index;
+            if(!limits(bone,global,visual,joint))return false;
+        }
+    }
+    if(index==unsigned(-1))return false;
+    auto& skin=pose.skin[id];
+    skin.part=index;
+    Fmatrix inv;inv.invert(visual.LL_GetTransform(u16(pose.bones[index])));
+    skin.local.mul_43(inv,local);
+    if(solid&&!shape(bone,skin.local,pose.pieces[index]))return false;
+    for(u16 c=0;c<bone.GetNumChildren();++c)
+        if(!collect(pose,bone.GetChild(c).GetSelfID(),index,velocity))return false;
+    return true;
+}
+static bool begin(CEntityAlive* npc,CPHMovementControl* movement,const SHit* hit){
+    auto* loan=GammaMotion::managed(movement);
+    if(!loan||!loan->token||loan->object!=npc||!GammaPlayActive->directRigs||
+       npc->getDestroy()||npc->H_Parent()||npc->PPhysicsShell()||!npc->Visual())return false;
+    if(find(npc))return true;
+    auto* k=npc->Visual()->dcast_PKinematics();
+    if(!k||npc->animation_movement_controlled())return false;
+    const u16 pelvis=k->LL_BoneID("bip01_pelvis");
+    if(pelvis==BI_NONE||pelvis>=k->LL_BoneCount())return false;
+    k->CalculateBones(TRUE);
+    Pose candidate;
+    candidate.owner=npc;candidate.visual=k;
+    candidate.skin.resize(k->LL_BoneCount());
+    for(auto& bone:candidate.skin){bone.part=unsigned(-1);bone.local.identity();}
+    candidate.pelvisInverse.invert(k->LL_GetTransform(pelvis));
+    if(!collect(candidate,pelvis,unsigned(-1),loan->sync.current.linear_vel)||
+       candidate.pieces.size()<2||candidate.joints.size()+1!=candidate.pieces.size())return false;
+    for(const auto& part:candidate.pieces)if(!(part.mass>.001f))return false;
+    if(hit&&hit->bone()<candidate.skin.size()){
+        unsigned index=candidate.skin[hit->bone()].part;
+        if(index<candidate.pieces.size()&&_valid(hit->direction())&&_valid(hit->phys_impulse())){
+            auto& part=candidate.pieces[index];
+            Fvector v;unpack(v,part.linear);
+            v.mad(hit->direction(),hit->phys_impulse()/part.mass);
+            if(_valid(v))pack(part.linear,v);
+        }
+    }
+    poses[npc->ID()]=std::move(candidate);
+    Msg("* GRE rig: direct id=%u legacy_shell=0 bones=%u",npc->ID(),unsigned(poses[npc->ID()].pieces.size()));
+    return true;
+}
+static bool transfer(Pose& pose,GammaPlay::Ownership mode,GammaPlay::Rig& state){
+    auto* living=smart_cast<CEntityAlive*>(pose.owner);
+    if(!living||living->g_Alive()||living->getDestroy()||living->H_Parent()||living->PPhysicsShell())return false;
+    if(mode==GammaPlay::Acquire||mode==GammaPlay::Inspect){
+        if(pose.token)return false;
+        state.count=unsigned(pose.pieces.size());state.joints=unsigned(pose.joints.size());
+        state.fracture=0;
+        for(unsigned i=0;i<state.count;++i){
+            state.parts[i]=pose.pieces[i];state.bones[i]=pose.bones[i];state.fixed[i]=0;
+        }
+        for(unsigned j=0;j<state.joints;++j)state.links[j]=pose.joints[j];
+        if(mode==GammaPlay::Acquire){
+            if(!++GammaDynamics::generation)++GammaDynamics::generation;
+            pose.token=GammaDynamics::generation;
+        }
+        state.token=pose.token;
+        return true;
+    }
+    if(!pose.token||state.token!=pose.token)return false;
+    if(mode==GammaPlay::Cancel){pose.token=0;return true;}
+    if((mode!=GammaPlay::Return&&mode!=GammaPlay::Commit)||state.count!=pose.pieces.size()||
+       state.joints!=pose.joints.size()||state.fracture||pose.visual->LL_BoneCount()!=pose.skin.size())return false;
+    Fmatrix world[32],model[32],object,inv;
+    for(unsigned i=0;i<state.count;++i){
+        if(state.bones[i]!=pose.bones[i])return false;
+        matrix(state.parts[i],world[i]);
+        if(!_valid(world[i])||!Level().ObjectSpace.GetBoundingVolume().contains(world[i].c))return false;
+    }
+    object.mul_43(world[0],pose.pelvisInverse);
+    if(!_valid(object))return false;
+    inv.invert(object);
+    for(unsigned i=0;i<state.count;++i)model[i].mul_43(inv,world[i]);
+    living->XFORM().set(object);
+    auto* visual=pose.visual;
+    for(u16 i=0;i<pose.skin.size();++i){
+        const auto& bind=pose.skin[i];
+        if(bind.part==unsigned(-1))continue;
+        auto& bone=visual->LL_GetBoneInstance(i);
+        bone.set_callback(bctCustom,nullptr,nullptr,TRUE);
+        bone.mTransform.mul_43(model[bind.part],bind.local);
+    }
+    visual->CalculateBones_Invalidate();
+    if(mode==GammaPlay::Return){
+        for(unsigned i=0;i<state.count;++i){
+            pose.pieces[i]=state.parts[i];
+            for(int d=0;d<3;++d)pose.pieces[i].linear[d]=pose.pieces[i].angular[d]=0;
+        }
+        for(auto& joint:pose.joints){
+            pack(joint.anchor,world[joint.b].c);
+            axes(joint.axis,world[joint.b]);
+        }
+        pose.token=0;
+    }
+    return true;
+}
+}
+bool GammaStartRagdoll(CEntityAlive* npc,CPHMovementControl* movement,const SHit* hit){
+    return GammaSkeleton::begin(npc,movement,hit);
+}
+bool GammaHasRagdoll(CPhysicsShellHolder* npc){return GammaSkeleton::find(npc)!=nullptr;}

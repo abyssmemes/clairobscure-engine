@@ -2,7 +2,7 @@
 # Keep one log set per check. Only remove a scratch directory created by this invocation.
 function Invoke-GreTestWorkspace {
     param(
-        [Parameter(Mandatory)][ValidateSet('player','unified','sdk')][string]$Name,
+        [Parameter(Mandatory)][ValidateSet('player','unified','sdk','xray','engine')][string]$Name,
         [Parameter(Mandatory)][scriptblock]$Check
     )
     $build = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../.build'))

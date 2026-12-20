@@ -180,6 +180,13 @@ func adopt_rig(layer: int=4, mask: int=7) -> Node3D:
 func drive_character(velocity: Vector3, jump: bool=false, jump_speed: float=5.0) -> bool:
     return is_instance_valid(world) and _id==tracked_id() and world.drive_character(_id,velocity,jump,jump_speed)
 
+func rig_bone(bone_id:int=-1) -> RigidBody3D:
+    if not is_instance_valid(world) or _id<0 or _id!=tracked_id():return null
+    return world.rig_bone(_id,bone_id)
+
+func apply_rig_impulse(impulse:Vector3, bone_id:int=-1) -> bool:
+    return is_instance_valid(world) and _id>=0 and _id==tracked_id() and world.apply_rig_impulse(_id,impulse,bone_id)
+
 func rig_joint(index:int) -> Joint3D:
     if not is_instance_valid(world) or _id!=tracked_id():return null
     return world.rig_joint(_id,index)

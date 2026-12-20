@@ -54,6 +54,8 @@ static bool GammaPlayEntity(unsigned id,unsigned first,GammaPlay::Entity* data){
         if(smart_cast<CArtefact*>(o))out.features|=GammaPlay::Artifact;
     }
     auto* holder=smart_cast<CPhysicsShellHolder*>(o);
+    extern bool GammaHasRagdoll(CPhysicsShellHolder*);
+    if(holder&&GammaHasRagdoll(holder))out.features|=GammaPlay::NativeRig;
     if(holder&&holder->PPhysicsShell())out.features|=GammaPlay::Physics;
     return true;
 }
