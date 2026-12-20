@@ -3,7 +3,7 @@
 // boundary only. Neither side retains pointers into the other's object graph.
 namespace GammaFrame12 { struct Scene; }
 namespace GammaPlay {
-constexpr unsigned version=29, limit=4096;
+constexpr unsigned version=30, limit=4096;
 constexpr unsigned spawnCapacity=64;
 constexpr unsigned maxFaces=65536;
 struct CollisionFace {float xyz[9];unsigned flags;};
@@ -140,6 +140,9 @@ struct Host {
     float spawnEye[3],spawnRadius;
     unsigned spawnSlots,spawnEyeReady,directRigs;
     unsigned pendingCount,pendingCharacters[spawnCapacity];
+    // GRE camera gradient in display RGB. Zero strength leaves xrGame in control.
+    unsigned gradient[256];
+    float gradientWeight;
 };
 }
 #ifdef ENGINE_API

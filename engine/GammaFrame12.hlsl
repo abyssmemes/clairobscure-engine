@@ -6,6 +6,8 @@ cbuffer Frame : register(b0){
     uint2 size;uint flags,quality;
     float4 haze,grade;
     float4 priorRight,priorUp,priorForward,deltaEye,lens,weather;
+    float4 grading;
+    uint4 gradientTable[64];
 }
 cbuffer Object : register(b1){float4 axisX,axisY,axisZ,translation;}
 #include "GammaWaterOptics.hlsl"
@@ -301,6 +303,19 @@ float4 worldPS(Pixel i,bool face:SV_IsFrontFace):SV_Target{
     // Reserve 1 cm for first-person meshes, before the world near plane.
     return float4(c,hands?.01:(blend?min(.94,albedo.a):dot(v,forward.xyz)));
 }
+// A colour map operates on display RGB. Keep HDR headroom and never feed a
+// camera effect into the temporal lighting history.
+float3 gradientEntry(uint index){
+    uint v=gradientTable[index>>2][index&3];
+    return float3(v&255,(v>>8)&255,(v>>16)&255)/255.;
+}
+float3 gradeDisplay(float3 rgb){
+    if(grading.x<=0)return rgb;
+    float at=saturate(dot(rgb,float3(1./3.,1./3.,1./3.)))*255;
+    uint left=(uint)at;
+    float3 value=lerp(gradientEntry(left),gradientEntry(min(left+1,255u)),frac(at));
+    return lerp(rgb,value,grading.x);
+}
 // HORIZON_FILMIC
 struct Output {float4 colour:SV_Target0;float4 memory:SV_Target1;};
 float4 sampleAt(int2 p){return base.Load(int3(clamp(p,0,int2(size)-1),0));}
@@ -395,10 +410,14 @@ Output outputPS(float4 pos:SV_Position){
         float excess=max(0,peak-.7);
         float shoulder=lens.z-.7;
         c*=min(1,(.7+shoulder*excess/(shoulder+excess))/max(1e-6,peak));
+        if(grading.x>0){
+            float scale=max(1,max(c.r,max(c.g,c.b)));
+            c=pow(gradeDisplay(pow(saturate(c/scale),1/2.2)),2.2)*scale;
+        }
         o.colour=float4(c,1);
         return o;
     }
     if(flags&128)c=filmic(c);
-    o.colour=float4(pow(saturate(c),1/2.2),1);
+    o.colour=float4(gradeDisplay(pow(saturate(c),1/2.2)),1);
     return o;
 }

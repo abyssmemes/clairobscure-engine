@@ -14,6 +14,8 @@ struct Camera {
     float tangent,time,fog,peak,wetness,focus,aperture;
     unsigned coverDistance=36;
     bool rayTracing;
+    const unsigned* gradient=nullptr;
+    float gradientWeight=0;
 };
 World* begin(void* direct);
 // Synchronous DDS reader on the GRE thread. Source byte spans are borrowed only during parsing.

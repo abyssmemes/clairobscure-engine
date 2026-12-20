@@ -82,6 +82,8 @@ struct View {
     GammaDetail12::Field* cover=nullptr;
     unsigned coverDistance=0;
     void (*auditRays)(unsigned,const unsigned*)=nullptr;
+    unsigned gradient[256]={};
+    float gradientWeight=0;
 };
 void gatherSkins(const Controls&,void*,Visit);
 void readSkin(const char*);

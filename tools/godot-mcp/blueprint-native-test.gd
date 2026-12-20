@@ -207,6 +207,7 @@ return true"""
         var after_hdr:=await preload("res://shared-frame-test.gd").frame_id(world)
         print("HDR CONTINUITY ",before_hdr," -> ",during_hdr," -> ",after_hdr)
         if during_hdr<=before_hdr or after_hdr<=during_hdr:return false
+        if not await preload("res://shared-frame-test.gd").check_gradient(world):return false
     world.scene_camera.queue_free()
     world.scene_camera=null
     climate.queue_free()

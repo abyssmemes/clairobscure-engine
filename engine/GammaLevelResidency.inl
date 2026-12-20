@@ -9,6 +9,25 @@ struct Material { std::string shader,textures; };
 static std::vector<Material> materials;
 static bool pending=false;
 static bool textureBatch=false,restoringTextures=false;
+static unsigned lateFiles=0,skyFrames=0;
+
+// Late registration after DeferredUpload must not allocate legacy surfaces
+// behind the native renderer. Keep time-based textures on the playback path.
+bool deferFile(const char* name){
+    if(!pending||restoringTextures||!name||!*name||name[0]=='$')return false;
+    string_path path;
+    if(FS.exist(path,"$game_textures$",name,".ogm")||
+       FS.exist(path,"$game_textures$",name,".avi")||
+       FS.exist(path,"$game_textures$",name,".seq"))return false;
+    textureBatch=true;
+    ++lateFiles;
+    return true;
+}
+bool skipSkyBinding(){
+    if(!pending||restoringTextures)return false;
+    ++skyFrames;
+    return true;
+}
 
 // Preserve the resource manager's ownership rules. A second load, an unload,
 // or a released material must never leave us holding raw texture pointers.
@@ -28,6 +47,8 @@ bool deferred(){return pending;}
 
 static void reset(bool closing=true){
     if(closing)GammaFrame12::reportSkins("end",true);
+    if(pending)Msg("* GRE native resources: deferred files=%u sky frames=%u",lateFiles,skyFrames);
+    lateFiles=skyFrames=0;
     build={};
     pending=false;
     textureBatch=false;
@@ -102,14 +123,17 @@ bool ensure(CRender& r){
     // the user selects compatibility or native rendering cannot draw.
     auto* file=FS.r_open("$level$","level");
     if(!file){Msg("! GRE R4: cannot reopen level for compatibility rendering");return false;}
+    restoringTextures=true;
     if(textureBatch){
         // Flush before constructing the compatibility hierarchy so this batch
         // cannot eagerly upload all of the freshly created level materials.
-        restoringTextures=true;
         dxRenderDeviceRender::Instance().Resources->DeferredUpload();
-        restoringTextures=false;
         textureBatch=false;
         Msg("* GRE textures: compatibility batch restored");
+    }
+    if(skyFrames&&g_pGamePersistent){
+        auto& env=g_pGamePersistent->Environment();
+        if(env.CurrentEnv)env.m_pRender->OnFrame(env);
     }
     for(unsigned id=1;id<materials.size();++id)requestMaterial(r,id);
     build(file,true);

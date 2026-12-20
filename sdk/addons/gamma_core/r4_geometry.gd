@@ -56,6 +56,40 @@ var _layer_masks:Dictionary={}
 var _frame: Dictionary
 var _elapsed := 0.0
 
+## A display RGB ramp after lighting. Set this on Game World instead for shared rendering.
+@export var color_gradient:Gradient:
+    set(value):
+        if value==color_gradient:return
+        if color_gradient and color_gradient.changed.is_connected(_gradient_changed):
+            color_gradient.changed.disconnect(_gradient_changed)
+        color_gradient=value
+        if value:value.changed.connect(_gradient_changed)
+        _gradient_changed()
+@export_range(0.0,1.0,.01) var gradient_strength:=1.0:
+    set(value):
+        if not is_finite(value):return
+        gradient_strength=clampf(value,0.0,1.0)
+        _gradient_changed()
+var _gradient_dirty:=false
+
+func _gradient_changed():
+    _gradient_dirty=true
+
+func set_gradient_strength(strength:float) -> bool:
+    if is_instance_valid(game_world):return false
+    if not is_finite(strength) or strength<0 or strength>1:return false
+    if strength>0 and (not color_gradient or not color_gradient.get_point_count()):return false
+    gradient_strength=strength
+    return true
+
+func set_color_grade(ramp:Gradient,strength:float) -> bool:
+    if is_instance_valid(game_world):return false
+    if not is_finite(strength) or strength<0 or strength>1:return false
+    if strength>0 and (not ramp or not ramp.get_point_count()):return false
+    color_gradient=ramp
+    gradient_strength=strength
+    return true
+
 func _ready():
     if auto_start:
         rebuild.call_deferred()
@@ -184,6 +218,7 @@ func rebuild() -> bool:
         _shared=true
     else:
         _runtime = ClassDB.instantiate(&"GammaR4Runtime")
+        _gradient_dirty=true
         if not _runtime.begin_geometry():
             return _reject("device_or_busy")
     if not archive_root.is_empty():
@@ -320,6 +355,10 @@ func draw() -> bool:
     if is_instance_valid(sunlight):
         sun = sunlight.global_basis.z.normalized()
         color = sunlight.light_color*(sunlight.light_energy if sunlight.is_visible_in_tree() else 0.0)
+    if _gradient_dirty:
+        var weight:=gradient_strength if color_gradient and color_gradient.get_point_count() else 0.0
+        if not _runtime.set_color_gradient(color_gradient,weight):return _reject("gradient")
+        _gradient_dirty=false
     if not _runtime.set_ground_cover_distance(ground_cover_distance):return _reject("ground_cover_distance")
     var result: Dictionary = _runtime.draw_geometry(cam.get_camera_transform().orthonormalized(),angle,size,sun,color,ambient,haze,fog,wetness,_elapsed,distance,hdr_peak,ray_tracing,focus,aperture)
     if result.is_empty():return _reject("render")

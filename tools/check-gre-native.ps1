@@ -13,8 +13,11 @@ if(!$Exe){$Exe="$root/.build/gre-source/bin/godot.windows.editor.x86_64.exe"}
 if(!$Mount){$Mount="$root/.build/gre-cop/fsgame.ltx"}
 if($GeometryOnly -and $Compatibility){throw "Native geometry requires D3D12"}
 if(!$GeometryOnly -and !(Test-Path -LiteralPath $Mount)){throw 'Prepare the local R4 lab mount first'}
-$lab="$root/.build/native-r4-"+[guid]::NewGuid().ToString('N').Substring(0,8)
-Write-Host $lab
+. "$PSScriptRoot/gre-test-workspace.ps1"
+Invoke-GreTestWorkspace native {
+param($scratch,$logDir)
+$lab=Join-Path $scratch 'project'
+Write-Host $logDir
 $null=New-Item -ItemType Directory -Force "$lab/addons"
 Copy-Item -LiteralPath "$root/sdk/addons/gamma_core" -Destination "$lab/addons" -Recurse
 Copy-Item -LiteralPath "$root/tools/godot-mcp/shared-frame-test.gd" -Destination $lab
@@ -92,11 +95,11 @@ function Confirm-GreLevelResidency([datetime]$since,[bool]$restore){
     if(!($ui -match 'renderer backend=none') -or !($ui -match 'shutdown backend=none') -or ($ui -match 'backend=unexpected')){
         throw 'Unexpected embedded ImGui renderer state'
     }
-    $ui | Set-Content -LiteralPath "$lab/ui-backend.log"
+    $ui | Set-Content -LiteralPath "$logDir/ui-backend.log"
     $targets=@(Select-String -LiteralPath $logs[0].FullName -Pattern 'GRE targets: ' | ForEach-Object Line)
-    $targets | Set-Content -LiteralPath "$lab/targets.log"
+    $targets | Set-Content -LiteralPath "$logDir/targets.log"
     $aux=@(Select-String -LiteralPath $logs[0].FullName -Pattern 'GRE auxiliary: ' | ForEach-Object Line)
-    $aux | Set-Content -LiteralPath "$lab/auxiliary.log"
+    $aux | Set-Content -LiteralPath "$logDir/auxiliary.log"
     $previews=@(Get-ChildItem -LiteralPath "$root/.build/gre-cop/mfs_userdata/savedgames" -File -Filter '*.dds' |
         Where-Object {$_.LastWriteTimeUtc -ge $since})
     $captures=@(Select-String -LiteralPath $logs[0].FullName -Pattern 'GRE save preview: D3D12 BC1 ' | ForEach-Object Line)
@@ -118,7 +121,7 @@ function Confirm-GreLevelResidency([datetime]$since,[bool]$restore){
             }
             if(!$different){throw 'Uniform native save thumbnail'}
         }
-        $captures | Set-Content -LiteralPath "$lab/save-preview.log"
+        $captures | Set-Content -LiteralPath "$logDir/save-preview.log"
     }
     if(!$aux.Count -or $aux[0] -notmatch 'boot events=0 fluid=0 colorViews=0 depthViews=0$'){throw 'Legacy GPU events or fluid allocated at boot'}
     if($restore){
@@ -138,7 +141,7 @@ function Confirm-GreLevelResidency([datetime]$since,[bool]$restore){
         throw 'Unexpected compatibility targets on the native path'
     }
     $batches=@(Select-String -LiteralPath $logs[0].FullName -Pattern 'GRE textures: |CResourceManager::DeferredUpload .*START|t-report - base:' | ForEach-Object Line)
-    $batches | Set-Content -LiteralPath "$lab/texture-batches.log"
+    $batches | Set-Content -LiteralPath "$logDir/texture-batches.log"
     if(!($batches -match 'native registered=\d+ deferred=[1-9]\d*')){throw 'Missing deferred texture batch'}
     $starts=@($batches -match 'DeferredUpload .*START')
     $flushes=@($batches -match 'compatibility batch restored')
@@ -146,13 +149,13 @@ function Confirm-GreLevelResidency([datetime]$since,[bool]$restore){
         throw 'Unexpected compatibility texture batch count'
     }
     $lines=@(Select-String -LiteralPath $logs[0].FullName -Pattern 'GRE R4 residency |\[Loading (VB|IB)\]' | ForEach-Object Line)
-    $lines | Where-Object {$_ -match 'GRE R4 residency '} | Tee-Object -FilePath "$lab/residency.log"
+    $lines | Where-Object {$_ -match 'GRE R4 residency '} | Tee-Object -FilePath "$logDir/residency.log"
     if(!$lines.Count -or $lines[0] -notmatch 'residency native sectors=([1-9]\d*) visuals=0 vb=0 ib=0 shaders=0 details=0'){
         throw "D3D11 level resources were allocated during native startup. See $($logs[0].Name)"
     }
     $sectors=$Matches[1]
     $skins=@(Select-String -LiteralPath $logs[0].FullName -Pattern 'GRE skin (materials|buffers) ' | ForEach-Object Line)
-    $skins | Tee-Object -FilePath "$lab/residency.log" -Append
+    $skins | Tee-Object -FilePath "$logDir/residency.log" -Append
     $phase=if($restore){'native'}else{'end'}
     if(!($skins -match "buffers $phase deferred=[1-9]\d* restored=0 reused=0") -or
        !($skins -match "materials $phase pending=[1-9]\d*")){
@@ -181,14 +184,15 @@ function Confirm-GreLevelResidency([datetime]$since,[bool]$restore){
 }
 function Invoke-GreNativeStage([string]$stage,[string]$arguments){
     $since=[datetime]::UtcNow
-    $log="$lab/$stage.log"
+    $log="$logDir/$stage.log"
+    [IO.File]::WriteAllText($log,'')
     # Keep user:// output from the screenshot check in this run's isolated lab.
     $appDataBefore=$env:APPDATA
     try{
         if($stage -eq 'native-world'){$env:APPDATA="$lab/.godot/user-data"}
         $p=Start-Process -FilePath $Exe -WorkingDirectory $work -PassThru -WindowStyle Hidden -ArgumentList ('--audio-driver Dummy --log-file "'+$log+'" '+$arguments)
     }finally{$env:APPDATA=$appDataBefore}
-    if(!$p.WaitForExit(150000)){$p.Kill();throw "Timeout in $stage"}
+    if(!$p.WaitForExit(150000)){$p.Kill($true);$p.WaitForExit();throw "Timeout in $stage"}
     if($p.ExitCode -or !(Test-Path $log) -or (Select-String -LiteralPath $log -Pattern 'ERROR:')){
         throw "Failed $stage. See $log"
     }
@@ -214,15 +218,15 @@ if($GeometryOnly){
     if($Skeleton){
         $db=(Resolve-Path -LiteralPath $ArchiveRoot).Path
         Invoke-GreNativeStage 'skeleton' ($driver+' --resolution 640x360 --fixed-fps 60 -- "'+$db+'" "'+$lab+'/actor.scn"')
-        if(!(Select-String -LiteralPath "$lab/skeleton.log" -Pattern 'GRE SKELETON true')){throw 'Skeleton playback failed'}
-        Get-Content -LiteralPath "$lab/skeleton.log" -Tail 9
+        if(!(Select-String -LiteralPath "$logDir/skeleton.log" -Pattern 'GRE SKELETON true')){throw 'Skeleton playback failed'}
+        Get-Content -LiteralPath "$logDir/skeleton.log" -Tail 9
         return
     }
     if($LifeGraph){
         $db=(Resolve-Path -LiteralPath $ArchiveRoot).Path
         Invoke-GreNativeStage 'routes' ('--headless --fixed-fps 60 --quit-after 2400 -- "'+$db+'"')
-        if(!(Select-String -LiteralPath "$lab/routes.log" -Pattern 'GRE LIFE true')){throw 'Life graph test failed'}
-        Get-Content -LiteralPath "$lab/routes.log" -Tail 7
+        if(!(Select-String -LiteralPath "$logDir/routes.log" -Pattern 'GRE LIFE true')){throw 'Life graph test failed'}
+        Get-Content -LiteralPath "$logDir/routes.log" -Tail 7
         return
     }
     if($checkLevel){
@@ -232,23 +236,24 @@ if($GeometryOnly){
         $db=if($ArchiveRoot){(Resolve-Path -LiteralPath $ArchiveRoot).Path}else{'-'}
         if(!$ArchiveLevel){$ArchiveLevel='-'}
         Invoke-GreNativeStage 'level' ($driver+' --resolution 1280x720 --max-fps 60 -- "'+$level+'" "'+$images+'" "'+$lab+'" "'+$db+'" "'+$ArchiveLevel+'"')
-        if(!(Select-String -LiteralPath "$lab/level.log" -Pattern 'NATIVE LEVEL true')){throw 'Native level failed'}
-        Get-Content -LiteralPath "$lab/level.log" -Tail 7
+        if(!(Select-String -LiteralPath "$logDir/level.log" -Pattern 'NATIVE LEVEL true')){throw 'Native level failed'}
+        Get-Content -LiteralPath "$logDir/level.log" -Tail 7
         return
     }
     Invoke-GreNativeStage 'geometry' ($driver+' --resolution 640x360 --max-fps 60')
-    if(!(Select-String -LiteralPath "$lab/geometry.log" -Pattern 'NATIVE GEOMETRY true')){throw 'Native geometry test failed'}
-    Get-Content -LiteralPath "$lab/geometry.log" -Tail 10
+    if(!(Select-String -LiteralPath "$logDir/geometry.log" -Pattern 'NATIVE GEOMETRY true')){throw 'Native geometry test failed'}
+    Get-Content -LiteralPath "$logDir/geometry.log" -Tail 10
     return
 }
 if($SharedSkin){
     Invoke-GreNativeStage 'shared-skin' ($driver+' --resolution 1280x720 --max-fps 60 --script "'+$root+'/tools/godot-mcp/blueprint-native-test.gd" -- "'+$Mount+'" shared-skin')
-    if(!(Select-String -LiteralPath "$lab/shared-skin.log" -Pattern 'NATIVE FRAME RESULT true')){throw 'Shared skinned scene failed'}
-    Get-Content -LiteralPath "$lab/shared-skin.log" -Tail 9
+    if(!(Select-String -LiteralPath "$logDir/shared-skin.log" -Pattern 'NATIVE FRAME RESULT true')){throw 'Shared skinned scene failed'}
+    Get-Content -LiteralPath "$logDir/shared-skin.log" -Tail 9
     return
 }
 Invoke-GreNativeStage 'native-world' ($driver+' --resolution 1280x720 --max-fps 60 --script "'+$root+'/tools/godot-mcp/blueprint-native-test.gd" -- "'+$Mount+'"')
-$log="$lab/native-world.log"
+$log="$logDir/native-world.log"
 if(!(Select-String -LiteralPath $log -Pattern 'NATIVE FRAME RESULT true')){throw 'Native frame did not complete'}
 if(!$Compatibility -and (!(Select-String -LiteralPath $log -Pattern 'WINDOW DRIVER d3d12') -or !(Select-String -LiteralPath $log -Pattern 'FP16 TEST READBACK'))){throw 'Missing D3D12 presentation or FP16 readback'}
 Get-Content -LiteralPath $log -Tail 16
+}

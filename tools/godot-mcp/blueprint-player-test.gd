@@ -118,6 +118,7 @@ func _ready():
         print("EXPORTED FRAME GRAPH ",shot_ok," DUPLICATE REJECTED ",duplicate_rejected)
         ok=ok and shot_ok and duplicate_rejected
         frame_graph.queue_free()
+        if ok:ok=await preload("res://shared-frame-test.gd").check_gradient(world)
         var plants:=world.ground_cover_instances()
         var cover_graph:=Node.new()
         cover_graph.set_script(load("res://cover-test.torch"))

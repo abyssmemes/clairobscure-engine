@@ -148,6 +148,15 @@ Build boundaries
 
 The Windows development build keeps the upstream OpenGL and Vulkan paths. Horizon selects D3D11 or D3D12 independently. Upstream export templates do not contain the GRE classes. The bundle includes the GRE Windows x64 release player. See :doc:`build` before following upstream platform and export instructions.
 
+Camera colour gradient
+-----------------------------------------
+
+Assign a **Gradient** resource to **Color Gradient** in **GammaR4World** with **Native Level** enabled or in a standalone **GammaR4Geometry3D**. Set shadow colours on the left and highlights on the right. **Gradient Strength** blends the effect from 0 to 1. For geometry with a **Game World** assigned, edit the gradient on that world. Save the resource to reuse it in other scenes.
+
+In a graph, call **set_color_grade(ramp, strength)** to change the resource or **set_gradient_strength(strength)** to change the blend. Editing the stops updates the next frame. Call **set_color_grade(null, 0)** to return control to xrGame camera effects. Those can use one or two uncompressed 32-bit BGRA or RGBA DDS maps. Compressed DDS ramps are currently unsupported.
+
+The ramp maps the mean RGB value to a colour using 256 samples at 8 bits per channel. Alpha is ignored. HDR retains highlight headroom. Grading runs before the GRE interface and stays out of the lighting history.
+
 Depth and ray tracing in Native Level
 -----------------------------------------
 

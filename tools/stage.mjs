@@ -568,6 +568,10 @@ const motionHooks=[
 patch('../xrGame/PhysicsShellHolder.cpp',[
   [/void CPhysicsShellHolder::net_Destroy\(\)\s*\{/,s=>s+'\n    extern void GammaDetachBody(CPhysicsShellHolder*);\n    GammaDetachBody(this);\n    extern void GammaDetachMotion(CPhysicsShellHolder*);\n    GammaDetachMotion(this);']
 ]);
+patch('XR_IOConsole.cpp',[
+  [/#include "XR_IOConsole.h"/,s=>s+'\n#include "GammaPlay.h"'],
+  [/void CConsole::OnRender\(\)\s*\{/,s=>s+'\n    if(GammaPlayActive)return;']
+]);
 patch('IGame_Level.cpp',[...airWorld,
   [/BOOL IGame_Level::Load\s*\(/,s=>'#include "GammaPlayGeometry.inl"\n'+s],
   [/ObjectSpace\.Load\(build_callback, serialize_callback, deserialize_callback\);/,s=>'if(!GammaPlayBuildLevel(ObjectSpace))'+s],
@@ -773,7 +777,57 @@ patch('../Layers/xrRender/FVisual.cpp',[
 patch('../Layers/xrRenderDX10/3DFluid/dx103DFluidManager.h',[
   [/void SetScreenSize\(int width, int height\)/,s=>'bool GammaReady() const { return m_bInited; }\n    '+s]
 ]);
+// The native scene does not draw the legacy HUD. Keep its owned material
+// description until the UI, debug renderer or a wallmark actually binds it.
+const r4Only=code=>'\n#if defined(R_R4) && RENDER == R_R4\n'+code+'\n#endif\n';
+const r4Host='#include "../../xrEngine/GammaPlay.h"';
+patch('../Layers/xrRender/dxUIShader.h',[
+  [/virtual bool inited\(\) \{return hShader;\}/,()=> 'virtual bool inited() {return hShader || gammaShader.size()!=0;}'],
+  [/ref_shader\s+hShader;/,s=>s+'\n    shared_str gammaShader,gammaTexture;\n    bool gammaUncached=false;\n    ref_shader& gammaBind();']
+]);
+patch('../Layers/xrRender/dxUIShader.cpp',[
+  [/#include "dxUIShader.h"/,s=>s+r4Only(r4Host)],
+  [/void dxUIShader::create\(LPCSTR sh, LPCSTR tex, bool no_cache\)\s*\{/,s=>
+    'ref_shader& dxUIShader::gammaBind(){\n'+
+    '    if(gammaShader.size()){\n'+
+    '        if(gammaUncached)hShader.create(*gammaShader,*gammaTexture);\n'+
+    '        else hShader=GetCachedUIShader(*gammaShader,*gammaTexture);\n'+
+    '        gammaShader=nullptr;gammaTexture=nullptr;\n'+
+    '    }\n    return hShader;\n}\n\n'+s+
+    r4Only('    if(GammaPlayActive&&sh&&*sh){\n'+
+      '        gammaShader=sh;gammaTexture=tex;gammaUncached=no_cache;\n'+
+      '        hShader.destroy();return;\n    }')+
+    '    gammaShader=nullptr;gammaTexture=nullptr;']
+]);
+patch('../Layers/xrRender/dxUIRender.cpp',[
+  [/#include "dxUIShader.h"/,s=>s+r4Only(r4Host)],
+  [/void dxUIRender::CreateUIGeom\(\)\s*\{/,s=>s+r4Only('    if(GammaPlayActive)return;')],
+  [/void dxUIRender::StartPrimitive\([^{]*\{/,s=>s+r4Only(
+    '    if(!hGeom_TL)hGeom_TL.create(FVF::F_TL,RCache.Vertex.Buffer(),0);\n'+
+    '    if(!hGeom_LIT)hGeom_LIT.create(FVF::F_LIT,RCache.Vertex.Buffer(),0);')],
+  [/VERIFY\(pShader->hShader\);/,s=>'pShader->gammaBind();\n    '+s]
+]);
+patch('../Layers/xrRender/dxDebugRender.cpp',[
+  [/\(\(dxUIShader\*\)&\*shader\)->hShader/,s=>s.replace('hShader','gammaBind()')]
+]);
+patch('../Layers/xrRender/dxEnvironmentRender.cpp',[
+  [/#include "stdafx.h"/,s=>s+r4Only(r4Host+'\nnamespace GammaLevelResidency {bool skipSkyBinding();}')],
+  [/void dxEnvironmentRender::OnFrame\(CEnvironment &env\)\s*\{/,s=>s+r4Only('    if(GammaLevelResidency::skipSkyBinding())return;')],
+  [/void dxEnvironmentRender::OnDeviceCreate\(\)\s*\{/,s=>s+r4Only('    if(GammaPlayActive)return;')],
+  [/if \(env.bNeed_re_create_env\)/,()=> 'if (env.bNeed_re_create_env||!sh_2sky||!sh_2geom)'],
+  [/void dxEnvironmentRender::RenderClouds\(CEnvironment &env\)\s*\{/,s=>s+r4Only(
+    '    if(!clouds_sh||!clouds_geom){\n'+
+    '        clouds_sh.create("clouds","null");\n'+
+    '        clouds_geom.create(v_clouds_fvf,RCache.Vertex.Buffer(),RCache.Index.Buffer());\n    }')]
+]);
+patch(r4+'CSCompiler.cpp',[
+  [/m_Textures\[stage\] = texture->get_SRView\(\);/,s=>
+    'if(auto* surface=texture->surface_get())surface->Release();\n    '+s]
+]);
 patch(r4+'r4.cpp',[
+  [/surface\.Surface = texture->get_SRView\(\);/,s=>
+    'if(auto* resource=texture->surface_get())resource->Release();\n    '+s],
+  [/add_StaticWallmark\s*\(pShader->hShader,/,s=>s.replace('hShader','gammaBind()')],
   [/CRender RImplementation;/,s=>s+'\n#include "GammaAuxiliaryR4.inl"'],
   [/D3D_QUERY_DESC\s+qdesc;[^{}]*?::PortalTraverser\.initialize\(\);[^{}]*?FluidManager\.SetScreenSize\(Device\.dwWidth, Device\.dwHeight\);/,()=>
     'ZeroMemory(q_sync_point,sizeof(q_sync_point));\n'+
@@ -841,6 +895,9 @@ patch(r4+'r2_R_sun.cpp',[
 // The PS and GS fallback checks already opened the selected shader. Use
 // that same reader for compilation so the existing r_close balances it.
 patch('../Layers/xrRenderDX10/dx10ResourceManager_Resources.cpp',[
+  [/#include "stdafx.h"/,s=>s+r4Only('namespace GammaLevelResidency {bool deferFile(const char*);}')],
+  [/if \(Device.b_is_Ready && !bDeferredLoad\) T->Load\(\);/,()=> 'if(Device.b_is_Ready&&!bDeferredLoad'+r4Only(
+      '            &&!GammaLevelResidency::deferFile(Name)')+'        )T->Load();'],
   [/[\s\S]+/,source=>{
     const open=/IReader\*\s+R\s*=\s*FS\.r_open\(cname\);[^{}]*if \(!R\)\s*\{[^{}]*R\s*=\s*FS\.r_open\(cname\);\s*\}\s*IReader\* file\s*=\s*FS\.r_open\(cname\);/g;
     const sites=source.match(open);

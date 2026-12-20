@@ -263,6 +263,12 @@ unsigned pending_characters(Session* s,unsigned* ids,unsigned capacity) noexcept
     std::copy_n(h.pendingCharacters,count,ids);
     return count;
 }
+bool set_gradient(Session* s,const unsigned* table,float strength) noexcept{
+    if(!running(s)||!std::isfinite(strength)||strength<0||strength>1||(!table&&strength>0))return false;
+    if(strength>0)std::memcpy(s->host.gradient,table,sizeof(s->host.gradient));
+    s->host.gradientWeight=strength;
+    return true;
+}
 bool cover_distance(Session* s,unsigned metres) noexcept{
     if(!running(s)||metres>56)return false;
     s->host.coverDistance=metres;

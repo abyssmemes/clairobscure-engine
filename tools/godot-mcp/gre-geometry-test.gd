@@ -60,6 +60,21 @@ func test():
             var px:=color.get_pixelv(color.get_size()/2)
             print("R4 GRE D3D12 ",frame.size," peak ",peak," center ",px," probe ",z," triangles ",frame.triangles," DXR ",frame.ray_triangles)
             ok=ok and frame.triangles==12 and (px.r>px.g if z<-3.5 else px.g>0.8 and px.r<0.1) and frame.rgba16f==(peak>1)
+        probe.hide()
+        var ramp:=Gradient.new()
+        ramp.colors=PackedColorArray([Color(0,0,.7),Color.BLUE])
+        ok=ok and node.set_color_grade(ramp,1.0)
+        for i in 5:await RenderingServer.frame_post_draw
+        var result:=root.get_texture().get_image()
+        var mapped:=result.get_pixelv(result.get_size()/2)
+        print("NATIVE GRADE peak ",peak," ",mapped)
+        ok=ok and mapped.b>.45 and mapped.r+mapped.g<.1
+        ok=ok and node.set_gradient_strength(0.0)
+        for i in 5:await RenderingServer.frame_post_draw
+        result=root.get_texture().get_image()
+        mapped=result.get_pixelv(result.get_size()/2)
+        ok=ok and mapped.r>mapped.b
+        probe.show()
     node.stop()
     ok=ok and box.visible
     var tex:=Image.create(8,8,false,Image.FORMAT_RGBA8)

@@ -271,6 +271,38 @@ func _gather_shared(node: Node, triangles: PackedVector3Array) -> bool:
             return false
     return true
 
+## A display RGB ramp after lighting. Clear it to restore camera effects.
+@export var color_gradient:Gradient:
+    set(value):
+        if value==color_gradient:return
+        if color_gradient and color_gradient.changed.is_connected(_gradient_changed):
+            color_gradient.changed.disconnect(_gradient_changed)
+        color_gradient=value
+        if value:value.changed.connect(_gradient_changed)
+        _gradient_changed()
+@export_range(0.0,1.0,.01) var gradient_strength:=1.0:
+    set(value):
+        if not is_finite(value):return
+        gradient_strength=clampf(value,0.0,1.0)
+        _gradient_changed()
+var _gradient_dirty:=false
+
+func _gradient_changed():
+    _gradient_dirty=true
+
+func set_gradient_strength(strength:float) -> bool:
+    if not is_finite(strength) or strength<0 or strength>1:return false
+    if strength>0 and (not color_gradient or not color_gradient.get_point_count()):return false
+    gradient_strength=strength
+    return true
+
+func set_color_grade(ramp:Gradient,strength:float) -> bool:
+    if not is_finite(strength) or strength<0 or strength>1:return false
+    if strength>0 and (not ramp or not ramp.get_point_count()):return false
+    color_gradient=ramp
+    gradient_strength=strength
+    return true
+
 func _ready():
     _world_root=GammaWorld3D.find_world(self)
     _keys.resize(256)
@@ -302,6 +334,7 @@ func _ready():
     _jolt_space = ProjectSettings.get_setting("physics/3d/physics_engine")=="Jolt Physics"
     runtime.set_player_spawn_jolt(static_enabled and motion_policy>0 and motion_layer!=0 and static_layer!=0 and _jolt_space)
     _last_cover=-1
+    _gradient_dirty=true
     runtime.set_depth(is_instance_valid(scene_camera))
     _apply_weather()
     var layer := CanvasLayer.new()
@@ -1055,6 +1088,9 @@ func physics_body(id: int, impulse: Vector3 = Vector3.ZERO) -> Dictionary:
 
 func _physics_process(delta: float):
     if runtime and delta>0:
+        if _gradient_dirty and not _resuming:
+            var weight:=gradient_strength if color_gradient and color_gradient.get_point_count() else 0.0
+            if runtime.set_color_gradient(color_gradient,weight):_gradient_dirty=false
         if _last_cover!=ground_cover_distance and runtime.set_ground_cover_distance(ground_cover_distance):
             _last_cover=ground_cover_distance
         _sync_stance()

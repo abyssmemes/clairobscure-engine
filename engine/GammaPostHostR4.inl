@@ -217,6 +217,12 @@ static bool submitWorld(bool directOnly){
     view.reloadSky=loadSky;
     view.cover=groundCover();view.coverDistance=GammaPlayActive->coverDistance;
     view.gather=gatherSkins;view.readSkin=readSkin;
+    if(GammaPlayActive->gradientWeight>0){
+        view.gradientWeight=GammaPlayActive->gradientWeight;
+        memcpy(view.gradient,GammaPlayActive->gradient,sizeof(view.gradient));
+    }else if(RImplementation.Target){
+        RImplementation.Target->GammaGradient(view.gradient,view.gradientWeight);
+    }
     static const bool audit=[](){
         char value[2]={};
         return GetEnvironmentVariableA("GRE_AUDIT_DXR",value,2)==1&&value[0]=='1';

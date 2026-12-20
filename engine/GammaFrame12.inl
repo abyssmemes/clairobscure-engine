@@ -225,7 +225,7 @@ struct FrameDriver final:GammaLightR4::Device12 {
             device->CreateShaderResourceView(history[i].Get(),nullptr,descriptor(extra()+4+i));
             device->CreateRenderTargetView(history[i].Get(),nullptr,rtv(2+i));
         }
-        for(auto& f:frames){if(!shared)f.pixels=readback(display,colorRow);f.parameters=buffer(256,true);}
+        for(auto& f:frames){if(!shared)f.pixels=readback(display,colorRow);f.parameters=buffer(1536,true);}
         check(cmd->Reset(slots[0].alloc.Get(),nullptr));
     }
     void drain(){
@@ -807,14 +807,21 @@ struct FrameDriver final:GammaLightR4::Device12 {
         const bool retain=valid&&(p.flags&16)&&last.flags==p.flags&&distance2(last.eye,p.eye)<4&&
             distance2(last.forward,p.forward)<.15f&&std::abs(p.right.w-last.right.w)<.06f&&
             lastMode==unsigned(view.mode.transparency);
-        struct Constants{Params p;Vec haze,grade,oldRight,oldUp,oldForward,delta,lens,weather;};
-        static_assert(sizeof(Constants)<=256);
+        struct Constants{
+            Params p;Vec haze,grade,oldRight,oldUp,oldForward,delta,lens,weather;
+            Vec grading;
+            unsigned gradient[256];
+        };
+        static_assert(sizeof(Constants)==1296);
         Constants constants={p,view.haze,view.curve,last.right,last.up,last.forward,
             {p.eye.x-last.eye.x,p.eye.y-last.eye.y,p.eye.z-last.eye.z,retain?.01f*((p.flags>>23)&127):0.f},
             {view.mode.focus,view.mode.aperture,view.mode.peak,view.hudScale},view.weather};
         constants.p.sky.w=float(view.mode.distance);
+        constants.grading.x=view.gradientWeight;
+        if(view.gradientWeight>0)memcpy(constants.gradient,view.gradient,sizeof(constants.gradient));
         void* mapped=nullptr;check(out.parameters->Map(0,nullptr,&mapped));
-        memcpy(mapped,&constants,sizeof(constants));out.parameters->Unmap(0,nullptr);
+        memcpy(mapped,&constants,view.gradientWeight>0?sizeof(constants):sizeof(constants)-sizeof(constants.gradient));
+        out.parameters->Unmap(0,nullptr);
         cmd->SetGraphicsRootConstantBufferView(0,out.parameters->GetGPUVirtualAddress());
         cmd->SetGraphicsRootDescriptorTable(6,gpuAt(extra()+4+(write^1)));
         if(trace){

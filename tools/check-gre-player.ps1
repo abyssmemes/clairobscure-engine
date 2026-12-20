@@ -31,7 +31,7 @@ if($DXR -or $NativeFrame){
     [IO.File]::WriteAllText($graph[0].FullName,$text)
     $variant=if($NativeFrame){' dxr native'}else{' dxr'}
 }
-Copy-Item -LiteralPath "$root/tools/godot-mcp/step-test.gd","$root/tools/godot-mcp/step-test.torch","$root/tools/godot-mcp/impact-test.torch","$root/tools/godot-mcp/guide-test.torch","$root/tools/godot-mcp/cover-test.torch","$root/tools/godot-mcp/frame-test.torch","$root/tools/godot-mcp/relocate-test.torch","$root/tools/godot-mcp/leap-test.torch","$root/tools/godot-mcp/impulse-test.torch","$root/tools/godot-mcp/rig-impulse-test.torch","$root/tools/godot-mcp/rig-hit-test.torch","$root/tools/godot-mcp/stance-test.torch","$root/tools/godot-mcp/floor-test.torch","$root/tools/godot-mcp/gravity-test.torch","$root/tools/godot-mcp/release-test.torch" -Destination $src
+Copy-Item -LiteralPath "$root/tools/godot-mcp/step-test.gd","$root/tools/godot-mcp/step-test.torch","$root/tools/godot-mcp/impact-test.torch","$root/tools/godot-mcp/guide-test.torch","$root/tools/godot-mcp/cover-test.torch","$root/tools/godot-mcp/grade-test.torch","$root/tools/godot-mcp/frame-test.torch","$root/tools/godot-mcp/relocate-test.torch","$root/tools/godot-mcp/leap-test.torch","$root/tools/godot-mcp/impulse-test.torch","$root/tools/godot-mcp/rig-impulse-test.torch","$root/tools/godot-mcp/rig-hit-test.torch","$root/tools/godot-mcp/stance-test.torch","$root/tools/godot-mcp/floor-test.torch","$root/tools/godot-mcp/gravity-test.torch","$root/tools/godot-mcp/release-test.torch" -Destination $src
 Copy-Item -LiteralPath "$root/tools/godot-mcp/blueprint-player-test.gd" -Destination "$src/player.gd"
 @"
 config_version=5
@@ -109,6 +109,13 @@ if($NativeFrame -and $DXR){
         Write-Host "Inline DXR $effect $queries queries, $hits hits"
         if(!$queries -or !$hits){throw "No GPU evidence for $effect on the DXR test route"}
     }
+}
+if($NativeFrame){
+    $residency=Select-String -LiteralPath $logs[0].FullName -Pattern 'GRE native resources: deferred files=[1-9]\d* sky frames=[1-9]\d*'
+    if(!$residency){throw 'Native texture and environment deferral missing'}
+    $late=Select-String -LiteralPath $logs[0].FullName -Pattern 'Load Texture:.*\\(ui|map|sky|grad|wm)\\|GRE textures: compatibility batch restored'
+    if($late){throw "Unexpected legacy surfaces on the native route: $($late[0].Line)"}
+    $residency.Line|Set-Content -LiteralPath "$logDir/player-residency.log"
 }
 $physics=@(Select-String -LiteralPath $logs[0].FullName -Pattern 'GRE player: ' | ForEach-Object Line)
 $physics | Set-Content -LiteralPath "$logDir/player-physics.log"

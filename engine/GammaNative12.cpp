@@ -376,6 +376,10 @@ bool frame(World* w,const Camera& c,Image& result){
     if(!w->skins.empty()){view.gather=gather;view.readSkin=readSkin;}
     if(w->level)view.cover=w->level->cover.get();
     view.coverDistance=c.coverDistance;
+    if(c.gradient&&c.gradientWeight>0&&c.gradientWeight<=1.f){
+        std::memcpy(view.gradient,c.gradient,sizeof(view.gradient));
+        view.gradientWeight=c.gradientWeight;
+    }
     view.hostQueue=w->queue;view.wantsDepth=true;view.load=upload;view.present=present;
     w->output=&result;
     bool ok=F::render(nullptr,view,{w,read});

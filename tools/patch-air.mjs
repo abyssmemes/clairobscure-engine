@@ -71,13 +71,20 @@ static struct GammaOpticsBinder : public R_constant_setup {
   // Keep the original R4 resource creation sequence intact. The controller
   // and CPU post-process parameters are valid even without a raster pass.
   patch(r4+'r4_rendertarget.h',[
+    [/float\s+param_color_map_(?:influence);\s*float\s+param_color_map_interpolate;/,()=>
+      'float param_color_map_influence=0.f,param_color_map_interpolate=0.f;'],
+    [/color_map_manager\.SetTextures\(tex0, tex1\);/,()=> 'gammaMaps[0]=tex0;gammaMaps[1]=tex1;if(gammaReady)color_map_manager.SetTextures(tex0,tex1);'],
     [/CRenderTarget\s*\(\);(?=\s*~CRenderTarget)/,s=>[
       'private:',
       '    bool gammaReady=false,gammaBuilding=false;',
+      '    shared_str gammaMaps[2],gammaRead[2];',
+      '    unsigned gammaRamp[2][256]={};',
+      '    bool gammaValid[2]={};',
       '    u32 gammaWidth=0,gammaHeight=0,gammaSamples=1;',
       '    void GammaBuildTargets(u32 SampleCount);',
       'public:',
       '    bool GammaEnsureTargets();',
+      '    void GammaGradient(unsigned* table,float& strength);',
       '    bool GammaReady() const{return gammaReady;}',
       '    unsigned GammaPostSurfaces();',s].join('\n')]
   ]);

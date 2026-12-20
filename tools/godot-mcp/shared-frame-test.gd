@@ -228,3 +228,40 @@ static func check_animated_actor(world:GammaR4World) -> bool:
     for visible in [near,back]:
         if visible[0]-far[0]!=2 or visible[2]-far[2]!=94 or visible[3]-far[3]!=6352:return false
     return true
+
+static func average_rgb(world:GammaR4World) -> Vector3:
+    for i in 6:await world.get_tree().physics_frame
+    var pixels:Array[Image]=[]
+    world.world_frame_captured.connect(func(image:Image):pixels.append(image),CONNECT_ONE_SHOT)
+    if not world.request_world_frame():return Vector3(-1,-1,-1)
+    for i in 60:
+        if not pixels.is_empty():break
+        await world.get_tree().process_frame
+    if pixels.is_empty() or not pixels[0] or pixels[0].is_empty():return Vector3(-1,-1,-1)
+    var image:=pixels[0]
+    var sum:=Vector3.ZERO
+    for y in range(1,8):
+        for x in range(1,12):
+            var rgb:=image.get_pixel(image.get_width()*x/12,image.get_height()*y/8)
+            sum+=Vector3(rgb.r,rgb.g,rgb.b)
+    return sum/77.0
+
+static func check_gradient(world:GammaR4World) -> bool:
+    var ramp:=Gradient.new()
+    ramp.colors=PackedColorArray([Color(.65,0,0),Color(1,0,0)])
+    if world.set_color_grade(null,.7) or world.set_gradient_strength(1.2):return false
+    if not world.set_color_grade(ramp,0):return false
+    if OS.has_feature("editor"):
+        if not world.set_gradient_strength(1):return false
+    else:
+        var graph:=Node.new()
+        graph.set_script(load("res://grade-test.torch"))
+        world.add_child(graph)
+        graph.queue_free()
+    var red:=await average_rgb(world)
+    ramp.colors=PackedColorArray([Color(0,0,.65),Color(0,0,1)])
+    var blue:=await average_rgb(world)
+    if not world.set_color_grade(null,0):return false
+    var original:=await average_rgb(world)
+    print("D3D12 GRADIENT ",red," -> ",blue," -> ",original)
+    return red.x>.28 and absf(red.y)+absf(red.z)<.03 and blue.z>.28 and absf(blue.x)+absf(blue.y)<.03 and original.y>.002
