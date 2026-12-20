@@ -475,6 +475,30 @@ npc:hit(h)
 return npc:id()
 """%[source_id,receiver_id,bone_name,impulse,d.x,d.y,-d.z])
 
+## Send an xrGame hit to an active direct Jolt prop. A hit without a
+## named bone acts on the rigid body. Direction is in GRE world space.
+func submit_prop_hit(source_id:int, receiver_id:int, impulse:float, direction:Vector3) -> int:
+    if not is_instance_valid(world) or source_id<0 or source_id>=65535 or receiver_id<=0 or receiver_id>=65535:
+        return _fail("hit","Invalid participants")
+    if not direction.is_finite() or not is_finite(impulse) or impulse<=0 or impulse>10000:
+        return _fail("hit","Invalid impulse")
+    var d:=(world.global_basis.inverse()*direction).normalized()
+    if not d.is_finite() or d.is_zero_approx():return _fail("hit","Invalid direction")
+    if not world.has_native_prop(receiver_id) or not world.get_body(receiver_id):
+        return _fail("hit","Expected an active native prop")
+    return _request("hit","""
+local source,prop=level.object_by_id(%d),level.object_by_id(%d)
+if not source or not prop or prop:is_entity_alive() then error('Expected a prop') end
+local h=hit()
+h.type=hit.strike
+h.draftsman=source
+h.power=0
+h.impulse=%.6f
+h.direction=vector():set(%.8f,%.8f,%.8f)
+prop:hit(h)
+return prop:id()
+"""%[source_id,receiver_id,impulse,d.x,d.y,-d.z])
+
 func submit_hit(source_id: int, receiver_id: int, kind: String, power: float, impulse: float, direction: Vector3) -> int:
     if not is_instance_valid(world) or source_id<0 or source_id>=65535 or receiver_id<0 or receiver_id>=65535 or kind not in ["burn","shock","strike","wound","radiation","telepatic","chemical_burn","explosion","fire_wound","light_burn"]:
         return _fail("hit","Invalid participants or damage type")

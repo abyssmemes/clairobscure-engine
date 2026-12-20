@@ -47,6 +47,9 @@ struct Grip final:IPHCapture {
     bool take(CPhysicsShellHolder* o){
         if(!o||target||o->getDestroy()||o->H_Parent()||o->character_physics_support())return false;
         auto* shell=o->PPhysicsShell();
+        if(!shell&&GammaDynamics::Direct::present(o)){
+            target=o;id=int(o->ID());return true;
+        }
         if(!shell||!shell->isActive()||!shell->isFullActive()||shell->PPhysicsShellAnimator()||
            shell->get_ElementsNumber()!=1||shell->get_JointsNumber()!=0||
            shell->get_ElementByStoreOrder(0)->isFixed())return false;

@@ -18,6 +18,7 @@ struct Tick {
     unsigned coverDraws,coverInstances;
 };
 bool player_spawn(Session*,bool enabled) noexcept;
+bool prop_spawn(Session*,bool enabled) noexcept;
 bool spawn_window(Session*,float x,float y,float z,float radius,unsigned slots,bool ready,bool directRigs) noexcept;
 unsigned pending_characters(Session*,unsigned* ids,unsigned capacity) noexcept;
 bool cover_distance(Session*,unsigned metres) noexcept;

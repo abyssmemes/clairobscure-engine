@@ -149,6 +149,7 @@ static int GammaPlayVertex(lua_State* vm){
 #include "GammaPlayDynamics.inl"
 #include "GammaPlayEntity.inl"
 #include "GammaPlayCharacter.inl"
+#include "GammaPlayProps.inl"
 #include "GammaPlayAction.inl"
 static int GammaPlayEvent(lua_State* vm){
     size_t n=0,m=0;
@@ -181,6 +182,7 @@ static bool GammaPlayBody(unsigned id,GammaPlay::Body* out,float x,float y,float
     if(!g_pGameLevel||id>=65535||!out||GammaDynamics::contains(id))return false;
     auto *o=smart_cast<CPhysicsShellHolder*>(Level().Objects.net_Find(u16(id)));
     if(!o||o->getDestroy()||o->H_Parent())return false;
+    if(auto* prop=GammaProps::find(o))return GammaProps::body(*prop,*out,x,y,z);
     auto* shell=o->PPhysicsShell();
     if(!shell||!shell->isActive())return false;
     Fvector velocity,impulse;

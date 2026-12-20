@@ -243,6 +243,11 @@ void close(Session* s) noexcept{
     delete s;
 }
 bool running(Session* s) noexcept{return s&&s->onHost()&&!s->finished&&!s->quit;}
+bool prop_spawn(Session* s,bool enabled) noexcept{
+    if(!running(s)||s->host.owner)return false;
+    s->host.spawnPropsInJolt=enabled;
+    return true;
+}
 bool player_spawn(Session* s,bool enabled) noexcept{
     if(!running(s)||s->host.owner)return false;
     s->host.spawnPlayerInJolt=enabled;

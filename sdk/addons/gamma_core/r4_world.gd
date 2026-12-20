@@ -32,8 +32,10 @@ signal collision_changed(cell: Vector3i, faces: int)
 signal collision_unavailable
 @export_enum("In GammaWorld3D", "Always", "Off") var static_collision := 0
 @export_flags_3d_physics var static_layer := 1
-## Opt in to transferring nearby unparented props into the local physics space.
-@export_range(0,256,1) var scene_body_limit := 0
+## Build rigid props from model collision shapes without an X-Ray shell. Set before starting the session.
+@export var direct_prop_spawn := true
+## Outside this budget direct props retain their last pose and velocity until reactivated.
+@export_range(0,256,1) var scene_body_limit := 24
 @export_range(1.0,12.0,0.5,"suffix:m") var scene_body_radius := 8.0
 @export_flags_3d_physics var scene_body_layer := 2
 @export_flags_3d_physics var scene_body_mask := 2
@@ -332,6 +334,7 @@ func _ready():
         return
     var static_enabled := static_collision==1 or (static_collision==0 and is_instance_valid(_world_root))
     _jolt_space = ProjectSettings.get_setting("physics/3d/physics_engine")=="Jolt Physics"
+    runtime.set_prop_spawn_jolt(direct_prop_spawn and static_enabled and scene_body_layer!=0 and static_layer!=0 and _jolt_space)
     runtime.set_player_spawn_jolt(static_enabled and motion_policy>0 and motion_layer!=0 and static_layer!=0 and _jolt_space)
     _last_cover=-1
     _gradient_dirty=true
@@ -1039,6 +1042,11 @@ func _sync_grip(delta:float):
     if fresh:
         _grip_attached=true
         body_grabbed.emit(wanted,_held)
+
+## True even while a streamed prop is outside the local physics window.
+func has_native_prop(id: int) -> bool:
+    var entity:=read_entity(id)
+    return entity!=null and entity.has_native_prop()
 
 func get_body(id: int) -> RigidBody3D:
     return runtime.get_body(id) if runtime else null

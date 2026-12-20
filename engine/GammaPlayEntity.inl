@@ -58,6 +58,7 @@ static bool GammaPlayEntity(unsigned id,unsigned first,GammaPlay::Entity* data){
     extern bool GammaUsesNavigation(CPhysicsShellHolder*);
     if(holder&&GammaUsesNavigation(holder))out.features|=GammaPlay::Navigation;
     if(holder&&GammaHasRagdoll(holder))out.features|=GammaPlay::NativeRig;
+    if(GammaDynamics::Direct::present(holder))out.features|=GammaPlay::NativeProp;
     if(holder&&holder->PPhysicsShell())out.features|=GammaPlay::Physics;
     return true;
 }

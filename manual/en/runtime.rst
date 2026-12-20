@@ -63,6 +63,12 @@ To preview a path from a graph, call **sweep_character** during a physics tick o
 
 In Lua, **gre_character_state(id)** reads the active controller snapshot through the xrGame synchronization interface. It returns twelve numbers in groups of three for position, velocity, previous position and support normal. Coordinates and axes are relative to the GRE world node. If no managed character exists the function returns no values.
 
+Enable **Direct Prop Spawn** before starting **GammaR4World**. With static collision and Jolt active, eligible CPhysicObject props use the mass, center of mass and shapes from the model. Box props use the model bounds and spawn mass. These props have no ODE shell. Fixed, animated, breakable and scripted props and chains retain the previous path.
+
+By default the observer activates up to 24 bodies within 8 m. Use **configure_scene_bodies(limit, radius, layer, mask)** to change the budget and collision filters. A limit of zero disables automatic activation. Outside the window, direct props keep their last pose and velocity until re-entry. They do not integrate motion at a distance.
+
+In a graph, call **has_native_prop()** on **GammaR4Object** or pass the ID to the same method on **GammaR4World**. Use **adopt_body** for manual activation. **get_body** returns the active Jolt body. Call **GammaR4Gameplay.submit_prop_hit** with the source and prop IDs, impulse and world direction. **hit_submitted** confirms submission of the xrGame event. Read the velocity after the next simulation step.
+
 On transfer to Jolt the engine releases the old character body, restrictors and collision shapes. For a living character, **release_motion** rebuilds the xrGame body using the current stance and velocity. An existing legacy grab or an ongoing physics step prevents transfer.
 
 While Jolt controls the player, the player can grab movable single-body props. Enable **player_grab_enabled** on **GammaR4World**. Native input retains the xrGame visual allowlist. In a graph, call **grab_body(id)**. A successful call queues a request. Wait for **body_grabbed(id, prop)** after distance, mass and visibility checks. **held_body()** returns the ID or −1. Call **drop_body()** to let go. **body_dropped(id)** refers to a previously confirmed grab.

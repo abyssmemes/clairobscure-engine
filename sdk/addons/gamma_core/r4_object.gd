@@ -152,9 +152,13 @@ func read_entity(first: int=0) -> GammaGameEntity:
         return null
     return row
 
+func has_native_prop() -> bool:
+    var row:=read_entity()
+    return row!=null and row.has_native_prop()
+
 func adopt_body(layer: int=1, mask: int=1) -> RigidBody3D:
     var row:=read_entity()
-    if not row or not row.has_shell():return null
+    if not row or not (row.has_shell() or row.has_native_prop()):return null
     var body:=world.adopt_body(_id,layer,mask)
     if body:_disable_sensor()
     return body

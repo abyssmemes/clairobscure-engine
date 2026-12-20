@@ -106,10 +106,10 @@ index 0000000..d22f945
 +    pass
 diff --git a/modules/gamma_ray/register_types.cpp b/modules/gamma_ray/register_types.cpp
 new file mode 100644
-index 0000000..c09085a
+index 0000000..4bad253
 --- /dev/null
 +++ b/modules/gamma_ray/register_types.cpp
-@@ -0,0 +1,1042 @@
+@@ -0,0 +1,1044 @@
 +#include "register_types.h"
 +#include "core/object/class_db.h"
 +#include "core/object/ref_counted.h"
@@ -250,6 +250,7 @@ index 0000000..c09085a
 +        ClassDB::bind_method(D_METHOD("active"), &GammaR4Runtime::active);
 +        ClassDB::bind_method(D_METHOD("set_lighting","sun","fog"), &GammaR4Runtime::set_lighting);
 +        ClassDB::bind_method(D_METHOD("set_color_gradient","gradient","strength"),&GammaR4Runtime::set_color_gradient);
++        ClassDB::bind_method(D_METHOD("set_prop_spawn_jolt","enabled"),&GammaR4Runtime::set_prop_spawn_jolt);
 +        ClassDB::bind_method(D_METHOD("set_player_spawn_jolt","enabled"),&GammaR4Runtime::set_player_spawn_jolt);
 +        ClassDB::bind_method(D_METHOD("set_spawn_window","focus","radius","slots","ready","direct_rigs"),&GammaR4Runtime::set_spawn_window,DEFVAL(false));
 +        ClassDB::bind_method(D_METHOD("set_ground_cover_distance","metres"),&GammaR4Runtime::set_ground_cover_distance);
@@ -488,6 +489,7 @@ index 0000000..c09085a
 +    }
 +    bool active() const { return GammaR4::running(session); }
 +    void set_lighting(float sun,float fog) { GammaR4::lighting(session,sun,fog); }
++    bool set_prop_spawn_jolt(bool enabled){return GammaR4::prop_spawn(session,enabled);}
 +    bool set_player_spawn_jolt(bool enabled){return GammaR4::player_spawn(session,enabled);}
 +    bool set_spawn_window(Vector3 focus,float radius,int slots,bool ready,bool direct_rigs){
 +        return slots>=0&&GammaR4::spawn_window(session,focus.x,focus.y,focus.z,radius,unsigned(slots),ready,direct_rigs);

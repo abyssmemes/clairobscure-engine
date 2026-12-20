@@ -33,6 +33,7 @@ func run():
     game.script_event.connect(func(topic,data):received.append([topic,data]))
     game.static_layer=8
     game.motion_policy=0
+    game.scene_body_limit=0
     var wall:=StaticBody3D.new()
     wall.name="Block"
     wall.position=Vector3(256.24,27,-550.82)
@@ -144,7 +145,7 @@ func exercise() -> bool:
             if state.mass>0.05 and state.mass<lightest and game.alife_record(id).get("section") == game.objects[id].section:
                 lightest=state.mass
                 prop_id=id
-    print("ACTIVE SHELLS ",props)
+    print("ACTIVE BODIES ",props)
     if prop_id<0 or not await contact_test(prop_id):return false
     if not await ownership_test():return false
     var before:=camera.global_position
@@ -280,7 +281,7 @@ func ownership_test() -> bool:
     var prop: int=-1
     for id in game.objects:
         info=game.inspect_body(id)
-        if info.is_empty() or game.alife_record(id).is_empty():continue
+        if not info.get("native_prop",false) or game.alife_record(id).is_empty():continue
         if info.size.length()>4 or info.transform.origin.y<-50:continue
         prop=id
         break
@@ -288,7 +289,8 @@ func ownership_test() -> bool:
         print("NO MOVABLE PROP")
         return false
     var snapshot:=game.read_entity(prop)
-    if not snapshot or not snapshot.has_shell() or snapshot.is_actor():return false
+    if not snapshot or snapshot.has_shell() or not snapshot.has_native_prop() or snapshot.is_actor():return false
+    if not game.has_native_prop(prop):return false
     var body:=game.adopt_body(prop,128,256)
     if not body or game.get_body(prop)!=body or game.adopt_body(prop)!=null:return false
     if not verify_shapes(body,info):return false
@@ -325,7 +327,13 @@ func ownership_test() -> bool:
     print("JOLT BODY ",prop," ",game.objects[prop].section," MOTION ",moved," LIVE ERROR ",xr.distance_to(body.global_position)," SPEED ",body.linear_velocity)
     if moved.x<.1 or moved.x>.75 or xr.distance_to(body.global_position)>.12:return false
     if not game.release_body(prop) or game.get_body(prop) or game.release_body(prop):return false
-    if game.runtime.physics_body(prop).is_empty():return false
+    if game.runtime.physics_body(prop).is_empty() or not game.has_native_prop(prop):return false
+    var retained:=game.inspect_body(prop)
+    var restored:=game.adopt_body(prop,128,256)
+    if not restored or not restored.get_meta("native_prop",false) or restored==body:return false
+    if restored.global_position.distance_to(orig+moved)>.01 or not retained.linear_velocity.is_equal_approx(restored.linear_velocity):return false
+    print("REACQUIRED PROP ",prop," pose error ",restored.global_position.distance_to(orig+moved)," shell ",game.read_entity(prop).has_shell())
+    if not game.release_body(prop):return false
     wall.queue_free()
     await physics_frame
     if world.get_entity(key):return false

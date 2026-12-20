@@ -56,9 +56,15 @@ static bool components(CPhysicsElement* element,const Fmatrix& inverse,GammaPlay
     }
     return true;
 }
+namespace Direct {
+bool transfer(CPhysicsShellHolder*,GammaPlay::Ownership,GammaPlay::Dynamics&);
+bool present(CPhysicsShellHolder*);
+void retire(CPhysicsShellHolder*);
+}
 static bool transfer(unsigned id,GammaPlay::Ownership mode,GammaPlay::Dynamics* state){
     if(!g_pGameLevel||!state||id>=65535)return false;
     auto* o=smart_cast<CPhysicsShellHolder*>(Level().Objects.net_Find(u16(id)));
+    if(Direct::present(o))return Direct::transfer(o,mode,*state);
     auto* shell=o?o->PPhysicsShell():nullptr;
     auto it=owned.find(id);
     if(it!=owned.end()&&(it->second.holder!=o||it->second.shell!=shell)){
@@ -116,4 +122,4 @@ static bool transfer(unsigned id,GammaPlay::Ownership mode,GammaPlay::Dynamics* 
     return true;
 }
 }
-void GammaDetachBody(CPhysicsShellHolder* object){GammaDynamics::forget(object);}
+void GammaDetachBody(CPhysicsShellHolder* object){GammaDynamics::Direct::retire(object);GammaDynamics::forget(object);}

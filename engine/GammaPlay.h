@@ -3,7 +3,7 @@
 // boundary only. Neither side retains pointers into the other's object graph.
 namespace GammaFrame12 { struct Scene; }
 namespace GammaPlay {
-constexpr unsigned version=30, limit=4096;
+constexpr unsigned version=31, limit=4096;
 constexpr unsigned spawnCapacity=64;
 constexpr unsigned maxFaces=65536;
 struct CollisionFace {float xyz[9];unsigned flags;};
@@ -29,7 +29,7 @@ struct Resident {unsigned id,parent,graph,node,online;float x,y,z;char section[6
 struct Body {float mass,vx,vy,vz;};
 enum Feature : unsigned {
     Living=1,Actor=2,Stalker=4,Monster=8,Owner=16,Item=32,Weapon=64,
-    Ammo=128,Outfit=256,Artifact=512,Container=1024,Physics=2048,NativeRig=4096,Navigation=8192
+    Ammo=128,Outfit=256,Artifact=512,Container=1024,Physics=2048,NativeRig=4096,Navigation=8192,NativeProp=16384
 };
 struct Entity {
     unsigned id,features,parent,frame,alive,money,cost,quest;
@@ -47,6 +47,8 @@ struct Dynamics {
     unsigned shapeCount;
     float massCenter[3];
     Primitive shapes[32];
+    unsigned nativeProp,sleeping,hits;
+    float impulse[3],torque[3];
     unsigned token;
     float mass;
     float axis[9],origin[3],linear[3],angular[3],size[3],center[3];
@@ -135,7 +137,7 @@ struct Host {
     int (*horizon)(const int*,unsigned,char*,unsigned);
     unsigned directPrecache,legacyPrecache;
     unsigned coverDistance,coverDraws,coverInstances;
-    unsigned spawnPlayerInJolt;
+    unsigned spawnPlayerInJolt,spawnPropsInJolt;
     // X-Ray local metres. During initial loading the player is the focus.
     float spawnEye[3],spawnRadius;
     unsigned spawnSlots,spawnEyeReady,directRigs;

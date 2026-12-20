@@ -177,6 +177,8 @@ func _ready():
     if ok:
         ok=await preload("res://step-test.gd").check_mutants(world,Vector3(256.24,20.01,-550.824),PackedStringArray(["dog_normal","gigant_normal"]))
         print("EXPORTED MUTANTS ",ok)
+    if ok:
+        ok=await check_native_prop(world)
     var ending_actor := world.get_motion(0) as CharacterBody3D
     var shutdown_count := []
     world.stopped.connect(func():
@@ -257,3 +259,54 @@ func check_simulation_commands(service:GammaR4Gameplay,id:int) -> bool:
     if not received.has(clock) or not received.has(resident):return false
     print("EXPORTED CLOCK ",received[clock]," SERVER STALKER ",received[resident])
     return received[clock][2]>0 and received[resident][0]==id and received[resident][2]
+
+# Only the graph can issue this hit. Require actual motion after xrGame
+# consumes the packet, plus the last pose on re-entry into Jolt.
+func check_native_prop(world:GammaR4World) -> bool:
+    var id:=-1
+    for candidate in world.objects:
+        var info:=world.inspect_body(candidate)
+        if not info.get("native_prop",false) or info.mass<2.0 or info.mass>1000.0:continue
+        id=candidate
+        break
+    if id<0:return false
+    var link:=GammaR4Object.new()
+    link.object_id=id
+    link.name="PropLink"
+    world.add_child(link)
+    var service:=GammaR4Gameplay.new()
+    service.name="PropService"
+    world.add_child(service)
+    for tick in 8:
+        await get_tree().physics_frame
+        if link.online:break
+    if not link.has_native_prop() or link.read_entity().has_shell():return false
+    var prop:=link.adopt_body(0,0)
+    if not prop or not prop.get_meta("native_prop",false):return false
+    prop.gravity_scale=0
+    prop.linear_damp_mode=RigidBody3D.DAMP_MODE_REPLACE
+    prop.linear_damp=0
+    prop.linear_velocity=Vector3.ZERO
+    prop.angular_velocity=Vector3.ZERO
+    prop.sleeping=true
+    for tick in 3:await get_tree().physics_frame
+    var start:=prop.global_position
+    var accepted:=[]
+    service.hit_submitted.connect(func(_token,receiver):accepted.append(receiver))
+    var graph:=Node.new()
+    graph.set_script(load("res://prop-hit-test.torch"))
+    world.add_child(graph)
+    for tick in 22:await get_tree().physics_frame
+    if not is_instance_valid(prop) or world.get_body(id)!=prop:return false
+    var momentum:=prop.linear_velocity*prop.mass
+    var pos:=prop.global_position
+    print("EXPORTED PROP ",id," mass ",prop.mass," accepted ",accepted," momentum ",momentum," travel ",pos.distance_to(start))
+    if accepted!=[id] or momentum.distance_to(Vector3(0,0,10))>.15 or pos.distance_to(start)<.001:return false
+    if not link.release_body() or not link.has_native_prop():return false
+    var again:=link.adopt_body(0,0)
+    if not again or again==prop or link.read_entity().has_shell():return false
+    if again.global_position.distance_to(pos)>.005 or (again.linear_velocity*again.mass).distance_to(momentum)>.01:return false
+    graph.queue_free()
+    service.queue_free()
+    link.queue_free()
+    return world.release_body(id)

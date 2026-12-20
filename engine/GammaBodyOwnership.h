@@ -57,6 +57,12 @@ class GammaBodyOwnership {
     static bool valid_pose(const Transform3D& value){
         return value.is_finite()&&value.basis.is_orthonormal()&&value.basis.determinant()>0;
     }
+    static void impulses(RigidBody3D *node,Node3D *root,const GammaPlay::Dynamics& d){
+        if(!d.nativeProp||!d.hits)return;
+        node->set_sleeping(false);
+        node->apply_central_impulse(root->get_global_basis().xform(read(d.impulse)));
+        node->apply_torque_impulse(root->get_global_basis().xform(read(d.torque)));
+    }
     static bool send(GammaR4::Session *session,int id,const Binding& link,GammaPlay::Ownership action){
         auto *node=Object::cast_to<RigidBody3D>(ObjectDB::get_instance(link.rigid));
         auto *root=Object::cast_to<Node3D>(ObjectDB::get_instance(link.level));
@@ -71,7 +77,11 @@ class GammaBodyOwnership {
             for(int i=0;i<3;++i)write(d.axis+3*i,local.basis.get_column(i));
             write(d.linear,inverse.basis.xform(node->get_linear_velocity()));
             write(d.angular,inverse.basis.xform(node->get_angular_velocity()));
-            if(GammaR4::transfer(session,id,action,d))return true;
+            d.sleeping=node->is_sleeping();
+            if(GammaR4::transfer(session,id,action,d)){
+                if(action==GammaPlay::Commit)impulses(node,root,d);
+                return true;
+            }
         }
         GammaR4::transfer(session,id,GammaPlay::Cancel,d);
         return false;
@@ -93,6 +103,8 @@ public:
         if(id<0||id>=65535||!GammaR4::transfer(session,id,GammaPlay::Inspect,d))return result;
         result["transform"]=pose(d);result["mass"]=d.mass;result["size"]=read(d.size);result["center"]=read(d.center);
         result["center_of_mass"]=read(d.massCenter);
+        result["native_prop"]=bool(d.nativeProp);
+        if(d.nativeProp)result["sleeping"]=bool(d.sleeping);
         Array shapes;
         for(unsigned i=0;i<d.shapeCount;++i){
             const auto &part=d.shapes[i];
@@ -127,6 +139,11 @@ public:
         }
         node->set_linear_velocity(root->get_global_basis().xform(read(d.linear)));
         node->set_angular_velocity(root->get_global_basis().xform(read(d.angular)));
+        if(d.nativeProp){
+            node->set_meta("native_prop",true);
+            node->set_sleeping(bool(d.sleeping));
+            impulses(node,root,d);
+        }
         dynamic.insert(id,{instance,root->get_instance_id(),d.token});
         return node;
     }

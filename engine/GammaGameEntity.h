@@ -26,6 +26,7 @@ protected:
         ClassDB::bind_method(D_METHOD("is_artefact"),&GammaGameEntity::is_artefact);
         ClassDB::bind_method(D_METHOD("is_container"),&GammaGameEntity::is_container);
         ClassDB::bind_method(D_METHOD("has_shell"),&GammaGameEntity::has_shell);
+        ClassDB::bind_method(D_METHOD("has_native_prop"),&GammaGameEntity::has_native_prop);
         ClassDB::bind_method(D_METHOD("has_native_rig"),&GammaGameEntity::has_native_rig);
         ClassDB::bind_method(D_METHOD("uses_navigation"),&GammaGameEntity::uses_navigation);
         ClassDB::bind_method(D_METHOD("health"),&GammaGameEntity::health);
@@ -62,6 +63,7 @@ public:
     bool is_artefact() const{return (row.features&GammaPlay::Artifact)!=0;}
     bool is_container() const{return (row.features&GammaPlay::Container)!=0;}
     bool uses_navigation() const{return (row.features&GammaPlay::Navigation)!=0;}
+    bool has_native_prop() const{return (row.features&GammaPlay::NativeProp)!=0;}
     bool has_native_rig() const{return (row.features&GammaPlay::NativeRig)!=0;}
     bool has_shell() const{return (row.features&GammaPlay::Physics)!=0;}
     float health() const{return row.health;}
