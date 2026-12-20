@@ -195,6 +195,7 @@ public:
         if(!Engine::get_singleton()->is_editor_hint())set_physics_process_internal(true);
     }
     void remove_region(ObjectID id){regions.erase(id);}
+    bool has_streamed_collision() const {return has_streams();}
     bool path_ready(const Vector3 &from,const Vector3 &to,bool projectile) const{
         return sweep_ready(from,to,projectile,nullptr,true);
     }

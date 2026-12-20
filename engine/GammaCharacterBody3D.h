@@ -173,27 +173,18 @@ public:
             tread=old_tread;
             return false;
         }
-        if(!lift.is_zero_approx())body->set_global_position(raised);
-        body->set_velocity(v);
-        body->move_and_slide();
-        // Slide, platform transport, penetration recovery and floor snap can
-        // leave the requested segment. Validate contact legs before sending
-        // any impulses, damage or engine-side position updates.
-        const Vector3 end=body->get_global_position();
-        if(world&&(!end.is_equal_approx(raised+v*dt)||body->get_slide_collision_count()>1)){
-            Vector3 at=raised;
-            bool ready=true;
-            for(int i=0;i<body->get_slide_collision_count()&&ready;i++){
-                const Vector3 next=at+body->get_slide_collision(i).travel;
-                if(next!=at)ready=world->body_ready(body,at,next);
-                at=next;
-            }
-            if(!ready||(end!=at&&!world->body_ready(body,at,end))){
-                body->set_global_position(start);
-                body->set_velocity(before);
+        if(world&&world->has_streamed_collision()){
+            auto check=[](void *context,CharacterBody3D *actor,const Vector3 &a,const Vector3 &b){
+                return static_cast<GammaWorld3D*>(context)->body_ready(actor,a,b);
+            };
+            if(!body->move_and_slide_checked(v,lift,check,world)){
                 tread=old_tread;
                 return false;
             }
+        }else{
+            if(!lift.is_zero_approx())body->set_global_position(raised);
+            body->set_velocity(v);
+            body->move_and_slide();
         }
         if (body->is_on_floor() || body->is_on_wall()) tread = {};
         incoming=v;

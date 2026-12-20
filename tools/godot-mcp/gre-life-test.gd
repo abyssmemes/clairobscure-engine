@@ -598,7 +598,9 @@ func test_player(world:GammaWorld3D,routes:GammaLifeRoutes3D) -> bool:
     print("PLAYER step ",peak," sprint ",player.is_sprinting()," position ", player.position," power ",condition.power," landing ",landings)
     if not player.is_sprinting() or player.position.x<1.3 or peak<.20 or peak>.26 or condition.power>=.5:return false
     room.free()
-    return await test_stream_slide(world)
+    if not await test_stream_slide(world):return false
+    if not await test_stream_platform(world):return false
+    return await test_stream_snap(world)
 
 func test_stream_slide(world:GammaWorld3D) -> bool:
     var room:=Node3D.new()
@@ -606,6 +608,9 @@ func test_stream_slide(world:GammaWorld3D) -> bool:
     world.add_child(room)
     var wall:=_box(room,Vector3(1.2,1,0),Vector3(.1,4,10))
     wall.rotation.y=PI/4
+    # The first contact deflects the capsule towards the unloaded strip,
+    # then a second wall stops it in the same physics tick.
+    _box(room,Vector3(0,1,.76),Vector3(10,4,.1))
     var side:=GammaRegion3D.new()
     side.region_id=&"side"
     side.scene_path="res://nav_region.tscn"
@@ -625,15 +630,126 @@ func test_stream_slide(world:GammaWorld3D) -> bool:
     actor.contact_started.connect(func(speed,_point,_normal):contacts.append(speed))
     room.add_child(actor)
     await get_tree().physics_frame
+    if not actor.advance_motion(Vector3.ZERO,0,0,0):return false
+    await get_tree().physics_frame
+    var original:=_motion_state(actor)
     var velocity:=Vector3.RIGHT*120
     if not world.is_body_path_ready(actor,actor.global_position+Vector3.RIGHT*2):return false
-    if actor.advance_motion(velocity,10000,0,0) or not actor.is_collision_pending():return false
+    var accepted:=actor.advance_motion(velocity,10000,0,0)
+    print("SLIDE HOLD ",actor.position," pending ",actor.is_collision_pending()," restored ",original==_motion_state(actor))
+    if accepted or not actor.is_collision_pending() or original!=_motion_state(actor):return false
     if not actor.position.is_zero_approx() or not actor.velocity.is_zero_approx() or contacts:return false
-    side.free()
+    if actor.is_on_wall() or actor.is_on_floor() or actor.get_slide_collision_count()!=0:return false
+    if not actor.get_real_velocity().is_zero_approx() or not actor.get_position_delta().is_zero_approx():return false
+    side.position.z+=6
     await get_tree().physics_frame
     if not actor.advance_motion(velocity,10000,0,0) or actor.is_collision_pending():return false
-    print("SLIDE RESUMED ",actor.position," contacts ",contacts)
-    var ok:=actor.position.z>.5 and contacts.size()==1
+    print("SLIDE RESUMED ",actor.position," contacts ",contacts," slides ",actor.get_slide_collision_count())
+    var ok:=actor.position.z>.4 and actor.position.z<.48 and contacts.size()==1 and actor.is_on_wall() and actor.get_slide_collision_count()>=2
+    room.free()
+    return ok
+
+func _motion_state(actor:GammaCharacterBody3D) -> Array:
+    var state:=[actor.global_transform,actor.velocity,actor.get_real_velocity(),actor.get_position_delta(),
+        actor.get_last_motion(),actor.get_platform_velocity(),actor.get_platform_angular_velocity(),
+        actor.is_on_floor(),actor.is_on_wall(),actor.is_on_ceiling(),actor.get_floor_normal(),actor.get_wall_normal()]
+    for i in actor.get_slide_collision_count():
+        var hit:=actor.get_slide_collision(i)
+        state.append([hit.get_collider_id(),hit.get_travel(),hit.get_normal()])
+    return state
+
+func test_stream_platform(world:GammaWorld3D) -> bool:
+    var room:=Node3D.new()
+    room.position=Vector3(130,160,100)
+    world.add_child(room)
+    var platform:=AnimatableBody3D.new()
+    platform.position.y=-.25
+    var floor_shape:=CollisionShape3D.new()
+    var box:=BoxShape3D.new()
+    box.size=Vector3(8,.5,6)
+    floor_shape.shape=box
+    platform.add_child(floor_shape)
+    room.add_child(platform)
+    var edge:=GammaRegion3D.new()
+    edge.region_id=&"platform_edge"
+    edge.scene_path="res://nav_region.tscn"
+    edge.process_mode=Node.PROCESS_MODE_DISABLED
+    edge.bounds=AABB(Vector3(.5,-1,-1),Vector3(4,4,2))
+    room.add_child(edge)
+    var actor:=GammaCharacterBody3D.new()
+    var shape:=CollisionShape3D.new()
+    var capsule:=CapsuleShape3D.new()
+    capsule.radius=.25
+    capsule.height=1.8
+    shape.shape=capsule
+    shape.position.y=.9
+    actor.add_child(shape)
+    room.add_child(actor)
+    for i in 5:
+        await get_tree().physics_frame
+        if not actor.advance_motion(Vector3.ZERO,40,0,0):return false
+    if not actor.is_on_floor():return false
+    var blocked:=false
+    for i in 12:
+        platform.position.x+=.1
+        await get_tree().physics_frame
+        var before:=_motion_state(actor)
+        # Counter-steer at the lip. Endpoints are safe even though the
+        # intermediate platform translation alone leaves the ready area.
+        var counter:=Vector3.LEFT*6 if actor.position.x>.15 else Vector3.ZERO
+        if not actor.advance_motion(counter,10000,0,0):
+            print("PLATFORM HOLD ",actor.position," velocity ",actor.get_platform_velocity()," restored ",before==_motion_state(actor))
+            if not actor.is_collision_pending() or before!=_motion_state(actor):return false
+            if not actor.is_on_floor() or actor.get_platform_velocity().x<5 or actor.position.x<.15:return false
+            blocked=true
+            break
+    if not blocked:return false
+    var held:=actor.position.x
+    edge.position.x+=6
+    platform.position.x+=.1
+    await get_tree().physics_frame
+    if not actor.advance_motion(Vector3.ZERO,40,0,0) or actor.is_collision_pending():return false
+    print("PLATFORM RESUMED ",held," -> ",actor.position.x," velocity ",actor.get_platform_velocity())
+    var ok:=actor.is_on_floor() and is_equal_approx(actor.get_floor_normal().y,1.0) and absf(actor.position.x-held-.1)<.005
+    room.free()
+    return ok
+
+func test_stream_snap(world:GammaWorld3D) -> bool:
+    var room:=Node3D.new()
+    room.position=Vector3(140,165,100)
+    world.add_child(room)
+    var floor_body:=_box(room,Vector3(0,-.5,0),Vector3(8,1,8))
+    var actor:=GammaCharacterBody3D.new()
+    var shape:=CollisionShape3D.new()
+    var capsule:=CapsuleShape3D.new()
+    capsule.radius=.25
+    capsule.height=1.8
+    shape.shape=capsule
+    shape.position.y=.9
+    actor.add_child(shape)
+    room.add_child(actor)
+    for i in 5:
+        await get_tree().physics_frame
+        if not actor.advance_motion(Vector3.ZERO,40,0,0):return false
+    if not actor.is_on_floor():return false
+    var before:=_motion_state(actor)
+    var gap:=GammaRegion3D.new()
+    gap.region_id=&"floor_gap"
+    gap.scene_path="res://nav_region.tscn"
+    gap.process_mode=Node.PROCESS_MODE_DISABLED
+    gap.bounds=AABB(Vector3(-2,-.06,-2),Vector3(4,.03,4))
+    room.add_child(gap)
+    floor_body.position.y-=.075
+    await get_tree().physics_frame
+    if not world.is_body_path_ready(actor,actor.global_position+Vector3.DOWN*.004):return false
+    var moved:=actor.advance_motion(Vector3.ZERO,40,0,0)
+    print("SNAP HOLD ",actor.position," pending ",actor.is_collision_pending()," restored ",before==_motion_state(actor))
+    if moved or not actor.is_collision_pending() or before!=_motion_state(actor):return false
+    gap.position.y-=3
+    await get_tree().physics_frame
+    if not actor.advance_motion(Vector3.ZERO,40,0,0) or not actor.is_on_floor():return false
+    print("SNAP RESUMED ",actor.position)
+    var ok:=absf(actor.position.y+.075)<.005
     room.free()
     return ok
 
