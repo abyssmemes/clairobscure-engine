@@ -327,8 +327,28 @@ bool leave_world(Session* s) noexcept{
     s->readEvent=s->writeEvent;
     return true;
 }
-bool start_world(Session* s) noexcept{
+bool boot_menu(Session* s) noexcept{
+    if(!running(s)||s->retiring||s->host.owner)return false;
+    s->host.world=GammaPlay::WorldPhase::Menu;
+    s->resume();
+    return running(s)&&s->host.owner==s->owner&&s->host.world==GammaPlay::WorldPhase::Menu&&s->host.checkSave;
+}
+bool checkpoint_path(Session* s,const char* name,wchar_t* path,unsigned size) noexcept{
+    if(!running(s)||s->retiring||s->host.world!=GammaPlay::WorldPhase::Menu||
+       !s->host.checkSave||!path||!size||!name)return false;
+    // Only paired campaign slots, never paths or arbitrary launch options.
+    if(strlen(name)!=25||strncmp(name,"gre_",4)||name[20]!='_'||name[23]!='_'||
+       strspn(name+4,"0123456789abcdef")!=16||strspn(name+21,"0123456789")!=2||
+       (name[24]!='0'&&name[24]!='1'))return false;
+    return s->host.checkSave(name,path,size);
+}
+bool start_world(Session* s,const char* name) noexcept{
     if(!running(s)||s->retiring||s->host.world!=GammaPlay::WorldPhase::Menu)return false;
+    if(name){
+        wchar_t path[1024];
+        if(!checkpoint_path(s,name,path,1024))return false;
+        strcpy_s(s->host.checkpoint,name);
+    }else s->host.checkpoint[0]=0;
     s->host.world=GammaPlay::WorldPhase::Start;
     return true;
 }

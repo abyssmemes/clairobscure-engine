@@ -8,7 +8,9 @@ Session* open(const wchar_t* dll,const char* fs,unsigned* error,
     const char* level=nullptr,const GammaPlay::CollisionFace* faces=nullptr,unsigned count=0) noexcept;
 bool can_leave(Session*) noexcept;
 bool leave_world(Session*) noexcept;
-bool start_world(Session*) noexcept;
+bool boot_menu(Session*) noexcept;
+bool checkpoint_path(Session*,const char*,wchar_t*,unsigned) noexcept;
+bool start_world(Session*,const char* name=nullptr) noexcept;
 void begin_shutdown(Session*) noexcept;
 void close(Session*) noexcept;
 struct Tick {

@@ -282,6 +282,18 @@ patch('../xrGame/alife_object_registry.cpp',[
   [/#include "stdafx.h"/,s=>s+'\n#include "GammaRegistry.h"'],
   [/\+\+object_count;/,s=>s+'\n    GammaRegistry::capture(object->ID,object->ID_Parent,*object->s_name);']
 ]);
+patch('../xrGame/GamePersistent.cpp',[
+  [/#include "gamepersistent.h"/,s=>s+'\n#include "../xrEngine/GammaPlay.h"\n#include "saved_game_wrapper.h"'],
+  [/CGamePersistent::CGamePersistent\(void\)\s*\{/,s=>s+[
+    '',
+    '    if(GammaPlayActive)GammaPlayActive->checkSave=[](const char* name,wchar_t* out,unsigned capacity)->bool{',
+    '        if(!CSavedGameWrapper::saved_game_exist(name)||!CSavedGameWrapper::valid_saved_game(name))return false;',
+    '        string_path path;',
+    '        CSavedGameWrapper::saved_game_full_name(name,path);',
+    '        return MultiByteToWideChar(CP_ACP,0,path,-1,out,int(capacity))>0;',
+    '    };'
+  ].join('\n')]
+]);
 patch('../xrGame/alife_storage_manager.cpp',[airHeader,
   // Correlate start-of-game saves with frame outliers during an editor probe.
   [/void CALifeStorageManager::save\s*\(LPCSTR save_name_no_check,\s*bool update_name\)\s*\{/,s=>s+

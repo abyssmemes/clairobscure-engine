@@ -30,7 +30,7 @@ func _ready():
         world.reply.connect(_reply)
         world.stopped.connect(_release)
         world.new_game_starting.connect(_new_campaign)
-        if resume_slot>=0 and progress and progress.has_checkpoint(resume_slot):
+        if not world.start_in_menu and resume_slot>=0 and progress and progress.has_checkpoint(resume_slot):
             if not world._register_resume(self):
                 operation_failed.emit(resume_slot,"Resume already configured or session started")
     set_process(false)
@@ -39,10 +39,11 @@ func _new_campaign():
     if is_instance_valid(progress):progress.reset_campaign()
 
 func _resume():
-    _boot = true
-    if not load_world(resume_slot) and _boot:
-        _boot = false
-        world._end_resume(resume_slot,"Cannot resume checkpoint")
+    # A-Life has already loaded the selected file. Match its in-world tag
+    # before restoring the editor nodes and delivering world_loaded.
+    if _boot and _phase=="starting":
+        _phase="restored"
+        _next=0
 
 func is_busy() -> bool:
     return _slot>=0
@@ -81,10 +82,58 @@ func save_world(slot: int) -> bool:
     return _begin(slot,false)
 
 func load_world(slot: int) -> bool:
+    if is_instance_valid(world) and world.in_menu():
+        return _load_from_menu(slot)
     return _begin(slot,true)
 
+func _prefix(slot:int) -> String:
+    return "gre_"+(OS.get_user_data_dir()+"/"+progress.campaign).sha256_text().left(16)+"_%02d_"%slot
+
+func _paired(saved:Dictionary) -> bool:
+    var tag:String=saved.get("world_tag","")
+    return tag.length()==17 and tag.is_valid_hex_number(false) and tag.left(1) in ["0","1"] and is_instance_valid(progress.patrol)!=saved.patrol.is_empty()
+
+## Local manifests for the slot picker. Verify native data only for the chosen slot.
+func checkpoint_slots() -> PackedInt32Array:
+    var slots:=PackedInt32Array()
+    if is_instance_valid(progress):
+        for number in 100:
+            if _paired(progress._read_slot(number)):slots.append(number)
+    return slots
+
+func _load_from_menu(slot:int) -> bool:
+    if is_busy() or world.has_meta(&"gre_save_owner") or not is_instance_valid(progress) or progress._path(slot).is_empty():
+        operation_failed.emit(slot,"Invalid checkpoint request")
+        return false
+    var saved:=progress._read_slot(slot)
+    if not _paired(saved):
+        operation_failed.emit(slot,"Incompatible or missing paired checkpoint")
+        return false
+    var tag:String=saved.world_tag
+    var basename:=_prefix(slot)+tag.left(1)
+    var path:String=world.runtime._checkpoint_path(basename)
+    if not path.is_absolute_path() or path.get_file()!=basename+".scop" or not FileAccess.file_exists(path):
+        operation_failed.emit(slot,"Missing or incompatible native checkpoint")
+        return false
+    var digest:=FileAccess.get_sha256(path)
+    if digest.is_empty() or digest!=saved.get("world_sha256",""):
+        operation_failed.emit(slot,"Native checkpoint missing or altered")
+        return false
+    _slot=slot
+    _tag=tag
+    _snapshot=saved
+    _boot=true
+    _phase="starting"
+    _deadline=Time.get_ticks_msec()+90000
+    world.set_meta(&"gre_save_owner",get_instance_id())
+    set_process(true)
+    if world._start_checkpoint(self,basename):return true
+    _boot=false
+    _finish("Checkpoint launch refused")
+    return false
+
 func _begin(slot: int, loading: bool) -> bool:
-    if not is_instance_valid(world) or world.current.is_empty() or world.has_meta(&"gre_save_owner") or not is_instance_valid(progress) or progress._path(slot).is_empty():
+    if not is_instance_valid(world) or world.is_game_paused() or world._leaving or world.current.is_empty() or world.has_meta(&"gre_save_owner") or not is_instance_valid(progress) or progress._path(slot).is_empty():
         operation_failed.emit(slot,"World busy or configuration invalid")
         return false
     if not world._trading.is_empty():
@@ -102,8 +151,8 @@ func _begin(slot: int, loading: bool) -> bool:
         squads[path] = nodes[path]._snapshot()
     var old := progress._read_slot(slot)
     var prev: String = old.get("world_tag","")
-    var prefix := "gre_"+(OS.get_user_data_dir()+"/"+progress.campaign).sha256_text().left(16)+"_%02d_"%slot
-    if loading and (prev.length()!=17 or not prev.is_valid_hex_number(false) or not prev.left(1) in ["0","1"] or is_instance_valid(progress.patrol)==old.patrol.is_empty()):
+    var prefix := _prefix(slot)
+    if loading and not _paired(old):
         operation_failed.emit(slot,"Incompatible or missing paired checkpoint")
         return false
     _slot = slot

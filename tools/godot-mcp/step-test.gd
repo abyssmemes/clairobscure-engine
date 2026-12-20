@@ -887,3 +887,92 @@ static func cycle_world(world:GammaR4World) -> bool:
         if world.last_step.direct_passes<=old_direct or world.last_step.legacy_passes!=old_legacy:return false
     print("NEW WORLD ",world.last_step.load_cycle," ",world.last_step.frame," ",new_id," thread ",world.last_step.thread," starts ",starts)
     return core==world.runtime and not world.in_menu() and starts.size()==1 and late.is_empty() and world.last_step.thread==old_thread and world.last_step.load_cycle>old_cycle and world.last_step.frame>old_frame and new_id>0 and new_id!=old_id and world.resolve_id(old_id)==-1 and world.resolve_id(new_id)==0 and world.get_motion(0) is CharacterBody3D and world.get_static_collision()!=null
+
+static func start_menu(world:GammaR4World) -> bool:
+    var tree:=world.get_tree()
+    var start:=Time.get_ticks_msec()
+    while not world.in_menu() and world.runtime and Time.get_ticks_msec()-start<30000:
+        await tree.process_frame
+    if not world.in_menu() or not world.current.is_empty() or world.persistent_id(0) or world.get_motion(0):return false
+    var core=world.runtime
+    for n in 6:await tree.physics_frame
+    print("INITIAL MENU empty ",core.snapshot(true).is_empty()," mounted ",core.active())
+    return core.active() and core.snapshot(true).is_empty() and not world.return_to_menu() and world.new_game()
+
+static func pause_game(world:GammaR4World) -> bool:
+    var tree:=world.get_tree()
+    var body:=RigidBody3D.new()
+    body.gravity_scale=0
+    body.collision_layer=0
+    body.collision_mask=0
+    body.linear_velocity=Vector3(3,0,0)
+    world.add_child(body)
+    for n in 4:await tree.process_frame
+    var frame:int=world.last_step.frame
+    var pos:=body.global_position
+    var events:=[]
+    var callback:=func(paused):events.append(paused)
+    world.pause_changed.connect(callback)
+    var ok:=world.set_game_paused(true) and world.is_game_paused() and tree.paused
+    for n in 8:await tree.process_frame
+    ok=ok and world.last_step.frame==frame and body.global_position==pos and not world.execute_lua("return 1")
+    print("PAUSE ",frame," -> ",world.last_step.frame," body drift ",body.global_position.distance_to(pos))
+    if not world.set_game_paused(false):return false
+    for n in 4:await tree.physics_frame
+    print("UNPAUSE ",world.last_step.frame," motion ",body.global_position.distance_to(pos)," events ",events)
+    world.pause_changed.disconnect(callback)
+    ok=ok and events==[true,false] and world.last_step.frame>frame and body.global_position.x>pos.x
+    body.queue_free()
+    return ok
+
+static func checkpoint_menu(world:GammaR4World,saves:GammaR4Save,marker:GammaR4Spawn) -> bool:
+    var tree:=world.get_tree()
+    var core=world.runtime
+    var original:=world.persistent_id(0)
+    var item:=marker.spawned_identity
+    var cycle:int=world.last_step.load_cycle
+    var replies:=[]
+    var cb:=func(slot):replies.append(slot)
+    var left:=[]
+    var born:=func():left.append("new")
+    var spawned:=func(_id):left.append("spawn")
+    var failed:=[]
+    var fail:=func(_slot,reason):failed.append(reason)
+    world.world_ready.connect(born)
+    marker.spawned.connect(spawned)
+    world.world_restored.connect(cb)
+    saves.operation_failed.connect(fail)
+    saves.progress.add_to_counter("visits",9)
+    if original<=0 or item<=0 or not saves.save_world(47):return false
+    while saves.is_busy():await tree.process_frame
+    if not failed.is_empty() or not saves.checkpoint_slots().has(47):
+        print("SAVE REJECTED ",failed)
+        return false
+    saves.progress.add_to_counter("visits",2)
+    if not world.set_game_paused(true) or not world.return_to_menu():return false
+    for n in 6:await tree.physics_frame
+    if not world.in_menu() or world.is_game_paused() or tree.paused:return false
+    if saves.load_world(100) or not world.in_menu() or failed.size()!=1:return false
+    failed.clear()
+    var data:=saves.progress._read_slot(47)
+    var digest:String=data.world_sha256
+    data.world_sha256="bad"
+    if not saves.progress._write_slot(47,data,data.world_tag):return false
+    var rejected:=not saves.load_world(47) and failed==["Native checkpoint missing or altered"] and world.in_menu()
+    data.world_sha256=digest
+    if not saves.progress._write_slot(47,data,data.world_tag) or not rejected:
+        print("DAMAGED CHECKPOINT ",failed)
+        return false
+    failed.clear()
+    if not saves.load_world(47):
+        print("MENU LOAD REJECTED ",failed)
+        return false
+    var deadline:=Time.get_ticks_msec()+70000
+    while failed.is_empty() and world.runtime and (not replies.size() or not world.get_motion(0)) and Time.get_ticks_msec()<deadline:
+        await tree.process_frame
+    print("CHECKPOINT ",replies," errors ",failed," new events ",left," visits ",saves.progress.counter("visits")," actor ",original," -> ",world.persistent_id(0)," marker ",item," -> ",marker.spawned_identity)
+    world.world_ready.disconnect(born)
+    marker.spawned.disconnect(spawned)
+    world.world_restored.disconnect(cb)
+    saves.operation_failed.disconnect(fail)
+    return world.runtime==core and replies==[47] and failed.is_empty() and left.is_empty() and saves.progress.counter("visits")==9 and world.persistent_id(0)==original and marker.spawned_identity==item and marker.spawned_id>0 and world.get_motion(0) is CharacterBody3D and world.last_step.load_cycle==cycle+1

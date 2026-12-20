@@ -161,7 +161,11 @@ Only run trusted projects. On Start loads a local Lua file in preference to Star
 
 Use short, nonblocking scripts. The queue holds 32 requests. Up to four run per game tick. Each chunk accepts at most 8,191 UTF-8 bytes and returns one string, number, boolean or nil. Text is limited to 2,047 bytes. Script errors return a nonzero status. The VM is shared with the game.
 
-To return to your menu, call **GammaR4World.return_to_menu()**. A **true** result means the request was queued. Show the menu on **menu_entered**. Requests require an active simulation step, completed loading and no pending trade or checkpoint. Resume physics processing if you paused the scene tree.
+Enable **Start In Menu** on **GammaR4World** to show your project menu first. GRE mounts the files and initialises the core, then emits **menu_entered**. Connect the new game button to **new_game()**. To continue, list candidate slots with **GammaR4Save.checkpoint_slots()** and pass a selected slot to **load_world(slot)**. The list reads local manifests. Selection also verifies the native version and SHA-256 digest. On rejection before the level starts, **operation_failed** fires and the menu remains available. Handle **world_restored** separately from **world_ready** to avoid repeating initial quests.
+
+Call **set_game_paused(true)** to pause. Observe **pause_changed** or query **is_game_paused()**. Set **Process Mode → Always** on the menu node to receive input during pause. Call **set_game_paused(false)** to resume or **return_to_menu()** to leave. GRE pauses the scene tree and physics together. Requests during loading, saving or trading are rejected. If another system paused the tree, that system must resume it.
+
+To return to your menu, call **GammaR4World.return_to_menu()**. A **true** result means the request was queued. Show the menu on **menu_entered**. Requests require an active simulation step, completed loading and no pending trade or checkpoint. GRE releases its own pause to complete the transition.
 
 GRE releases the level, bodies and game queues. **stopped** reports the end of a world. **in_menu()** indicates the core remains loaded. Call **new_game()** from this state. Use **new_game_starting** to clear custom graph state. Automatic spawn markers and squads run again on **world_ready**. GammaProgress linked to GammaR4Save clears current progress and leaves checkpoint files on disk.
 

@@ -1,4 +1,40 @@
 #requires -Version 7.0
+# Native X-Ray checkpoints use the lab mount even with an isolated APPDATA.
+# Reproduce the exact test campaign digest. Never enumerate by a filename prefix.
+function Remove-GreLabCheckpoints {
+    param([ValidateSet('unified','player','blueprints')][string]$Name,[Parameter(Mandatory)][datetime]$Started)
+    $build = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../.build'))
+    $dir = $build
+    foreach($part in @('','gre-cop','mfs_userdata','savedgames')){
+        if($part){$dir=Join-Path $dir $part}
+        if(!(Test-Path -LiteralPath $dir -PathType Container)){return}
+        $entry=Get-Item -LiteralPath $dir -Force -ErrorAction Stop
+        if($entry.FullName -ne $dir -or ($entry.Attributes -band [IO.FileAttributes]::ReparsePoint)){
+            throw "Unexpected lab directory $dir"
+        }
+    }
+    $project = if($Name -eq 'player'){'GRE Player Lab'}else{'[unnamed project]'}
+    $campaigns = switch($Name){
+        'unified' {@{gre_cycle=47}}
+        'player' {@{gre_export_menu=47}}
+        'blueprints' {@{gre_lab_pair=58;gre_squad_lab=42;gre_air_lab=52}}
+    }
+    foreach($campaign in $campaigns.Keys){
+        $seed="$build/gre-check-$Name/work/.userdata/Godot/app_userdata/$project/$campaign".Replace('\','/')
+        $hash=[Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($seed))
+        $key=[Convert]::ToHexString($hash).Substring(0,16).ToLowerInvariant()
+        foreach($suffix in '0.scop','0.dds','1.scop','1.dds'){
+            $file=Join-Path $dir ('gre_{0}_{1}_{2}' -f $key,$campaigns[$campaign],$suffix)
+            if(!(Test-Path -LiteralPath $file -PathType Leaf)){continue}
+            $entry=Get-Item -LiteralPath $file -Force -ErrorAction Stop
+            if($entry.FullName -ne $file -or $entry.DirectoryName -ne $dir -or ($entry.Attributes -band [IO.FileAttributes]::ReparsePoint)){
+                throw "Unexpected checkpoint path $file"
+            }
+            if($entry.CreationTimeUtc -ge $Started){Remove-Item -LiteralPath $file -Force -ErrorAction Stop}
+        }
+    }
+}
+
 # Keep one log set per check. Only remove a scratch directory created by this invocation.
 function Invoke-GreTestWorkspace {
     param(
@@ -16,6 +52,7 @@ function Invoke-GreTestWorkspace {
     $scratch = Join-Path $logs 'work'
     # Do not use -Force. A running check or an interrupted run owns an existing directory.
     $null = New-Item -ItemType Directory -Path $scratch -ErrorAction Stop
+    $started=[datetime]::UtcNow
     $oldTemp,$oldTmp,$oldAppData = $env:TEMP,$env:TMP,$env:APPDATA
     try {
         $env:TEMP = $env:TMP = [IO.Directory]::CreateDirectory((Join-Path $scratch '.temp')).FullName
@@ -34,6 +71,7 @@ function Invoke-GreTestWorkspace {
             throw "Unexpected link in $scratch"
         }
         Remove-Item -LiteralPath $scratch -Recurse -Force -ErrorAction Stop
+        if($Name -in 'unified','player','blueprints'){Remove-GreLabCheckpoints -Name $Name -Started $started}
     }
 }
 

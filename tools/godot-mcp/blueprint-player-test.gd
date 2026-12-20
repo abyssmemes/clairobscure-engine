@@ -17,6 +17,7 @@ func _ready():
     world.resident_changed.connect(func(id,record):
         if record.online and not live_ids.has(id):live_ids.append(id))
     world.take_input = false
+    world.start_in_menu=true
     world.filesystem = OS.get_cmdline_user_args()[0]
     var squad := stage.get_node("World/Rangers") as GammaR4Squad
     world.water_reflections = false
@@ -64,6 +65,10 @@ func _ready():
     # the embedded actor for this test regardless of the active viewport.
     shared.observer_path=shared.get_path_to(world.get_node("PlayerLink"))
     add_child(shared)
+    if not await preload("res://step-test.gd").start_menu(world):
+        world.shutdown()
+        get_tree().quit(3)
+        return
     var start := Time.get_ticks_msec()
     while Time.get_ticks_msec()-start<45000 and not panel.is_open():
         await get_tree().process_frame
@@ -186,6 +191,23 @@ func _ready():
     if ok:
         ok=await preload("res://step-test.gd").cycle_world(world)
         print("EXPORTED WORLD CYCLE ",ok)
+    if ok:ok=await preload("res://step-test.gd").pause_game(world)
+    if ok:
+        var saved:=GammaR4Save.new()
+        var progress:=GammaProgress.new()
+        progress.campaign="gre_export_menu"
+        saved.progress=progress
+        world.add_child(progress)
+        world.add_child(saved)
+        var supply:=GammaR4Spawn.new()
+        supply.name="RestoreSupply"
+        supply.position=Vector3(256.24,20.01,-550.824)
+        world.add_child(supply)
+        for n in 240:
+            if supply.spawned_id>0 and world._placement_replies.is_empty() and not squad.is_busy():break
+            await get_tree().process_frame
+        ok=await preload("res://step-test.gd").checkpoint_menu(world,saved,supply)
+        print("EXPORTED MENU RESTORE ",ok)
     var ending_actor := world.get_motion(0) as CharacterBody3D
     var shutdown_count := []
     world.stopped.connect(func():

@@ -14,27 +14,35 @@ func run():
     game.filesystem=OS.get_cmdline_user_args()[0]
     game.take_input=false
     game.motion_policy=1
+    game.start_in_menu=true
     var marker:=GammaR4Spawn.new()
     marker.position=observer.position
     game.add_child(marker)
     var progress:=GammaProgress.new()
+    progress.campaign="gre_cycle"
     var saves:=GammaR4Save.new()
     saves.progress=progress
     game.add_child(progress)
     game.add_child(saves)
     shared.add_child(game)
     root.add_child(shared)
+    if not await preload("res://step-test.gd").start_menu(game):
+        game.shutdown()
+        quit(3)
+        return
     await game.world_ready
     await marker.activated
     while not game.get_motion(0):await physics_frame
     var prior:=marker.spawned_identity
     progress.add_to_counter("visits",5)
-    var ok:=await preload("res://step-test.gd").cycle_world(game)
+    var ok:=await preload("res://step-test.gd").pause_game(game)
+    if ok:ok=await preload("res://step-test.gd").cycle_world(game)
     for n in 120:
         if marker.spawned_id>0:break
         await physics_frame
     print("MARKER ",prior," to ",marker.spawned_identity," progress ",progress.counter("visits"))
     ok=ok and prior>0 and marker.spawned_identity>0 and marker.spawned_identity!=prior and progress.counter("visits")==0
+    if ok:ok=await preload("res://step-test.gd").checkpoint_menu(game,saves,marker)
     if ok:
         ok=game.return_to_menu()
         for n in 4:await physics_frame

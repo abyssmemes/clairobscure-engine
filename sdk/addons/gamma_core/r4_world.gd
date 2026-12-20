@@ -2,6 +2,11 @@ extends Node3D
 class_name GammaR4World
 
 ## GRE owns the lifetime of the playable world inside the native process.
+## Start in the project's menu before creating a level, player or A-Life simulator.
+@export var start_in_menu:=false
+signal pause_changed(paused:bool)
+var _boot_menu_pending:=false
+var _owns_pause:=false
 signal menu_entered
 signal new_game_starting
 signal runtime_closed
@@ -357,6 +362,9 @@ func _ready():
     layer.add_child(_screen)
     _screen.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
     _prior_mouse = Input.mouse_mode
+    if start_in_menu or _resuming:
+        _boot_menu_pending=true
+        return
     set_process(true)
     _begin_loading()
 
@@ -415,7 +423,7 @@ func _notification(what: int):
         _focused = true
 
 func _input(event: InputEvent):
-    if not runtime or _in_menu or _leaving or not take_input or not _focused or _resuming:
+    if not runtime or _owns_pause or _boot_menu_pending or _in_menu or _leaving or not take_input or not _focused or _resuming:
         return
     if event is InputEventKey and not event.echo:
         var scan: int = SCANS.get(event.physical_keycode,0)
@@ -434,7 +442,7 @@ func _input(event: InputEvent):
                 _wheel -= 120
 
 func execute_lua(code: String) -> int:
-    return runtime.execute_lua(code) if runtime else 0
+    return runtime.execute_lua(code) if runtime and not _owns_pause and not _leaving and not _boot_menu_pending else 0
 
 func query_alife(id: int) -> int:
     var token: int = runtime.query_alife(id) if runtime else 0
@@ -663,7 +671,7 @@ func _present(frame: Dictionary):
     texture.set_meta(&"gamma_format",format)
 
 func _process(delta: float):
-    if _in_menu or _leaving:return
+    if _owns_pause or _in_menu or _leaving:return
     if not runtime or not runtime.active():
         shutdown()
         return
@@ -1171,7 +1179,23 @@ func physics_body(id: int, impulse: Vector3 = Vector3.ZERO) -> Dictionary:
     return state
 
 func _physics_process(delta: float):
-    if _in_menu:return
+    if _boot_menu_pending:
+        _boot_menu_pending=false
+        if not runtime or not runtime._boot_menu():
+            shutdown()
+            resume_failed.emit(-1,"Could not initialise the world menu")
+            return
+        _in_menu=true
+        if is_instance_valid(loading_screen):loading_screen.hide()
+        if _resuming:
+            var owner_node:=_resume_owner
+            _resuming=false
+            _resume_owner=null
+            if is_instance_valid(owner_node) and owner_node.load_world(owner_node.resume_slot):return
+            resume_failed.emit(-1,"Checkpoint unavailable")
+        if runtime and _in_menu:menu_entered.emit()
+        return
+    if _in_menu or _owns_pause:return
     if _leaving:
         _finish_level(true)
         return
@@ -1469,11 +1493,37 @@ func _update_local_bodies(eye: Vector3, delta: float):
 
 var _shutting_down := false
 
+## Pause the same SceneTree that drives XR and Jolt. Menu input can run in Always mode.
+func set_game_paused(value:bool) -> bool:
+    if not is_inside_tree() or not runtime or _shutting_down or _leaving:return false
+    if value:
+        if _owns_pause:return true
+        if _in_menu or _loading or _resuming or current.is_empty() or get_tree().paused:return false
+        if has_meta(&"gre_save_owner") or not _trading.is_empty():return false
+        _release()
+        _owns_pause=true
+        get_tree().paused=true
+        pause_changed.emit(true)
+    elif _owns_pause:
+        _resume_tree()
+    elif get_tree().paused:return false
+    return true
+
+func is_game_paused() -> bool:
+    return _owns_pause
+
+func _resume_tree():
+    if not _owns_pause:return
+    _owns_pause=false
+    if is_inside_tree():get_tree().paused=false
+    pause_changed.emit(false)
+
 ## The GRE scene stays alive. Show your menu on menu_entered.
 func return_to_menu() -> bool:
     if not runtime or _in_menu or _leaving or _loading or _resuming or _shutting_down:return false
     if current.is_empty() or not last_step.get("ready",false) or has_meta(&"gre_save_owner") or not _trading.is_empty():return false
     _leaving=true
+    _resume_tree()
     return true
 
 func in_menu() -> bool:
@@ -1482,6 +1532,15 @@ func in_menu() -> bool:
 ## Start another campaign with the same content mount and graphics device.
 func new_game() -> bool:
     if not runtime or not _in_menu or _shutting_down or not runtime._start_world():return false
+    return _open_world(true)
+
+func _start_checkpoint(owner_node:Node, checkpoint:String) -> bool:
+    if not runtime or not _in_menu or _shutting_down or _resuming or not runtime._start_checkpoint(checkpoint):return false
+    _resuming=true
+    _resume_owner=owner_node
+    return _open_world(false)
+
+func _open_world(fresh:bool) -> bool:
     _in_menu=false
     _elapsed=1.0
     _last_cover=-1
@@ -1494,7 +1553,7 @@ func new_game() -> bool:
     _sent_stance=-1
     _prior_mouse=Input.mouse_mode
     set_process(true)
-    new_game_starting.emit()
+    if fresh:new_game_starting.emit()
     if not runtime:return false
     _apply_weather()
     _begin_loading()
@@ -1506,6 +1565,8 @@ func shutdown():
 func _finish_level(keep_core:bool):
     if _shutting_down:return
     _shutting_down = true
+    _resume_tree()
+    _boot_menu_pending=false
     var was_menu:=_in_menu
     _leaving=false
     # Both transitions retire physics. A live handback here would create
@@ -1621,7 +1682,7 @@ func is_looking_at(point: Vector3, max_distance: float, half_angle_degrees: floa
     return direction!=Vector3.ZERO and delta.length_squared()<=max_distance*max_distance and direction.dot(delta.normalized())>=cos(deg_to_rad(half_angle_degrees))
 
 func _register_resume(owner_node: Node) -> bool:
-    if not current.is_empty() or is_instance_valid(_resume_owner):
+    if start_in_menu or not current.is_empty() or is_instance_valid(_resume_owner):
         return false
     _resume_owner = owner_node
     _resuming = true

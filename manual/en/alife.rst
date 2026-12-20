@@ -113,7 +113,7 @@ inspect_stalker reports personal goodwill. The total includes faction effects. A
 Resuming at startup
 -------------------
 
-Set Resume Slot on one WorldSave to a number from 0 through 99. The default −1 disables automatic loading. An absent file starts a fresh world. With a file present, GRE defers input and initial scene events until restore completes. A damaged pair raises resume_failed and closes the session.
+Set Resume Slot on one WorldSave to a number from 0 through 99. The default −1 disables automatic loading. An absent file starts a fresh world. With a file present, GRE defers input and initial scene events until restore completes. GRE starts the saved level directly. A rejected manifest or file raises resume_failed and leaves the core in the menu. A failure during level restoration closes the session. Start In Menu overrides Resume Slot.
 
 Connect initial objectives and rewards to world_ready. Connect continuation logic to world_restored on GammaR4World. Handle world_loaded on WorldSave for an in-session load. Resuming skips startup Lua and world_ready. GammaR4Spawn stores its persistent spawned_identity. GRE locates the marker by relative scene path and section. The restored signal carries the current network slot or −1 if the object is gone. Renaming the marker or its parent breaks the association.
 

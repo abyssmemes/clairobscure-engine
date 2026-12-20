@@ -34,8 +34,16 @@ if(auto *host=GammaPlayActive){
         }
         if(host->world==Phase::Start){
             host->world=Phase::Running;
-            Engine.Event.Defer("KERNEL:start",u64(xr_strdup("all/single/alife/new")),u64(xr_strdup("localhost")));
-            Msg("* GRE world: new game frame=%u",dwFrame);
+            char server[64];
+            if(*host->checkpoint){
+                sprintf_s(server,"%s/single/alife/load",host->checkpoint);
+                Msg("* GRE world: checkpoint frame=%u",dwFrame);
+                host->checkpoint[0]=0;
+            }else{
+                strcpy_s(server,"all/single/alife/new");
+                Msg("* GRE world: new game frame=%u",dwFrame);
+            }
+            Engine.Event.Defer("KERNEL:start",u64(xr_strdup(server)),u64(xr_strdup("localhost")));
         }
         if(!closing && host->stopping(host->self) && g_loading_events.empty()){
             closing=true;

@@ -106,10 +106,10 @@ index 0000000..d22f945
 +    pass
 diff --git a/modules/gamma_ray/register_types.cpp b/modules/gamma_ray/register_types.cpp
 new file mode 100644
-index 0000000..16691f2
+index 0000000..7e7766d
 --- /dev/null
 +++ b/modules/gamma_ray/register_types.cpp
-@@ -0,0 +1,1082 @@
+@@ -0,0 +1,1096 @@
 +#include "register_types.h"
 +#include "core/object/class_db.h"
 +#include "core/object/ref_counted.h"
@@ -328,6 +328,9 @@ index 0000000..16691f2
 +        ClassDB::bind_method(D_METHOD("get_body","id"),&GammaR4Runtime::get_body);
 +        ClassDB::bind_method(D_METHOD("release_body","id"),&GammaR4Runtime::release_body);
 +        ClassDB::bind_method(D_METHOD("pop_event"), &GammaR4Runtime::pop_event);
++        ClassDB::bind_method(D_METHOD("_boot_menu"), &GammaR4Runtime::boot_menu);
++        ClassDB::bind_method(D_METHOD("_checkpoint_path","name"), &GammaR4Runtime::checkpoint_path);
++        ClassDB::bind_method(D_METHOD("_start_checkpoint","name"), &GammaR4Runtime::start_checkpoint);
 +        ClassDB::bind_method(D_METHOD("_leave_world"), &GammaR4Runtime::leave_world);
 +        ClassDB::bind_method(D_METHOD("_start_world"), &GammaR4Runtime::start_world);
 +        ClassDB::bind_method(D_METHOD("_begin_shutdown"), &GammaR4Runtime::begin_shutdown);
@@ -832,6 +835,17 @@ index 0000000..16691f2
 +        client_objects.clear();
 +        state={};
 +        return GammaR4::leave_world(session);
++    }
++    bool boot_menu() {
++        return Engine::get_singleton()->is_in_physics_frame()&&GammaR4::boot_menu(session);
++    }
++    String checkpoint_path(const String& name) const {
++        wchar_t path[1024]={};
++        if(name.length()!=25||!GammaR4::checkpoint_path(session,name.utf8().get_data(),path,1024))return {};
++        return String(path).replace("\\","/");
++    }
++    bool start_checkpoint(const String& name) {
++        return name.length()==25&&GammaR4::start_world(session,name.utf8().get_data());
 +    }
 +    bool start_world() { return GammaR4::start_world(session); }
 +    void begin_shutdown() { GammaR4::begin_shutdown(session); }
