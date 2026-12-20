@@ -84,21 +84,21 @@ private:
 
     // Probe only after a grounded wall contact. The ordinary movement sweep
     // still owns the horizontal displacement, gravity and the landing.
-    static void step_up(StepSupport &tread,CharacterBody3D* body,const Vector3& feet,real_t step_height,const Vector3& velocity,const Vector3& up,double dt){
-        if(step_height<=0||!body->is_on_wall()||!body->is_on_floor()||body->is_on_ceiling())return;
+    static Vector3 step_up(StepSupport &tread,CharacterBody3D* body,const Vector3& feet,real_t step_height,const Vector3& velocity,const Vector3& up,double dt){
+        if(step_height<=0||!body->is_on_wall()||!body->is_on_floor()||body->is_on_ceiling())return {};
         const Vector3 stride=velocity.slide(up)*dt;
-        if(velocity.dot(up)>0||stride.length_squared()<1e-8f)return;
+        if(velocity.dot(up)>0||stride.length_squared()<1e-8f)return {};
         auto* server=PhysicsServer3D::get_singleton();
         const RID rid=body->get_rid();
         const auto start=body->get_global_transform();
         const real_t margin=body->get_safe_margin();
         auto* space=server->space_get_direct_state(server->body_get_space(rid));
-        if(!space)return;
+        if(!space)return {};
         PS3DT::MotionResult wall;
-        if(!server->body_test_motion(rid,{start,stride,margin},&wall)||!wall.collision_count)return;
+        if(!server->body_test_motion(rid,{start,stride,margin},&wall)||!wall.collision_count)return {};
         const auto& hit=wall.collisions[0];
         if(hit.normal.dot(stride)>=0||hit.normal.dot(up)>=Math::cos(body->get_floor_max_angle())||
-           server->body_get_mode(hit.collider)!=PS3DE::BODY_MODE_STATIC)return;
+           server->body_get_mode(hit.collider)!=PS3DE::BODY_MODE_STATIC)return {};
         const Vector3 probe=feet+(hit.position-feet).slide(up)+stride.normalized()*.035f;
         PS3DT::RayParameters ray;
         ray.from=probe+up*(step_height+.01f);
@@ -108,18 +108,18 @@ private:
         ray.hit_from_inside=true;
         PS3DT::RayResult top;
         if(!space->intersect_ray(ray,top)||top.rid!=hit.collider||
-           top.normal.dot(up)<Math::cos(body->get_floor_max_angle()))return;
+           top.normal.dot(up)<Math::cos(body->get_floor_max_angle()))return {};
         const real_t rise=(top.position-feet).dot(up);
-        if(rise<=margin||rise>step_height+margin)return;
+        if(rise<=margin||rise>step_height+margin)return {};
         const Vector3 lift=up*(rise+2*margin);
         auto raised=start;
         raised.origin+=lift;
         if(server->body_test_motion(rid,{start,lift,margin})||
-           server->body_test_motion(rid,{raised,stride,margin}))return;
-        body->set_global_transform(raised);
+           server->body_test_motion(rid,{raised,stride,margin}))return {};
         tread.collider=top.rid;
         tread.point=top.position;
         tread.radius=(top.position-feet).slide(up).length()+margin;
+        return lift;
     }
 
 protected:
@@ -154,20 +154,47 @@ public:
         // Apply impacts after steering so an idle input cannot cancel a small
         // impulse before the first sweep. A launch breaks stair support.
         v += delta_velocity;
-        // Check the actual displacement after gravity, input and external impulses.
-        // Preserve velocity and support while the destination is streaming.
-        if(auto *world=GammaWorld3D::find_world(body)){
-            if(!world->is_collision_path_ready(feet,feet+v*dt))return false;
-        }
+        auto *world=GammaWorld3D::find_world(body);
+        const Vector3 start=body->get_global_position();
+        const StepSupport old_tread=tread;
+        const Vector3 motion=v*dt;
+        if(world&&!world->body_ready(body,start,start+motion))return false;
         if (delta_velocity.dot(up) > 0) {
             tread = {};
             step = 0;
         }
         if (tread.active() && (step <= 0 || jump > 0 || !tread.follows(body, feet, up, v))) tread = {};
-        if (!tread.active()) step_up(tread, body, feet, step, v, up, dt);
+        Vector3 lift;
+        if (!tread.active()) lift=step_up(tread, body, feet, step, v, up, dt);
         if (tread.active()) v = v.slide(up);
+        const Vector3 raised=start+lift;
+        if(world&&tread.active()&&(!world->body_ready(body,start,raised)||
+                !world->body_ready(body,raised,raised+v*dt))){
+            tread=old_tread;
+            return false;
+        }
+        if(!lift.is_zero_approx())body->set_global_position(raised);
         body->set_velocity(v);
         body->move_and_slide();
+        // Slide, platform transport, penetration recovery and floor snap can
+        // leave the requested segment. Validate contact legs before sending
+        // any impulses, damage or engine-side position updates.
+        const Vector3 end=body->get_global_position();
+        if(world&&(!end.is_equal_approx(raised+v*dt)||body->get_slide_collision_count()>1)){
+            Vector3 at=raised;
+            bool ready=true;
+            for(int i=0;i<body->get_slide_collision_count()&&ready;i++){
+                const Vector3 next=at+body->get_slide_collision(i).travel;
+                if(next!=at)ready=world->body_ready(body,at,next);
+                at=next;
+            }
+            if(!ready||(end!=at&&!world->body_ready(body,at,end))){
+                body->set_global_position(start);
+                body->set_velocity(before);
+                tread=old_tread;
+                return false;
+            }
+        }
         if (body->is_on_floor() || body->is_on_wall()) tread = {};
         incoming=v;
         return true;

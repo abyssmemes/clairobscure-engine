@@ -552,6 +552,17 @@ func test_player(world:GammaWorld3D,routes:GammaLifeRoutes3D) -> bool:
     for i in 3:await get_tree().physics_frame
     if player.get_stance()!=2:return false
     ceiling.free()
+    # The physical ceiling is gone, but the region above the crouching
+    # character still has no collision. The standing request must persist.
+    var overhead:=GammaRegion3D.new()
+    overhead.region_id=&"overhead"
+    overhead.scene_path="res://nav_region.tscn"
+    overhead.process_mode=Node.PROCESS_MODE_DISABLED
+    overhead.bounds=AABB(Vector3(-1,1.5,-1),Vector3(2,.4,2))
+    room.add_child(overhead)
+    for i in 3:await get_tree().physics_frame
+    if player.get_stance()!=2 or player.is_waiting():return false
+    overhead.free()
     for i in 3:await get_tree().physics_frame
     if player.get_stance()!=0:return false
     player.drive(Vector2.ZERO,false,false,GammaPlayer3D.Stance.STANDING,true)
@@ -587,7 +598,44 @@ func test_player(world:GammaWorld3D,routes:GammaLifeRoutes3D) -> bool:
     print("PLAYER step ",peak," sprint ",player.is_sprinting()," position ", player.position," power ",condition.power," landing ",landings)
     if not player.is_sprinting() or player.position.x<1.3 or peak<.20 or peak>.26 or condition.power>=.5:return false
     room.free()
-    return true
+    return await test_stream_slide(world)
+
+func test_stream_slide(world:GammaWorld3D) -> bool:
+    var room:=Node3D.new()
+    room.position=Vector3(120,155,100)
+    world.add_child(room)
+    var wall:=_box(room,Vector3(1.2,1,0),Vector3(.1,4,10))
+    wall.rotation.y=PI/4
+    var side:=GammaRegion3D.new()
+    side.region_id=&"side"
+    side.scene_path="res://nav_region.tscn"
+    side.process_mode=Node.PROCESS_MODE_DISABLED
+    side.bounds=AABB(Vector3(-2,-1,.5),Vector3(6,4,3))
+    room.add_child(side)
+    var actor:=GammaCharacterBody3D.new()
+    actor.gravity_enabled=false
+    var shape:=CollisionShape3D.new()
+    var capsule:=CapsuleShape3D.new()
+    capsule.radius=.25
+    capsule.height=1.8
+    shape.shape=capsule
+    shape.position.y=.9
+    actor.add_child(shape)
+    var contacts:=[]
+    actor.contact_started.connect(func(speed,_point,_normal):contacts.append(speed))
+    room.add_child(actor)
+    await get_tree().physics_frame
+    var velocity:=Vector3.RIGHT*120
+    if not world.is_body_path_ready(actor,actor.global_position+Vector3.RIGHT*2):return false
+    if actor.advance_motion(velocity,10000,0,0) or not actor.is_collision_pending():return false
+    if not actor.position.is_zero_approx() or not actor.velocity.is_zero_approx() or contacts:return false
+    side.free()
+    await get_tree().physics_frame
+    if not actor.advance_motion(velocity,10000,0,0) or actor.is_collision_pending():return false
+    print("SLIDE RESUMED ",actor.position," contacts ",contacts)
+    var ok:=actor.position.z>.5 and contacts.size()==1
+    room.free()
+    return ok
 
 func test_player_window(world:GammaWorld3D,terrain:GammaXRayCollision,start:Vector3) -> bool:
     terrain.set_physics_process(false)

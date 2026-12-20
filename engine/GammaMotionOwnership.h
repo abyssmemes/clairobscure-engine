@@ -71,6 +71,9 @@ class GammaMotionOwnership {
             PS3DT::ShapeParameters query;
             query.transform=body->get_global_transform();
             query.transform.origin=query.transform.xform(Vector3(c.x,top-height*.5f,c.z));
+            if(auto *world=GammaWorld3D::find_world(body)){
+                if(!world->capsule_ready(query.transform,Vector3(),r,height,body->get_safe_margin(),false))return false;
+            }
             query.shape_rid=capsule->get_rid();
             query.collision_mask=body->get_collision_mask();
             query.exclude.insert(body->get_rid());
@@ -102,6 +105,9 @@ class GammaMotionOwnership {
         const bool blocked=body->test_move(pose,delta,hit,body->get_safe_margin());
         const Vector3 endpoint=pose.origin+(blocked?hit->get_travel():delta);
         if(!endpoint.is_finite())return false;
+        if(auto *world=GammaWorld3D::find_world(body)){
+            if(!world->body_ready(body,pose.origin,endpoint,false))return false;
+        }
         B::write(result,root->to_local(endpoint));
         return true;
     }
@@ -128,6 +134,9 @@ class GammaMotionOwnership {
         auto next=l.control;
         B::write(next.position,root->to_local(destination));
         if(!destination.is_finite()||body->test_move(target,Vector3(),{},.001f,true))return false;
+        if(auto *world=GammaWorld3D::find_world(body)){
+            if(!world->body_ready(body,destination,destination,false))return false;
+        }
         B::write(next.velocity,velocity);
         if(!GammaR4::controller(session,id,GammaPlay::Relocate,next))return false;
         B::write(next.desired,Vector3());

@@ -476,7 +476,7 @@ func _sync_bodies():
                 body.queue_free()
                 continue
             body.global_position=feet
-        if not _world.track_entity(actor_key(id),body):
+        if not _world.is_body_path_ready(body,body.global_position) or not _world.track_entity(actor_key(id),body):
             body.queue_free()
             continue
         _pending.erase(id)
@@ -497,7 +497,7 @@ func _sweep(id:int,a:int,b:int,fraction:float) -> bool:
     if not _can_stand(root,target):return false
     var motion:=target-body.global_position
     if motion.length_squared()<1e-12:return true
-    if not _world.is_collision_path_ready(body.global_position,target):return false
+    if not _world.is_body_path_ready(body,target):return false
     if body.test_move(body.global_transform,motion,null,body.safe_margin):return false
     body.global_position=target
     return true
@@ -633,7 +633,7 @@ func _walk_cells(id:int,t:Dictionary,end_distance:float) -> bool:
             target=_support(body,target)
         var clear:=target.is_finite()
         if clear and target.distance_squared_to(body.global_position)>1e-12:
-            if not _world.is_collision_path_ready(body.global_position,target):return false
+            if not _world.is_body_path_ready(body,target):return false
             clear=_sweep_ground(body,target) if follow_floor else not body.test_move(body.global_transform,target-body.global_position,null,body.safe_margin)
         if not clear:
             if _detour(t,i):_rerouted.append(id)
@@ -662,11 +662,13 @@ func _sweep_ground(body:CharacterBody3D,target:Vector3) -> bool:
     # across, then onto the exact support found by the downward probe.
     var lift:=Vector3.UP*step_height
     if step_height<=0 or motion.y>step_height or body.test_move(pose,lift,null,body.safe_margin):return false
+    if not _world.is_body_path_ready(body,pose.origin+lift):return false
     pose.origin+=lift
     var across:=Vector3(motion.x,0,motion.z)
+    if not _world.is_body_segment_ready(body,pose.origin,pose.origin+across):return false
     if body.test_move(pose,across,null,body.safe_margin):return false
     pose.origin+=across
-    return not body.test_move(pose,target-pose.origin,null,body.safe_margin)
+    return _world.is_body_segment_ready(body,pose.origin,target) and not body.test_move(pose,target-pose.origin,null,body.safe_margin)
 
 # One reader per route network bounds in-flight decompression and validation.
 # Workers never touch nodes. A ticket invalidates a result after unload/reload.

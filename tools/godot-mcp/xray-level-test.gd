@@ -92,7 +92,44 @@ func check_atlas(directory:String,layout:String,archive:String) -> bool:
     world.add_child(actor)
     if actor.advance_motion(Vector3.RIGHT*240,50000,0,0) or not actor.is_collision_pending():return false
     if actor.position!=origin or not actor.velocity.is_zero_approx():return false
+    var shape:=CollisionShape3D.new()
+    var capsule:=CapsuleShape3D.new()
+    capsule.height=1.8
+    capsule.radius=.32
+    shape.shape=capsule
+    shape.position.y=.9
+    actor.add_child(shape)
+    var edge:=origin+Vector3.RIGHT*.8
+    actor.position=edge
+    if not world.is_space_ready(edge) or world.is_capsule_path_ready(edge,edge,.32,1.8):return false
+    if not world.is_capsule_path_ready(edge,edge,.12,1.8) or world.is_capsule_path_ready(edge,edge,.32,.4):return false
+    if world.is_body_path_ready(actor,edge):return false
+    await get_tree().physics_frame
+    if actor.advance_motion(Vector3.ZERO,0,0,0) or not actor.is_collision_pending():return false
+    if actor.position!=edge or not actor.velocity.is_zero_approx():return false
+    shape.disabled=true
+    if not world.is_body_path_ready(actor,edge):return false
+    shape.disabled=false
+    shape.position.x=-.5
+    if not world.is_body_path_ready(actor,edge):return false
+    shape.position.x=0
+    # A rotated, unloaded overhead region should block standing but allow crouching.
+    var ceiling:=GammaRegion3D.new()
+    ceiling.bounds=AABB(Vector3(-.1,1.48,-2),Vector3(.2,.3,4))
+    ceiling.position=origin-Vector3.RIGHT*8
+    ceiling.rotation.y=PI/4
+    ceiling.scene_path="user://terrain.scn"
+    ceiling.process_mode=Node.PROCESS_MODE_DISABLED
+    world.add_child(ceiling)
+    actor.position=ceiling.position
+    if not world.is_space_ready(actor.position) or world.is_body_path_ready(actor,actor.position):return false
+    capsule.height=1.1
+    shape.position.y=.55
+    if not world.is_body_path_ready(actor,actor.position):return false
+    if world.is_body_segment_ready(actor,actor.position,actor.position+Vector3.UP*.5):return false
+    ceiling.free()
     actor.free()
+    print("STREAM BODY OK margin, offset, disabled, stance, lift")
     var expired:=[]
     world.projectile_expired.connect(func(event):expired.append(event.reason))
     var speeds:=PackedVector3Array([Vector3.RIGHT*600])
@@ -175,6 +212,10 @@ func check_atlas(directory:String,layout:String,archive:String) -> bool:
                     if player.is_on_floor():break
                 if not player.is_on_floor() or absf(player.global_position.y-hit.position.y)>.2:return false
                 player.free()
+                var lip:=atlas.position+Vector3(63.85,15,3)
+                if not world.is_collision_path_ready(camera.position,lip):return false
+                if world.is_capsule_path_ready(camera.position,lip,.32,1.8):return false
+                if not world.is_capsule_path_ready(camera.position,lip,.1,1.8):return false
                 var far_point:=atlas.position+Vector3(128,70,3)
                 if world.is_space_ready(far_point) or world.is_collision_path_ready(camera.position,far_point):return false
                 var distant:=world.ray_query(far_point,far_point-Vector3.UP*150,8)

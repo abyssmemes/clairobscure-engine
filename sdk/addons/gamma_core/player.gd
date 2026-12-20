@@ -190,6 +190,7 @@ func _posture():
     var size:=_sizes[_requested]
     if _stance==_requested and is_equal_approx(size.x,_capsule.radius) and is_equal_approx(size.y,_capsule.height):return
     if size.y>_capsule.height or size.x>_capsule.radius:
+        if _world and not _world.is_capsule_path_ready(global_position,global_position,size.x,size.y):return
         var check:=PhysicsShapeQueryParameters3D.new()
         var shape:=CapsuleShape3D.new()
         shape.radius=size.x
@@ -256,7 +257,7 @@ func _physics_process(delta:float):
     var use:=_use
     _jump=false
     _use=false
-    if not _covered(global_position) or not _covered(global_position+velocity*delta) or (_world and not _world.is_space_ready(global_position)):
+    if not _covered(global_position) or not _covered(global_position+velocity*delta) or (_world and not _world.is_body_path_ready(self,global_position)):
         _set_waiting(true)
         return
     if actor_condition and actor_condition.automatic:

@@ -74,6 +74,12 @@ class GammaALife3D : public Node3D {
                 retire(i);
                 continue;
             }
+            if(auto *actor=Object::cast_to<CharacterBody3D>(node)){
+                if(!world->is_body_path_ready(actor,pose.xform(position(r)))){
+                    retire(i);
+                    continue;
+                }
+            }
             node->set_global_position(pose.xform(position(r)));
         }
         if(!reload){
@@ -130,7 +136,9 @@ class GammaALife3D : public Node3D {
             add_child(node,false,Node::INTERNAL_MODE_BACK);
             node=resolve(instance);
             if(!node||node->get_parent()!=this)continue;
-            if(reload||runtime->persistent_id(id)!=identity||!world->track_entity(key(identity),node)){
+            auto *actor=Object::cast_to<CharacterBody3D>(node);
+            if(reload||runtime->persistent_id(id)!=identity||(actor&&!world->is_body_path_ready(actor,point))||
+                    !world->track_entity(key(identity),node)){
                 remove_child(node);node->queue_free();continue;
             }
             active.push_back({id,instance,name,identity});

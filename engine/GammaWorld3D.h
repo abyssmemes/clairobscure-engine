@@ -13,6 +13,8 @@
 #include "scene/3d/physics/rigid_body_3d.h"
 #include "scene/main/viewport.h"
 #include "scene/resources/3d/world_3d.h"
+#include "scene/resources/3d/capsule_shape_3d.h"
+#include "scene/resources/3d/box_shape_3d.h"
 #include "servers/physics_3d/direct_states/physics_direct_space_state_3d.h"
 #include "scene/resources/packed_scene.h"
 #include "GammaBallistics.h"
@@ -34,6 +36,22 @@ class GammaWorld3D : public Node3D {
     int remaining = 0;
     int budget = 2;
     int retire_limit = 2, load_limit = 8;
+    // A local box plus a round radius. For a capsule the box degenerates
+    // into the segment between its hemisphere centres. Project directly
+    // into each region's axes so rotating the atlas never shrinks coverage.
+    struct Sweep {
+        Basis basis;
+        Vector3 half;
+        real_t radius=0, margin=0;
+        Vector3 extent(const Basis &inverse) const {
+            const Basis m=inverse*basis;
+            Vector3 size;
+            for(int i=0;i<3;i++)
+                size[i]=m[i].abs().dot(half)+radius*m[i].length()+margin*inverse[i].length();
+            return size;
+        }
+    };
+    bool sweep_ready(const Vector3 &from,const Vector3 &to,bool projectile,const Sweep *shape,bool callbacks) const;
     enum StreamPriority {Discard, Retire, Inside, Near, Ahead, Keep};
     struct RegionWork {
         ObjectID id;
@@ -111,6 +129,9 @@ protected:
         ClassDB::bind_static_method("GammaWorld3D",D_METHOD("find_world","node"),&GammaWorld3D::find_world);
         ClassDB::bind_method(D_METHOD("ray_query","from","to","mask"),&GammaWorld3D::ray_query,DEFVAL(UINT32_MAX));
         ClassDB::bind_method(D_METHOD("is_collision_path_ready","from","to"),&GammaWorld3D::is_collision_path_ready);
+        ClassDB::bind_method(D_METHOD("is_body_segment_ready","body","from","to"),&GammaWorld3D::is_body_segment_ready);
+        ClassDB::bind_method(D_METHOD("is_body_path_ready","body","destination"),&GammaWorld3D::is_body_path_ready);
+        ClassDB::bind_method(D_METHOD("is_capsule_path_ready","from","to","radius","height"),&GammaWorld3D::is_capsule_path_ready);
         ClassDB::bind_method(D_METHOD("is_space_ready","point"),&GammaWorld3D::is_space_ready);
         ClassDB::bind_method(D_METHOD("checkpoint_region_pages"),&GammaWorld3D::checkpoint_region_pages);
         ClassDB::bind_method(D_METHOD("_commit_region_pages","before","after"),&GammaWorld3D::commit_region_pages);
@@ -174,7 +195,57 @@ public:
         if(!Engine::get_singleton()->is_editor_hint())set_physics_process_internal(true);
     }
     void remove_region(ObjectID id){regions.erase(id);}
-    bool path_ready(const Vector3 &from,const Vector3 &to,bool projectile) const;
+    bool path_ready(const Vector3 &from,const Vector3 &to,bool projectile) const{
+        return sweep_ready(from,to,projectile,nullptr,true);
+    }
+    bool capsule_ready(const Transform3D &center,Vector3 motion,real_t radius,real_t height,real_t margin,bool callbacks) const{
+        if(!center.is_finite()||!Math::is_finite(radius)||!Math::is_finite(height)||radius<=0||height<radius*2)return false;
+        const Sweep capsule{center.basis,Vector3(0,height*.5f-radius,0),radius,margin};
+        return sweep_ready(center.origin,center.origin+motion,false,&capsule,callbacks);
+    }
+    bool is_capsule_path_ready(Vector3 from,Vector3 to,real_t radius,real_t height) const{
+        return capsule_ready(Transform3D(Basis(),from+Vector3(0,height*.5f,0)),to-from,radius,height,0,true);
+    }
+    // Use actual enabled shapes, including local offsets and posture changes.
+    // xrGame previews run on its fiber and must never call project scripts.
+    bool body_ready(CharacterBody3D *body,Vector3 from,Vector3 to,bool callbacks=true) const{
+        if(!body||!body->is_inside_world()||body->is_queued_for_deletion()||body->get_world_3d()!=get_world_3d()||
+                !from.is_finite()||!to.is_finite())return false;
+        if(!has_streams())return true;
+        const Basis basis=body->get_global_basis();
+        List<uint32_t> owners;
+        body->get_shape_owners(&owners);
+        bool tested=false;
+        for(uint32_t owner:owners){
+            if(body->is_shape_owner_disabled(owner))continue;
+            const Transform3D relative=body->shape_owner_get_transform(owner);
+            const Vector3 offset=basis.xform(relative.origin);
+            for(int i=0;i<body->shape_owner_get_shape_count(owner);++i){
+                const Ref<Shape3D> shape=body->shape_owner_get_shape(owner,i);
+                if(shape.is_null())continue;
+                Sweep bound;
+                bound.basis=basis*relative.basis;
+                bound.margin=body->get_safe_margin();
+                if(auto *capsule=Object::cast_to<CapsuleShape3D>(shape.ptr())){
+                    bound.radius=capsule->get_radius();
+                    bound.half.y=MAX(real_t(0),capsule->get_height()*.5f-bound.radius);
+                }else if(auto *box=Object::cast_to<BoxShape3D>(shape.ptr())){
+                    bound.half=box->get_size()*.5f;
+                }else{
+                    bound.radius=shape->get_enclosing_radius();
+                }
+                if(!sweep_ready(from+offset,to+offset,false,&bound,callbacks))return false;
+                tested=true;
+            }
+        }
+        return tested||sweep_ready(from,to,false,nullptr,callbacks);
+    }
+    bool is_body_segment_ready(CharacterBody3D *body,Vector3 from,Vector3 to) const{
+        return body_ready(body,from,to);
+    }
+    bool is_body_path_ready(CharacterBody3D *body,Vector3 destination) const{
+        return body&&body->is_inside_world()&&body_ready(body,body->get_global_position(),destination);
+    }
     bool is_space_ready(Vector3 point) const{return path_ready(point,point,false);}
     bool is_collision_path_ready(Vector3 from,Vector3 to) const{return path_ready(from,to,false);}
     static GammaWorld3D *find_world(Node *node){
@@ -836,7 +907,7 @@ inline void GammaWorld3D::stream_regions(){
     }
 }
 
-inline bool GammaWorld3D::path_ready(const Vector3 &from,const Vector3 &to,bool projectile) const {
+inline bool GammaWorld3D::sweep_ready(const Vector3 &from,const Vector3 &to,bool projectile,const Sweep *shape,bool callbacks) const {
     if(!from.is_finite()||!to.is_finite())return false;
     const bool stationary=from==to;
     // A segment may enter and leave a narrow region in a single step.
@@ -854,10 +925,12 @@ inline bool GammaWorld3D::path_ready(const Vector3 &from,const Vector3 &to,bool 
         if(Math::is_zero_approx(pose.basis.determinant()))return false;
         const Transform3D inverse=pose.affine_inverse();
         const Vector3 a=inverse.xform(from),b=inverse.xform(to);
+        const Vector3 pad=shape?shape->extent(inverse.basis):Vector3();
+        if(!pad.is_finite())return false;
         for(const auto &part:item.value){
             const Zone &zone=part.value;
             Vector3 enter,exit;
-            if(!clip(zone.bounds,a,b,enter,exit))continue;
+            if(!clip(AABB(zone.bounds.position-pad,zone.bounds.size+pad*2),a,b,enter,exit))continue;
             const auto *w=windows.getptr(zone.body);
             if(!w)return false;
             auto *body=Object::cast_to<CollisionObject3D>(ObjectDB::get_instance(zone.body));
@@ -868,7 +941,12 @@ inline bool GammaWorld3D::path_ready(const Vector3 &from,const Vector3 &to,bool 
             const Transform3D relative=body->get_transform();
             if(Math::is_zero_approx(relative.basis.determinant()))return false;
             const Transform3D local=relative.affine_inverse();
-            if(!w->contains(local.xform(enter))||!w->contains(local.xform(exit)))return false;
+            // The 3x3 window spans full height. Both projected endpoints
+            // must fit in XZ, including the overhang at a tile boundary.
+            const Vector3 extent=shape?shape->extent(local.basis*inverse.basis):Vector3();
+            const Vector3 lo=local.xform(enter),hi=local.xform(exit);
+            if(!w->contains(lo-extent)||!w->contains(lo+extent)||
+               !w->contains(hi-extent)||!w->contains(hi+extent))return false;
         }
     }
 #endif
@@ -876,13 +954,20 @@ inline bool GammaWorld3D::path_ready(const Vector3 &from,const Vector3 &to,bool 
         auto *region=Object::cast_to<GammaRegion3D>(ObjectDB::get_instance(id));
         if(!region||region->get_scene_path().is_empty())continue;
         Vector3 enter,exit;
-        const Vector3 origin=region->to_local(from);
-        if(!clip(region->get_bounds(),origin,stationary?origin:region->to_local(to),enter,exit))continue;
+        const Transform3D pose=region->get_global_transform();
+        if(Math::is_zero_approx(pose.basis.determinant()))return false;
+        const Transform3D inverse=pose.affine_inverse();
+        const Vector3 pad=shape?shape->extent(inverse.basis):Vector3();
+        if(!pad.is_finite())return false;
+        const AABB box=region->get_bounds();
+        if(!clip(AABB(box.position-pad,box.size+pad*2),inverse.xform(from),inverse.xform(to),enter,exit))continue;
         Node3D *contents=region->get_content();
         if(!contents||contents->is_queued_for_deletion()||region->is_queued_for_deletion())return false;
-        if(contents->has_method("gamma_collision_ready")){
-            if(!bool(contents->call("gamma_collision_ready",stationary?from:region->to_global(enter))))return false;
-            if(!stationary&&!bool(contents->call("gamma_collision_ready",region->to_global(exit))))return false;
+        if(callbacks&&contents->has_method("gamma_collision_ready")){
+            const Vector3 first=pose.xform(enter.clamp(box.position,box.get_end()));
+            const Vector3 finish=pose.xform(exit.clamp(box.position,box.get_end()));
+            if(!bool(contents->call("gamma_collision_ready",first)))return false;
+            if(!stationary&&!bool(contents->call("gamma_collision_ready",finish)))return false;
         }
     }
     return true;

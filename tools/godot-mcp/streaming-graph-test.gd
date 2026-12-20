@@ -16,6 +16,10 @@ static func check(stage:Node) -> bool:
     world.add_child(region)
     var blocked:bool=rules.call("can_cross",a,b)==false
     var clear:bool=rules.call("can_cross",a,a)==true and rules.call("can_cross",b,b)==true
+    var p:=Vector3(-.32,0,0)
+    var side:bool=rules.call("can_cross",p,p)==true and rules.call("can_walk",p,p,.3,1.8)==false
+    var fits:bool=rules.call("can_walk",p,p,.12,1.8)==true
+    if not side or not fits or rules.call("can_walk",a,b,.12,1.8)!=false:return false
     region.free()
     print("STREAM GRAPH 7/3/1 blocked ",blocked," endpoints ",clear)
-    return blocked and clear and rules.call("can_cross",a,b)==true
+    return blocked and clear and rules.call("can_cross",a,b)==true and rules.call("can_walk",a,b,.3,1.8)==true
