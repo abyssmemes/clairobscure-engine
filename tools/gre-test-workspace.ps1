@@ -89,3 +89,15 @@ function Confirm-GreRasterDevice([string]$Log,[bool]$CompatibilityRequested){
     }
     $lines | ForEach-Object {Write-Host $_}
 }
+
+function Confirm-GreBaseImages([string]$Log,[string]$Report){
+    $rows=@(Select-String -LiteralPath $Log -SimpleMatch 'GRE base DDS: ' | ForEach-Object Line)
+    $rows | Set-Content -LiteralPath $Report
+    if(!$rows.Count){throw 'No completed native DDS upload'}
+    foreach($row in $rows){
+        if($row -notmatch 'files=([1-9]\d*) uploaded=(\d+) compressed=\d+ skipped=0 errors=0 batches=([1-9]\d*)$' -or
+           [int]$Matches[1] -ne [int]$Matches[2] -or [int]$Matches[3] -lt [Math]::Ceiling([int]$Matches[1]/64.0)){
+            throw "Incomplete or unbounded DDS upload on the CoP fixture: $row"
+        }
+    }
+}

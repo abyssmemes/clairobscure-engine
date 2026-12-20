@@ -20,6 +20,32 @@ static GammaLevel12::Bytes contents(IReader* data){
     if(!data||data->length()<=0||data->tell()<0||data->tell()>data->length())return {};
     return {static_cast<const u8*>(data->pointer())-data->tell(),size_t(data->length())};
 }
+// The locator's mount table belongs to the loading thread. Hand only owned
+// file paths and the exact storage ranges to the DDS worker.
+static void prepareImages(){
+    for(unsigned id=1;id<materials();id++){
+        auto* name=textureName(id);
+        if(!name||!*name)continue;
+        string_path file;sprintf_s(file,"%s.dds",name);
+        string_path resolved;
+        const auto* entry=FS.exist(resolved,"$level$",file);
+        if(!entry)entry=FS.exist(resolved,"$game_textures$",file);
+        if(!entry)continue;
+        const char* source=nullptr;
+        unsigned offset=0;
+        if(entry->vfs==~0u)source=entry->real_file_path.size()?entry->real_file_path.c_str():resolved;
+        else if(entry->vfs<FS.m_archives.size()){
+            const auto& archive=FS.m_archives[entry->vfs];
+            if(entry->ptr<=archive.size&&entry->size_compressed<=archive.size-entry->ptr){
+                source=archive.path.c_str();
+                offset=entry->ptr;
+            }
+        }
+        if(source)stageTexture(id,source,offset,entry->size_real,entry->size_compressed);
+    }
+    const auto mode=controls();
+    if(mode.distance)startTextures(mode.detail);
+}
 static bool prepareLevel(IReader* fs){
     auto* file=FS.r_open("$level$","level.geom");
     if(!file)return false;
@@ -43,6 +69,7 @@ static bool prepareLevel(IReader* fs){
         material(i,mat.shader.c_str(),mat.texture.c_str());
     }
     if(plants)plants->bind();
+    prepareImages();
     for(const auto& m:level.meshes)mesh(m);
     Msg("* GRE Frame12: decoded %u static meshes and %u materials before legacy visual creation",
         unsigned(level.meshes.size()),unsigned(level.materials.size()));
@@ -83,31 +110,6 @@ bool loadLevel(){
     FS.r_close(src);
     if(!ok)return false;
     loadSky();
-    for(unsigned id=1;id<materials();id++){
-        auto* name=textureName(id);
-        if(!name||!*name)continue;
-        string_path file;sprintf_s(file,"%s.dds",name);
-        string_path resolved;
-        const auto* entry=FS.exist(resolved,"$level$",file);
-        if(!entry)entry=FS.exist(resolved,"$game_textures$",file);
-        if(!entry)continue;
-        // Resolve overrides while the level is mounted. The worker only sees
-        // an owned file name and a bounded, independently seekable range.
-        const char* source=nullptr;
-        unsigned offset=0;
-        if(entry->vfs==~0u)source=entry->real_file_path.size()?entry->real_file_path.c_str():resolved;
-        else if(entry->vfs<FS.m_archives.size()&&entry->size_compressed==entry->size_real){
-            const auto& archive=FS.m_archives[entry->vfs];
-            if(entry->ptr<=archive.size&&entry->size_real<=archive.size-entry->ptr){
-                source=archive.path.c_str();
-                offset=entry->ptr;
-            }
-        }
-        if(auto* tex=FS.r_open(resolved)){
-            textureFile(id,(const unsigned char*)tex->pointer(),tex->length(),source,offset);
-            FS.r_close(tex);
-        }
-    }
     return true;
 }
 }

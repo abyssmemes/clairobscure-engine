@@ -13,6 +13,9 @@ struct Material {
 };
 static std::vector<Mesh> meshes;
 static std::vector<Material> library;
+static std::vector<GammaMip12::File> levelFiles;
+static std::unordered_map<std::string,unsigned> imageNames;
+static std::unique_ptr<GammaMip12::Bases> prepared;
 static std::mutex stateLock;
 static Report state;
 static unsigned lastFrame=~0u;
@@ -709,11 +712,24 @@ struct FrameDriver final:GammaLightR4::Device12 {
     void list(const View& view){
         const Params& p=view.camera;
         opaque.clear();alpha.clear();
-        for(auto& s:streams)s.demand=0;
+        for(auto& s:streams)s.demand=s.ahead=0;
         if(view.cover&&view.coverDistance)
             for(const auto& species:view.cover->species)
                 if(species.material<library.size()&&!species.instances.empty())requestMip(library[species.material].slot,512.f);
         auto dot=[](Vec a,Vec b){return a.x*b.x+a.y*b.y+a.z*b.z;};
+        // Expand only the streaming view. Estimate 180 ms of camera motion
+        // in the current view basis, ignoring cuts and level transitions.
+        float side=0,lift=0,along=0,yaw=0,pitch=0;
+        if(valid&&dot(last.forward,p.forward)>.7f&&distance2(last.eye,p.eye)<9.f){
+            const float dt=p.forward.w-last.forward.w;
+            const float scale=dt>0&&dt<.2f?.18f/std::max(dt,.006f):0;
+            const Vec delta={p.eye.x-last.eye.x,p.eye.y-last.eye.y,p.eye.z-last.eye.z,0};
+            side=std::clamp(dot(delta,p.right)*scale,-5.f,5.f);
+            lift=std::clamp(dot(delta,p.up)*scale,-3.f,3.f);
+            along=std::clamp(dot(delta,p.forward)*scale,-5.f,5.f);
+            yaw=std::clamp(-dot(last.forward,p.right)*scale,-.85f,.85f);
+            pitch=std::clamp(-dot(last.forward,p.up)*scale,-.55f,.55f);
+        }
         for(unsigned i=0;i<view.rigidCount;++i){
             const auto& part=view.rigid[i];
             if(part.mesh>=meshes.size())throw E_INVALIDARG;
@@ -730,8 +746,17 @@ struct FrameDriver final:GammaLightR4::Device12 {
             if((type&2)&&!view.mode.transparency)continue;
             Vec v={m.bounds.x-p.eye.x,m.bounds.y-p.eye.y,m.bounds.z-p.eye.z,0};
             float z=dot(v,p.forward),r=m.bounds.w;
-            if(z+r<.07f||z-r>view.mode.distance||std::abs(dot(v,p.right))>z*p.right.w+r*(1+p.right.w)||
-                std::abs(dot(v,p.up))>z*p.up.w+r*(1+p.up.w))continue;
+            if(z+r<.07f||z-r>view.mode.distance+std::max(along,0.f))continue;
+            const float x=dot(v,p.right),y=dot(v,p.up),depth=std::max(0.f,z);
+            const float hx=(z+r)*p.right.w+r,hy=(z+r)*p.up.w+r;
+            if(z-r>view.mode.distance||std::abs(x)>hx||std::abs(y)>hy){
+                if(!streamed(mat.slot)||r<=0||p.up.w<=0)continue;
+                const float dx=side+depth*yaw,dy=lift+depth*pitch;
+                if(std::abs(x)>hx+.32f*depth*p.right.w+(x>0?std::max(dx,0.f):std::max(-dx,0.f))||
+                   std::abs(y)>hy+.20f*depth*p.up.w+(y>0?std::max(dy,0.f):std::max(-dy,0.f)))continue;
+                requestMip(mat.slot,float(p.h)*r/(p.up.w*std::max(.1f,z-r-std::max(along,0.f))),true);
+                continue;
+            }
             if(r>0&&p.up.w>0)requestMip(mat.slot,float(p.h)*r/(p.up.w*std::max(.1f,z-r)));
             (type&2?alpha:opaque).push_back({&m,z,mat.slot?mat.slot:1,type|(mat.slot?0u:8u)});
         }
@@ -827,7 +852,7 @@ struct FrameDriver final:GammaLightR4::Device12 {
         stats.opaque=unsigned(opaque.size())+stats.hands+stats.bodies;stats.transparent=unsigned(alpha.size());
         if(view.mipReport&&(!stats.frames||(stats.frames%120==0)||(upgrades&&!loggedUpgrades))){
             view.mipReport(unsigned(streams.size()),upgrades,released,obsolete,ioFailures,
-                unsigned(textureBytes>>10),unsigned(promotedBytes>>10));
+                unsigned(textureBytes>>10),unsigned(promotedBytes>>10),prefetches,prefetchHits);
             loggedUpgrades=upgrades;
         }
         stats.triangles=0;stats.textures=unsigned(surfaces.size())+(view.authored?view.authored->imageCount:0);
@@ -966,6 +991,7 @@ static void attach(const Scene* source){
     attachedPoses.resize(source->partCount);
 }
 void endLevel(){
+    prepared.reset();levelFiles.clear();imageNames.clear();
     detach();native.reset();meshes.clear();library.clear();lastFrame=~0u;failed=false;publish({});
 }
 void beginLevel(){endLevel();}
@@ -983,24 +1009,25 @@ void indices(unsigned id,const unsigned short* data,unsigned count){
     native->ibs.push_back(r);
 }
 const char* textureName(unsigned id){
-    if(!native||id>=library.size()||(attachedRevision&&id>=baseMaterials))return nullptr;
+    if(id>=library.size()||(attachedRevision&&id>=baseMaterials))return nullptr;
     auto& m=library[id];
+    if(!native)return m.name.c_str();
     auto it=native->lookup.find(m.name);
     if(it!=native->lookup.end()){m.slot=it->second;return nullptr;}
     return m.name.c_str();
 }
 void skyTexture(unsigned id,const unsigned char* data,unsigned bytes){if(native)native->cube(id,data,bytes);}
 void texture(unsigned id,const unsigned char* data,unsigned bytes){if(native&&id<library.size())native->dds(library[id],data,bytes);}
-void textureFile(unsigned id,const unsigned char* data,unsigned bytes,const char* path,unsigned offset){
-    if(!native||id>=library.size())return;
-    auto& mat=library[id];
-    GammaMip12::Source source;
-    if(path)source.path=path;
-    source.offset=offset;
-    if(mat.name.find("grnd_dry_gr_01")==std::string::npos&&source.plan(data,bytes,256u<<std::min(native->detail,3u))){
-        native->dds(mat,data,bytes,nullptr,0,nullptr,source.chain.back().edge());
-        if(mat.slot)native->registerStream(mat.slot,std::move(source));
-    }else native->dds(mat,data,bytes);
+void stageTexture(unsigned id,const char* path,unsigned offset,unsigned bytes,unsigned stored){
+    if(!path||!*path||id>=library.size())return;
+    const auto& name=library[id].name;
+    if(!imageNames.emplace(name,id).second)return;
+    levelFiles.push_back({path,offset,bytes,stored,id,name.find("grnd_dry_gr_01")!=std::string::npos});
+}
+void startTextures(unsigned detail){
+    const unsigned edge=256u<<std::min(detail,3u);
+    if(!levelFiles.empty()&&(!prepared||prepared->limit!=edge))
+        prepared=std::make_unique<GammaMip12::Bases>(levelFiles,edge);
 }
 void skinTexture(const char* name,const unsigned char* data,unsigned bytes){
     Material mat{name};
@@ -1099,12 +1126,20 @@ bool render(IDXGIAdapter* adapter,const View& input,GammaLightR4::Geometry geo){
             GammaLightR4::release();
             native=std::make_unique<FrameDriver>(adapter,view);
             for(auto& m:library)m.slot=0;
+            startTextures(native->detail);
+            native->bases=std::move(prepared);
             // Skinned surfaces upload their vertex buffers and materials on
             // first visibility in prepareSkins, after static level loading.
-            if(!view.load()||native->ibs.empty()||(!skeletonOnly&&(native->vbs.empty()||native->surfaces.empty())))throw E_FAIL;
+            if(!view.load()||native->ibs.empty()||(!skeletonOnly&&(native->vbs.empty()||(!native->bases&&native->surfaces.empty()))))throw E_FAIL;
             native->uploadCover(view);
             native->flushUpload(true);native->setSkyNames(view);
-        }else native->updateSky(view);
+        }
+        if(native->bases&&!native->uploadBases(view)){
+            // Keep the last complete host frame until material uploads finish.
+            lastFrame=view.frame;publish(native->stats);
+            return true;
+        }
+        native->updateSky(view);
         native->drawFrame(view,geo);
         lastFrame=view.frame;
         publish(native->stats);

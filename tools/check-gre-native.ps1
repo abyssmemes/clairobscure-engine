@@ -96,6 +96,10 @@ function Confirm-GreLevelResidency([datetime]$since,[bool]$restore){
     $mips=@(Select-String -LiteralPath $logs[0].FullName -SimpleMatch 'GRE mip residency:' | ForEach-Object Line)
     $mips | Set-Content -LiteralPath "$logDir/mips.log"
     if($MipTurn){
+        Confirm-GreBaseImages $logs[0].FullName "$logDir/base-images.log"
+        if(!($mips -match 'prefetched=[1-9]\d* hits=[1-9]\d*')){
+            throw 'No prefetched mip was used after entering the view'
+        }
         $evicted=-1
         $returned=$false
         foreach($row in $mips){

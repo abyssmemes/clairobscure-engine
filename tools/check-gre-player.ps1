@@ -137,6 +137,7 @@ if($NativeFrame -and $DXR){
 }
 if($NativeFrame){
     Confirm-GreRasterDevice $logs[0].FullName $false
+    Confirm-GreBaseImages $logs[0].FullName "$logDir/player-base-images.log"
     $mips=@(Select-String -LiteralPath $logs[0].FullName -SimpleMatch 'GRE mip residency:' | ForEach-Object Line)
     $mips | Set-Content -LiteralPath "$logDir/player-mips.log"
     if(!($mips -match 'sources=[1-9]\d* uploads=[1-9]\d* .*highKiB=[1-9]') -or ($mips -match 'errors=[1-9]')){

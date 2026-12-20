@@ -215,9 +215,13 @@ static bool submitWorld(bool directOnly){
     view.weather={e.rain_density,e.wind_direction,e.wind_velocity,GammaPostR4::environment().ripples};
     for(int i=0;i<2;i++)if(env.Current[i])view.sky[i]=env.Current[i]->sky_texture_name.c_str();
     view.reloadSky=loadSky;
-    view.mipReport=[](unsigned count,unsigned ready,unsigned released,unsigned obsolete,unsigned errors,unsigned base,unsigned high){
-        Msg("* GRE mip residency: sources=%u uploads=%u released=%u obsolete=%u errors=%u baseKiB=%u highKiB=%u",
-            count,ready,released,obsolete,errors,base,high);
+    view.baseReport=[](unsigned files,unsigned uploaded,unsigned compressed,unsigned skipped,unsigned errors,unsigned batches){
+        Msg("* GRE base DDS: files=%u uploaded=%u compressed=%u skipped=%u errors=%u batches=%u",
+            files,uploaded,compressed,skipped,errors,batches);
+    };
+    view.mipReport=[](unsigned count,unsigned ready,unsigned released,unsigned obsolete,unsigned errors,unsigned base,unsigned high,unsigned prefetched,unsigned hits){
+        Msg("* GRE mip residency: sources=%u uploads=%u released=%u obsolete=%u errors=%u baseKiB=%u highKiB=%u prefetched=%u hits=%u",
+            count,ready,released,obsolete,errors,base,high,prefetched,hits);
     };
     view.cover=groundCover();view.coverDistance=GammaPlayActive->coverDistance;
     view.gather=gatherSkins;view.readSkin=readSkin;
@@ -249,7 +253,7 @@ static bool submitWorld(bool directOnly){
     const auto coverReport=report();
     GammaPlayActive->coverDraws=coverReport.coverDraws;
     GammaPlayActive->coverInstances=coverReport.coverInstances;
-    acknowledge(view,flags&31);
+    if(coverReport.frames)acknowledge(view,flags&31);
     return true;
 }
 bool renderWorld(){return submitWorld(false);}

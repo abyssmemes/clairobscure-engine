@@ -1,4 +1,5 @@
 #include "../engine/GammaDatabase.cpp"
+#include "../engine/GammaMip12.h"
 #include "../engine/GammaLevel12.h"
 #include "../engine/GammaNavigation.h"
 #include "../engine/GammaLtx.h"
@@ -7,15 +8,47 @@
 #include <set>
 
 using namespace GammaCore;
+#ifdef GRE_R4_MIPS
+extern "C" int lzo1x_1_compress(const unsigned char*,size_t,unsigned char*,size_t*,void*);
+static void test_packed_image(const Bytes& original){
+    std::vector<size_t> work(16384);
+    Bytes packed(original.size()+original.size()/16+67);
+    size_t n=packed.size();
+    assert(lzo1x_1_compress(original.data(),original.size(),packed.data(),&n,work.data())==0);
+    assert(n!=original.size());
+    // Exercise a nonzero archive offset and the exact reader used by R4.
+    std::ofstream stream("image.db",std::ios::binary);
+    stream.write("DDS test",8);
+    stream.write(reinterpret_cast<const char*>(packed.data()),n);
+    stream.close();
+    assert(stream);
+    GammaMip12::Job job;
+    static_cast<GammaMip12::File&>(job.source)={"image.db",8,unsigned(original.size()),unsigned(n)};
+    job.run(2048);
+    assert(job.lod>0&&!job.data.empty());
+    for(;;){
+        const auto& range=job.source.chain.at(job.lod);
+        assert(job.data.size()==128+range.length);
+        assert(!std::memcmp(original.data()+range.start,job.data.data()+128,range.length));
+        if(!job.lod)break;
+        --job.lod;
+        job.run();
+    }
+    --job.source.stored;
+    job.run();
+    assert(job.data.empty());
+    std::cout<<"R4 LZO roundtrip "<<original.size()<<" -> "<<n<<", truncated entry rejected"<<std::endl;
+}
+#endif
 
 static void test_codecs() {
     assert(crc32(reinterpret_cast<const Byte*>("123456789"),9)==0xcbf43926u);
     Bytes compressed{21,'a','b','c','d',76,0,17,0,0};
     Byte result[7];
-    expand(compressed,result,sizeof(result));
+    GammaLzo::expand(compressed,result,sizeof(result));
     assert(!std::memcmp(result,"abcdabc",7));
     auto reject=[&](const Bytes& input,size_t size){
-        try { expand(input,result,size); } catch(const std::runtime_error&) {return;}
+        try { GammaLzo::expand(input,result,size); } catch(const std::runtime_error&) {return;}
         assert(false);
     };
     reject(compressed,6);
@@ -51,12 +84,58 @@ static void test_settings() {
     }
 }
 
+static void test_mips(const Database& db){
+    unsigned checked[2]={},detailed[2]={};
+    for(const auto& pair:db.records){
+        const auto& key=pair.first;
+        const auto& e=pair.second;
+        const unsigned packed=e.size!=e.packed;
+        if(checked[packed]>=32||key.find("textures/")!=0||key.size()<5||
+           key.substr(key.size()-4)!=".dds"||e.size<65536||e.size>(8u<<20))continue;
+        GammaMip12::Job job;
+        static_cast<GammaMip12::File&>(job.source)={db.archives[e.archive].string(),e.offset,e.size,e.packed};
+        job.run(2048);
+        if(job.unsupported)continue;
+        Bytes full(e.size);
+        assert(read_file(&db,key.c_str(),full.data(),e.size));
+        auto verify=[&](){
+            const auto& m=job.source.chain.at(job.lod);
+            assert(job.data.size()==128+m.length && m.start+m.length<=full.size());
+            assert(!std::memcmp(job.data.data()+128,full.data()+m.start,m.length));
+            assert(dword(job.data.data()+16)==m.width&&dword(job.data.data()+12)==m.height);
+        };
+        assert(!job.data.empty());
+        verify();
+        ++checked[packed];
+        if(job.lod){
+            assert(job.source.chain[job.lod].edge()<=256);
+            job.lod=0;
+            job.run();
+            verify();
+#ifdef GRE_R4_MIPS
+            if(!detailed[0]&&!detailed[1])test_packed_image(full);
+#endif
+            ++detailed[packed];
+            job.source.header[4]^=1;
+            job.run();
+            assert(job.data.empty());
+        }
+        if(checked[0]==32&&checked[1]==32)break;
+    }
+    std::cout<<"DDS entries plain "<<checked[0]<<" LZO "<<checked[1]<<" upgrades "
+             <<detailed[0]<<"/"<<detailed[1]<<std::endl;
+    assert(checked[0]+checked[1]&&detailed[0]+detailed[1]);
+}
+
 int wmain(int argc,wchar_t** argv) {
     test_codecs();
     test_settings();
-    for (int i=1;i<argc;++i) {
+    const bool onlyMips=argc>1&&std::wstring(argv[1])==L"--mips";
+    if(onlyMips)assert(argc>2);
+    for (int i=onlyMips?2:1;i<argc;++i) {
         auto db=std::unique_ptr<Database,decltype(&close_database)>(open_database(argv[i]),close_database);
         assert(db && !file_size(db.get(),"../level"));
+        if(onlyMips){test_mips(*db);continue;}
         auto read=[&](std::string key){
             Bytes bytes(file_size(db.get(),key.c_str()));
             assert(!bytes.empty() && !read_file(db.get(),key.c_str(),bytes.data(),unsigned(bytes.size()-1)));

@@ -288,4 +288,11 @@ func check_mip_turn() -> bool:
         if direction.is_zero_approx() or (not prior.is_zero_approx() and prior.dot(direction)>-.7):
             return false
         prior=direction
+        # Keep the first turn abrupt. Approach the original heading gradually
+        # so the guard band has a chance to load detail ahead of the camera.
+        if yaw==0.0:
+            for step in range(1,33):
+                if not world.execute_lua("db.actor:set_actor_direction(%f) return true" % (PI*step/33.0)):
+                    return false
+                await create_timer(.14).timeout
     return true
