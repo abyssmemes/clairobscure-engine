@@ -1,4 +1,4 @@
-extends SceneTree
+extends Node
 
 # Spawn real online inventory children, in batches below the event budget.
 # The checkpoint intentionally predates every item in the first branch.
@@ -12,7 +12,7 @@ end
 return table.concat(items,',')
 """
 
-func _initialize():
+func _ready():
     run.call_deferred()
 
 func run():
@@ -27,12 +27,12 @@ func run():
     saves.progress=progress
     game.add_child(progress)
     game.add_child(saves)
-    root.add_child(game)
+    add_child(game)
     await game.world_ready
     var ok:=await verify(game,saves)
     game.shutdown()
-    print("REGISTRY SCALE ",ok)
-    quit(0 if ok else 2)
+    print("REGISTRY SCALE ",ok," standalone ",not OS.has_feature("editor"))
+    get_tree().quit(0 if ok else 2)
 
 func batch(game:GammaR4World,section:String) -> Array[int]:
     var result:=game.invoke_lua(SPAWN%section)
@@ -52,7 +52,7 @@ func verify(game:GammaR4World,saves:GammaR4Save) -> bool:
     saves.world_loaded.connect(func(slot):loaded.append(slot))
     var actor:=game.persistent_id(0)
     if actor<=0 or not saves.save_world(61):return false
-    while saves.is_busy():await process_frame
+    while saves.is_busy():await get_tree().process_frame
     if errors:return false
     var issued:={}
     var distinct:={}
@@ -64,10 +64,10 @@ func verify(game:GammaR4World,saves:GammaR4Save) -> bool:
             if key<=0 or issued.has(slot) or distinct.has(key):return false
             issued[slot]=key
             distinct[key]=true
-        await physics_frame
+        await get_tree().physics_frame
     for frame in 240:
         if game.objects.has(issued.keys().back()):break
-        await process_frame
+        await get_tree().process_frame
     var seen:=0
     for slot in issued:
         var row:Dictionary=game.objects.get(slot,{})
@@ -79,10 +79,10 @@ func verify(game:GammaR4World,saves:GammaR4Save) -> bool:
     for slot in issued.keys().slice(0,64):
         if not game.watch_resident(issued[slot]):return false
     if not saves.load_world(61):return false
-    while saves.is_busy():await process_frame
+    while saves.is_busy():await get_tree().process_frame
     for frame in 90:
         if retired.size()==64:break
-        await physics_frame
+        await get_tree().physics_frame
     if errors or loaded!=[61] or retired.size()!=64 or game.persistent_id(0)!=actor:return false
     for pair in retired:
         if pair[0]!=issued[pair[1]]:return false
@@ -98,9 +98,9 @@ func verify(game:GammaR4World,saves:GammaR4Save) -> bool:
             var fresh:=game.persistent_id(slot)
             for frame in 90:
                 if game.objects.get(slot,{}).get("identity")==fresh:break
-                await process_frame
+                await get_tree().process_frame
             var row:=game.alife_record(slot)
             print("SLOT REISSUE ",slot," old ",old," new ",fresh," retired ",retired.size())
             return fresh>0 and not distinct.has(fresh) and game.resolve_id(old)==-1 and not game.watch_resident(old) and game.resolve_id(fresh)==slot and game.objects.get(slot,{}).get("section")=="medkit" and row.get("identity")==fresh
-        await physics_frame
+        await get_tree().physics_frame
     return false

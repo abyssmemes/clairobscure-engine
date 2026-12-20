@@ -1,9 +1,11 @@
 #requires -Version 7.0
-param([Parameter(Mandatory)][string]$Lab,[string]$Exe,[switch]$DXR,[switch]$NativeFrame)
+param([Parameter(Mandatory)][string]$Lab,[string]$Exe,[switch]$DXR,[switch]$NativeFrame,[switch]$RegistryScale,[string]$Filesystem)
 $ErrorActionPreference='Stop'
 $root=Split-Path $PSScriptRoot
 if(!$Exe){$Exe="$root/.build/gre-source/bin/godot.windows.editor.x86_64.exe"}
-if(!(Test-Path "$Lab/author.tscn")){throw 'Expected the isolated project produced by check-gre-blueprints.ps1'}
+if(!$Filesystem){$Filesystem="$root/.build/gre-cop/fsgame.ltx"}
+if($RegistryScale -and ($DXR -or $NativeFrame)){throw 'RegistryScale runs headless'}
+if(!$RegistryScale -and !(Test-Path "$Lab/author.tscn")){throw 'Expected the isolated project produced by check-gre-blueprints.ps1'}
 . "$PSScriptRoot/gre-test-workspace.ps1"
 Invoke-GreTestWorkspace player {
 param($folder,$logDir)
@@ -13,6 +15,10 @@ Write-Host $logDir
 $null=New-Item -ItemType Directory -Path "$src/addons",$dest -Force
 # Use the same scripts and resource UIDs as the project that authored the graphs.
 Copy-Item -LiteralPath "$Lab/addons/gamma_core" -Destination "$src/addons" -Recurse
+if($RegistryScale){
+    Copy-Item -LiteralPath "$Lab/test.gd" -Destination "$src/player.gd"
+    $variant=""
+}else{
 Copy-Item -LiteralPath "$root/tools/godot-mcp/shared-frame-test.gd" -Destination $src
 Copy-Item -LiteralPath "$root/sdk/branding" -Destination $src -Recurse
 Copy-Item "$Lab/attempt_*.torch","$Lab/author.tscn" -Destination $src
@@ -34,6 +40,7 @@ if($DXR -or $NativeFrame){
 }
 Copy-Item -LiteralPath "$root/tools/godot-mcp/step-test.gd","$root/tools/godot-mcp/step-test.torch","$root/tools/godot-mcp/impact-test.torch","$root/tools/godot-mcp/guide-test.torch","$root/tools/godot-mcp/cover-test.torch","$root/tools/godot-mcp/grade-test.torch","$root/tools/godot-mcp/frame-test.torch","$root/tools/godot-mcp/relocate-test.torch","$root/tools/godot-mcp/leap-test.torch","$root/tools/godot-mcp/impulse-test.torch","$root/tools/godot-mcp/rig-impulse-test.torch","$root/tools/godot-mcp/rig-hit-test.torch","$root/tools/godot-mcp/prop-hit-test.torch","$root/tools/godot-mcp/drive-hinge-test.torch","$root/tools/godot-mcp/stance-test.torch","$root/tools/godot-mcp/floor-test.torch","$root/tools/godot-mcp/gravity-test.torch","$root/tools/godot-mcp/release-test.torch" -Destination $src
 Copy-Item -LiteralPath "$root/tools/godot-mcp/blueprint-player-test.gd" -Destination "$src/player.gd"
+}
 @"
 config_version=5
 [editor]
@@ -90,7 +97,12 @@ foreach($file in 'Launch.exe','Launch.pck','GammaXR/GammaXR.dll','orchestrator.w
 }
 if((Test-Path "$dest/GammaXR/local.txt") -or (Test-Path "$dest/orchestrator.windows.64.editor.dll")){throw 'Leaked local or editor files'}
 $since=[datetime]::UtcNow
-Run-GrePlayerStep "$dest/Launch.exe" 'run' "--max-fps 60 -- `"$root/.build/gre-cop/fsgame.ltx`"$variant" $dest
+Run-GrePlayerStep "$dest/Launch.exe" 'run' "--max-fps 60 -- `"$Filesystem`"$variant" $dest
+if($RegistryScale){
+    if(!(Select-String -LiteralPath "$logDir/run.log" -SimpleMatch "REGISTRY SCALE true standalone true")){throw "Exported registry verification failed"}
+    Get-Content -LiteralPath "$logDir/run.log" -Tail 4
+    return
+}
 if(!(Select-String -LiteralPath "$logDir/run.log" -Pattern 'GRE PLAYER OK')){throw 'Graph did not finish'}
 $logs=@(Get-ChildItem -LiteralPath "$root/.build/gre-cop/mfs_userdata/logs" -File -Filter "xray_*.log" |
     Where-Object {$_.LastWriteTimeUtc -ge $since})

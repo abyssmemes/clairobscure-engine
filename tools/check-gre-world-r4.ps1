@@ -1,5 +1,6 @@
 #requires -Version 7.0
-param([string]$Exe, [string]$Filesystem, [switch]$Cycle, [switch]$RegistryScale, [switch]$SpawnFallback, [switch]$NpcBudget, [switch]$NpcDeath, [ValidatePattern('^[A-Za-z0-9_]+(,[A-Za-z0-9_]+)*$')][string]$Mutants)
+param([string]$Exe, [string]$Filesystem, [switch]$Cycle, [switch]$RegistryScale, [switch]$RunPlayer, [switch]$SpawnFallback, [switch]$NpcBudget, [switch]$NpcDeath, [ValidatePattern('^[A-Za-z0-9_]+(,[A-Za-z0-9_]+)*$')][string]$Mutants)
+if($RunPlayer -and !$RegistryScale){throw "RunPlayer requires RegistryScale"}
 if($RegistryScale -and ($Cycle -or $Mutants -or $NpcDeath -or $NpcBudget -or $SpawnFallback)){throw "Choose only RegistryScale"}
 if($Cycle -and ($Mutants -or $NpcDeath -or $NpcBudget -or $SpawnFallback)){throw "Choose only Cycle"}
 if($Mutants -and ($NpcDeath -or $NpcBudget)){throw 'Select a single world scenario'}
@@ -33,5 +34,16 @@ function Invoke-GreLab([string]$label,[string]$options){
 }
 Invoke-GreLab 'import' '--import'
 $mode=if($Mutants){" mutants $Mutants"}elseif($NpcDeath){' death'}else{''}
-Invoke-GreLab 'world-live' ('--script res://test.gd -- "'+$Filesystem+'"'+$mode)
+if($RegistryScale){
+    @"
+[gd_scene load_steps=2 format=3]
+[ext_resource type="Script" path="res://test.gd" id="1"]
+[node name="Registry" type="Node"]
+script = ExtResource("1")
+"@|Set-Content "$lab/registry.tscn" -Encoding utf8
+    Invoke-GreLab 'world-live' ('res://registry.tscn -- "'+$Filesystem+'"')
+    if($RunPlayer){& "$PSScriptRoot/check-gre-player.ps1" -Exe $Exe -Lab $lab -RegistryScale -Filesystem $Filesystem}
+}else{
+    Invoke-GreLab 'world-live' ('--script res://test.gd -- "'+$Filesystem+'"'+$mode)
+}
 }
