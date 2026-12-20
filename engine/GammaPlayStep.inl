@@ -6,6 +6,37 @@ if(auto *host=GammaPlayActive){
     while(!host->exiting){
         host->residents=nullptr;host->script=nullptr;host->body=nullptr;host->dynamics=nullptr;host->entity=nullptr;
         host->controller=nullptr;host->rig=nullptr;
+        host->identity=nullptr;host->resolve=nullptr;host->objects=nullptr;
+        using Phase=GammaPlay::WorldPhase;
+        // Leave at the same join point as shutdown, with the XR core and
+        // render device alive. While the GRE menu runs, no level tick runs.
+        if(host->world==Phase::Leave){
+            Engine.Event.Defer("KERNEL:disconnect");
+            Engine.Event.OnFrame();
+            if(g_pGameLevel||!g_loading_events.empty()){
+                Msg("! GRE world: incomplete disconnect");
+                host->exiting=1;
+                break;
+            }
+            host->drawLevel12=nullptr;host->horizon=nullptr;
+            host->world=Phase::Menu;
+            Msg("* GRE world: level released frame=%u",dwFrame);
+            host->finishStep(host->self);
+        }
+        if(host->world==Phase::Menu){
+            if(host->stopping(host->self)){
+                Engine.Event.Defer("KERNEL:quit");
+                Engine.Event.OnFrame();
+                break;
+            }
+            host->finishStep(host->self);
+            continue;
+        }
+        if(host->world==Phase::Start){
+            host->world=Phase::Running;
+            Engine.Event.Defer("KERNEL:start",u64(xr_strdup("all/single/alife/new")),u64(xr_strdup("localhost")));
+            Msg("* GRE world: new game frame=%u",dwFrame);
+        }
         if(!closing && host->stopping(host->self) && g_loading_events.empty()){
             closing=true;
             Engine.Event.Defer("KERNEL:disconnect");

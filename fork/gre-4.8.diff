@@ -106,10 +106,10 @@ index 0000000..d22f945
 +    pass
 diff --git a/modules/gamma_ray/register_types.cpp b/modules/gamma_ray/register_types.cpp
 new file mode 100644
-index 0000000..22d0a63
+index 0000000..16691f2
 --- /dev/null
 +++ b/modules/gamma_ray/register_types.cpp
-@@ -0,0 +1,1069 @@
+@@ -0,0 +1,1082 @@
 +#include "register_types.h"
 +#include "core/object/class_db.h"
 +#include "core/object/ref_counted.h"
@@ -328,6 +328,8 @@ index 0000000..22d0a63
 +        ClassDB::bind_method(D_METHOD("get_body","id"),&GammaR4Runtime::get_body);
 +        ClassDB::bind_method(D_METHOD("release_body","id"),&GammaR4Runtime::release_body);
 +        ClassDB::bind_method(D_METHOD("pop_event"), &GammaR4Runtime::pop_event);
++        ClassDB::bind_method(D_METHOD("_leave_world"), &GammaR4Runtime::leave_world);
++        ClassDB::bind_method(D_METHOD("_start_world"), &GammaR4Runtime::start_world);
 +        ClassDB::bind_method(D_METHOD("_begin_shutdown"), &GammaR4Runtime::begin_shutdown);
 +        ClassDB::bind_method(D_METHOD("stop"), &GammaR4Runtime::stop);
 +    }
@@ -821,6 +823,17 @@ index 0000000..22d0a63
 +        }
 +        return result;
 +    }
++    bool leave_world() {
++        if(!Engine::get_singleton()->is_in_physics_frame()||!GammaR4::can_leave(session))return false;
++        locomotion.sync(session,0,true);
++        bodies.sync(session,true);
++        locomotion.take_events();
++        gpu_color.reset();gpu_depth.reset();
++        client_objects.clear();
++        state={};
++        return GammaR4::leave_world(session);
++    }
++    bool start_world() { return GammaR4::start_world(session); }
 +    void begin_shutdown() { GammaR4::begin_shutdown(session); }
 +    void stop() {
 +        begin_shutdown();

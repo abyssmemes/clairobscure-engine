@@ -1196,6 +1196,7 @@ patch('x_ray.cpp',[
   [/g_pGameLevel->net_Stop\s*\(\);/,s=>'extern void GammaCloseNavigation(IGame_Level*);\n'+
     '            GammaCloseNavigation(g_pGameLevel);\n            '+s],
   [/else if \(E==eDisconnect\)\s*\{/,s=>s+'\n        const bool gammaHadLevel=g_pGameLevel!=nullptr;'],
+  [/if\(\s*\(FALSE == Engine\.Event\.Peek\("KERNEL:quit"\)\)/,s=>s.replace("if(","if(!GammaPlayActive && ")],
   [/g_pGamePersistent->Disconnect\(\);/,s=>s+
     '\n        if(gammaHadLevel){'+
     '\n            const bool gammaAudit=strstr(Core.Params,"-gamma_cycles ")&&strstr(Core.Params,"-gamma_smoke");'+

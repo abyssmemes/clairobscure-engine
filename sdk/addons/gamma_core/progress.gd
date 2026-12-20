@@ -23,6 +23,14 @@ const MEMORY_LIMIT := 1024
 const LIMIT := 2147483647
 const MAX_BYTES := 1048576
 
+## Clear the running campaign without deleting a checkpoint.
+func reset_campaign():
+    _flags.clear()
+    _counters.clear()
+    _objectives.clear()
+    _memory.clear()
+    _entries=0
+
 func _valid(key: String) -> bool:
     return not key.is_empty() and key.length()<=128
 

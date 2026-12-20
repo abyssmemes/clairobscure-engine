@@ -161,7 +161,13 @@ Only run trusted projects. On Start loads a local Lua file in preference to Star
 
 Use short, nonblocking scripts. The queue holds 32 requests. Up to four run per game tick. Each chunk accepts at most 8,191 UTF-8 bytes and returns one string, number, boolean or nil. Text is limited to 2,047 bytes. Script errors return a nonzero status. The VM is shared with the game.
 
-A session starts a new game and runs once per play process. Stop play before restarting. X-Ray audio is disabled. With a shared D3D12 queue, Native Level starts R4 without creating a D3D11 device. Native Level keeps color and depth on the GPU when sharing a D3D12 queue. Other paths transfer frames through CPU memory. See the shared world section for collision, impulses, A-Life queries and Lua events. Ordinary viewport meshes use depth compositing. To include rigid and skinned meshes in the R4 lighting and ray passes, use **GammaR4Geometry3D** with **Game World**. The snapshot buffer scales with the client object count. Editing spawn files and navigation graphs is outside this interface.
+To return to your menu, call **GammaR4World.return_to_menu()**. A **true** result means the request was queued. Show the menu on **menu_entered**. Requests require an active simulation step, completed loading and no pending trade or checkpoint. Resume physics processing if you paused the scene tree.
+
+GRE releases the level, bodies and game queues. **stopped** reports the end of a world. **in_menu()** indicates the core remains loaded. Call **new_game()** from this state. Use **new_game_starting** to clear custom graph state. Automatic spawn markers and squads run again on **world_ready**. GammaProgress linked to GammaR4Save clears current progress and leaves checkpoint files on disk.
+
+**shutdown()** closes the core and emits **runtime_closed**. Use it when exiting the application. Keep the original world node and data mount for another campaign in the same process.
+
+X-Ray audio is disabled. With a shared D3D12 queue, Native Level starts R4 without creating a D3D11 device. Native Level keeps color and depth on the GPU when sharing a D3D12 queue. Other paths transfer frames through CPU memory. See the shared world section for collision, impulses, A-Life queries and Lua events. Ordinary viewport meshes use depth compositing. To include rigid and skinned meshes in the R4 lighting and ray passes, use **GammaR4Geometry3D** with **Game World**. The snapshot buffer scales with the client object count. Editing spawn files and navigation graphs is outside this interface.
 
 Build boundaries
 ----------------

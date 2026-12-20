@@ -183,6 +183,9 @@ func _ready():
     if ok:
         ok=await preload("res://step-test.gd").check_assembly(world)
         print("EXPORTED ASSEMBLY ",ok)
+    if ok:
+        ok=await preload("res://step-test.gd").cycle_world(world)
+        print("EXPORTED WORLD CYCLE ",ok)
     var ending_actor := world.get_motion(0) as CharacterBody3D
     var shutdown_count := []
     world.stopped.connect(func():

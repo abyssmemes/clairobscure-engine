@@ -87,7 +87,11 @@ func _ready():
     world._squads.append(weakref(self))
     world.reply.connect(_reply)
     world.stopped.connect(_clear)
-    if auto_deploy:
+    world.new_game_starting.connect(_arm_squad)
+    _arm_squad()
+
+func _arm_squad():
+    if auto_deploy and not world.world_ready.is_connected(deploy):
         world.world_ready.connect(deploy,CONNECT_ONE_SHOT)
 
 func _clear():

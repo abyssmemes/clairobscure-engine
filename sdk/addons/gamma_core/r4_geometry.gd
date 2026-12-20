@@ -169,7 +169,7 @@ func stop():
     if _shared:
         if is_instance_valid(_owner_world):
             if _owner_world.geometry_presented.is_connected(_presented):_owner_world.geometry_presented.disconnect(_presented)
-            if _owner_world.stopped.is_connected(stop):_owner_world.stopped.disconnect(stop)
+            if _owner_world.runtime_closed.is_connected(stop):_owner_world.runtime_closed.disconnect(stop)
         if _runtime:_runtime.end_level_geometry()
     elif _runtime:
         _runtime.stop()
@@ -254,7 +254,7 @@ func rebuild() -> bool:
         _revision=_runtime.commit_level_geometry()
         if not _revision:return _reject("submission")
         _owner_world.geometry_presented.connect(_presented)
-        _owner_world.stopped.connect(stop)
+        _owner_world.runtime_closed.connect(stop)
         return true
     if has_level and level_collision:
         _level_body=GammaXRayCollision.new()

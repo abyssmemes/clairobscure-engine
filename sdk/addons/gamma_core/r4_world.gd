@@ -1,7 +1,12 @@
 extends Node3D
 class_name GammaR4World
 
-## A single native X-Ray session inside the GRE game process.
+## GRE owns the lifetime of the playable world inside the native process.
+signal menu_entered
+signal new_game_starting
+signal runtime_closed
+var _in_menu:=false
+var _leaving:=false
 ## Use only trusted local projects. Lua runs in the live xrGame VM.
 signal world_ready
 ## Revision of the editor meshes present in the most recent R4 output. Zero restores GRE rendering.
@@ -410,7 +415,7 @@ func _notification(what: int):
         _focused = true
 
 func _input(event: InputEvent):
-    if not runtime or not take_input or not _focused or _resuming:
+    if not runtime or _in_menu or _leaving or not take_input or not _focused or _resuming:
         return
     if event is InputEventKey and not event.echo:
         var scan: int = SCANS.get(event.physical_keycode,0)
@@ -576,7 +581,7 @@ func _display_peak() -> int:
 
 ## Request one CPU copy of the next presented world image, preserving linear HDR values.
 func request_world_frame() -> bool:
-    if not runtime or not runtime.active() or _resuming or _loading or _capture_pending:
+    if not runtime or not runtime.active() or _in_menu or _leaving or _resuming or _loading or _capture_pending:
         return false
     _capture_pending = true
     return true
@@ -658,7 +663,8 @@ func _present(frame: Dictionary):
     texture.set_meta(&"gamma_format",format)
 
 func _process(delta: float):
-    if not runtime.active():
+    if _in_menu or _leaving:return
+    if not runtime or not runtime.active():
         shutdown()
         return
     if not current.is_empty() and not _resuming:
@@ -1165,6 +1171,10 @@ func physics_body(id: int, impulse: Vector3 = Vector3.ZERO) -> Dictionary:
     return state
 
 func _physics_process(delta: float):
+    if _in_menu:return
+    if _leaving:
+        _finish_level(true)
+        return
     if runtime and delta>0:
         if _gradient_dirty and not _resuming:
             var weight:=gradient_strength if color_gradient and color_gradient.get_point_count() else 0.0
@@ -1459,9 +1469,47 @@ func _update_local_bodies(eye: Vector3, delta: float):
 
 var _shutting_down := false
 
+## The GRE scene stays alive. Show your menu on menu_entered.
+func return_to_menu() -> bool:
+    if not runtime or _in_menu or _leaving or _loading or _resuming or _shutting_down:return false
+    if current.is_empty() or not last_step.get("ready",false) or has_meta(&"gre_save_owner") or not _trading.is_empty():return false
+    _leaving=true
+    return true
+
+func in_menu() -> bool:
+    return _in_menu
+
+## Start another campaign with the same content mount and graphics device.
+func new_game() -> bool:
+    if not runtime or not _in_menu or _shutting_down or not runtime._start_world():return false
+    _in_menu=false
+    _elapsed=1.0
+    _last_cover=-1
+    _gradient_dirty=true
+    _post_sent.clear()
+    _last_profile.clear()
+    _post_waiting=0
+    _post_check=false
+    _last_stance=-1
+    _sent_stance=-1
+    _prior_mouse=Input.mouse_mode
+    set_process(true)
+    new_game_starting.emit()
+    if not runtime:return false
+    _apply_weather()
+    _begin_loading()
+    return true
+
 func shutdown():
+    _finish_level(false)
+
+func _finish_level(keep_core:bool):
     if _shutting_down:return
     _shutting_down = true
+    var was_menu:=_in_menu
+    _leaving=false
+    # Both transitions retire physics. A live handback here would create
+    # an ODE actor for the last instant before net_Stop destroys the level.
     if runtime:runtime._begin_shutdown()
     _capture_pending = false
     _screenshot_pending = false
@@ -1480,14 +1528,18 @@ func shutdown():
     set_process(false)
     if runtime:
         _release()
-        runtime.stop()
-        runtime = null
         if is_instance_valid(_surface):
+            _surface.hide()
             _surface.queue_free()
             _surface = null
         if is_instance_valid(_screen):
             _screen.texture = null
         texture = null
+        _in_menu=keep_core and runtime._leave_world()
+        if not _in_menu:
+            runtime.stop()
+            runtime = null
+            runtime_closed.emit()
         current = {}
         _eye = Vector3.ZERO
         _forward = Vector3.ZERO
@@ -1497,8 +1549,17 @@ func shutdown():
         _placement_replies.clear()
         _placements.clear()
         _placement_cursor = 0
-        stopped.emit()
+        _startup_token=0
+        _subject=null
+        _motion_ids.clear()
+        _motion_index=0
+        _pending_ragdolls.clear()
+        _candidates.clear()
+        _cursor=0
+        _restored_slot=-1
+        if not was_menu:stopped.emit()
     _shutting_down = false
+    if _in_menu:menu_entered.emit()
 
 func _exit_tree():
     shutdown()

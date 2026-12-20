@@ -29,10 +29,14 @@ func _ready():
     if world:
         world.reply.connect(_reply)
         world.stopped.connect(_release)
+        world.new_game_starting.connect(_new_campaign)
         if resume_slot>=0 and progress and progress.has_checkpoint(resume_slot):
             if not world._register_resume(self):
                 operation_failed.emit(resume_slot,"Resume already configured or session started")
     set_process(false)
+
+func _new_campaign():
+    if is_instance_valid(progress):progress.reset_campaign()
 
 func _resume():
     _boot = true

@@ -11,7 +11,8 @@ $src="$folder/source"
 $dest="$folder/release"
 Write-Host $logDir
 $null=New-Item -ItemType Directory -Path "$src/addons",$dest -Force
-Copy-Item -LiteralPath "$root/sdk/addons/gamma_core" -Destination "$src/addons" -Recurse
+# Use the same scripts and resource UIDs as the project that authored the graphs.
+Copy-Item -LiteralPath "$Lab/addons/gamma_core" -Destination "$src/addons" -Recurse
 Copy-Item -LiteralPath "$root/tools/godot-mcp/shared-frame-test.gd" -Destination $src
 Copy-Item -LiteralPath "$root/sdk/branding" -Destination $src -Recurse
 Copy-Item "$Lab/attempt_*.torch","$Lab/author.tscn" -Destination $src
@@ -120,8 +121,13 @@ if($NativeFrame){
 }
 $physics=@(Select-String -LiteralPath $logs[0].FullName -Pattern 'GRE player: ' | ForEach-Object Line)
 $physics | Set-Content -LiteralPath "$logDir/player-physics.log"
-if(!($physics -match 'acquired direct spawn id=0 legacy_body=0') -or
-   @($physics -match 'shutdown legacy_body=0').Count -ne 1 -or ($physics -match 'returning control|shutdown legacy_body=1')){
+$cycles=@(Select-String -LiteralPath $logs[0].FullName -SimpleMatch 'GRE world: ' | ForEach-Object Line)
+if($cycles.Count -ne 2 -or $cycles[0] -notmatch 'level released frame=' -or $cycles[1] -notmatch 'new game frame=' -or
+    !(Select-String -LiteralPath "$logDir/run.log" -SimpleMatch 'EXPORTED WORLD CYCLE true')){
+    throw "Incomplete menu cycle $cycles"
+}
+if(@($physics -match 'acquired direct spawn id=0 legacy_body=0').Count -ne 2 -or
+   @($physics -match 'shutdown legacy_body=0').Count -ne 2 -or ($physics -match 'returning control|shutdown legacy_body=1')){
     throw 'Unexpected player ownership at startup or shutdown'
 }
 Get-Content "$logDir/run.log" -Tail 4

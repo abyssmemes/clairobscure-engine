@@ -14,7 +14,7 @@
 
 namespace GammaR4 {
 using Run=int(*)(GammaPlay::Host*,const char*);
-// xrGame has process-lifetime singletons. Re-enter via a fresh GRE game run.
+// One XR core per process. Level sessions can end and restart inside it.
 static std::atomic_flag claimed=ATOMIC_FLAG_INIT;
 struct Session {
     GammaPlay::Host host{};
@@ -286,8 +286,54 @@ bool horizon(Session* s,const int* options,unsigned count,char (&out)[1024]) noe
 bool service_ready(Session* s) noexcept{
     return running(s)&&s->host.owner==s->owner&&s->host.script!=nullptr;
 }
+bool can_leave(Session* s) noexcept{
+    return service_ready(s)&&!s->host.loading&&s->host.world==GammaPlay::WorldPhase::Running;
+}
+bool leave_world(Session* s) noexcept{
+    if(!can_leave(s))return false;
+    auto& h=s->host;
+    // All loans have been retired. Resume only to disconnect the level.
+    s->retiring=false;
+    h.world=GammaPlay::WorldPhase::Leave;
+    s->resume();
+    if(!running(s)||h.world!=GammaPlay::WorldPhase::Menu)return false;
+    // Keep tokens monotonic across games. No stale answer or input can
+    // address a new resident reusing a slot from the previous game.
+    {
+        std::lock_guard<std::mutex> guard(s->control);
+        s->consumed=s->answered=s->collected=s->submitted;
+        s->keys={};
+    }
+    {
+        std::lock_guard<std::mutex> guard(s->stateMutex);
+        s->last={};
+    }
+    {
+        std::lock_guard<std::mutex> guard(s->screenMutex);
+        s->waiting=false;
+        s->gpuColor=s->gpuZ=nullptr;
+        s->width=s->height=0;
+        s->camera={};
+        s->rgba.clear();s->depth.clear();
+    }
+    {
+        std::lock_guard<std::mutex> guard(s->collisionMutex);
+        s->complete=s->queued=s->terrain=false;
+        s->count=0;s->faces.clear();
+        ++s->wanted.epoch;
+    }
+    h.spawnEyeReady=h.pendingCount=h.firstAuthored=0;
+    h.loadStage=h.loadTotal=h.loadDraws=h.loading=0;
+    s->readEvent=s->writeEvent;
+    return true;
+}
+bool start_world(Session* s) noexcept{
+    if(!running(s)||s->retiring||s->host.world!=GammaPlay::WorldPhase::Menu)return false;
+    s->host.world=GammaPlay::WorldPhase::Start;
+    return true;
+}
 bool step(Session* s,double seconds,Tick& tick,const GammaFrame12::Scene* scene) noexcept{
-    if(!running(s)||s->retiring||!std::isfinite(seconds)||seconds<=0)return false;
+    if(!running(s)||s->retiring||s->host.world==GammaPlay::WorldPhase::Menu||!std::isfinite(seconds)||seconds<=0)return false;
     s->host.seconds=std::min(seconds,.1);
     s->host.scene=scene;
     s->host.coverDraws=s->host.coverInstances=0;
@@ -363,7 +409,7 @@ void input(Session* s,const GammaPlay::Input& v) noexcept{
     s->keys.wheel=std::clamp(prior.wheel+v.wheel,-1200,1200);
 }
 static unsigned enqueue(Session* s,int id,const void* data,size_t length) noexcept{
-    if(!s||length>sizeof(GammaPlay::Command::code))return 0;
+    if(!running(s)||s->retiring||s->host.world!=GammaPlay::WorldPhase::Running||length>sizeof(GammaPlay::Command::code))return 0;
     std::lock_guard<std::mutex> guard(s->control);
     if(s->submitted-s->collected>=Session::slots||s->submitted==0xffffffffu)return 0;
     auto& cmd=s->commands[s->submitted%Session::slots];

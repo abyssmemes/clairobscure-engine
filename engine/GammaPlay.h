@@ -3,7 +3,9 @@
 // boundary only. Neither side retains pointers into the other's object graph.
 namespace GammaFrame12 { struct Scene; }
 namespace GammaPlay {
-constexpr unsigned version=33;
+constexpr unsigned version=34;
+// Only the GRE tick boundary may request a level transition.
+enum class WorldPhase : unsigned { Running, Leave, Menu, Start };
 constexpr unsigned spawnCapacity=64;
 constexpr unsigned maxFaces=65536;
 struct CollisionFace {float xyz[9];unsigned flags;};
@@ -154,6 +156,7 @@ struct Host {
     // GRE camera gradient in display RGB. Zero strength leaves xrGame in control.
     unsigned gradient[256];
     float gradientWeight;
+    WorldPhase world;
 };
 }
 #ifdef ENGINE_API

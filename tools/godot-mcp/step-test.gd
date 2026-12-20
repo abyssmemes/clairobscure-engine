@@ -843,3 +843,47 @@ static func check_assembly(game:GammaR4World) -> bool:
     if not link.release_motion() or game.read_entity(id).has_shell():return false
     link.queue_free()
     return true
+
+static func cycle_world(world:GammaR4World) -> bool:
+    var tree:=world.get_tree()
+    var core=world.runtime
+    var old_id:=world.persistent_id(0)
+    var actor:=world.get_motion(0)
+    var old_cycle:int=world.last_step.load_cycle
+    var old_frame:int=world.last_step.frame
+    var old_direct:int=world.last_step.direct_passes
+    var old_legacy:int=world.last_step.legacy_passes
+    var old_thread:int=world.last_step.thread
+    var stops:=[]
+    var starts:=[]
+    var late:=[]
+    if old_id<=0 or not actor or world.new_game():return false
+    var signal_stop:=func():stops.append(1)
+    var signal_start:=func():starts.append(1)
+    var token:=world.execute_lua("return 'old-world'")
+    var on_reply:=func(id,result):
+        if id==token:late.append(result)
+    world.reply.connect(on_reply)
+    world.menu_entered.connect(signal_stop)
+    world.world_ready.connect(signal_start)
+    print("LEAVE WORLD ",old_cycle," ",old_frame," ",old_id," thread ",old_thread)
+    if token<=0 or not world.return_to_menu() or world.return_to_menu():return false
+    for n in 8:await tree.physics_frame
+    print("MENU ",world.in_menu()," old actor ",is_instance_valid(actor)," callbacks ",stops," late ",late)
+    if not world.in_menu() or is_instance_valid(actor) or stops.size()!=1 or not late.is_empty():return false
+    if world.runtime!=core or world.resolve_id(old_id)!=-1 or world.get_motion(0) or not world.objects.is_empty():return false
+    if world.get_static_collision() or not world.current.is_empty() or not core.snapshot(true).is_empty():return false
+    if world.execute_lua("return 3") or not world.new_game() or world.new_game():return false
+    var until:=Time.get_ticks_msec()+60000
+    while Time.get_ticks_msec()<until and world.runtime and (starts.is_empty() or not world.get_motion(0)):
+        await tree.process_frame
+    if not world.runtime or world.last_step.is_empty():return false
+    world.reply.disconnect(on_reply)
+    world.menu_entered.disconnect(signal_stop)
+    world.world_ready.disconnect(signal_start)
+    var new_id:=world.persistent_id(0)
+    if old_direct>0:
+        print("RESTART RENDER ",old_direct," -> ",world.last_step.direct_passes," legacy ",old_legacy," -> ",world.last_step.legacy_passes)
+        if world.last_step.direct_passes<=old_direct or world.last_step.legacy_passes!=old_legacy:return false
+    print("NEW WORLD ",world.last_step.load_cycle," ",world.last_step.frame," ",new_id," thread ",world.last_step.thread," starts ",starts)
+    return core==world.runtime and not world.in_menu() and starts.size()==1 and late.is_empty() and world.last_step.thread==old_thread and world.last_step.load_cycle>old_cycle and world.last_step.frame>old_frame and new_id>0 and new_id!=old_id and world.resolve_id(old_id)==-1 and world.resolve_id(new_id)==0 and world.get_motion(0) is CharacterBody3D and world.get_static_collision()!=null

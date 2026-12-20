@@ -49,11 +49,23 @@ func _ready():
         _reject("GammaR4Spawn requires a GammaR4World")
         return
     world._markers.append(weakref(self))
+    world.stopped.connect(_clear_spawn)
+    world.new_game_starting.connect(_arm_spawn)
     if auto_spawn:
         if world.current.is_empty():
             world.world_ready.connect(spawn,CONNECT_ONE_SHOT)
         else:
             spawn()
+
+func _clear_spawn():
+    _token=0
+    _command=""
+    spawned_identity=0
+    if world.object_entered.is_connected(_entered):world.object_entered.disconnect(_entered)
+
+func _arm_spawn():
+    if auto_spawn and not world.world_ready.is_connected(spawn):
+        world.world_ready.connect(spawn,CONNECT_ONE_SHOT)
 
 func _reject(reason: String):
     push_warning(reason)
