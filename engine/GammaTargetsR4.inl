@@ -1,8 +1,9 @@
 // Embedded R4 keeps the lightweight controller on the native path. Build
 // the old GPU pipeline only at a consumer that needs its surfaces.
 namespace GammaLevelResidency {
-static bool hasNativeQueue(){
+static bool deferRasterTargets(){
     auto* host=GammaPlayActive;
+    if(host&&host->simulationOnly)return true;
     void* queue=nullptr;
     return host&&host->surface&&host->surface(host->self,&queue,nullptr,nullptr,0,nullptr)&&queue;
 }

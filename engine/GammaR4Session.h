@@ -25,7 +25,10 @@ struct Tick {
     bool renderReady;
     unsigned coverDraws,coverInstances;
     char savedCheckpoint[32];
+    GammaPlay::Camera observer;
 };
+bool set_simulation_only(Session*,bool) noexcept;
+bool simulation_only(Session*) noexcept;
 bool player_spawn(Session*,bool enabled) noexcept;
 bool prop_spawn(Session*,bool enabled) noexcept;
 bool spawn_window(Session*,float x,float y,float z,float radius,unsigned slots,bool ready,bool directRigs) noexcept;

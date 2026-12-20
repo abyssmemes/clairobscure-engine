@@ -238,6 +238,8 @@ func exercise() -> bool:
 
 func run():
     world=GammaR4World.new()
+    # This probe verifies rendered output even when launched without a window.
+    world.output_mode = GammaR4World.OutputMode.RENDER
     world.filesystem=OS.get_cmdline_user_args()[0]
     world.take_input=false
     world.horizon_applied.connect(_applied)

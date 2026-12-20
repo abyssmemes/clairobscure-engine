@@ -28,6 +28,7 @@ static HRESULT GammaRasterDevice(D3D_DRIVER_TYPE driver,UINT flags,D3D_FEATURE_L
     return standalone(nullptr,driver,nullptr,flags,levels,count,D3D11_SDK_VERSION,desc,chain,device,level,context);
 }
 bool GammaOpenRaster(){
+    if(GammaPlayActive&&GammaPlayActive->simulationOnly)return false;
     if(HW.pDevice)return true;
     D3D_FEATURE_LEVEL requested=D3D_FEATURE_LEVEL_11_0,level={};
     ID3D11Device* gpu=nullptr;

@@ -65,6 +65,7 @@ static bool readRaster(Capture& image,ID3D11Texture2D* pending=nullptr){
 }
 
 void CRender::ScreenshotImpl(ScreenshotMode mode,LPCSTR name,CMemoryWriter* memory_writer){
+    if(GammaPlayActive&&GammaPlayActive->simulationOnly)return;
     if(mode==SM_NORMAL&&GammaPlayActive&&GammaPlayActive->event){
         GammaPlayActive->event(GammaPlayActive->self,"gre.frame.screenshot","");
         return;

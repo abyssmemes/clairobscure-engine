@@ -106,10 +106,10 @@ index 0000000..d22f945
 +    pass
 diff --git a/modules/gamma_ray/register_types.cpp b/modules/gamma_ray/register_types.cpp
 new file mode 100644
-index 0000000..92c5d92
+index 0000000..a5e2e37
 --- /dev/null
 +++ b/modules/gamma_ray/register_types.cpp
-@@ -0,0 +1,1159 @@
+@@ -0,0 +1,1168 @@
 +#include "register_types.h"
 +#include "core/object/class_db.h"
 +#include "core/object/ref_counted.h"
@@ -249,6 +249,8 @@ index 0000000..92c5d92
 +        ClassDB::bind_method(D_METHOD("start","filesystem"), &GammaR4Runtime::start);
 +        ClassDB::bind_method(D_METHOD("start_shared","filesystem","level","triangles"), &GammaR4Runtime::start_shared);
 +        ClassDB::bind_method(D_METHOD("active"), &GammaR4Runtime::active);
++        ClassDB::bind_method(D_METHOD("set_simulation_only","enabled"), &GammaR4Runtime::set_simulation_only);
++        ClassDB::bind_method(D_METHOD("is_simulation_only"), &GammaR4Runtime::is_simulation_only);
 +        ClassDB::bind_method(D_METHOD("set_lighting","sun","fog"), &GammaR4Runtime::set_lighting);
 +        ClassDB::bind_method(D_METHOD("set_color_gradient","gradient","strength"),&GammaR4Runtime::set_color_gradient);
 +        ClassDB::bind_method(D_METHOD("set_prop_spawn_jolt","enabled"),&GammaR4Runtime::set_prop_spawn_jolt);
@@ -506,6 +508,8 @@ index 0000000..92c5d92
 +        return session ? 0 : int(error);
 +    }
 +    bool active() const { return GammaR4::running(session); }
++    bool set_simulation_only(bool enabled){return GammaR4::set_simulation_only(session,enabled);}
++    bool is_simulation_only() const{return GammaR4::simulation_only(session);}
 +    void set_lighting(float sun,float fog) { GammaR4::lighting(session,sun,fog); }
 +    bool set_prop_spawn_jolt(bool enabled){return GammaR4::prop_spawn(session,enabled);}
 +    bool set_player_spawn_jolt(bool enabled){return GammaR4::player_spawn(session,enabled);}
@@ -673,7 +677,7 @@ index 0000000..92c5d92
 +        locomotion.sync(session,delta,false);
 +        bodies.sync(session,false);
 +        GammaR4::Tick result{};
-+        const auto* scene=GammaNative12::shared_scene(geometry);
++        const auto* scene=is_simulation_only()?nullptr:GammaNative12::shared_scene(geometry);
 +        if(scene&&!update_geometry())scene=nullptr;
 +        if(!GammaR4::step(session,delta,result,scene))return d;
 +        last_step=tick;
@@ -687,6 +691,11 @@ index 0000000..92c5d92
 +        d["direct_precache"]=result.directPrecache;d["legacy_precache"]=result.legacyPrecache;
 +        d["cover_draws"]=result.coverDraws;d["cover_instances"]=result.coverInstances;
 +        d["render_ready"]=result.renderReady;
++        if(is_simulation_only()&&result.ready){
++            const auto& camera=result.observer;
++            d["observer_position"]=Vector3(camera.x,camera.y,camera.z);
++            d["observer_forward"]=Vector3(camera.dx,camera.dy,camera.dz);
++        }
 +        unsigned pending[GammaPlay::spawnCapacity];
 +        const unsigned count=GammaR4::pending_characters(session,pending,GammaPlay::spawnCapacity);
 +        if(count){
@@ -1280,6 +1289,10 @@ index 0000000..908e75b
 +
 +void initialize_gamma_ray_module(ModuleInitializationLevel p_level);
 +void uninitialize_gamma_ray_module(ModuleInitializationLevel p_level);
+diff --git a/platform/windows/gamma_ray.ico b/platform/windows/gamma_ray.ico
+new file mode 100644
+index 0000000..61f60c0
+Binary files /dev/null and b/platform/windows/gamma_ray.ico differ
 diff --git a/platform/windows/godot_res.rc b/platform/windows/godot_res.rc
 index 5c66356..29cbe49 100644
 --- a/platform/windows/godot_res.rc

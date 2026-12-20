@@ -47,7 +47,9 @@ if($RegistryScale -or $Travel){
 [node name="Registry" type="Node"]
 script = ExtResource("1")
 "@|Set-Content "$lab/registry.tscn" -Encoding utf8
+    $since=[datetime]::UtcNow
     Invoke-GreLab 'world-live' ('res://registry.tscn -- "'+$Filesystem+'"')
+    if($Travel){Confirm-GreSimulation $Filesystem $since "$logDir/simulation.log"}
     if($RunPlayer){& "$PSScriptRoot/check-gre-player.ps1" -Exe $Exe -Lab $lab -RegistryScale:$RegistryScale -Travel:$Travel -Filesystem $Filesystem}
 }else{
     Invoke-GreLab 'world-live' ('--script res://test.gd -- "'+$Filesystem+'"'+$mode)

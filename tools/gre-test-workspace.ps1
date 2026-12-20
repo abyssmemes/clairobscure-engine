@@ -77,6 +77,8 @@ function Invoke-GreTestWorkspace {
 
 function Confirm-GreRasterDevice([string]$Log,[bool]$CompatibilityRequested){
     $lines=@(Select-String -LiteralPath $Log -SimpleMatch 'GRE raster: ' | ForEach-Object Line)
+    if(!$lines.Count -or $lines[0] -notmatch 'host selected R4 without hardware probe$'){throw "Unexpected renderer selection $lines"}
+    $lines=@($lines | Select-Object -Skip 1)
     $expected=if($CompatibilityRequested){4}else{2}
     $state=[int]$CompatibilityRequested
     if($lines.Count -ne $expected -or $lines[0] -notmatch 'native queue device11=0 context11=0$' -or
@@ -109,4 +111,22 @@ function Confirm-GreBaseImages([string]$Log,[string]$Report){
             throw "Incomplete or unbounded DDS upload on the CoP fixture: $row"
         }
     }
+}
+
+function Confirm-GreSimulation([string]$Filesystem,[datetime]$Since,[string]$Report){
+    $lab=[IO.Path]::GetFullPath("$PSScriptRoot/../.build/gre-cop")
+    if([IO.Path]::GetFullPath($Filesystem) -ne "$lab\fsgame.ltx"){return}
+    $logs=@(Get-ChildItem -LiteralPath "$lab/mfs_userdata/logs" -Filter 'xray_*.log' -File |
+        Where-Object LastWriteTimeUtc -ge $Since |
+        Where-Object {Select-String -LiteralPath $_.FullName -SimpleMatch 'GRE raster:' -Quiet})
+    if($logs.Count -ne 1){throw "Expected a single recent simulation log, found $($logs.Count)"}
+    $rows=@(Select-String -LiteralPath $logs[0].FullName -Pattern 'GRE raster:|GRE targets:|GRE R4 residency|GRE Frame12:|GRE static geometry:|GRE base DDS:' | ForEach-Object Line)
+    $rows|Set-Content -LiteralPath $Report
+    $selectors=@($rows -match 'GRE raster:')
+    $sectors=@($rows -match 'GRE R4 residency simulation sectors=[1-9]\d* visuals=0 vb=0 ib=0 shaders=0 details=0$')
+    if($selectors.Count -ne 3 -or $selectors[0] -notmatch 'host selected R4 without hardware probe$' -or
+       $selectors[1] -notmatch 'simulation only adapter=0 device11=0 context11=0$' -or
+       $selectors[2] -notmatch 'shutdown device11=0 context11=0$' -or $sectors.Count -ne 3 -or
+       @($rows -match 'GRE targets: (boot|end) gbuffer=0 shadows=0 post=0 ready=0 generic=0 capture=0$').Count -ne 2 -or
+       $rows.Count -ne 8){throw "Unexpected graphics resources in simulation $rows"}
 }

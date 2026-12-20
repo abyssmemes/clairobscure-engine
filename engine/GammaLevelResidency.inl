@@ -59,6 +59,8 @@ static void reset(bool closing=true){
 static void begin(){
     reset();
     auto* host=GammaPlayActive;
+    // Gameplay still needs the sector topology and CDB, never the visual roots.
+    if(host&&host->simulationOnly){pending=true;return;}
     if(!host || !host->drawLevel12 || !host->surface || !GammaFrame12::controls().distance)return;
     void* queue=nullptr;
     if(!host->surface(host->self,&queue,nullptr,nullptr,0,nullptr)||!queue)return;

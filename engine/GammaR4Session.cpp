@@ -117,7 +117,7 @@ struct Session {
     void* gpuZ=nullptr;
     static bool surface(void* raw,void* query,void* color,void* z,unsigned long long size,const GammaPlay::Camera* view){
         auto& s=*static_cast<Session*>(raw);
-        if(!s.graphicsQueue||s.owner!=GetCurrentThreadId())return false;
+        if(s.host.simulationOnly||!s.graphicsQueue||s.owner!=GetCurrentThreadId())return false;
         if(query){*static_cast<void**>(query)=s.graphicsQueue;return true;}
         if(!view||!color||!requested(raw))return false;
         s.width=unsigned(size>>32);s.height=unsigned(size);
@@ -136,7 +136,7 @@ struct Session {
     }
     static bool requested(void* raw){
         auto& s=*static_cast<Session*>(raw);
-        return !s.quit && !s.waiting;
+        return !s.host.simulationOnly && !s.quit && !s.waiting;
     }
     static void publish(void* raw,const GammaPlay::State* snapshot){
         auto& s=*static_cast<Session*>(raw);
@@ -243,6 +243,14 @@ void close(Session* s) noexcept{
     delete s;
 }
 bool running(Session* s) noexcept{return s&&s->onHost()&&!s->finished&&!s->quit;}
+bool set_simulation_only(Session* s,bool enabled) noexcept{
+    if(!running(s)||s->host.owner)return false;
+    s->host.simulationOnly=enabled;
+    return true;
+}
+bool simulation_only(Session* s) noexcept{
+    return running(s)&&s->host.simulationOnly;
+}
 bool prop_spawn(Session* s,bool enabled) noexcept{
     if(!running(s)||s->host.owner)return false;
     s->host.spawnPropsInJolt=enabled;
@@ -366,7 +374,7 @@ bool step(Session* s,double seconds,Tick& tick,const GammaFrame12::Scene* scene)
     s->host.scene=nullptr;
     if(!running(s)||s->host.owner!=s->owner)return false;
     const auto& h=s->host;
-    tick={h.gameFrame,h.gameTime,h.owner,service_ready(s),h.loadCycle,h.loadStage,h.loadTotal,h.loadDraws,h.loading!=0,h.directPasses,h.legacyPasses,h.directPrecache,h.legacyPrecache,h.horizon!=nullptr,h.coverDraws,h.coverInstances};
+    tick={h.gameFrame,h.gameTime,h.owner,service_ready(s),h.loadCycle,h.loadStage,h.loadTotal,h.loadDraws,h.loading!=0,h.directPasses,h.legacyPasses,h.directPrecache,h.legacyPrecache,h.horizon!=nullptr,h.coverDraws,h.coverInstances,{},h.observer};
     if(*h.savedCheckpoint)strcpy_s(tick.savedCheckpoint,h.savedCheckpoint);
     return true;
 }

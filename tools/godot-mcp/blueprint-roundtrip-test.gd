@@ -6,6 +6,8 @@ func _initialize():
 func run():
     var stage := load("res://author.tscn").instantiate() as Node3D
     var world := stage.get_node("World") as GammaR4World
+    # This probe verifies rendered output even when launched without a window.
+    world.output_mode = GammaR4World.OutputMode.RENDER
     var weather := stage.get_node("Weather") as GammaEnvironment
     var progress := stage.get_node("Weather/Progress") as GammaProgress
     var patrol := stage.get_node("Weather/Patrol") as GammaDistrictPatrol

@@ -128,6 +128,12 @@ const Model = preload("res://addons/gamma_core/environment.gd")
 const Profile = preload("res://addons/gamma_core/environment_preset.gd")
 @export var scene_camera: Camera3D
 @export_global_file("*.ltx") var filesystem := ""
+## Auto runs simulation without a render device on headless hosts.
+## Set before entering the scene tree. The mode lasts for the whole session.
+enum OutputMode { AUTO, SIMULATION_ONLY, RENDER }
+@export var output_mode: OutputMode = OutputMode.AUTO:
+    set(value):
+        if not runtime: output_mode=value
 @export var take_input := true
 @export var capture_mouse := true
 @export_range(1,30,1,"suffix:Hz") var object_updates := 10
@@ -347,23 +353,29 @@ func _ready():
         runtime = null
         push_error("R4 startup failed (%d)" % error)
         return
+    var logic_only := output_mode==OutputMode.SIMULATION_ONLY or (output_mode==OutputMode.AUTO and DisplayServer.get_name()=="headless")
+    if not runtime.set_simulation_only(logic_only):
+        shutdown()
+        push_error("Could not configure R4 output before starting the world")
+        return
     var static_enabled := static_collision==1 or (static_collision==0 and is_instance_valid(_world_root))
     _jolt_space = ProjectSettings.get_setting("physics/3d/physics_engine")=="Jolt Physics"
     runtime.set_prop_spawn_jolt(direct_prop_spawn and static_enabled and scene_body_layer!=0 and static_layer!=0 and _jolt_space)
     runtime.set_player_spawn_jolt(static_enabled and motion_policy>0 and motion_layer!=0 and static_layer!=0 and _jolt_space)
     _last_cover=-1
     _gradient_dirty=true
-    runtime.set_depth(is_instance_valid(scene_camera))
+    if not is_simulation_only():runtime.set_depth(is_instance_valid(scene_camera))
     _apply_weather()
-    var layer := CanvasLayer.new()
-    layer.layer = -1
-    add_child(layer,false,Node.INTERNAL_MODE_BACK)
-    _screen = TextureRect.new()
-    _screen.mouse_filter = Control.MOUSE_FILTER_IGNORE
-    _screen.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-    _screen.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-    layer.add_child(_screen)
-    _screen.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+    if not logic_only:
+        var layer := CanvasLayer.new()
+        layer.layer = -1
+        add_child(layer,false,Node.INTERNAL_MODE_BACK)
+        _screen = TextureRect.new()
+        _screen.mouse_filter = Control.MOUSE_FILTER_IGNORE
+        _screen.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+        _screen.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+        layer.add_child(_screen)
+        _screen.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
     _prior_mouse = Input.mouse_mode
     if start_in_menu or _resuming:
         _boot_menu_pending=true
@@ -602,7 +614,11 @@ func _display_peak() -> int:
     return mini(peak,511) if peak>16 else 0
 
 ## Request one CPU copy of the next presented world image, preserving linear HDR values.
+func is_simulation_only() -> bool:
+    return runtime!=null and runtime.is_simulation_only()
+
 func request_world_frame() -> bool:
+    if is_simulation_only():return false
     if not runtime or not runtime.active() or _in_menu or _leaving or _resuming or _loading or _capture_pending:
         return false
     _capture_pending = true
@@ -698,7 +714,7 @@ func _process(delta: float):
     if _weather_tick>=0.25:
         _weather_tick = 0
         _apply_weather()
-    runtime.set_depth(is_instance_valid(scene_camera))
+    if not is_simulation_only():runtime.set_depth(is_instance_valid(scene_camera))
     runtime.set_lighting(sunlight,fog_density)
     runtime.set_tint(sun_tint,ambient_tint,fog_tint)
     if take_input and _focused and not _resuming:
@@ -713,7 +729,7 @@ func _process(delta: float):
         _wheel = 0
     else:
         _release()
-    var frame: Dictionary = runtime.capture()
+    var frame: Dictionary = {} if is_simulation_only() else runtime.capture()
     # Drain warm-up surfaces without displaying the rotating precache camera.
     if not frame.is_empty() and not _resuming and not _loading:
         _present(frame)
@@ -1263,6 +1279,9 @@ func _physics_process(delta: float):
         _sync_stance()
         _sync_spawn_window()
         last_step=runtime.step(delta)
+        if last_step.has("observer_position"):
+            _eye=last_step.observer_position
+            _forward=last_step.observer_forward
         if not runtime.active():
             shutdown()
             return
@@ -1276,7 +1295,7 @@ func _physics_process(delta: float):
         if not last_step.is_empty():
             # R4 registers its controls while loading, before xrGame publishes
             # a Lua service. Prime the renderer at the first safe fiber yield.
-            if not last_step.render_ready:
+            if is_simulation_only() or not last_step.render_ready:
                 _post_sent.clear()
                 _post_waiting=0
             elif _post_sent.is_empty():
@@ -1925,7 +1944,7 @@ func configure_render_path(hdr: bool, reflections: bool, dx12: bool, shadows: bo
     return true
 
 func request_horizon_state() -> bool:
-    if not runtime or current.is_empty():
+    if not runtime or is_simulation_only() or current.is_empty():
         return false
     _post_check = true
     return true
@@ -1987,6 +2006,7 @@ func _post_key() -> PackedInt32Array:
     return PackedInt32Array([mask,quality | (focus_style<<2),cm,output])
 
 func _update_post(prime:bool=false):
+    if is_simulation_only():return
     if not last_step.get("render_ready",false):return
     var now:=Time.get_ticks_msec()
     if not prime and now<_post_poll and not _post_check:return

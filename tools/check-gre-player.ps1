@@ -104,6 +104,7 @@ if((Test-Path "$dest/GammaXR/local.txt") -or (Test-Path "$dest/orchestrator.wind
 $since=[datetime]::UtcNow
 Run-GrePlayerStep "$dest/Launch.exe" 'run' "--max-fps 60 -- `"$Filesystem`"$variant" $dest
 if($Travel){
+    Confirm-GreSimulation $Filesystem $since "$logDir/player-simulation.log"
     if(!(Select-String -LiteralPath "$logDir/run.log" -SimpleMatch "TRAVEL true standalone true")){throw "Exported travel verification failed"}
     Get-Content -LiteralPath "$logDir/run.log" -Tail 6
     return

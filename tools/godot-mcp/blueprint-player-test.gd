@@ -5,6 +5,8 @@ var items := []
 func _ready():
     var stage := load("res://author.tscn").instantiate() as Node3D
     var world := stage.get_node("World") as GammaR4World
+    # This probe verifies rendered output even when launched without a window.
+    world.output_mode = GammaR4World.OutputMode.RENDER
     var panel := world.get_node("Dialogue") as GammaDialogue
     var direct_npcs:Array[int]=[]
     world.motion_entered.connect(func(id:int,body:Node3D):

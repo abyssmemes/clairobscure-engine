@@ -156,6 +156,13 @@ patch('../Layers/xrRender/dxRenderDeviceRender.cpp',[
   [/HW\.m_pSwapChain->Present\(bUseVSync \? 1 : 0, 0\);/,s=>'if(!GammaPlayActive||!GammaFrame12::submitted(Device.dwFrame)){\n        if(GammaPlayActive){GammaPlayPresent();HW.pContext->Flush();}\n        else '+s+'\n        }']
 ]);
 patch('EngineAPI.cpp',[
+  // The host selects the embedded R4 module. Hardware validation happens on
+  // the actual GRE queue, never via TestDX11Present and its throwaway window.
+  [/xr_vector<xr_token> modes;/,s=>s+'\n    if(GammaPlayActive){\n'+
+    '        vid_quality_token.emplace_back(xr_token("renderer_r4",5));\n'+
+    '        vid_quality_token.emplace_back(xr_token(nullptr,-1));\n'+
+    '        Msg("* GRE raster: host selected R4 without hardware probe");\n'+
+    '        return;\n    }'],
   [/#include "EngineAPI.h"/,s=>s+'\n#include "GammaPlay.h"\nstatic HMODULE GammaPlayLoad(const char* file){\n    if(!GammaPlayActive)return LoadLibraryA(file);\n    wchar_t path[MAX_PATH];\n    DWORD n=GetModuleFileNameW(GetModuleHandleW(L"GammaXR.dll"),path,MAX_PATH);\n    if(!n||n>=MAX_PATH)return nullptr;\n    auto* leaf=wcsrchr(path,L\'\\\\\');\n    if(!leaf)return nullptr;\n    leaf[1]=0;\n    for(;*file&&n<MAX_PATH-1;++file,++n){*++leaf=wchar_t(*file);leaf[1]=0;}\n    return *file?nullptr:LoadLibraryExW(path,nullptr,LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR|LOAD_LIBRARY_SEARCH_DEFAULT_DIRS);\n}\n#undef LoadLibrary\n#define LoadLibrary GammaPlayLoad']
 ]);
 put('GammaDiagnostics.cpp',readFileSync('engine/GammaDiagnostics.cpp'));
@@ -1058,7 +1065,7 @@ patch(r4+'r4_loader.cpp',[
   [/#include "\.\.\/xrRenderDX10\/3DFluid\/dx103DFluidVolume.h"/,s=>s+'\nnamespace GammaLevelResidency {void ensureFluid();}'],
   [/(if\(version == 3\)\s*\{\s*u32 cnt = F->r_u32\(\);)(?=\s*for[^{]*\{\s*dx103DFluidVolume)/,s=>s+'\n            if(cnt)GammaLevelResidency::ensureFluid();'],
   [/void CRender::level_Load\(IReader\* fs\)/,s=>'#include "../xrRender/dxRainRender.h"\n'+s],
-  [/R_ASSERT\s*\(!b_loaded\);/,s=>s+'\n    GammaFrame12::beginLevel();\n    if(GammaPlayActive){\n        GammaPlayActive->horizon=GammaPostR4::GammaHorizonOptionsV1;\n        GammaPlayActive->drawLevel12=GammaFrame12::prepareLevel(fs)?GammaFrame12::drawLevel12:nullptr;\n    }\n    GammaLevelResidency::begin();\n    if(!HW.pDevice&&!GammaLevelResidency::deferred()){bool ready=Target->GammaEnsureTargets();R_ASSERT(ready);}\n    dxRainRender::startLevel();'],
+  [/R_ASSERT\s*\(!b_loaded\);/,s=>s+'\n    GammaFrame12::beginLevel();\n    if(GammaPlayActive){\n        GammaPlayActive->horizon=GammaPostR4::GammaHorizonOptionsV1;\n        if(GammaPlayActive->simulationOnly)GammaPlayActive->updateSpatial=[](){RImplementation.Calculate();};\n        else GammaPlayActive->drawLevel12=GammaFrame12::prepareLevel(fs)?GammaFrame12::drawLevel12:nullptr;\n    }\n    GammaLevelResidency::begin();\n    if(!HW.pDevice&&!GammaLevelResidency::deferred()){bool ready=Target->GammaEnsureTargets();R_ASSERT(ready);}\n    dxRainRender::startLevel();'],
   [/Shaders\.clear_and_free\s*\(\);/,s=>s+'\n    extern void GammaCollectShaderTemps(); GammaCollectShaderTemps();'],
   [/void CRender::level_Unload\(\)/,s=>'#include "GammaR4Release.inl"\n'+s],
   [/Puddles->Load\(\);/,()=> 'if(Puddles){Puddles->Unload();xr_delete(Puddles);}\n    GammaR4Release::release(*this);'],
@@ -1070,7 +1077,7 @@ patch(r4+'r4_loader.cpp',[
   [/fs->r\s*\(&P,sizeof\(P\)\);/,s=>s+
     '\n            if(GammaAtlasR4::loading)for(auto& v:P.vertices)v.add(GammaAtlasR4::loading->offset);'],
   [/V->Load\(0,chunk,0\);/,s=>s+'\n        GammaAtlasR4::relocate(V,H.type);'],
-  [/Visuals.clear\s*\(\);/,s=>s+'\n    if(GammaPlayActive){GammaPlayActive->drawLevel12=nullptr;GammaPlayActive->horizon=nullptr;}\n    GammaLevelResidency::reset();\n    GammaFrame12::endLevel();\n    GammaFrame12::releaseCover();\n    GammaAtlasR4::release();'],
+  [/Visuals.clear\s*\(\);/,s=>s+'\n    if(GammaPlayActive){GammaPlayActive->drawLevel12=nullptr;GammaPlayActive->updateSpatial=nullptr;GammaPlayActive->horizon=nullptr;}\n    GammaLevelResidency::reset();\n    GammaFrame12::endLevel();\n    GammaFrame12::releaseCover();\n    GammaAtlasR4::release();'],
   [/xr_strcpy\s*\(n_tlist,delim\+1\);/,s=>s+
     '\n            if(!strncmp(n_tlist,"terrain\\\\terrain_zaton,",22) && (GammaLand::shading(g_pGameLevel->ObjectSpace.GetStaticModel(),0)||GammaPass::road(g_pGameLevel->ObjectSpace.GetStaticModel()))) GammaCutR4::shaders.push_back(i);'],
   [/\/\/ Components\s*Wallmarks/,s=>'GammaCutR4::scan(fs);\n    '+s],
@@ -1095,7 +1102,7 @@ patch(r4+'r4_loader.cpp',[
   }],
   [/CSector\*\s+__S\s*=[^\n]+;\s*__S->load\s*\(\*P\);\s*Sectors.push_back\s*\(__S\);/,s=>
     'if(GammaLevelResidency::deferred()){\n            auto* node=xr_new<GammaLevelResidency::Sector>();\n            node->topology(*this,*P);\n            Sectors.push_back(node);\n        }else{\n            '+s+'\n        }'],
-  [/\/\/ 3D Fluid\s*Load3DFluid\s*\(\);/,s=>'if(GammaLevelResidency::deferred())GammaLevelResidency::report(*this,"native");\n    else '+s],
+  [/\/\/ 3D Fluid\s*Load3DFluid\s*\(\);/,s=>'if(GammaLevelResidency::deferred())GammaLevelResidency::report(*this,GammaPlayActive->simulationOnly?"simulation":"native");\n    else '+s],
   [/const bool use_cache = /,s=>s+'!gammaRoom && !GammaAtlasR4::loading && '],
   [/if \(do_rebuild\)\s*\{\s*if \(CL.getTS\(\) < 2\)/,s=>
     'if(gammaRoom) GammaPortals::install(*this, CL, gammaBase);\n\t\t'+s],
@@ -1288,10 +1295,21 @@ patch('../Layers/xrRenderDX10/dx10R_Backend_Runtime.h',[
   [/if \(dsFlags != 0\)(?=\s*HW.pContext->ClearDepthStencilView)/,()=> 'if (dsFlags != 0 && RCache.get_ZB())']
 ]);
 patch('../Layers/xrRenderDX10/dx10HW.cpp',[
+  [/void CHW::CreateD3D\(\)\s*\{/,s=>s+'\n    if(GammaPlayActive&&GammaPlayActive->simulationOnly){m_pAdapter=nullptr;m_bUsePerfhud=false;return;}'],
+  [/DXGI_ADAPTER_DESC Desc;\s*R_CHK\( m_pAdapter->GetDesc\(&Desc\) \);[^;]*Desc\.Description\);/,s=>
+    'DXGI_ADAPTER_DESC Desc={};\n    if(m_pAdapter){\n        '+s.slice(s.indexOf('R_CHK'))+'\n    }'],
+  // Retain the virtual camera aspect for gameplay even without a monitor.
+  [/void CHW::selectResolution\([^)]*\)\s*\{/,s=>s+'\n    if(GammaPlayActive&&GammaPlayActive->simulationOnly){\n'+
+    '        const bool configured=psCurrentVidMode[0]&&psCurrentVidMode[1];\n'+
+    '        dwWidth=configured?psCurrentVidMode[0]:1280;dwHeight=configured?psCurrentVidMode[1]:720;return;\n    }'],
+  [/void fill_vid_mode_list\(CHW\* _hw\)\s*\{\s*if\(vid_mode_token != NULL\)/,s=>s.replace('if(vid_mode_token != NULL)','if(!_hw->m_pAdapter||vid_mode_token != NULL)')],
+  [/void free_vid_mode_list\(\)\s*\{\s*for\( int i=0; vid_mode_token/,s=>s.replace('for( int','if(!vid_mode_token)return;\n    for( int')],
+
   [/void CHW::UpdateViews\(\)\s*\{[\s\S]*?viewPortsRTZB\.insert\(std::make_pair\(SECONDARY_WEAPON_SCOPE, HWViewPortRTZB\(\)\)\);/,s=>
     s.replace('HRESULT R;','')+
     '\n    storedVP=MAIN_VIEWPORT;\n    pBaseRT=nullptr; pBaseZB=nullptr;\n'+
     '    void* queue=nullptr;\n    auto* host=GammaPlayActive;\n'+
+    '    if(host&&host->simulationOnly)return;\n'+
     '    if(host&&host->surface&&host->surface(host->self,&queue,nullptr,nullptr,0,nullptr)&&queue)return;\n'+
     '    GammaCreateViews();\n}\n\nvoid CHW::GammaCreateViews(){\n'+
     '    DXGI_SWAP_CHAIN_DESC &sd=m_ChainDesc;\n    HRESULT R;\n    storedVP=MAIN_VIEWPORT;'],
@@ -1304,7 +1322,10 @@ patch('../Layers/xrRenderDX10/dx10HW.cpp',[
 
   [/#include "..\/xrRender\/HW.h"/,s=>s+'\n#include "../../xrEngine/GammaDeviceR4.inl"'],
   [/R =  D3D11CreateDeviceAndSwapChain\([^;]+;[\s\S]*?R_CHK\(R\);/,s=>
-    'if(GammaStartNative(sd,FeatureLevel)){\n'+
+    'if(GammaPlayActive&&GammaPlayActive->simulationOnly){\n'+
+    '        FeatureLevel={};pDevice=nullptr;pContext=nullptr;m_pSwapChain=nullptr;sd.Windowed=TRUE;\n'+
+    '        Msg("* GRE raster: simulation only adapter=%u device11=%u context11=%u",unsigned(m_pAdapter!=nullptr),unsigned(pDevice!=nullptr),unsigned(pContext!=nullptr));FlushLog();\n'+
+    '    }else if(GammaStartNative(sd,FeatureLevel)){\n'+
     '        pDevice=nullptr;pContext=nullptr;m_pSwapChain=nullptr;\n'+
     '        Msg("* GRE raster: native queue device11=%u context11=%u",unsigned(pDevice!=nullptr),unsigned(pContext!=nullptr));FlushLog();\n'+
     '    }else{\n        R=GammaRasterDevice(m_DriverType,createDeviceFlags,pFeatureLevels,3,&sd,&m_pSwapChain,&pDevice,&FeatureLevel,&pContext);'+s.slice(s.indexOf(';')+1)+'\n    }'],
@@ -1408,8 +1429,14 @@ patch('device.cpp',[
     // FrameMove can enqueue level work after the check at the top of on_idle.
     // Let GRE keep the loading surface until the queued work is consumed.
     '            const bool deferLevel=host&&!g_loading_events.empty();\n'+
+    '            const bool simulation=host&&host->simulationOnly;\n'+
+    '            if(simulation&&!deferLevel&&Render->currentViewPort==MAIN_VIEWPORT){\n'+
+    '                host->observer={vCameraPosition.x,vCameraPosition.y,-vCameraPosition.z,vCameraDirection.x,vCameraDirection.y,-vCameraDirection.z,vCameraTop.x,vCameraTop.y,-vCameraTop.z,mProject._22};\n'+
+    '                if(host->updateSpatial&&g_pGameLevel&&g_pGameLevel->bReady)host->updateSpatial();\n'+
+    '                if(dwPrecacheFrame)GammaEndPrecache(*this,m_pRender,true);\n'+
+    '            }\n'+
     '            bool direct=false;\n'+
-    '            if(!deferLevel&&host&&host->drawLevel12&&g_pGameLevel&&g_pGameLevel->bReady&&!bMainMenuActive()&&Render->viewPortsThisFrame.size()==1&&Render->currentViewPort==MAIN_VIEWPORT){\n'+
+    '            if(!simulation&&!deferLevel&&host&&host->drawLevel12&&g_pGameLevel&&g_pGameLevel->bReady&&!bMainMenuActive()&&Render->viewPortsThisFrame.size()==1&&Render->currentViewPort==MAIN_VIEWPORT){\n'+
     '                g_bRendering=TRUE;\n'+
     '                direct=host->drawLevel12();\n'+
     '                g_bRendering=FALSE;\n'+
@@ -1418,7 +1445,7 @@ patch('device.cpp',[
     '                ++host->directPasses;\n'+
     '                if(dwPrecacheFrame){++host->directPrecache;GammaEndPrecache(*this,m_pRender,true);}\n'+
     '            }\n'+
-    '            else if(!deferLevel) '+s+'\n                    if(host){++host->legacyPasses;if(dwPrecacheFrame)++host->legacyPrecache;}'],
+    '            else if(!simulation&&!deferLevel) '+s+'\n                    if(host){++host->legacyPasses;if(dwPrecacheFrame)++host->legacyPrecache;}'],
   [/void CRenderDevice::message_loop\(\)\s*\{/,s=>s+'\n    #include "GammaPlayStep.inl"'],
   [/const u64 frameEndTime = TimerGlobal.GetElapsed_ms\(\);[\s\S]*?(?=#ifdef MOVE_CURRENT_FRAME_COUNTR)/,()=> ''],
   [/#include "stdafx.h"/,s=>s+'\n#include "GammaFramePacer.h"\n#include "GammaPlay.h"'],

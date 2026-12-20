@@ -128,7 +128,7 @@ static struct GammaOpticsBinder : public R_constant_setup {
         '    dwHeight=gammaHeight=Device.dwHeight;',
         '    gammaSamples=SampleCount;',
         '    t_ss_async=nullptr;',
-        '    if(GammaLevelResidency::hasNativeQueue())GammaLevelResidency::reportTargets(*this,"boot");',
+        '    if(GammaLevelResidency::deferRasterTargets())GammaLevelResidency::reportTargets(*this,"boot");',
         '    else GammaEnsureTargets();',
         '}',
         'void CRenderTarget::GammaBuildTargets(u32 SampleCount){',

@@ -20,6 +20,8 @@ func fail(reason: String):
 
 func go():
     world = R4.new()
+    # This probe verifies rendered output even when launched without a window.
+    world.output_mode = GammaR4World.OutputMode.RENDER
     world.position = Vector3(37,4,-75)
     world.rotation.y = 0.36
     var item := Spawn.new()

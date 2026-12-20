@@ -15,6 +15,8 @@ func _initialize():
     run.call_deferred()
 func run():
     world=LabWorld.new()
+    # This probe verifies rendered output even when launched without a window.
+    world.output_mode = GammaR4World.OutputMode.RENDER
     print("WINDOW DRIVER ",RenderingServer.get_current_rendering_driver_name())
     world.filesystem=OS.get_cmdline_user_args()[0]
     world.take_input=false

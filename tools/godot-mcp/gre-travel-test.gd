@@ -41,11 +41,18 @@ func run():
     for node in [marker,progress,saves,pda]:world.add_child(node)
     add_child(world)
     await world.world_ready
-    var ok:=await verify()
+    var ok:=check_simulation() and await verify()
     if not ok:print("Travel failure ",errors," arrivals ",arrivals," restored ",restored," starts ",started," spawns ",spawned)
     world.shutdown()
     print("TRAVEL ",ok," standalone ",not OS.has_feature("editor"))
     get_tree().quit(0 if ok else 2)
+
+func check_simulation() -> bool:
+    var step:=world.last_step
+    var eye:=world.eye_position()
+    var look:=world.look_direction()
+    print("SIMULATION observer ",eye," forward ",look," passes ",step.direct_passes,"/",step.legacy_passes)
+    return world.is_simulation_only() and not world.runtime.set_simulation_only(false) and not world.request_world_frame() and not world.request_horizon_state() and not world.texture and step.direct_passes==0 and step.legacy_passes==0 and eye.is_finite() and eye.distance_to(world.active_object_position(0))<5.0 and look.is_normalized()
 
 func read_task(token:int) -> Array:
     if token:
@@ -75,6 +82,7 @@ func travel(level:String,point:Vector3,radius:float) -> bool:
     for frame in 180:
         if restored.size()>before and not world.is_loading() and world.objects.has(0):break
         await get_tree().process_frame
+    if not check_simulation():return false
     var arrived:Array=arrivals.back()
     var position:=world.active_object_position(0)
     print("Arrival ",arrived," player ",position," actor ",world.persistent_id(0)," NPC ",marker.spawned_identity)
