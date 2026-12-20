@@ -1,6 +1,7 @@
 #pragma once
 #include "core/config/engine.h"
 #include "core/io/resource_loader.h"
+#include "core/io/marshalls.h"
 #include "core/object/callable_mp.h"
 #include "scene/3d/camera_3d.h"
 #include "scene/3d/physics/character_body_3d.h"
@@ -49,6 +50,7 @@ protected:
         ClassDB::bind_static_method("GammaWorld3D",D_METHOD("find_world","node"),&GammaWorld3D::find_world);
         ClassDB::bind_method(D_METHOD("ray_query","from","to","mask"),&GammaWorld3D::ray_query,DEFVAL(UINT32_MAX));
         ClassDB::bind_method(D_METHOD("is_space_ready","point"),&GammaWorld3D::is_space_ready);
+        ClassDB::bind_method(D_METHOD("snapshot_region_pages"),&GammaWorld3D::snapshot_region_pages);
         ClassDB::bind_method(D_METHOD("snapshot_regions"),&GammaWorld3D::snapshot_regions);
         ClassDB::bind_method(D_METHOD("can_restore_regions","snapshot"),&GammaWorld3D::can_restore_regions);
         ClassDB::bind_method(D_METHOD("restore_regions","snapshot"),&GammaWorld3D::restore_regions);
@@ -86,6 +88,8 @@ protected:
 
 public:
     Dictionary snapshot_regions() const;
+    Dictionary snapshot_region_pages() const;
+    Dictionary capture_regions(bool pages) const;
     bool can_restore_regions(const Dictionary &snapshot) const;
     bool restore_regions(const Dictionary &snapshot);
     void reset_regions();
@@ -256,6 +260,26 @@ class GammaRegion3D : public Node3D {
     bool failed=false;
     ObjectID live;
     Dictionary state,initial;
+    // Unloaded regions retain only encoded values. Packed arrays are shared
+    // copy-on-write with the checkpoint worker, never with live scene nodes.
+    PackedByteArray frozen;
+    static bool unpack(const PackedByteArray &bytes,Dictionary &out) {
+        if(bytes.is_empty()||bytes.size()>64*1024*1024)return false;
+        Variant value;
+        int consumed=0;
+        if(decode_variant(value,bytes.ptr(),int(bytes.size()),&consumed,false)!=OK||
+           consumed!=bytes.size()||value.get_type()!=Variant::DICTIONARY)return false;
+        out=value;
+        return true;
+    }
+    static PackedByteArray pack(const Dictionary &objects) {
+        PackedByteArray data;
+        int size=0;
+        if(encode_variant(objects,nullptr,size)!=OK||size<=0||size>64*1024*1024||
+           data.resize(size)!=OK)return PackedByteArray();
+        if(encode_variant(objects,data.ptrw(),size)!=OK||size!=data.size())return PackedByteArray();
+        return data;
+    }
     Ref<PackedScene> ready;
 
     GammaWorld3D *owner_world() const {
@@ -311,6 +335,8 @@ class GammaRegion3D : public Node3D {
             if(!world->get_entity(key))world->track_entity(key,root);
             if(!wanted){
                 state.clear();save_nodes(root,root);
+                frozen=pack(state);
+                if(!frozen.is_empty())state=Dictionary();
                 live=ObjectID();initial.clear();
                 remove_child(root);root->queue_free();
                 emit_signal("unloaded");
@@ -338,6 +364,7 @@ class GammaRegion3D : public Node3D {
         // The first visit may follow loading an older save in which the
         // region had never been opened. Preserve defaults only while resident.
         Dictionary pending=state;
+        if(!frozen.is_empty()&&!unpack(frozen,pending)){memdelete(root);fail();return;}
         state=Dictionary();
         save_nodes(root,root);
         initial=state;
@@ -349,6 +376,8 @@ class GammaRegion3D : public Node3D {
         if(!world->track_entity(key,root)){
             live=ObjectID();remove_child(root);root->queue_free();fail();return;
         }
+        frozen.clear();
+        state=Dictionary();
         emit_signal("loaded",root);
     }
     void fail(){failed=true;ready.unref();emit_signal("load_failed",path);}
@@ -395,19 +424,39 @@ public:
     String get_scene_path() const{return path;}
     void set_scene_path(const String &value){
         if(get_content()||!loading.is_empty()||path==value)return;
-        path=value;state.clear();ready.unref();failed=false;
+        path=value;state.clear();frozen.clear();ready.unref();failed=false;
     }
     void retry(){failed=false;}
     Dictionary snapshot_region(){
         if(auto *root=get_content()){state.clear();save_nodes(root,root);}
         Dictionary value;
-        value["region"]=key;value["path"]=path;value["objects"]=state.duplicate(true);
+        Dictionary objects;
+        if(!frozen.is_empty()){
+            if(!unpack(frozen,objects))return Dictionary();
+        }else objects=state.duplicate(true);
+        value["region"]=key;value["path"]=path;value["objects"]=objects;
         return value;
     }
-    bool can_restore_region(const Dictionary& value) const{
-        if(value.get("region",Variant())!=Variant(key)||value.get("path",Variant())!=Variant(path)||
-            value.get("objects",Variant()).get_type()!=Variant::DICTIONARY)return false;
-        Dictionary next=value["objects"];
+    Dictionary snapshot_page(){
+        Dictionary value;
+        value["region"]=key;value["path"]=path;
+        if(!frozen.is_empty()){value["objects"]=frozen;return value;}
+        if(auto *root=get_content()){state.clear();save_nodes(root,root);}
+        if(!valid_objects(state))return Dictionary();
+        PackedByteArray bytes=pack(state);
+        if(bytes.is_empty())return Dictionary();
+        if(get_content())state=Dictionary();
+        value["objects"]=bytes;
+        return value;
+    }
+    bool can_restore_region(const Dictionary& value,bool pages=false) const{
+        if(value.get("region",Variant())!=Variant(key)||value.get("path",Variant())!=Variant(path))return false;
+        const Variant objects=value.get("objects",Variant());
+        if(!pages)return objects.get_type()==Variant::DICTIONARY&&valid_objects(objects);
+        Dictionary next;
+        return objects.get_type()==Variant::PACKED_BYTE_ARRAY&&unpack(objects,next)&&valid_objects(next);
+    }
+    static bool valid_objects(const Dictionary &next){
         const Array paths=next.keys();
         for(int i=0;i<paths.size();i++){
             if(paths[i].get_type()!=Variant::NODE_PATH)return false;
@@ -430,13 +479,30 @@ public:
             apply_state(root);
         }
         state=Dictionary();
+        frozen.clear();
+    }
+    // The world has validated all pages before we touch any resident nodes.
+    bool apply_page(const PackedByteArray &data){
+        reset_region();
+        if(auto *root=get_content()){
+            if(!unpack(data,state))return false;
+            apply_state(root);
+            state=Dictionary();
+        }else frozen=data;
+        return true;
     }
     bool restore_region(Dictionary value){
         if(!can_restore_region(value))return false;
         reset_region();
         Dictionary next=value["objects"];
-        state=next.duplicate(true);
-        if(auto *root=get_content())apply_state(root);
+        if(auto *root=get_content()){
+            state=next;
+            apply_state(root);
+            state=Dictionary();
+        }else{
+            frozen=pack(next);
+            if(frozen.is_empty())state=next.duplicate(true);
+        }
         return true;
     }
     AABB get_bounds() const{return bounds;}
@@ -460,23 +526,28 @@ inline bool GammaWorld3D::is_space_ready(Vector3 point) const {
     return true;
 }
 
-inline Dictionary GammaWorld3D::snapshot_regions() const {
+inline Dictionary GammaWorld3D::snapshot_regions() const {return capture_regions(false);}
+inline Dictionary GammaWorld3D::snapshot_region_pages() const {return capture_regions(true);}
+inline Dictionary GammaWorld3D::capture_regions(bool pages) const {
     Dictionary entries;
     for(const ObjectID &id:regions){
         auto *r=Object::cast_to<GammaRegion3D>(ObjectDB::get_instance(id));
         if(!r||r->get_scene_path().is_empty())continue;
         const StringName key=r->get_region_id();
         if(key==StringName()||entries.has(key))return Dictionary();
-        entries[key]=r->snapshot_region();
+        const Dictionary record=pages?r->snapshot_page():r->snapshot_region();
+        if(record.is_empty())return Dictionary();
+        entries[key]=record;
     }
     Dictionary snapshot;
-    snapshot["version"]=1;
+    snapshot["version"]=pages?2:1;
     snapshot["entries"]=entries;
     return snapshot;
 }
 
 inline bool GammaWorld3D::can_restore_regions(const Dictionary &snapshot) const {
-    if(snapshot.get("version",0)!=Variant(1)||snapshot.get("entries",Variant()).get_type()!=Variant::DICTIONARY)return false;
+    const bool pages=snapshot.get("version",0)==Variant(2);
+    if((!pages&&snapshot.get("version",0)!=Variant(1))||snapshot.get("entries",Variant()).get_type()!=Variant::DICTIONARY)return false;
     const Dictionary entries=snapshot["entries"];
     HashSet<StringName> seen;
     for(const ObjectID &id:regions){
@@ -484,7 +555,7 @@ inline bool GammaWorld3D::can_restore_regions(const Dictionary &snapshot) const 
         if(!r||r->get_scene_path().is_empty())continue;
         const StringName key=r->get_region_id();
         if(key==StringName()||seen.has(key)||entries.get(key,Variant()).get_type()!=Variant::DICTIONARY||
-           !r->can_restore_region(entries[key]))return false;
+           !r->can_restore_region(entries[key],pages))return false;
         seen.insert(key);
     }
     return int(seen.size())==entries.size();
@@ -495,7 +566,11 @@ inline bool GammaWorld3D::restore_regions(const Dictionary &snapshot) {
     const Dictionary entries=snapshot["entries"];
     for(const ObjectID &id:regions){
         auto *r=Object::cast_to<GammaRegion3D>(ObjectDB::get_instance(id));
-        if(r&&!r->get_scene_path().is_empty()&&!r->restore_region(entries[r->get_region_id()]))return false;
+        if(!r||r->get_scene_path().is_empty())continue;
+        const Dictionary record=entries[r->get_region_id()];
+        if(snapshot["version"]==Variant(2)){
+            if(!r->apply_page(record["objects"]))return false;
+        }else if(!r->restore_region(record))return false;
     }
     return true;
 }

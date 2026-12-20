@@ -27,6 +27,92 @@ var _name := ""
 var _native_path := ""
 var _previous_hash := ""
 
+# The .sav holds just the hash of this generation. Never read paths from it.
+# Each page is a self-contained object table for one named scene.
+class RegionArchive:
+    const MAGIC := 0x31505247 # GRP1
+    const MAX_REGIONS := 65536
+    const MAX_PAGE := 64*1024*1024
+    const MAX_TOTAL := 512*1024*1024
+    const MAX_DESCRIPTOR := 16384
+
+    static func write(path:String, tag:String, entries:Dictionary) -> String:
+        if entries.is_empty() or entries.size()>MAX_REGIONS:return ""
+        var file:=FileAccess.open(path,FileAccess.WRITE)
+        if not file:return ""
+        file.store_32(MAGIC)
+        file.store_buffer(tag.to_ascii_buffer())
+        file.store_32(entries.size())
+        var total:=0
+        for key in entries:
+            var entry:Dictionary=entries[key]
+            var raw:PackedByteArray=entry.objects
+            var descriptor:=var_to_bytes([key,entry.path])
+            total+=raw.size()+descriptor.size()
+            if descriptor.size()>MAX_DESCRIPTOR or raw.is_empty() or raw.size()>MAX_PAGE or total>MAX_TOTAL:return ""
+            var blob:=raw.compress(FileAccess.COMPRESSION_ZSTD)
+            if blob.is_empty():return ""
+            # Equal lengths mean a raw page, including incompressible data.
+            if blob.size()>=raw.size():blob=raw
+            if not file.store_32(descriptor.size()) or not file.store_32(raw.size()) or not file.store_32(blob.size()):return ""
+            if not file.store_buffer(descriptor) or not file.store_buffer(blob):return ""
+        file.flush()
+        if file.get_error()!=OK:return ""
+        file.close()
+        return FileAccess.get_sha256(path)
+
+    static func read(path:String, tag:String, digest:String) -> Dictionary:
+        if digest.length()!=64 or not FileAccess.file_exists(path):return {}
+        var file:=FileAccess.open(path,FileAccess.READ)
+        if not file or file.get_length()<25 or file.get_length()>25+MAX_REGIONS*12+MAX_TOTAL:return {}
+        if file.get_32()!=MAGIC or file.get_buffer(17)!=tag.to_ascii_buffer():return {}
+        var count:=file.get_32()
+        if count<1 or count>MAX_REGIONS or FileAccess.get_sha256(path)!=digest:return {}
+        var total:=0
+        var entries:={}
+        for i in count:
+            if file.get_length()-file.get_position()<12:return {}
+            var size:=file.get_32()
+            var raw_size:=file.get_32()
+            var packed_size:=file.get_32()
+            total+=raw_size+size
+            if total>MAX_TOTAL or size<1 or size>MAX_DESCRIPTOR or raw_size<1 or raw_size>MAX_PAGE or packed_size<1 or packed_size>raw_size:return {}
+            if size+packed_size>file.get_length()-file.get_position():return {}
+            var info:Variant=bytes_to_var(file.get_buffer(size))
+            if not info is Array or info.size()!=2 or not info[0] is StringName or not info[1] is String or entries.has(info[0]):return {}
+            var bytes:=file.get_buffer(packed_size)
+            if bytes.size()!=packed_size:return {}
+            if packed_size<raw_size:bytes=bytes.decompress(raw_size,FileAccess.COMPRESSION_ZSTD)
+            if bytes.size()!=raw_size:return {}
+            entries[info[0]]={"region":info[0],"path":info[1],"objects":bytes}
+        if file.get_position()!=file.get_length():return {}
+        return {"version":2,"entries":entries}
+
+var _writer:Thread
+var _writing_path:=""
+var _old_archive:=""
+
+func _archive_path(slot:int,tag:String) -> String:
+    return progress._path(slot)+"."+tag.left(1)+".grp"
+
+func _read_regions(slot:int,saved:Dictionary) -> bool:
+    if not saved.has("region_sha256"):return true
+    if saved.has("regions") or not saved.region_sha256 is String:return false
+    var pages:=RegionArchive.read(_archive_path(slot,saved.world_tag),saved.world_tag,saved.region_sha256)
+    if pages.is_empty():return false
+    saved.regions=pages
+    return _paired(saved)
+
+func _close_writer(committed:bool):
+    if _writer:
+        _writer.wait_to_finish()
+        _writer=null
+    var obsolete:=_old_archive if committed else _writing_path
+    if not obsolete.is_empty() and FileAccess.file_exists(obsolete):
+        DirAccess.remove_absolute(obsolete)
+    _old_archive=""
+    _writing_path=""
+
 func _ready():
     if not world:
         world = get_parent() as GammaR4World
@@ -62,6 +148,7 @@ func _exit_tree():
 func _finish(reason: String):
     var slot := _slot
     var loading := _phase in ["restored","binding"]
+    _close_writer(false)
     _waiting.clear()
     _remaining.clear()
     _slot = -1
@@ -96,6 +183,7 @@ func _prefix(slot:int) -> String:
 func _paired(saved:Dictionary) -> bool:
     var tag:String=saved.get("world_tag","")
     if tag.length()!=17 or not tag.is_valid_hex_number(false) or tag.left(1) not in ["0","1"] or is_instance_valid(progress.patrol)==saved.patrol.is_empty():return false
+    if saved.has("region_sha256") and (not saved.region_sha256 is String or saved.region_sha256.length()!=64 or not is_instance_valid(world) or not is_instance_valid(world._world_root)):return false
     if not saved.has("regions"):return true
     return saved.regions is Dictionary and is_instance_valid(world) and is_instance_valid(world._world_root) and world._world_root.can_restore_regions(saved.regions)
 
@@ -114,6 +202,9 @@ func _load_from_menu(slot:int) -> bool:
     var saved:=progress._read_slot(slot)
     if not _paired(saved):
         operation_failed.emit(slot,"Incompatible or missing paired checkpoint")
+        return false
+    if not _read_regions(slot,saved):
+        operation_failed.emit(slot,"Region checkpoint missing, altered or incompatible")
         return false
     var tag:String=saved.world_tag
     var basename:=_prefix(slot)+tag.left(1)
@@ -159,6 +250,9 @@ func _begin(slot: int, loading: bool) -> bool:
     if loading and not _paired(old):
         operation_failed.emit(slot,"Incompatible or missing paired checkpoint")
         return false
+    if loading and not _read_regions(slot,old):
+        operation_failed.emit(slot,"Region checkpoint missing, altered or incompatible")
+        return false
     _slot = slot
     world.set_meta(&"gre_save_owner",get_instance_id())
     _deadline = Time.get_ticks_msec()+45000
@@ -172,6 +266,8 @@ func _begin(slot: int, loading: bool) -> bool:
     # Do not freeze any authored state until the native writer closes.
     _snapshot = {"campaign":progress.campaign}
     _tag = ("1" if prev.begins_with("0") else "0")+Crypto.new().generate_random_bytes(8).hex_encode()
+    if prev.left(1) in ["0","1"] and old.has("region_sha256"):
+        _old_archive=_archive_path(slot,prev)
     _name = prefix+_tag.left(1)
     return _send("prepare",_resolve())
 
@@ -200,11 +296,19 @@ func _capture_step(basename:String, tick:int, frame:int):
     captured.markers=world._marker_snapshot()
     captured.squads=squads
     if is_instance_valid(world._world_root):
-        var regions:=world._world_root.snapshot_regions()
-        if not world._world_root.can_restore_regions(regions):
+        var regions:=world._world_root.snapshot_region_pages()
+        if regions.is_empty():
             _finish("Invalid region state or duplicate region ID")
             return
-        captured.regions=regions
+        if not regions.entries.is_empty():
+            _writing_path=_archive_path(_slot,_tag)
+            _writer=Thread.new()
+            if _writer.start(RegionArchive.write.bind(_writing_path,_tag,regions.entries))!=OK:
+                _writer=null
+                _finish("Cannot start region writer")
+                return
+        else:
+            captured.regions=regions
     captured.world_tick=tick
     captured.world_frame=frame
     _snapshot=captured
@@ -233,6 +337,14 @@ func _process(_delta: float):
     if Time.get_ticks_msec()>_deadline or not is_instance_valid(progress) or not is_instance_valid(world):
         _finish("Session unavailable or timed out")
         return
+    if _writer:
+        if _writer.is_alive():return
+        var digest:Variant=_writer.wait_to_finish()
+        _writer=null
+        if not digest is String or digest.length()!=64:
+            _finish("Failed to write region checkpoint")
+            return
+        _snapshot.region_sha256=digest
     if _phase=="binding":
         _bind_squads()
         return
@@ -282,8 +394,11 @@ return 'queued'
                 if digest.is_empty() or digest==_previous_hash:
                     return
                 _snapshot.world_sha256 = digest
-                var ok := progress._write_slot(_slot,_snapshot,_tag)
-                _finish("" if ok else "Failed to commit checkpoint")
+                var ok := progress._write_slot(_slot,_snapshot,_tag,false)
+                if ok:
+                    _close_writer(true)
+                    progress.checkpoint_saved.emit(_slot)
+                if is_busy():_finish("" if ok else "Failed to commit checkpoint")
         "restored":
             if response.text==_tag:
                 if not _paired(_snapshot):

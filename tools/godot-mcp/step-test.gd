@@ -945,7 +945,25 @@ static func checkpoint_menu(world:GammaR4World,saves:GammaR4Save,marker:GammaR4S
     saves.operation_failed.connect(fail)
     if not await prepare_prop_save(world,saves.progress,section):return false
     var regions:=await prepare_regions(world)
-    if regions.is_empty() or not arm_fall(world,saves):return false
+    if regions.is_empty() or not saves.save_world(47):return false
+    while saves.is_busy():await tree.process_frame
+    var prior:=saves.progress._read_slot(47)
+    if not failed.is_empty() or not saves._read_regions(47,prior) or not prior.has("region_sha256"):return false
+    var prior_path:=saves._archive_path(47,prior.world_tag)
+    # An oversized graph must not replace the paired native/region generation.
+    for index in 9000:
+        saves.progress.set_flag(str(index)+"q".repeat(117),true)
+    if not saves.save_world(47):return false
+    while saves.is_busy():await tree.process_frame
+    for index in 9000:
+        saves.progress._flags.erase(str(index)+"q".repeat(117))
+    if failed!=["Failed to commit checkpoint"] or FileAccess.get_sha256(prior_path)!=prior.region_sha256:return false
+    var retained:=saves.progress._read_slot(47)
+    if retained.get("world_tag")!=prior.world_tag or not saves._read_regions(47,retained):return false
+    if FileAccess.file_exists(saves._archive_path(47,"1" if prior.world_tag.begins_with("0") else "0")):return false
+    print("REGION ROLLBACK generation ",prior.world_tag.left(1))
+    failed.clear()
+    if not arm_fall(world,saves):return false
     saves.progress.add_to_counter("visits",9)
     if original<=0 or item<=0 or not saves.save_world(47):return false
     while saves.is_busy():await tree.process_frame
@@ -953,8 +971,20 @@ static func checkpoint_menu(world:GammaR4World,saves:GammaR4Save,marker:GammaR4S
         print("SAVE REJECTED ",failed)
         return false
     if not check_fall_checkpoint(world,saves,47):return false
-    var frozen:Dictionary=saves.progress._read_slot(47).get("regions",{})
-    if frozen.is_empty() or not frozen.entries[&"west"].objects[NodePath(".")].sleeping or not frozen.entries[&"east"].objects[NodePath(".")].sleeping:return false
+    var slot_meta:=saves.progress._read_slot(47)
+    if slot_meta.has("regions") or not slot_meta.has("region_sha256") or not saves._read_regions(47,slot_meta):return false
+    var frozen:Dictionary=slot_meta.regions
+    var raw_bytes:=0
+    for key in [&"west",&"east"]:
+        var page:PackedByteArray=frozen.entries[key].objects
+        var entries:Dictionary=bytes_to_var(page)
+        if not entries[NodePath(".")].sleeping or entries.size()!=6201:return false
+        raw_bytes+=page.size()
+    var pack_path:=saves._archive_path(47,slot_meta.world_tag)
+    if pack_path==prior_path or FileAccess.file_exists(prior_path):return false
+    var packed:=FileAccess.get_file_as_bytes(pack_path)
+    print("REGION ARCHIVE raw ",raw_bytes," packed ",packed.size()," manifest ",var_to_bytes(saves.progress._read_slot(47)).size())
+    if raw_bytes<=GammaProgress.MAX_BYTES or packed.is_empty() or packed.size()>=raw_bytes:return false
     regions.shared.reset_regions()
     if not regions.b.get_content().position.is_zero_approx():return false
     saves.progress.add_to_counter("visits",2)
@@ -963,6 +993,18 @@ static func checkpoint_menu(world:GammaR4World,saves:GammaR4Save,marker:GammaR4S
     if not world.in_menu() or world.is_game_paused() or tree.paused:return false
     if saves.load_world(100) or not world.in_menu() or failed.size()!=1:return false
     failed.clear()
+    var archive:=FileAccess.open(pack_path,FileAccess.READ_WRITE)
+    if not archive:return false
+    archive.seek_end(-1)
+    archive.store_8(packed[-1]^1)
+    archive.close()
+    if saves.load_world(47) or failed!=["Region checkpoint missing, altered or incompatible"] or not world.in_menu():return false
+    print("REGION CORRUPTION REJECTED")
+    failed.clear()
+    archive=FileAccess.open(pack_path,FileAccess.READ_WRITE)
+    archive.seek_end(-1)
+    archive.store_8(packed[-1])
+    archive.close()
     var data:=saves.progress._read_slot(47)
     var digest:String=data.world_sha256
     data.world_sha256="bad"
@@ -1243,6 +1285,13 @@ static func prepare_regions(world:GammaR4World) -> Dictionary:
     shape.shape=SphereShape3D.new()
     body.add_child(shape)
     shape.owner=body
+    for index in 6200:
+        var point:=Node3D.new()
+        point.name="Point%d"%index
+        point.position=Vector3(index%90,0,index/90.0)
+        point.add_to_group("gamma_persistent",true)
+        body.add_child(point)
+        point.owner=body
     var err:=prefab.pack(body)
     body.free()
     var path:="user://gre_region_body.tscn"
@@ -1270,12 +1319,14 @@ static func prepare_regions(world:GammaR4World) -> Dictionary:
     if not await wait_region_pair(a,b):return {}
     var one:=a.get_content() as RigidBody3D
     one.position=Vector3(.13,.15,-.22)
+    one.get_node("Point6199").position=Vector3(4,5,6)
     one.force_update_transform()
     one.sleeping=true
     focus.global_position=b.global_position
     if not await wait_region_pair(b,a):return {}
     var two:=b.get_content() as RigidBody3D
     two.position=Vector3(-.4,.1,.2)
+    two.get_node("Point6199").position=Vector3(1,2,3)
     two.force_update_transform()
     two.sleeping=true
     for tick in 3:await world.get_tree().physics_frame
@@ -1293,6 +1344,7 @@ static func verify_regions(state:Dictionary) -> bool:
     var two:=b.get_content() as RigidBody3D
     print("REGION EAST ",two.position if two else null," sleep ",two.sleeping if two else null)
     if a.get_content() or not two or not two.sleeping or not two.position.is_equal_approx(Vector3(-.4,.1,.2)):return false
+    if two.get_node("Point6199").position!=Vector3(1,2,3):return false
     var pos:=two.position
     state.focus.global_position=a.global_position
     if not await wait_region_pair(a,b):return false
@@ -1300,6 +1352,7 @@ static func verify_regions(state:Dictionary) -> bool:
     for tick in 3:await a.get_tree().physics_frame
     print("REGION WEST ",one.position if one else null," sleep ",one.sleeping if one else null)
     if not one or not one.sleeping or not one.position.is_equal_approx(Vector3(.13,.15,-.22)):return false
+    if one.get_node("Point6199").position!=Vector3(4,5,6):return false
     print("REGIONS RESTORED resident ",pos," unloaded ",one.position," sleeping ",one.sleeping)
     state.shared.observer_path=state.old
     state.shared.lookahead=state.ahead

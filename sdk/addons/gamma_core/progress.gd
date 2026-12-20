@@ -129,7 +129,7 @@ func _snapshot() -> Dictionary:
     return {"version":1,"campaign":campaign,"flags":_flags.duplicate(),"counters":_counters.duplicate(),
         "objectives":_objectives.duplicate(),"memory":_memory.duplicate(true),"patrol":district,"closed":patrol.closed if is_instance_valid(patrol) else 0}
 
-func _write_slot(slot: int, snapshot: Dictionary, tag: String) -> bool:
+func _write_slot(slot: int, snapshot: Dictionary, tag: String, notify:bool=true) -> bool:
     var path := _path(slot)
     if snapshot.is_empty() or path.is_empty() or snapshot.campaign!=campaign:
         return _error(slot,"Invalid progress or patrol")
@@ -149,7 +149,7 @@ func _write_slot(slot: int, snapshot: Dictionary, tag: String) -> bool:
     if not ok or DirAccess.rename_absolute(tmp,path)!=OK:
         DirAccess.remove_absolute(tmp)
         return _error(slot,"Failed to save checkpoint")
-    checkpoint_saved.emit(slot)
+    if notify:checkpoint_saved.emit(slot)
     return true
 
 func _valid_data(data: Variant) -> bool:
