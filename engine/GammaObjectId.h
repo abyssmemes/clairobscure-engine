@@ -36,16 +36,24 @@ inline bool identify(const std::filesystem::path& path,GUID& id) {
     return inspect(path,id,root) && (id!=GUID{} || SUCCEEDED(CoCreateGuid(&id)));
 }
 // Only for unpublished new imports in the cooker's private workspace.
-inline bool stampImport(const std::filesystem::path& path) {
+inline bool stampImport(const std::filesystem::path& path,const std::string& strip) {
     Header root;
     GUID id;
-    if (!inspect(path,id,root) || id!=GUID{} || FAILED(CoCreateGuid(&id)) || root.size>UINT32_MAX-24) return false;
+    if (!inspect(path,id,root) || id!=GUID{} || FAILED(CoCreateGuid(&id)) || strip.size()>255 || root.size>UINT32_MAX-288) return false;
     const Header h{chunk,sizeof(id)};
     std::fstream file(path,std::ios::binary|std::ios::in|std::ios::out);
     file.seekp(0,std::ios::end);
     file.write(reinterpret_cast<const char*>(&h),8);
     file.write(reinterpret_cast<const char*>(&id),sizeof(id));
     root.size+=24;
+    if (!strip.empty()) {
+        // XRF creates static multi-use trees without a LOD reference.
+        // Bind their existing texture pair using the SDK's string field.
+        const Header lod{0x0925,std::uint32_t(strip.size()+1)};
+        file.write(reinterpret_cast<const char*>(&lod),8);
+        file.write(strip.c_str(),lod.size);
+        root.size+=8+lod.size;
+    }
     file.seekp(0);
     file.write(reinterpret_cast<const char*>(&root),8);
     file.close();

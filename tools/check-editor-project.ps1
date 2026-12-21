@@ -93,7 +93,11 @@ Invoke-GreTestWorkspace sdk {
             $result=& $editor @opts -VerifySave:$write
             if ($Prefab) {
                 $part=Get-Content "$root/rawdata/levels/zaton/scene_object.part" -Raw
-                if ([regex]::Matches($part,'(?m)^\s*reference_name\s*=\s*levels\\zaton\\wet_tree\s*$').Count -ne 2) {throw 'Move during edit lost references'}
+                if ([regex]::Matches($part,'(?m)^\s*reference_name\s*=\s*levels\\zaton\\wet_tree\s*$').Count -ne 2) {
+                    $links=[regex]::Matches($part,'(?m)^\s*gamma_resource\s*=').Count
+                    $trees=[regex]::Matches($part,'(?m)^\s*reference_name\s*=.*\\(zaton_tree_1|wet_tree)\s*$')
+                    throw "Move during edit lost references pass $pass with $links IDs, found $($trees.Value)"
+                }
                 $links=[regex]::Matches($part,'(?im)^\s*gamma_resource\s*=\s*([0-9a-f-]{36})\s*$')
                 if ($links.Count -ne 3695) {throw "Only $($links.Count) model IDs persisted"}
                 $refs=foreach ($block in $part -split '(?m)^\[object_\d+\]') {
@@ -113,6 +117,11 @@ Invoke-GreTestWorkspace sdk {
                 if ($pass -eq 1 -and !(Select-String -LiteralPath $result.Log -SimpleMatch 'GRE reimport: updated 2 of 2 group instances' -Quiet)) {
                     throw 'No group reimport on publication'
                 }
+                $parent=@(Select-String -LiteralPath $result.Log -Pattern '^GRE nested scene ([0-9a-f-]{36})' | ForEach-Object {$_.Matches[0].Groups[1].Value})
+                if ($parent.Count -ne 1) {throw 'Expected one nested scene'}
+                if (!$pass) { $outer=$parent[0] } elseif ($parent[0] -cne $outer) {throw 'Parent scene ID changed'}
+                $groupPart=Get-Content "$root/rawdata/levels/zaton/group.part" -Raw
+                if ([regex]::Matches($groupPart,'(?m)^\[object_\d+_ingroup_\d+_ingroup_\d+\]').Count -ne 4) {throw 'Nested leaves missing'}
                 if ($ids.Count -ne 2) {throw "Expected two GRE instances on pass $pass"}
                 if (!$pass) { $original=$ids -join '|' }
                 elseif ($original -cne ($ids -join '|')) {throw "Instance IDs changed on pass $pass"}
@@ -144,6 +153,17 @@ Invoke-GreTestWorkspace sdk {
                     (Get-GreSectionHash "$root/source/gamedata/shaders.xr" $section)) { throw "Shader section $section changed" }
             }
             $found
+        }
+        if ($Prefab) {
+            $forge=[IO.Path]::GetFullPath("$PSScriptRoot/../.build/xrf-tools/target/release/xrf-cli.exe")
+            & $forge level build "$root/rawdata/levels/zaton.level" --dest "$scratch/compiled/zaton" --textures "$root/gamedata/textures" --game-materials "$root/gamedata/gamemtl.xr" --sdk-impostor-atlas --report "$scratch/geometry.json"
+            if ($LASTEXITCODE) {throw 'Could not export nested scene to build.prj'}
+            $geometry=(Get-Content "$scratch/geometry.json" -Raw | ConvertFrom-Json).result.geometry
+            if ($geometry.multiUseReferences -ne 3534 -or $geometry.impostors -ne 57 -or
+                ($geometry.staticObjects+$geometry.otherObjects+$geometry.multiUseReferences) -ne 3699) {
+                throw "Nested scene export mismatch $($geometry|ConvertTo-Json -Compress)"
+            }
+            "Nested export - $($geometry.multiUseReferences) instances including four leaves, $($geometry.impostors) LOD strips"
         }
         foreach ($file in 'particles.xr','shaders_xrlc.xr') {
             if ((Get-Item -LiteralPath "$root/gamedata/$file").Length -eq 0) { throw "Empty $file" }

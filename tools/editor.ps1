@@ -60,6 +60,7 @@ try {
     if($LASTEXITCODE){throw 'IX-Ray configuration failed. See .build/ix-config.log'}
     if(!$ConfigureOnly){
         if ($WithRuntime) {
+            & "$PSScriptRoot/editor-forge.ps1" -Jobs $Jobs
             & "$PSScriptRoot/build.ps1" -SkipProbe -Jobs $Jobs -Rebuild:$Rebuild
             & "$PSScriptRoot/link-gre-xray.ps1"
         }

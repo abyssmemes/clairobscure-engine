@@ -71,6 +71,12 @@ hook('Editor/Scene/SceneIO.cpp', [
     '$&\n\tGammaSaveTool(tool,m_GUID,fn);\n}\nstatic bool GammaSaveTool(ESceneToolBase* tool,xrGUID& m_GUID,const char* fn)\n{'],
   [/ini_part.save_as\s*\(\);/,'return GammaSDK::levelFile(fn,ini_part);'],
   [/ini_part.save_as\s*\(\);\s*\}\s*\}\s*\}/,'if (!GammaSDK::levelFile(filename,ini_part)) return false;\n\t\t}\n\t}\n\treturn true;\n}'],
+  null,
+  [/(bool EScene::ReadObjectsLTX[^{]+\{\s*)string128/,'$1string512'],
+  [/(void EScene::SaveObjectsLTX[^{]+\{\s*u32 i\s*=\s*0;\s*)string256/,'$1string512'],
+  null,
+  ['#include "stdafx.h"', '$&\n#include "../../../../../../../sdk/ix/GammaObjectCatalog.h"'],
+  [/void EScene::SaveLTX\([^{]*\{/, '$&\n    if (!bForUndo) GammaSDK::Models::invalidate();'],
 ]);
 hook('Editor/Entry/Group/GroupObject.cpp', [
   ['#include "stdafx.h"','$&\n#include "../../../../../../../../sdk/ix/GammaIdentity.h"'],
@@ -130,6 +136,11 @@ bool CGroupObject::SetReference(const char* ref_name)
         }`],
   null,
   ['SetRefName(resolved.c_str());','$&\n                GammaRevision=GammaSDK::Prefab::revision(GammaSDK::Prefab::library()/fn.c_str());'],
+  null,
+  [/(bool CGroupObject::Load(?:LTX|Stream)\([^\n]*\)\s*\{)/g,'$1\n    GammaSDK::Prefab::LoadDepth level;\n    if (!level.valid()) return false;'],
+  ['if (!object->CanAttach())','if (!object->CanAttach() || !GammaCanContain(object))'],
+  [/(void CGroupObject::ClearInternal[^{]*\{)[\s\S]*?v.clear\(\);/,'$1\n    while (!v.empty()) {\n        auto* child=v.front().pObject;\n        v.pop_front();\n        child->m_pOwnerObject=nullptr;\n        Scene->RemoveObject(child,false,true);\n        xr_delete(child);\n    }'],
+  ['bres=GammaApplyTemplate(*R);','bres=GammaApplyTemplate(*R,id);'],
 ]);
 hook('Editor/Entry/Group/GroupObject.h', [
   ['CCustomObject*	pObject;', '$&\n        xrGUID gammaSlot{};'],
@@ -138,6 +149,21 @@ hook('Editor/Entry/Group/GroupObject.h', [
   ['bool            GammaApplyTemplate', 'xrGUID GammaSource{};\n    bool            GammaSaveTemplate(const char* path);\n    $&'],
   null,
   ['xrGUID GammaSource{};', '$&\n    std::filesystem::file_time_type GammaRevision{};'],
+  null,
+  [/CanAttach\s*\(\) \{return false;\}/,'CanAttach() {return !GetOwner();}'],
+  ['bool            GammaApplyTemplate(IReader& source);',
+    'bool GammaApplyTemplate(IReader& source,xrGUID asset={});\n    bool GammaCanContain(CCustomObject* child);\nprivate:\n    bool GammaCheckTree(unsigned depth,CCustomObject* banned,xrGUID asset);\n    bool GammaSync(CGroupObject& other,bool apply);\n    bool GammaOverrides();\npublic:'],
+]);
+hook('Editor/Entry/Group/GroupObjectUtils.cpp', [
+  ['case OBJCLASS_SPAWNPOINT:', 'case OBJCLASS_GROUP:\n        $&'],
+  [/it->pObject->Set(Position|Rotation|Scale)\(/g,'it->pObject->NumSet$1('],
+  ['it->pObject->ScalePivot(m_old, FTransform, amount);',String.raw`if (it->pObject->FClassID==OBJCLASS_GROUP) {
+            auto position=it->pObject->GetPosition();
+            m_old.transform_tiny(position);
+            FTransform.transform_tiny(position);
+            it->pObject->Scale(amount);
+            it->pObject->NumSetPosition(position);
+        } else it->pObject->ScalePivot(m_old, FTransform, amount);`],
 ]);
 hook('Editor/Entry/StaticObject/SceneObject.h', [
   ['m_ReferenceName;', '$&\n    xrGUID GammaResource{};'],
@@ -618,6 +644,25 @@ void ESceneGroupTool::ReloadRefsSelectedObject() {
     ObjectList targets;
     for (auto* object:m_Objects) if (object->Selected()) targets.push_back(object);
     if (!targets.empty()) GammaSDK::Prefab::reload(targets);`]
+  ,null,
+  // Reload outer instances first. Reacquire descendants by ID after a
+  // parent replaces its member list. Never reuse their old pointers.
+  ['ObjectList lst=targets;',`std::vector<std::pair<unsigned,xrGUID>> lst;
+    for (auto* target:targets) {
+        unsigned level=0;
+        for (auto* owner=target->GetOwner();owner;owner=owner->GetOwner()) ++level;
+        lst.emplace_back(level,target->GammaId);
+    }
+    std::stable_sort(lst.begin(),lst.end(),[](auto& a,auto& b){return a.first<b.first;});`],
+  [/for \(ObjectIt it=lst.begin\(\); it!=lst.end\(\); \+\+it\)\s*\{\s*if \(\*it\)\s*\{\s*CGroupObject\* obj\s*= smart_cast<CGroupObject\*>\(\*it\);/,`for (const auto& entry:lst) {
+            CGroupObject* obj=nullptr;
+            for (auto* current:Scene->ListObj(OBJCLASS_GROUP))
+                if (current->GammaId==entry.second) { obj=static_cast<CGroupObject*>(current); break; }
+            if (obj) {`],
+]);
+core('EditObjectEditor.cpp',[
+  [/(xr_string CEditableObject::GetLODTextureName\(\)\s*\{)/,
+   '$1\n    if (!IsDynamic() && m_objectFlags.is(eoUsingLOD) && m_LODs.size() > 8 &&\n        !strncmp(m_LODs.c_str(),"lod\\\\lod_",8) && !m_LODs.c_str()[8+strspn(m_LODs.c_str()+8,"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-")]) return m_LODs.c_str();'],
 ]);
 for(const name of git('diff','HEAD','--name-only','-z').split('\0')){
   if(name && !hooks.has(name)) throw Error('Unexpected IX-Ray source changes: '+name);

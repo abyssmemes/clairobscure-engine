@@ -98,49 +98,12 @@ void write(Items& items,CInifile& ini,const char* section) {
     }
 }
 
-// IX retains a whole child via "Unique". Do not silently retarget an
-// override by array index, or discard it when the template loses a slot.
-template<class Items>
-bool synchronize(Items& previous,Items& incoming) {
-    using Member=typename Items::value_type;
-    constexpr auto unique=CCustomObject::flObjectInGroupUnique;
-    std::map<Key,Member*> slots;
-    std::set<Key> overrides;
-    for (auto& item:previous) {
-        const auto id=key(item.gammaSlot);
-        if (id!=Key{} && !slots.emplace(id,&item).second) return false;
-        if (item.pObject->m_CO_Flags.is_any(unique|transformMask)) {
-            if (id==Key{}) return false;
-            overrides.insert(id);
-        }
-    }
-    for (auto& item:incoming) {
-        const auto id=key(item.gammaSlot);
-        const auto prior=slots.find(id);
-        if (prior==slots.end()) continue;
-        if (prior->second->pObject->FClassID!=item.pObject->FClassID) return false;
-        overrides.erase(id);
-    }
-    if (!overrides.empty()) return false;
-    for (auto& item:incoming) {
-        item.pObject->m_CO_Flags.set(unique|transformMask,false);
-        const auto prior=slots.find(key(item.gammaSlot));
-        if (prior==slots.end()) continue;
-        auto& old=*prior->second;
-        if (old.pObject->m_CO_Flags.test(unique)) {
-            std::swap(old,item);
-        } else {
-            item.pObject->SetName(old.pObject->GetName());
-            item.pObject->GammaId=old.pObject->GammaId;
-            const auto keep=old.pObject->m_CO_Flags.get() & transformMask;
-            item.pObject->m_CO_Flags.set(keep,true);
-            if (keep&keepPosition) item.pObject->SetPosition(old.pObject->GetPosition());
-            if (keep&keepRotation) item.pObject->SetRotation(old.pObject->GetRotation());
-            if (keep&keepScale) item.pObject->SetScale(old.pObject->GetScale());
-            if (keep) item.pObject->UpdateTransform(true);
-        }
-    }
-    return true;
-}
+constexpr unsigned maxDepth=8;
+inline thread_local unsigned nesting=0;
+struct LoadDepth {
+    LoadDepth(){++nesting;}
+    ~LoadDepth(){--nesting;}
+    bool valid() const {return nesting<=maxDepth;}
+};
 }
 }

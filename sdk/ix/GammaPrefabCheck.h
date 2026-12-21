@@ -81,6 +81,43 @@ inline bool checkPrefabFiles(bool writing) {
             child->GetScale().x,child->GetScale().y);
         if (!child->GetScale().similar(expected,0.001f)) return false;
     }
+    ObjectList banks;
+    CGroupObject* parent=nullptr;
+    for (auto* item:Scene->ListObj(OBJCLASS_GROUP)) {
+        if (!strcmp(item->GetName(),"marsh")) parent=static_cast<CGroupObject*>(item);
+        if (!strcmp(item->GetName(),"left_bank")) banks.push_front(item);
+        if (!strcmp(item->GetName(),"right_bank")) banks.push_back(item);
+    }
+    if (banks.size()!=2) return false;
+    if (first) {
+        if (parent) return false;
+        parent=static_cast<CGroupObject*>(groups->CreateObject(nullptr,"marsh"));
+        parent->GroupObjects(banks);
+        Scene->AppendObject(parent,false);
+        if (parent->ObjectInGroupCount()!=2 || parent->GammaCanContain(parent) ||
+            static_cast<CGroupObject*>(banks.front())->GammaCanContain(parent) ||
+            parent->GammaSaveTemplate(path.string().c_str()) ||
+            !parent->GammaSaveTemplate((Prefab::library()/"marsh.group").string().c_str())) return false;
+        ObjectList leaves;
+        static_cast<CGroupObject*>(banks.front())->GetObjects(leaves);
+        auto pos=parent->GetPosition(),before=leaves.front()->GetPosition();
+        auto moved=pos;
+        moved.x+=3.f;
+        before.x+=3.f;
+        parent->NumSetPosition(moved);
+        if (!leaves.front()->GetPosition().similar(before,0.002f)) return false;
+        parent->NumSetPosition(pos);
+        if (!parent->UpdateReference(true)) return false;
+    }
+    if (!parent || parent->GetObjects(banks)!=2 || banks.front()->GetOwner()!=parent ||
+        banks.back()->GetOwner()!=parent || !parent->RefCompare("marsh")) return false;
+    ObjectList leaves;
+    for (auto* bank:banks) {
+        if (bank->FClassID!=OBJCLASS_GROUP || static_cast<CGroupObject*>(bank)->GetObjects(leaves)!=2 ||
+            leaves.front()->GetOwner()!=bank || leaves.back()->GetOwner()!=bank) return false;
+    }
+    char treeId[40];
+    Msg("GRE nested scene %s",generate_guid(parent->GammaId,treeId,sizeof(treeId)));
     if (first) {
         const auto dir=fs::current_path()/"rawdata"/"objects"/"levels"/"zaton";
         std::error_code ec;

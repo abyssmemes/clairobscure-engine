@@ -232,9 +232,16 @@ class Cook {
         forge(exe,{"verify",data/relative});
         forge(exe,{"decompile",data/relative,"--spawn","all","--dest",dest,"--textures",
             project/"gamedata"/"textures","--jobs","50%"});
-        for (const auto& file:fs::recursive_directory_iterator(project/"rawdata"/"objects"))
-            if (file.path().extension()==".object")
-                require(GammaObjectId::stampImport(file.path()),"Cannot assign model identity: "+file.path().string());
+        const auto objects=project/"rawdata"/"objects";
+        for (const auto& file:fs::recursive_directory_iterator(objects)) {
+            if (file.path().extension()!=".object") continue;
+            auto ref=file.path().lexically_relative(objects).replace_extension().generic_string();
+            std::replace(ref.begin(),ref.end(),'/','_');
+            auto strip="lod\\lod_"+ref;
+            if (!fs::exists(project/"gamedata"/"textures"/(strip+".dds"))) strip.clear();
+            else require(fs::exists(project/"gamedata"/"textures"/(strip+"_nm.dds")),"Missing LOD normals");
+            require(GammaObjectId::stampImport(file.path(),strip),"Cannot assign model identity: "+file.path().string());
+        }
         // Keep the import report useful after staging is released. Source
         // names remain archive keys and retain XRF's original SHA-256.
         const fs::path report(dest.wstring()+L".xrf.json");
