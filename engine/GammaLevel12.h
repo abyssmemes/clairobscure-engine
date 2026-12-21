@@ -128,6 +128,55 @@ struct Layout {
 struct Level {
     std::vector<Material> materials;
     std::vector<F::Mesh> meshes;
+    struct Source {unsigned id;uint64_t seed;};
+    std::vector<Source> sources;
+    static uint64_t extend(uint64_t h,const void* data,size_t n){
+        const auto* bytes=static_cast<const uint8_t*>(data);
+        for(size_t i=0;i<n;++i)h=(h^bytes[i])*1099511628211ull;
+        return h;
+    }
+    uint64_t materialStamp(unsigned index)const{
+        const auto& mat=materials[index];
+        auto h=extend(14695981039346656037ull,mat.shader.c_str(),mat.shader.size()+1);
+        return (extend(h,mat.texture.c_str(),mat.texture.size()+1)&INT64_MAX)|1ull;
+    }
+    static unsigned renderFlags(const std::string& shader){
+        if(shader.find("water")!=std::string::npos)return 6;
+        if(shader.find("trans")!=std::string::npos||shader.find("glass")!=std::string::npos||
+           shader.find("lightplanes")!=std::string::npos)return 2;
+        return 0;
+    }
+    // Hash the expensive buffer slices only for surfaces explicitly edited.
+    uint64_t stamp(size_t i,const Layout& layout)const{
+        const auto& m=meshes[i];
+        const auto& mat=materials[m.shader];
+        const auto& stream=layout.vb[m.vb];
+        auto h=extend(sources[i].seed,mat.shader.c_str(),mat.shader.size()+1);
+        h=extend(h,mat.texture.c_str(),mat.texture.size()+1);
+        h=extend(h,stream.data.p+size_t(m.base)*stream.stride,size_t(m.count)*stream.stride);
+        h=extend(h,layout.ib[m.ib].p+2ull*m.start,2ull*m.length);
+        return (h&INT64_MAX)|1ull;
+    }
+    static void place(F::Mesh& m,const float* pose,bool xray){
+        // GRE and X-Ray use opposite Z. Transform about the unedited local pivot.
+        const float sign=xray?-1.f:1.f;
+        auto pivot=m.bounds;
+        for(unsigned j=0;j<4;++j){
+            auto& col=m.model[j];
+            const float x=col.x-(j==3?pivot.x:0);
+            const float y=col.y-(j==3?pivot.y:0);
+            const float z=(col.z-(j==3?pivot.z:0))*sign;
+            col.x=x*pose[0]+y*pose[3]+z*pose[6]+(j==3?pose[9]:0);
+            col.y=x*pose[1]+y*pose[4]+z*pose[7]+(j==3?pose[10]:0);
+            col.z=(x*pose[2]+y*pose[5]+z*pose[8]+(j==3?pose[11]:0))*sign;
+        }
+        float scale2=0;
+        for(unsigned j=0;j<9;j+=3){
+            const float v=pose[j]*pose[j]+pose[j+1]*pose[j+1]+pose[j+2]*pose[j+2];
+            if(v>scale2)scale2=v;
+        }
+        m.bounds={pose[9],pose[10],pose[11]*sign,pivot.w*std::sqrt(scale2)};
+    }
     bool parse(Bytes file,const Layout& geometry,bool flipZ){
         Bytes entries[4]{};
         if(!directory(file,entries))return false;
@@ -182,15 +231,13 @@ struct Level {
             };
             if(!finite(m.bounds)||m.bounds.w<0)return false;
             for(const auto& row:m.model)if(!finite(row))return false;
-            const auto& shader=materials[m.shader].shader;
-            if(shader.find("water")!=std::string::npos)m.kind|=6;
-            else if(shader.find("trans")!=std::string::npos||shader.find("glass")!=std::string::npos||
-                    shader.find("lightplanes")!=std::string::npos)m.kind|=2;
+            m.kind|=renderFlags(materials[m.shader].shader);
             if(flipZ){
                 m.bounds.z=-m.bounds.z;
                 for(auto& row:m.model)row.z=-row.z;
             }
             if(meshes.size()>=1048576)return false;
+            sources.push_back({id,extend(14695981039346656037ull,object.p,object.n)});
             meshes.push_back(m);
         }
         return !meshes.empty();

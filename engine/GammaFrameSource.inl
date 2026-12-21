@@ -3,6 +3,7 @@
 #include "GammaGeometry12.h"
 #include "GammaDetail12.h"
 #include <memory>
+#include <unordered_map>
 #include "../../xrEngine/Environment.h"
 #include "../../xrEngine/GammaPlay.h"
 namespace GammaPostR4 {
@@ -51,6 +52,45 @@ static std::shared_ptr<IReader> openGeometry(){
     if(!file)return {};
     return {file,[](IReader* reader){FS.r_close(reader);}};
 }
+static void editLevel(GammaLevel12::Level& level,const GammaLevel12::Layout& layout){
+    auto* host=GammaPlayActive;
+    if(!host)return;
+    host->appliedVisuals=host->rejectedVisuals=0;
+    if(!host->visualCount)return;
+    const char* folder=FS.get_path("$level$")->m_Add;
+    if(!folder)return;
+    std::unordered_map<unsigned,const GammaPlay::VisualEdit*> pending;
+    for(unsigned i=0;i<host->visualCount;++i){
+        const auto& edit=host->visuals[i];
+        const auto n=strlen(edit.level);
+        if(!_strnicmp(folder,edit.level,n)&&(!folder[n]||!strcmp(folder+n,"\\")||!strcmp(folder+n,"/")))
+            pending.emplace(edit.id,&edit);
+    }
+    std::unordered_map<uint64_t,unsigned> available;
+    if(!pending.empty()){
+        for(unsigned i=1;i<level.materials.size();++i)
+            available.emplace(level.materialStamp(i),i);
+    }
+    for(size_t i=0;i<level.meshes.size()&&!pending.empty();++i){
+        const auto it=pending.find(level.sources[i].id);
+        if(it==pending.end())continue;
+        const auto& edit=*it->second;
+        if(edit.stamp!=level.stamp(i,layout))continue;
+        auto& part=level.meshes[i];
+        if(edit.materialStamp){
+            const auto mat=available.find(edit.materialStamp);
+            if(mat==available.end())continue;
+            part.shader=mat->second;
+            part.kind=(part.kind&1u)|GammaLevel12::Level::renderFlags(level.materials[part.shader].shader);
+        }
+        if(edit.hidden)part.length=0;
+        else GammaLevel12::Level::place(part,edit.pose,true);
+        ++host->appliedVisuals;
+        pending.erase(it);
+    }
+    host->rejectedVisuals=unsigned(pending.size());
+    for(const auto& p:pending)Msg("! GRE: visual %u does not match level %s",p.first,folder);
+}
 static bool prepareLevel(IReader* fs){
     auto file=openGeometry();
     if(!file)return false;
@@ -68,6 +108,7 @@ static bool prepareLevel(IReader* fs){
         }
     }
     if(!ok){Msg("! GRE: unsupported static level data, using compatibility renderer");return false;}
+    editLevel(level,layout);
     if(controls().distance)stageGeometry(std::move(file),std::move(layout));
     for(unsigned i=0;i<level.materials.size();++i){
         const auto& mat=level.materials[i];
@@ -75,7 +116,7 @@ static bool prepareLevel(IReader* fs){
     }
     if(plants)plants->bind();
     prepareImages();
-    for(const auto& m:level.meshes)mesh(m);
+    for(const auto& m:level.meshes)if(m.length)mesh(m);
     Msg("* GRE Frame12: decoded %u static meshes and %u materials before legacy visual creation",
         unsigned(level.meshes.size()),unsigned(level.materials.size()));
     return true;

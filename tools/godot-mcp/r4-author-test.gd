@@ -95,6 +95,52 @@ func check():
             if not frame or frame.save_png(OS.get_environment("GRE_LEVEL_CAPTURE"))!=OK:
                 get_tree().quit(9)
                 return
+        # The editor selects the actual visual, not a collision face or material group.
+        var ray:=Vector3(0,-1,0)
+        if not preview.select_visual(game.to_global(at),ray,history):
+            push_error("Could not select level surface")
+            get_tree().quit(11)
+            return
+        var drawn:=game.get_node("Surface") as GammaR4Visual3D
+        if not drawn or not undo.undo() or game.has_node("Surface") or not undo.redo() or drawn.owner!=root:
+            get_tree().quit(12)
+            return
+        start_preview=Time.get_ticks_msec()
+        while not preview._split.has(drawn.visual_id) and Time.get_ticks_msec()-start_preview<20000:
+            await get_tree().process_frame
+        if not preview._split.has(drawn.visual_id) or not preview.select_visual(game.to_global(at),ray,history) or game.has_node("Surface2"):
+            get_tree().quit(13)
+            return
+        drawn.position.y-=0.15
+        print("AUTHOR visual ",drawn.visual_id," pivot ",drawn.source_pivot," pose ",drawn.position)
+        # Sample a different Zaton material, check Undo/Redo and wait for the new GPU batch.
+        var source_texture:Material=preview._current[preview._instances.find(preview._split[drawn.visual_id].rid)].surface_get_material(0)
+        for j in 64:
+            var angle:=j*TAU/64.0
+            var dir:=Vector3(cos(angle),-0.32,sin(angle))
+            if preview.select_visual(game.to_global(at),dir,history,drawn) and drawn.material_stamp:break
+        var changed:=drawn.material_stamp
+        if changed==0 or not undo.undo() or drawn.material_stamp or not undo.redo() or drawn.material_stamp!=changed:
+            push_error("Could not sample and restore surface material")
+            get_tree().quit(15)
+            return
+        start_preview=Time.get_ticks_msec()
+        while Time.get_ticks_msec()-start_preview<18000:
+            await get_tree().process_frame
+            if not preview._worker.is_started() and preview._pending.is_empty() and preview._separate[drawn.visual_id][1]==changed:break
+        if not preview._split.has(drawn.visual_id):
+            get_tree().quit(16)
+            return
+        var replacement:Material=preview._current[preview._instances.find(preview._split[drawn.visual_id].rid)].surface_get_material(0)
+        print("AUTHOR texture ",source_texture.resource_name," -> ",replacement.resource_name)
+        if source_texture==replacement or replacement.resource_name==source_texture.resource_name:
+            get_tree().quit(17)
+            return
+        var stale:Dictionary={drawn.visual_id:[drawn.source_stamp^2,changed,true]}
+        for row in preview._reader.visual_window(at,112.0,stale):
+            if row.visual!=-1:
+                get_tree().quit(14)
+                return
         game.position=Vector3.ZERO
     toggle.button_pressed=false
     if surfaces<1 or textured<1 or not preview._instances.is_empty() or preview._worker.is_started():
@@ -116,6 +162,9 @@ func check():
     if not factory.create(game,"Gamma Sun","res://sun.torch",history):
         get_tree().quit(5)
         return
+    if not factory.create(game.get_node("Surface"),"Gamma Surface","res://surface.torch",history):
+        get_tree().quit(18)
+        return
     EditorInterface.save_scene_as("res://main.tscn",false)
     var packed:=ResourceLoader.load("res://main.tscn","",ResourceLoader.CACHE_MODE_IGNORE) as PackedScene
     var restored:=packed.instantiate()
@@ -123,6 +172,8 @@ func check():
     var geometry:=instance.get_node("Geometry")
     var ok:bool=restored.get_child_count()==1 and instance.get("sun_source")==instance.get_node("Sun") and geometry.get("game_world")==instance and geometry.get("source")==instance.get_node("Objects")
     ok=ok and instance.get_node("Objects/Prop").position==prop.position and instance.get_node("Sun").light_color.is_equal_approx(sun.light_color)
+    var saved:=instance.get_node("Surface") as GammaR4Visual3D
+    ok=ok and saved and saved.edit()==game.get_node("Surface").edit() and saved.source_stamp>0
     restored.free()
     if ok:print("AUTHOR saved")
     else:push_error(FileAccess.get_file_as_string("res://main.tscn"))

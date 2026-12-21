@@ -18,6 +18,7 @@ using Run=int(*)(GammaPlay::Host*,const char*);
 static std::atomic_flag claimed=ATOMIC_FLAG_INIT;
 struct Session {
     GammaPlay::Host host{};
+    std::vector<GammaPlay::VisualEdit> visuals;
     // WinMain_impl and xrGame require a large stack and frame-spanning
     // locals. A fiber provides that stack, never a second game thread.
     DWORD owner=GetCurrentThreadId();
@@ -243,6 +244,23 @@ void close(Session* s) noexcept{
     delete s;
 }
 bool running(Session* s) noexcept{return s&&s->onHost()&&!s->finished&&!s->quit;}
+bool set_visual_edits(Session* s,const GammaPlay::VisualEdit* data,unsigned count) noexcept{
+    if(!running(s)||s->host.owner||count>65536||(count&&!data))return false;
+    try{
+        std::vector<GammaPlay::VisualEdit> next;
+        if(count)next.assign(data,data+count);
+        s->visuals.swap(next);
+        s->host.visuals=s->visuals.data();
+        s->host.visualCount=count;
+        return true;
+    }catch(...){return false;}
+}
+bool visual_report(Session* s,unsigned& applied,unsigned& rejected) noexcept{
+    if(!running(s))return false;
+    applied=s->host.appliedVisuals;
+    rejected=s->host.rejectedVisuals;
+    return true;
+}
 bool set_simulation_only(Session* s,bool enabled) noexcept{
     if(!running(s)||s->host.owner)return false;
     s->host.simulationOnly=enabled;

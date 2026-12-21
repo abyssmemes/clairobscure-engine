@@ -3,7 +3,7 @@
 // boundary only. Neither side retains pointers into the other's object graph.
 namespace GammaFrame12 { struct Scene; }
 namespace GammaPlay {
-constexpr unsigned version=47;
+constexpr unsigned version=48;
 // Only the GRE tick boundary may request a level transition.
 enum class WorldPhase : unsigned { Running, Leave, Menu, Start };
 constexpr unsigned spawnCapacity=64;
@@ -124,6 +124,14 @@ struct Rig {
     Articulation links[32];
 };
 enum Ownership : unsigned { Inspect, Acquire, Commit, Return, Cancel, ReadRelocation, Relocate, RequestStance, Gravity, Grip, PlayerPending, ConfigureBreak };
+struct VisualEdit {
+    char level[64];
+    unsigned id;
+    unsigned long long stamp,materialStamp;
+    // GRE columns followed by the new position of the original bounding sphere.
+    float pose[12];
+    bool hidden;
+};
 struct Host {
     unsigned abi;
     void* self;
@@ -191,6 +199,8 @@ struct Host {
     Camera observer;
     void (*updateSpatial)();
     Water (*waterAt)(float,float,float,float*);
+    const VisualEdit* visuals;
+    unsigned visualCount,appliedVisuals,rejectedVisuals;
 };
 }
 #ifdef ENGINE_API

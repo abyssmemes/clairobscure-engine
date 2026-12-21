@@ -10,6 +10,9 @@ var add := Button.new()
 var r4_button := Button.new()
 var level_button := Button.new()
 var ground_button := Button.new()
+var pick_button := Button.new()
+var sample_button := Button.new()
+var reset_material := Button.new()
 var level_preview:=preload("res://addons/gamma_core/level_preview.gd").new()
 var baker := preload("res://addons/gamma_core/terrain_baker.gd").new()
 var shading: RefCounted
@@ -53,6 +56,28 @@ func _enter_tree():
     level_button.toggled.connect(show_r4_level)
     level_button.visible=ClassDB.class_has_method(&"GammaXRayLevel",&"open_visuals")
     add_control_to_container(CONTAINER_SPATIAL_EDITOR_MENU,level_button)
+    pick_button.text="Выбрать поверхность"
+    pick_button.toggle_mode=true
+    pick_button.flat=true
+    pick_button.hide()
+    add_control_to_container(CONTAINER_SPATIAL_EDITOR_MENU,pick_button)
+    sample_button.text="Взять материал"
+    sample_button.toggle_mode=true
+    sample_button.flat=true
+    sample_button.hide()
+    sample_button.toggled.connect(func(on:bool):
+        if on:pick_button.button_pressed=false)
+    pick_button.toggled.connect(func(on:bool):
+        if on:sample_button.button_pressed=false)
+    add_control_to_container(CONTAINER_SPATIAL_EDITOR_MENU,sample_button)
+    reset_material.text="Исходный материал"
+    reset_material.flat=true
+    reset_material.hide()
+    reset_material.pressed.connect(func():
+        var target:=_selected_surface()
+        if target:level_preview.apply_material(target,0,get_undo_redo()))
+    add_control_to_container(CONTAINER_SPATIAL_EDITOR_MENU,reset_material)
+    set_input_event_forwarding_always_enabled()
     ground_button.text="На поверхность"
     ground_button.flat=true
     ground_button.hide()
@@ -90,6 +115,11 @@ func _exit_tree():
     level_button.queue_free()
     remove_control_from_container(CONTAINER_SPATIAL_EDITOR_MENU,ground_button)
     ground_button.queue_free()
+    remove_control_from_container(CONTAINER_SPATIAL_EDITOR_MENU,pick_button)
+    pick_button.queue_free()
+    for button in [sample_button,reset_material]:
+        remove_control_from_container(CONTAINER_SPATIAL_EDITOR_MENU,button)
+        button.queue_free()
     remove_node_3d_gizmo_plugin(gizmo)
     remove_inspector_plugin(inspector)
 
@@ -110,6 +140,11 @@ func _process(delta: float):
     add.disabled = not root is Node3D
     r4_button.disabled=add.disabled
     level_button.disabled=add.disabled
+    pick_button.visible=level_button.button_pressed and level_preview._opened
+    var surface:=_selected_surface() if pick_button.visible else null
+    sample_button.visible=surface!=null
+    if not surface:sample_button.button_pressed=false
+    reset_material.visible=surface!=null and surface.material_stamp!=0
     ground_button.visible=level_button.button_pressed and level_preview._collision_ready
     if sdk and DisplayServer.get_name()!="headless":
         var name_text := "Gamma Ray Editor"
@@ -290,6 +325,8 @@ func add_r4_world():
 
 func show_r4_level(enabled:bool):
     if not enabled:
+        pick_button.button_pressed=false
+        sample_button.button_pressed=false
         level_preview.close()
         return
     var root:=EditorInterface.get_edited_scene_root()
@@ -300,3 +337,24 @@ func show_r4_level(enabled:bool):
 
 func place_on_ground():
     level_preview.snap_to_ground(EditorInterface.get_selection().get_top_selected_nodes(),get_undo_redo())
+
+func _selected_surface() -> GammaR4Visual3D:
+    var nodes:=EditorInterface.get_selection().get_selected_nodes()
+    if nodes.size()==1 and nodes[0] is GammaR4Visual3D and nodes[0].level_name==level_preview._level:
+        return nodes[0]
+    return null
+
+func _forward_3d_gui_input(camera:Camera3D,event:InputEvent) -> int:
+    if not level_button.button_pressed or not (pick_button.button_pressed or sample_button.button_pressed):return AFTER_GUI_INPUT_PASS
+    if event is InputEventKey and event.keycode==KEY_ESCAPE:
+        pick_button.button_pressed=false
+        sample_button.button_pressed=false
+        return AFTER_GUI_INPUT_STOP
+    if event is InputEventMouseButton and event.pressed and event.button_index==MOUSE_BUTTON_LEFT and not event.alt_pressed:
+        var target:=_selected_surface() if sample_button.button_pressed else null
+        if sample_button.button_pressed and not target:return AFTER_GUI_INPUT_STOP
+        if level_preview.select_visual(camera.project_ray_origin(event.position),camera.project_ray_normal(event.position),get_undo_redo(),target):
+            pick_button.button_pressed=false
+            sample_button.button_pressed=false
+        return AFTER_GUI_INPUT_STOP
+    return AFTER_GUI_INPUT_PASS

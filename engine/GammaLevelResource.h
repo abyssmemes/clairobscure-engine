@@ -20,7 +20,8 @@ protected:
 #ifdef TOOLS_ENABLED
         ClassDB::bind_method(D_METHOD("intersect_level","from","to"), &GammaXRayLevel::intersect_level);
         ClassDB::bind_method(D_METHOD("open_visuals","level","geometry"), &GammaXRayLevel::open_visuals);
-        ClassDB::bind_method(D_METHOD("visual_window","eye","radius"), &GammaXRayLevel::visual_window);
+        ClassDB::bind_method(D_METHOD("visual_window","eye","radius","separate"), &GammaXRayLevel::visual_window,DEFVAL(Dictionary()));
+        ClassDB::bind_method(D_METHOD("pick_visual","origin","direction","eye","radius","placements"), &GammaXRayLevel::pick_visual);
 #endif
         ClassDB::bind_method(D_METHOD("open", "path"), &GammaXRayLevel::open);
         ClassDB::bind_method(D_METHOD("open_memory", "bytes"), &GammaXRayLevel::open_memory);
@@ -46,9 +47,13 @@ public:
         std::lock_guard<std::mutex> lock(guard);
         return preview.open(file,geom);
     }
-    Array visual_window(const Vector3 &eye, float radius) {
+    Dictionary pick_visual(const Vector3 &origin,const Vector3 &direction,const Vector3 &eye,float radius,const Dictionary &placements) {
         std::lock_guard<std::mutex> lock(guard);
-        return preview.view(eye,radius);
+        return preview.pick(origin,direction,eye,radius,placements);
+    }
+    Array visual_window(const Vector3 &eye, float radius,const Dictionary &separate) {
+        std::lock_guard<std::mutex> lock(guard);
+        return preview.view(eye,radius,separate);
     }
 #endif
     int open(const String &path) {

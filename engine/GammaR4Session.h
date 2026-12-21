@@ -31,6 +31,8 @@ struct Tick {
     char savedCheckpoint[32];
     GammaPlay::Camera observer;
 };
+bool set_visual_edits(Session*,const GammaPlay::VisualEdit*,unsigned) noexcept;
+bool visual_report(Session*,unsigned&,unsigned&) noexcept;
 bool set_simulation_only(Session*,bool) noexcept;
 bool simulation_only(Session*) noexcept;
 bool player_spawn(Session*,bool enabled) noexcept;

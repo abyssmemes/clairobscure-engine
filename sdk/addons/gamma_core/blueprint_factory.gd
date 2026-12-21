@@ -72,7 +72,9 @@ static func create(host: Node, title: String, path: String, history: EditorUndoR
     if not lang:
         return null
     var content := ""
-    if title=="Gamma Sun":
+    if title=="Gamma Surface":
+        content=FileAccess.get_file_as_string("res://addons/gamma_core/surface.torch.txt")
+    elif title=="Gamma Sun":
         content=FileAccess.get_file_as_string("res://addons/gamma_core/sun.torch.txt")
     elif title=="Gamma Materials":
         content=FileAccess.get_file_as_string("res://addons/gamma_core/materials.torch.txt")
@@ -87,6 +89,8 @@ static func create(host: Node, title: String, path: String, history: EditorUndoR
         return null
     var names := {}
     match title:
+        "Gamma Surface":
+            if not host is GammaR4Visual3D:return null
         "Gamma Sun":
             if host.get_script()!=R4:return null
         "Gamma Materials":

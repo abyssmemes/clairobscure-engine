@@ -19,10 +19,13 @@ var _next:Array[ArrayMesh]=[]
 var _materials:Dictionary={}
 var _next_materials:Dictionary={}
 var _pose:=Transform3D.IDENTITY
+var _separate:Dictionary={}
+var _split:Dictionary={}
 
 func _release():
     for instance in _instances:RenderingServer.free_rid(instance)
     _instances.clear()
+    _split.clear()
     _current.clear()
 
 func close():
@@ -35,6 +38,7 @@ func close():
     _database=null
     _reader=null
     _owner_id=0
+    _separate.clear()
     _opened=false
     _collision_ready=false
     _center=Vector3.INF
@@ -60,7 +64,7 @@ func open(world:Node3D) -> bool:
 static func _cutout(key:String) -> bool:
     return "flora" in key or "tree" in key or "aref" in key or "fence" in key or "leaf" in key or "grass" in key
 
-func _read_window(center:Vector3,first:bool,cached:Dictionary) -> Dictionary:
+func _read_window(center:Vector3,first:bool,cached:Dictionary,separate:Dictionary) -> Dictionary:
     var prefix:="levels/"+_level+"/"
     if first:
         var count:int=_reader.open_visuals(_database.read_file(prefix+"level",128<<20),_database.read_file(prefix+"level.geom",512<<20))
@@ -68,7 +72,7 @@ func _read_window(center:Vector3,first:bool,cached:Dictionary) -> Dictionary:
     var collision:=false
     if first and _database.has_file(prefix+"level.cform"):
         collision=_reader.open_memory(_database.read_file(prefix+"level.cform",512<<20))>0
-    var rows:Array=_reader.visual_window(center,RADIUS)
+    var rows:Array=_reader.visual_window(center,RADIUS,separate)
     var images:Dictionary={}
     for row in rows:
         if cached.has(row.material):continue
@@ -120,6 +124,9 @@ func _append(row:Dictionary):
     var mesh:=ArrayMesh.new()
     mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
     mesh.surface_set_material(0,material)
+    if row.visual>=0:
+        mesh.set_meta(&"visual",row.visual)
+        mesh.set_meta(&"pivot",row.pivot)
     _next.append(mesh)
 
 func tick(root:Node,camera:Camera3D) -> bool:
@@ -131,6 +138,8 @@ func tick(root:Node,camera:Camera3D) -> bool:
     if _pose!=world.global_transform:
         _pose=world.global_transform
         for instance in _instances:RenderingServer.instance_set_transform(instance,_pose)
+    var edits:=_edits(world)
+    _sync(edits,world)
     if _worker.is_started():
         if _worker.is_alive():return true
         var result:Dictionary=_worker.wait_to_finish()
@@ -155,12 +164,23 @@ func tick(root:Node,camera:Camera3D) -> bool:
             var instance:=RenderingServer.instance_create2(mesh.get_rid(),world.get_world_3d().scenario)
             RenderingServer.instance_set_transform(instance,_pose)
             _instances.append(instance)
+            if mesh.has_meta(&"visual"):
+                _split[mesh.get_meta(&"visual")]={"rid":instance,"pivot":mesh.get_meta(&"pivot")}
+        _sync(edits,world)
     var eye:=world.to_local(camera.global_position)
-    if not _center.is_finite() or eye.distance_to(_center)>=STEP:
+    var separate:={}
+    var moving:=not _center.is_finite() or eye.distance_to(_center)>=STEP
+    var center:=eye if moving else _center
+    for id in edits:
+        var part:GammaR4Visual3D=edits[id]
+        var in_range:=center.distance_to(part.position)<=RADIUS+part.source_radius*absf(part.scale.x)
+        separate[id]=[part.source_stamp,part.material_stamp,in_range]
+    if moving or separate!=_separate:
+        _separate=separate
         _center=eye
         var cached:={}
         for id in _materials:cached[id]=true
-        return _worker.start(_read_window.bind(eye,not _opened,cached))==OK
+        return _worker.start(_read_window.bind(eye,not _opened,cached,separate))==OK
     return true
 
 func snap_to_ground(nodes:Array,history:EditorUndoRedoManager) -> int:
@@ -186,3 +206,76 @@ func snap_to_ground(nodes:Array,history:EditorUndoRedoManager) -> int:
         history.add_undo_property(node,"global_position",node.global_position)
     history.commit_action()
     return changes.size()
+
+func _edits(world:Node3D) -> Dictionary:
+    var result:={}
+    for child in world.get_children():
+        if child is GammaR4Visual3D and child.level_name==_level:
+            result[child.visual_id]=child
+    return result
+
+func _sync(edits:Dictionary,world:Node3D):
+    for id in _split:
+        var selected:GammaR4Visual3D=edits.get(id)
+        var part:Dictionary=_split[id]
+        var pose:=_pose
+        if selected and selected.valid_pose():
+            pose=selected.global_transform*Transform3D(Basis.IDENTITY,-part.pivot)
+        RenderingServer.instance_set_transform(part.rid,pose)
+        RenderingServer.instance_set_visible(part.rid,selected.is_visible_in_tree() if selected else world.is_visible_in_tree())
+
+func select_visual(origin:Vector3,direction:Vector3,history:EditorUndoRedoManager,target:GammaR4Visual3D=null) -> bool:
+    if not _opened or _worker.is_started() or not _pending.is_empty() or not is_instance_id_valid(_owner_id):return false
+    var world:=instance_from_id(_owner_id) as Node3D
+    var root:=EditorInterface.get_edited_scene_root()
+    if not root or not world.is_inside_tree() or not world.is_visible_in_tree() or (root!=world and not root.is_ancestor_of(world)):return false
+    var edits:=_edits(world)
+    var poses:={}
+    for id in _split:
+        var item:GammaR4Visual3D=edits.get(id)
+        if not item:continue
+        if not item.visible:poses[id]=null
+        elif item.valid_pose():poses[id]=item.transform*Transform3D(Basis.IDENTITY,-_split[id].pivot)
+    var local:=world.global_transform.affine_inverse()
+    var hit:Dictionary=_reader.pick_visual(local*origin,local.basis*direction,_center,RADIUS,poses)
+    if hit.is_empty():return false
+    var node:GammaR4Visual3D=edits.get(hit.id)
+    if target:
+        if target.get_parent()!=world or not _split.has(target.visual_id):return false
+        var material:int=hit.material
+        if node and _split.has(hit.id) and node.material_stamp:material=node.material_stamp
+        return apply_material(target,material,history)
+    if not node:
+        node=GammaR4Visual3D.new()
+        node.name="Surface"
+        node.level_name=_level
+        node.visual_id=hit.id
+        node.source_stamp=hit.stamp
+        node.source_pivot=hit.pivot
+        node.source_radius=hit.radius
+        node.source_material=hit.material
+        node.position=hit.pivot
+        history.create_action("Выбрать поверхность R4",UndoRedo.MERGE_DISABLE,root)
+        history.add_do_method(world,"add_child",node,true)
+        history.add_do_method(node,"set_owner",root)
+        history.add_do_reference(node)
+        history.add_undo_method(world,"remove_child",node)
+        history.commit_action()
+    elif node.source_stamp!=hit.stamp:
+        push_error("R4 visual has changed in the source archive")
+        return false
+    var selection:=EditorInterface.get_selection()
+    selection.clear()
+    selection.add_node(node)
+    EditorInterface.inspect_object(node)
+    return true
+
+func apply_material(target:GammaR4Visual3D,material:int,history:EditorUndoRedoManager) -> bool:
+    if not is_instance_id_valid(_owner_id) or target.get_parent()!=instance_from_id(_owner_id) or target.level_name!=_level:return false
+    if material==target.source_material:material=0
+    if material==target.material_stamp:return true
+    history.create_action("Назначить материал R4",UndoRedo.MERGE_DISABLE,target)
+    history.add_do_property(target,"material_stamp",material)
+    history.add_undo_property(target,"material_stamp",target.material_stamp)
+    history.commit_action()
+    return true

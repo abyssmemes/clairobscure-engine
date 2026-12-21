@@ -1,5 +1,16 @@
 extends Node3D
 
+var configured:=false
+
+func _enter_tree():
+    var part:GammaR4Visual3D=$GammaWorld/Game/Surface
+    part.ready.connect(func():
+        var rules:=part.get_node("GammaSurfaceRules")
+        var pose:=part.transform
+        pose.origin.y+=0.05
+        configured=rules.place_surface(pose,true) and part.transform==pose and not rules.place_surface(Transform3D(Basis.IDENTITY.scaled(Vector3(2,1,1)),Vector3.ZERO),false) and part.visible
+    ,CONNECT_ONE_SHOT)
+
 func capture() -> Image:
     for i in 16:await RenderingServer.frame_post_draw
     return get_viewport().get_texture().get_image()
@@ -17,6 +28,15 @@ func _ready():
         await get_tree().process_frame
     if not geometry.is_active() or prop.layers!=0 or game.active_level_name()!="zaton" or game.sun_source!=game.get_node("Sun"):
         get_tree().quit(3)
+        return
+    if not configured or game.get_node("Surface/GammaSurfaceRules").place_surface(Transform3D.IDENTITY,false):
+        push_error("Surface graph did not respect world startup boundary")
+        get_tree().quit(8)
+        return
+    var report:Dictionary=game.runtime.visual_edit_report()
+    print("AUTHOR visual report ",report)
+    if report.get("applied")!=1 or report.get("rejected")!=0 or game.runtime.set_visual_edits([]):
+        get_tree().quit(7)
         return
     var initial:=center(await capture())
     prop.position.y+=5
@@ -42,7 +62,7 @@ func _ready():
         for x in range(0,lit.get_width(),8):
             change+=absf(lit.get_pixel(x,y).r-dark.get_pixel(x,y).r)
             noise+=absf(lit.get_pixel(x,y).r-restored.get_pixel(x,y).r)
-    var metrics:=str("direct ",direct," hidden ",shadow," center ",initial," moved ",center(lit)," sun ",change," drift ",noise)
+    var metrics:=str("visuals ",report," direct ",direct," hidden ",shadow," center ",initial," moved ",center(lit)," sun ",change," drift ",noise)
     print("AUTHOR ",metrics)
     var ok:=initial.r>initial.g*1.5 and initial.r>initial.b*1.5 and center(lit)!=initial and change>noise*1.25 and direct.r>1.0 and shadow.r<0.001
     game.shutdown()

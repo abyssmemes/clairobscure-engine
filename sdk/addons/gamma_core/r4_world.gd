@@ -410,6 +410,14 @@ func _ready():
         push_error("R4 startup failed (%d)" % error)
         return
     var logic_only := output_mode==OutputMode.SIMULATION_ONLY or (output_mode==OutputMode.AUTO and DisplayServer.get_name()=="headless")
+    var visual_edits:Array=[]
+    for child in get_children():
+        if child is GammaR4Visual3D:
+            visual_edits.append(child.edit())
+    if not visual_edits.is_empty() and not runtime.set_visual_edits(visual_edits):
+        shutdown()
+        push_error("Invalid or duplicate R4 visual edit")
+        return
     if not runtime.set_simulation_only(logic_only):
         shutdown()
         push_error("Could not configure R4 output before starting the world")
