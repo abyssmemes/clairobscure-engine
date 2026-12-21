@@ -3,12 +3,13 @@
 param([string]$Project="$PSScriptRoot/../.build/gre-sdk",
       [string]$Resources="$PSScriptRoot/../.build/gre-cop/resources",
       [ValidatePattern('^[a-z0-9_-]{1,63}$')][string]$Initialize,
-      [switch]$Open,[switch]$LoadStart,
+      [switch]$Open,[switch]$LoadStart,[switch]$VerifyActor,
       [ValidatePattern('^[\w.-]+(?:[\\/][\w.-]+)*\.object$')][string]$VerifyTabs, [switch]$Capture)
 $ErrorActionPreference='Stop'
 $projectDir=(Get-Item -LiteralPath $Project).FullName
 $ix=(Get-Item -LiteralPath "$PSScriptRoot/../.build/ix").FullName
 if ($Open -and $VerifyTabs) {throw 'Choose either -Open or -VerifyTabs'}
+if ($VerifyActor -and !$VerifyTabs) {throw '-VerifyActor requires -VerifyTabs'}
 if ($Capture -and !$VerifyTabs) {throw '-Capture requires -VerifyTabs'}
 $marker=Join-Path $projectDir 'project.gamma.json'
 if ($Initialize) {
@@ -90,6 +91,11 @@ if($Capture){
     $null=New-Item -ItemType Directory -Force -Path "$projectDir/screenshots"
     $captureFlag='-gamma-capture-tabs '
 }
+$frames=31
+if ($VerifyActor) {
+    $captureFlag+='-gamma-verify-actor '
+    $frames=40
+}
 if ($LoadStart) {
     $captureFlag+='-gamma-load-start '
     $initial=(Get-Content -LiteralPath $marker -Raw | ConvertFrom-Json).start
@@ -109,7 +115,7 @@ try {
 }finally{$p.Dispose()}
 $log=Get-ChildItem -LiteralPath "$projectDir/logs" -Filter '*.log' -File |
     Where-Object LastWriteTime -ge $start | Sort-Object LastWriteTime -Descending | Select-Object -First 1
-if(!$log -or !(Select-String -LiteralPath $log.FullName -SimpleMatch 'GRE documents: result=0 frame=31' -Quiet)){
+if(!$log -or !(Select-String -LiteralPath $log.FullName -SimpleMatch "GRE documents: result=0 frame=$frames" -Quiet)){
     throw 'No completion record from the editor'
 }
 if(Select-String -LiteralPath $log.FullName -Pattern "FATAL ERROR|Can't find model file|Can't find texture|^\[error\]" -Quiet){
@@ -122,4 +128,5 @@ if($Capture -and !(Select-String -LiteralPath $log.FullName -SimpleMatch 'GRE ca
 if(!(Select-String -LiteralPath $log.FullName -SimpleMatch 'GRE compiler materials: entries=' -Quiet)){throw 'Compiler materials missing'}
 if($Capture -and !(Select-String -LiteralPath $log.FullName -SimpleMatch 'GRE compiler capture: 00000000' -Quiet)){throw 'Cannot capture GRE materials library'}
 if($Capture -and $LoadStart -and !(Select-String -LiteralPath $log.FullName -SimpleMatch 'GRE level capture: 00000000' -Quiet)){throw 'Cannot capture GRE level frame'}
-[pscustomobject]@{Object=$VerifyTabs;Frames=31;InputSha256=$hash;Log=$log.FullName}
+if($Capture -and $VerifyActor -and !(Select-String -LiteralPath $log.FullName -SimpleMatch 'GRE actor capture: 00000000' -Quiet)){throw 'Cannot capture actor'}
+[pscustomobject]@{Object=$VerifyTabs;Frames=$frames;InputSha256=$hash;Log=$log.FullName}

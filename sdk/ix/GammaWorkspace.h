@@ -3,6 +3,7 @@
 #include "GammaModel.h"
 #include "GammaProject.h"
 #include "GammaCompiler.h"
+#include "GammaActor.h"
 #include "GammaParticles.h"
 #include "Viewports/ViewportParticle.h"
 #include "../xrECore/Editor/imgui_EditorEx.h"
@@ -24,6 +25,7 @@ class Workspace {
     Asset* closing=nullptr;
     Asset* releaseAfterFrame=nullptr;
     bool promptShown=false;
+    bool choosingVisual=false;
     enum class Choice { Wait, Save, Discard, Cancel };
     Choice closeChoice=Choice::Wait;
 
@@ -262,6 +264,16 @@ public:
             if (documents.size()!=1 || !documents.front().asset->dirty()) return 58;
             remove(documents.front().asset);
             if (UI->Views.size()!=originalViews || !documents.empty()) return 40;
+            if (!strstr(Core.Params,"-gamma-verify-actor")) return 0;
+            openVisual("actors\\stalker_neutral\\stalker_neutral_1");
+            if (documents.size()!=1 || UI->Views.size()!=originalViews+1) return 59;
+        }
+        if (frame==37) {
+            if (!active || !active->verifyEdit()) return 60;
+            requestClose(active);
+        }
+        if (frame==40) {
+            if (active || !documents.empty() || UI->Views.size()!=originalViews) return 61;
             return 0;
         }
         return -1;
@@ -314,7 +326,44 @@ public:
         IXSetDocumentTabs(nullptr);
         while (!documents.empty()) remove(documents.back().asset);
     }
+    void chooseVisual() {
+        if (UI->IsPlayInEditor() || choosingVisual) return;
+        UIChooseForm::SelectItem(smVisual,1);
+        choosingVisual=true;
+    }
+    void openVisual(const char* name) {
+        if (!name || !*name || UI->IsPlayInEditor()) return;
+        xr_string key=xr_string(name)+".ogf";
+        xr_strlwr(key);
+        if (!FS.exist(_game_meshes_,key.c_str())) return;
+        for (auto& doc:documents) if (doc.key==key) {
+            pending=doc.asset;
+            return;
+        }
+        auto* view=new ActorView;
+        if (!view->load(name)) {
+            xr_delete(view);
+            UI->CurrentView().m_Camera.BuildCamera();
+            return;
+        }
+        auto* asset=new ActorPreview(*view);
+        view->frame();
+        auto& form=view->form();
+        xr_strcpy(form.ViewportName,MainForm->GetRenderForm()->ViewportName);
+        xr_string title=xr_path(key).xfilename()+"###gre-"+xr_string::ToString((u32)form.ViewportID);
+        documents.push_back({key,title,view,asset});
+        pending=asset;
+    }
     void draw(UIRenderForm& scene) {
+        if (choosingVisual) {
+            bool ok=false;
+            shared_str name;
+            if (UIChooseForm::GetResult(ok,name)) {
+                choosingVisual=false;
+                if (ok) openVisual(name.c_str());
+            }
+            UIChooseForm::Update();
+        }
         if (!active || UI->IsPlayInEditor()) {
             scene.Draw();
             prompt();

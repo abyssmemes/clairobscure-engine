@@ -122,6 +122,8 @@ hook('UI/UIMainMenuForm.cpp', [
   [/\{\s*bool selected = UIObjectList::IsOpen\(\);/,'if (!GammaSDK::Workspace::get().hasAsset()) {\n\t\t\tif (ImGui::Checkbox("All helpers",&GammaSDK::allHelpers)) UI->RedrawScene();\n\t\t\tImGui::SameLine();\n\t\t\tbool selected = UIObjectList::IsOpen();']
   ,null,
   ['GammaSDK::menu();','$&\n\t\t\tif (ImGui::MenuItem("Compile materials")) GammaSDK::Workspace::get().openCompiler();']
+  ,null,
+  ['GammaSDK::menu();','$&\n\t\t\tif (ImGui::MenuItem("Game model...")) GammaSDK::Workspace::get().chooseVisual();']
 ]);
 source('src/Editors/xrECore/Editor/EditObjectProps.cpp',[[/^\s*PHelper\(\).CreateCaption\(items, PrepareKey\(pref, "Face Count"\)[^\n]*/m,'']]);
 hook('Nodes/UIMacroView.cpp', [
@@ -247,6 +249,10 @@ core('device.cpp',[
   ['if (frame==24 || (frame==30','if (frame==13 || frame==24 || (frame==30'],
   ['D3DXSaveSurfaceToFileA(frame==24','D3DXSaveSurfaceToFileA(frame==13 ? "screenshots\\\\GRE-compiler.png" : frame==24'],
   ['Msg(frame==24 ? "GRE capture','Msg(frame==13 ? "GRE compiler capture: %08x" : frame==24 ? "GRE capture']
+  ,null,
+  ['if (frame==13 || frame==24','if (frame==37 || frame==13 || frame==24'],
+  ['D3DXSaveSurfaceToFileA(frame==13','D3DXSaveSurfaceToFileA(frame==37 ? "screenshots\\\\GRE-actor.png" : frame==13'],
+  ['Msg(frame==13 ? "GRE compiler','Msg(frame==37 ? "GRE actor capture: %08x" : frame==13 ? "GRE compiler']
 ]);
 source('src/Editors/xrEUI/XrUIManager.cpp',[
   ['io.ConfigFlags |= ImGuiConfigFlags_ViewportsEnable;','io.ConfigFlags &= ~ImGuiConfigFlags_ViewportsEnable;'],null,

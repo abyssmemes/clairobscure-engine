@@ -1,0 +1,182 @@
+#pragma once
+#include "GammaAsset.h"
+#include "Viewports/IViewport.h"
+
+namespace GammaSDK {
+// Runtime OGF/OMF are compiled assets. Inspect them through IX's native model
+// pool; playback edits affect only this visual, never the source or a spawn.
+class ActorView final : public IViewport {
+public:
+    IRenderVisual* visual=nullptr;
+    IKinematics* rig=nullptr;
+    CKinematicsAnimated* animated=nullptr;
+    unsigned poses=0;
+    bool joints=false;
+    int selectedBone=-1;
+    bool load(const char* name) {
+        visual=::Render->model_Create(name);
+        if (!visual) return false;
+        rig=PKinematics(visual);
+        animated=PKinematicsAnimated(visual);
+        return true;
+    }
+    ~ActorView() override {
+        if (visual) ::Render->model_Delete(visual,true);
+    }
+    void frame() {
+        auto& camera=UI->Views.at(View.ViewportID).m_Camera;
+        camera.ViewBack();
+        camera.ZoomExtents(visual->getVisData().box);
+        camera.SetStyle(cs3DArcBall);
+        UI->CurrentView().m_Camera.BuildCamera();
+        UI->RedrawScene();
+    }
+    void Draw() override { View.Draw(); }
+    void Render() override {
+        if (!visual || UI->ViewID!=View.ViewportID) return;
+        if (rig) { rig->CalculateBones(true); ++poses; }
+        for (int priority=0;priority<4;++priority) {
+            RImplementation.model_Render(visual,Fidentity,priority,false,1.f);
+            RImplementation.model_Render(visual,Fidentity,priority,true,1.f);
+        }
+        if (rig && (joints || selectedBone>=0)) {
+            EDevice->SetShader(EDevice->m_WireShader);
+            RCache.set_xform_world(Fidentity);
+            for (u16 i=0;i<rig->LL_BoneCount();++i) {
+                if (!joints && i!=selectedBone) continue;
+                Fmatrix pose=rig->LL_GetTransform(i);
+                DU_impl.DrawJoint(pose.c,i==selectedBone ? 0.024f : 0.012f,i==selectedBone ? 0xffff922b : 0xffb8cee3);
+                if (i==selectedBone) DU_impl.DrawObjectAxis(pose,0.12f,false);
+            }
+        }
+    }
+};
+
+class ActorPreview final : public Asset {
+    ActorView& view;
+    struct Clip { xr_string name; MotionID id; };
+    xr_vector<Clip> clips;
+    int current=-1;
+    xr_vector<int> matches;
+    void search() {
+        matches.clear();
+        for (int i=0;i<int(clips.size());++i)
+            if (filter.PassFilter(clips[i].name.c_str())) matches.push_back(i);
+    }
+    ImGuiTextFilter filter;
+    template<typename Fn> void blends(Fn fn) {
+        auto* a=view.animated;
+        if (!a) return;
+        for (u32 i=0;i<MAX_PARTS;++i)
+            for (u32 j=0;j<a->LL_PartBlendsCount(i);++j)
+                fn(*a->LL_PartBlend(i,j));
+    }
+    void play(int i) {
+        auto* a=view.animated;
+        for (u16 p=0;p<MAX_PARTS;++p) a->LL_CloseCycle(p,u8(-1));
+        a->PlayCycle(clips[i].id,false);
+        current=i;
+        UI->RedrawScene();
+    }
+    void pause(bool paused) {
+        blends([paused](CBlend& b){ b.playing=!paused; });
+    }
+    void seek(float t) {
+        pause(true);
+        blends([t](CBlend& b){ b.timeCurrent=std::clamp(t,0.f,(std::max)(0.f,b.timeTotal-0.0001f)); });
+        UI->RedrawScene();
+    }
+public:
+    explicit ActorPreview(ActorView& source):view(source) {
+        auto* a=view.animated;
+        if (!a) return;
+        for (u16 slot=0;slot<a->LL_MotionsSlotCount();++slot) {
+            auto* motions=a->LL_Motions(slot);
+            if (!motions) continue;
+            for (const auto& entry:*motions) {
+                MotionID id(slot,entry.second);
+                if (a->LL_GetMotionDef(id)->flags & esmFX) continue;
+                clips.push_back({entry.first.c_str(),id});
+            }
+        }
+        std::sort(clips.begin(),clips.end(),[](const Clip& a,const Clip& b){return a.name<b.name;});
+        search();
+        int selected=-1;
+        int best=-1;
+        for (int i=0;i<int(clips.size());++i) {
+            if (a->LL_GetMotionDef(clips[i].id)->bone_or_part!=BI_NONE) continue;
+            const auto& name=clips[i].name;
+            int score=0;
+            if (name=="$editor") score=100;
+            else if (name.find("idle")!=xr_string::npos) {
+                score=1;
+                if (name.find("stand")!=xr_string::npos) score=2;
+                if (name.find("guard")!=xr_string::npos) score=3;
+                if (name.find("norm_idle")!=xr_string::npos) score=4;
+                if (name.find("idle")==0) score=5;
+            }
+            if (score>best) { best=score; selected=i; }
+        }
+        if (!clips.empty()) play((std::max)(0,selected));
+    }
+    bool dirty() override { return false; }
+    bool save() override { return true; }
+    void tools() override {
+        if (ImGui::Button("Frame model")) view.frame();
+        if (current<0) return;
+        CBlend* active=nullptr;
+        blends([&](CBlend& b){active=&b;});
+        ImGui::SameLine();
+        if (ImGui::Button("Replay")) { play(current); return; }
+        if (!active) return;
+        ImGui::SameLine();
+        if (ImGui::Button(active->playing ? "Pause" : "Play")) pause(active->playing);
+        ImGui::SameLine();
+        float time=active->timeCurrent;
+        ImGui::SetNextItemWidth(240.f);
+        if (ImGui::SliderFloat("##clip-time",&time,0,active->timeTotal,"%.2f s")) seek(time);
+        if (active->playing) UI->RedrawScene();
+    }
+    void inspect() override {
+        if (!view.rig) return;
+        if (ImGui::BeginTabBar("Actor tools")) {
+            if (!clips.empty() && ImGui::BeginTabItem("Animations")) {
+                ImGui::TextUnformatted(clips[current].name.c_str());
+                if (filter.Draw("Filter",180)) search();
+                if (ImGui::BeginChild("Cycles")) {
+                    ImGuiListClipper rows;
+                    rows.Begin(int(matches.size()));
+                    while (rows.Step()) for (int row=rows.DisplayStart;row<rows.DisplayEnd;++row) {
+                        int i=matches[row];
+                        ImGui::PushID(i);
+                        if (ImGui::Selectable(clips[i].name.c_str(),i==current)) play(i);
+                        ImGui::PopID();
+                    }
+                }
+                ImGui::EndChild();
+                ImGui::EndTabItem();
+            }
+            if (ImGui::BeginTabItem("Bones")) {
+                if (ImGui::Checkbox("Show joints",&view.joints)) UI->RedrawScene();
+                for (u16 i=0;i<view.rig->LL_BoneCount();++i) {
+                    if (ImGui::Selectable(*view.rig->LL_GetData(i).name,view.selectedBone==i)) {
+                        view.selectedBone=view.selectedBone==i ? -1 : int(i);
+                        UI->RedrawScene();
+                    }
+                }
+                ImGui::EndTabItem();
+            }
+            ImGui::EndTabBar();
+        }
+    }
+    bool verifyEdit() override {
+        if (!view.animated || current<0 || !view.rig || !view.poses) return false;
+        seek(0.125f);
+        bool moved=false;
+        blends([&](CBlend& b){ moved|=(!b.playing && b.timeCurrent>0); });
+        pause(false);
+        Msg("GRE animated model: bones=%u clips=%u poses=%u cycle=%s",unsigned(view.rig->LL_BoneCount()),unsigned(clips.size()),view.poses,clips[current].name.c_str());
+        return moved && view.rig->LL_BoneCount()>0;
+    }
+};
+}
