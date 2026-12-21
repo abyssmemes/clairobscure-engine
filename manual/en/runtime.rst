@@ -212,6 +212,10 @@ Placing A-Life items
 
 Add **GammaR4Spawn** as a child of GammaR4World. Set Level Name and Section to names from the game configuration. To test on Zaton, use ``zaton``, ``bandage`` and local position (256.24, 20.01, -550.824). The marker and GammaR4Object follow translations and rotations of the world. Use unit scale.
 
+Keep **GammaR4Spawn** markers for multiple maps in the same scene. Set **Level Name** and enable **Auto Spawn**. For example, put a lamp on **zaton** and a medkit on **jupiter**. Each marker waits for its own level and uses its saved A-Life key on return. Keep node paths and sections stable across sessions.
+
+Connect **GammaR4World.level_activated(level_name)** in a graph or call **active_level_name()**. The signal follows key restoration and object list refresh, including when loading a save on the same map. Wait for **activated** on first placement. On return, watch **GammaR4Object.online_changed** and check body availability with **get_motion**. The **travel_world** operation reloads the level within the same session.
+
 For a drawer, set **GammaR4Spawn** to **physic_object**, set **Physics Visual** to **dynamics/door/stol_8_ph_door** and select **Skeleton**. Choose **Characters and rigs** on the world. Place the marker on the navigation grid at unit scale. The marker's full 3D rotation is applied. The rigid skeletal OGF path is relative to meshes. For a chain, choose **Fixed Chain** to attach it to the world or **Free Chain** to leave it unattached. **Chain Mass** sets the total mass in kg. **Skeleton** uses the authored bone masses.
 
 Chains use the collision primitives authored on the bones. Child bones without a physical shape, including light volumes, follow the nearest physical ancestor. Check **inspect_rig().bones** for the actual physical bone IDs. Give the root a collision shape. Recreate older test saves if the chain's body count changed.

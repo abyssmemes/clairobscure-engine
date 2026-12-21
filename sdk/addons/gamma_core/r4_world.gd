@@ -14,6 +14,8 @@ var _in_menu:=false
 var _leaving:=false
 ## Use only trusted local projects. Lua runs in the live xrGame VM.
 signal world_ready
+## Fired on initial entry and after a checkpoint has rebound the scene's A-Life keys.
+signal level_activated(level_name: String)
 ## Revision of the editor meshes present in the most recent R4 output. Zero restores GRE rendering.
 signal geometry_presented(revision:int)
 var _geometry_revision:=0
@@ -152,6 +154,7 @@ var _resume_owner: Node
 var _restart_file:=""
 var _resuming := false
 var _restored_slot := -1
+var _active_level := ""
 var _markers: Array[WeakRef] = []
 var _squads: Array[WeakRef] = []
 var _air: Node
@@ -567,6 +570,10 @@ func inspect_alife(id: int) -> void:
     if not query_alife(id):
         alife_failed.emit(0,id,-1)
 
+## Internal map name, empty while there is no playable level.
+func active_level_name() -> String:
+    return "" if _leaving or _resuming or _shutting_down else _active_level
+
 func _refresh():
     var snapshot: Dictionary = runtime.snapshot(true)
     if snapshot.is_empty() or snapshot.population==0 or current.get("frame",0)==snapshot.frame:
@@ -597,6 +604,13 @@ func _refresh():
         if not old.has(id) or old[id].identity!=next[id].identity or old[id].section!=next[id].section:
             if next[id].identity>0:persistent_entered.emit(next[id].identity,id)
             object_entered.emit(id,next[id].section)
+    if initial or _restored_slot>=0:
+        _active_level = invoke_lua("return level.name()").get("text","")
+        if _active_level.is_empty():
+            push_error("R4 did not report the active level")
+        else:
+            level_activated.emit(_active_level)
+        if not runtime or _leaving:return
     if _restored_slot>=0:
         var slot := _restored_slot
         _restored_slot = -1
@@ -2065,6 +2079,7 @@ func _finish_level(keep_core:bool,restarting:bool=false):
             runtime = null
             runtime_closed.emit()
         current = {}
+        _active_level = ""
         _eye = Vector3.ZERO
         _forward = Vector3.ZERO
         objects = {}

@@ -10,9 +10,10 @@ struct Departure {
     const u32 node;
     const Fvector position,acceleration,velocity;
     const u16 state,items;
+    const Flags8 skeletonFlags;
     explicit Departure(CSE_ALifeCreatureActor& a):actor(a),graph(a.m_tGraphID),
         node(a.m_tNodeID),position(a.o_Position),acceleration(a.accel),
-        velocity(a.velocity),state(a.mstate),items(a.m_u16NumItems){}
+        velocity(a.velocity),state(a.mstate),items(a.m_u16NumItems),skeletonFlags(a.CSE_PHSkeleton::_flags){}
     ~Departure(){
         actor.m_tGraphID=graph;
         actor.m_tNodeID=node;
@@ -21,6 +22,7 @@ struct Departure {
         actor.velocity=velocity;
         actor.mstate=state;
         actor.m_u16NumItems=items;
+        actor.CSE_PHSkeleton::_flags=skeletonFlags;
     }
 };
 
@@ -72,6 +74,10 @@ static const char* save(const GammaPlay::TravelOrder& order,lua_State* vm,GammaP
         actor->accel.set(0,0,0);
         actor->mstate=0;
         actor->m_u16NumItems=0;
+        // ClientSave also records the player's sync item in CSE_PHSkeleton.
+        // Restoring it on another level would queue the source-map feet as
+        // a second teleport on Jolt's first tick. Keep other actors intact.
+        actor->CSE_PHSkeleton::_flags.set(CSE_PHSkeleton::flSavedData,FALSE);
         sim.save(order.save,false);
     }
     if(strcmp(GammaPlayActive->savedCheckpoint,order.save))return "Travel checkpoint not written";

@@ -93,6 +93,10 @@ struct Loan {
     }
     bool returning=false;
     bool directSpawn=false;
+    // Only the original player reservation may accept a spawn correction.
+    // Acquiring a body constructs a new loan without this flag, even if the
+    // player is later parked outside the CFORM window.
+    bool initialPlacement=false;
     unsigned waitingTicks=0;
     unsigned ladder=0;
     bool swimming=false;
@@ -477,6 +481,7 @@ static bool GammaReserveCharacter(CEntityAlive* actor,CPHMovementControl* m){
     const Fvector zero=Fvector().set(0,0,0);
     GammaMotion::Loan loan={actor,m,0,{},false,Device.dwFrame,10.f,30.f,false};
     loan.directSpawn=true;
+    loan.initialPlacement=!id;
     loan.desired=zero;
     loan.sync.publish(actor->Position(),zero,true);
     GammaMotion::storeLoan(id,loan);
@@ -825,6 +830,19 @@ bool GammaMotionReposition(CPHMovementControl* m,const Fmatrix& transform){
         if(!_valid(transform)||!Level().ObjectSpace.GetBoundingVolume().contains(transform.c))return true;
         auto& pose=loan.object->XFORM();
         pose.i=transform.i;pose.j=transform.j;pose.k=transform.k;
+        if(loan.initialPlacement&&!loan.token){
+            // A first-visit script may replace the graph vertex before the
+            // first Jolt capsule exists. Centre streaming and the first
+            // snapshot on that spawn, without a second teleport at acquire.
+            const Fvector zero=Fvector().set(0,0,0);
+            pose.c=transform.c;
+            loan.sync.relocating=loan.sync.setVelocity=false;
+            loan.sync.publish(pose.c,zero,true);
+            loan.desired=loan.impulse=zero;
+            loan.jump=false;
+            m->GammaPublishPose(pose.c,zero,false,0);
+            return true;
+        }
         loan.sync.target=transform.c;loan.sync.relocating=true;loan.sync.setVelocity=false;
         return true;
     }

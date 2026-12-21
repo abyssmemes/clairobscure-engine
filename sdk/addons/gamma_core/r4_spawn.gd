@@ -70,12 +70,8 @@ func _ready():
         return
     world._markers.append(weakref(self))
     world.stopped.connect(_clear_spawn)
-    world.new_game_starting.connect(_arm_spawn)
-    if auto_spawn:
-        if world.current.is_empty():
-            world.world_ready.connect(spawn,CONNECT_ONE_SHOT)
-        else:
-            spawn()
+    world.level_activated.connect(_on_level)
+    _on_level(world.active_level_name())
 
 func _clear_spawn():
     _token=0
@@ -83,9 +79,13 @@ func _clear_spawn():
     spawned_identity=0
     if world.object_entered.is_connected(_entered):world.object_entered.disconnect(_entered)
 
-func _arm_spawn():
-    if auto_spawn and not world.world_ready.is_connected(spawn):
-        world.world_ready.connect(spawn,CONNECT_ONE_SHOT)
+func _on_level(active: String):
+    # A consumed item can still have a saved key with no live slot.
+    if auto_spawn and not spawned_identity and not active.is_empty() and is_inside_tree():
+        if not level_name.is_valid_ascii_identifier() or level_name.length()>63:
+            _reject("Invalid spawn level")
+        elif active==level_name:
+            spawn()
 
 func _reject(reason: String):
     push_warning(reason)
@@ -127,6 +127,9 @@ func spawn() -> void:
         return
     if not is_instance_valid(world) or world.current.is_empty() or world._resuming:
         _reject("R4 world is not ready")
+        return
+    if not world.active_level_name().is_empty() and world.active_level_name()!=level_name:
+        _reject("Wrong active level")
         return
     var p := world.to_local(global_position)
     if not p.is_finite() or not section.is_valid_ascii_identifier() or section.length()>63 or not level_name.is_valid_ascii_identifier() or level_name.length()>63:
@@ -202,7 +205,5 @@ func _entered(id: int, active_section: String):
 func _rebind(identity: int):
     if world.object_entered.is_connected(_entered):
         world.object_entered.disconnect(_entered)
-    if world.world_ready.is_connected(spawn):
-        world.world_ready.disconnect(spawn)
     spawned_identity = identity
     restored.emit(spawned_id)
