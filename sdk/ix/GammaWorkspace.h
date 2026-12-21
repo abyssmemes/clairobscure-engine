@@ -449,6 +449,7 @@ public:
                 if (documents.size()!=i+1 || !active || documents[i].asset!=active) return 97;
                 auto& bp=*static_cast<Blueprint*>(active);
                 if (!bp.verifyFile() && !bp.verifyEdit()) return 98;
+                if (i==1 && !bp.checkStop()) return 103;
             }
             if (frame==8 || frame==13 || frame==16) {
                 const int i=frame==13?1:0;

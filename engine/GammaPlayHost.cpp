@@ -54,13 +54,44 @@ int play(Channel& link,const wchar_t* dll) {
             if (!GammaR4::direct(game,"return level.name()",result) || result.status ||
                 strcmp(result.text,link.region)) return ERROR_INVALID_DATA;
             if (link.graphs) {
-                const char* code="local m=60*level.get_time_hours()+level.get_time_minutes() "
-                    "local n=gre_blueprints.start() return n..' '..m";
+                if (link.breakCount>64) return ERROR_INVALID_DATA;
+                std::string code="local m=60*level.get_time_hours()+level.get_time_minutes() "
+                    "local n=gre_blueprints.start(";
+                if (link.breakCount) {
+                    code+="{";
+                    for (unsigned i=0;i<link.breakCount;++i) {
+                        const auto* key=link.breaks[i];
+                        if (key[47] || !key[0] || strspn(key,"0123456789abcdefABCDEF-:")!=strlen(key))
+                            return ERROR_INVALID_DATA;
+                        code+="['"; code+=key; code+="']=true,";
+                    }
+                    code+="}";
+                }
+                code+=") return n..' '..m";
                 unsigned ran=0;
-                if (!run(code,result) ||
+                if (!run(code.c_str(),result) ||
                     sscanf_s(result.text,"%u %d",&ran,&link.clockBefore)!=2 || ran!=link.graphs) return ERROR_INVALID_DATA;
             }
             checked=true;
+        }
+        if (link.breakCount) {
+            char name[96],data[1024];
+            while (GammaR4::pop_event(game,name,data)) {
+                if (strcmp(name,"gre_break")) continue;
+                strcpy_s(link.pauseData,data);
+                signal(link.pauseState);
+                LONG command;
+                while ((command=InterlockedCompareExchange(&link.pauseState,0,0))==1) {
+                    if (set(link.stopping)) return 0;
+                    Sleep(2);
+                }
+                if (command!=2 && command!=3) return ERROR_INVALID_DATA;
+                unlock(link.pauseState);
+                GammaPlay::Reply result{};
+                if (!run(command==2?"gre_blueprints.resume(true) return 'ok'":
+                    "gre_blueprints.resume(false) return 'ok'",result)) return ERROR_INVALID_DATA;
+                QueryPerformanceCounter(&last);
+            }
         }
         if (set(link.ready)) { Sleep(1); continue; }
         // Only the private graph integration project requests a checkpoint.

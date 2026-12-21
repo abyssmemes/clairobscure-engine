@@ -13,12 +13,18 @@ class Blueprint final: public Asset, private CNodeViewport {
     };
     struct Tile final: INodeUnknown {
         BP::Node node;
+        bool marked=false,current=false;
         explicit Tile(const BP::Node& n):INodeUnknown(n.op->title),node(n){ NodeID=n.id; }
         void Draw() override {
             const bool event=!strcmp(node.op->id,"start");
-            ImNodes::PushColorStyle(ImNodesCol_TitleBar,event?IM_COL32(132,55,46,255):IM_COL32(34,81,99,255));
+            ImNodes::PushColorStyle(ImNodesCol_TitleBar,current?IM_COL32(33,149,102,255):
+                marked?IM_COL32(172,48,64,255):event?IM_COL32(132,55,46,255):IM_COL32(34,81,99,255));
             ImNodes::BeginNode(node.id);
             ImNodes::BeginNodeTitleBar();
+            if (marked || current) {
+                ImGui::TextUnformatted(current?">":"*");
+                ImGui::SameLine();
+            }
             ImGui::TextUnformatted(node.op->title);
             ImNodes::EndNodeTitleBar();
             for (auto& port:node.op->pins) {
@@ -42,6 +48,12 @@ class Blueprint final: public Asset, private CNodeViewport {
     };
     std::vector<std::unique_ptr<Tile>> tiles;
     fs::path file;
+    std::set<int> stops;
+    inline static std::set<Blueprint*> opened;
+    static bool executable(const BP::Node& n) {
+        for (auto& pin:n.op->pins) if (pin.type==BP::Type::Flow) return true;
+        return false;
+    }
     fs::file_time_type stamp;
     BP::Graph graph;
     std::string saved;
@@ -138,6 +150,48 @@ class Blueprint final: public Asset, private CNodeViewport {
             fs::weakly_canonical(p,ec)==p && !ec;
     }
 public:
+    ~Blueprint() override { opened.erase(this); }
+    template<class Channel>
+    static bool prepare(Channel& channel) {
+        for (auto* doc:opened) {
+            if (doc->dirty()) return false;
+            for (int id:doc->stops) {
+                auto node=doc->graph.nodes.find(id);
+                if (node==doc->graph.nodes.end() || !executable(node->second)) continue;
+                if (channel.breakCount>=64) return false;
+                sprintf_s(channel.breaks[channel.breakCount++],"%s:%d",doc->graph.guid.c_str(),id);
+            }
+        }
+        return true;
+    }
+    static Blueprint* locate(const char* uuid,int id) {
+        for (auto* doc:opened)
+            if (doc->graph.guid==uuid && doc->graph.nodes.count(id)) return doc;
+        return nullptr;
+    }
+    void suspended(int id) {
+        ContextScope scope(GraphContext());
+        if (rebuild) sync();
+        auto& focus=graph.nodes.at(id);
+        const auto offset=ImNodes::EditorContextGetPanning();
+        const auto space=ImGui::GetContentRegionAvail();
+        for (auto& tile:tiles) {
+            auto& n=tile->node;
+            tile->current=n.id==id;
+            tile->marked=stops.count(n.id)!=0;
+            ImNodes::SetNodeGridSpacePos(n.id,{space.x*.5f-65.f+n.x-focus.x-offset.x,
+                space.y*.5f-45.f+n.y-focus.y-offset.y});
+        }
+        CNodeViewport::DrawGraph(true);
+        CNodeViewport::DrawEnd();
+        rebuild=true;
+    }
+    bool checkStop() {
+        auto it=graph.nodes.find(8);
+        if (it==graph.nodes.end() || strcmp(it->second.op->id,"set")) return false;
+        stops.insert(8);
+        return true;
+    }
     static fs::path destination(const char* name) {
         if (!TextDocument::validName(name)) return {};
         std::error_code ec;
@@ -160,6 +214,7 @@ public:
         if (ec || !inside(file)) return false;
         stamp=fs::last_write_time(file,ec);
         if (ec || !BP::Graph::read(file,graph) || fs::last_write_time(file,ec)!=stamp || ec) return false;
+        opened.insert(this);
         saved=graph.encode();
         changed=false;
         rebuild=true;
@@ -182,6 +237,13 @@ public:
         if (it==graph.nodes.end()) return;
         const auto& op=*it->second.op;
         ImGui::TextUnformatted(op.title);
+        if (executable(it->second)) {
+            bool marked=stops.count(selected)!=0;
+            if (ImGui::Checkbox("Breakpoint",&marked)) {
+                if (marked) stops.insert(selected);
+                else stops.erase(selected);
+            }
+        }
         if (op.resource) {
             auto& node=it->second;
             auto before=graph;
@@ -239,7 +301,10 @@ public:
         }
         if (rebuild) sync();
         requested={};
-        for (auto& tile:tiles) tile->node=graph.nodes.at(tile->node.id);
+        for (auto& tile:tiles) {
+            tile->node=graph.nodes.at(tile->node.id);
+            tile->marked=stops.count(tile->node.id)!=0;
+        }
         CNodeViewport::DrawGraph(true);
         CNodeViewport::DrawEnd();
         if (requested.first && !connect(requested.first,requested.second))

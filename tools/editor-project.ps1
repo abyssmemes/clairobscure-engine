@@ -293,6 +293,12 @@ if ($VerifyGraph -and $LoadStart) {
     }
     $frames=[int]$end.Matches[0].Groups[1].Value
     if (!(Select-String -LiteralPath $log.FullName -SimpleMatch 'GRE Blueprint checkpoint: stage 5' -Quiet)) {throw 'Graph timer did not resume'}
+    $pauses=@(Select-String -LiteralPath $log.FullName -Pattern 'GRE graph suspended: (\S+) (.*)$')
+    if ($pauses.Count -ne 2 -or $pauses[0].Matches[0].Groups[1].Value -cne $pauses[1].Matches[0].Groups[1].Value -or
+        $pauses[0].Matches[0].Groups[2].Value -cne '8' -or $pauses[1].Matches[0].Groups[2].Value -cne '9 1=1') {
+        throw 'Missing Set -> Delay step or incorrect variable'
+    }
+    $pauses.Line
     $time.Line
 }
 if(!$log -or !(Select-String -LiteralPath $log.FullName -SimpleMatch "GRE documents: result=0 frame=$frames" -Quiet)){

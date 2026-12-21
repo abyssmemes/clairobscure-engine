@@ -5,7 +5,7 @@
 // One fresh mapping per Play, named by the editor's session GUID. No pointers,
 // handles, STL data or engine objects cross the process boundary.
 namespace GammaIPC {
-constexpr unsigned protocol=4;
+constexpr unsigned protocol=5;
 constexpr unsigned pixelBytes=4096*2160*4;
 struct Channel {
     unsigned version,abi;
@@ -16,6 +16,10 @@ struct Channel {
     int clockBefore,clockAfter;
     unsigned checkpointTest;
     LONG graphStep;
+    unsigned breakCount;
+    char breaks[64][48];
+    LONG pauseState; // host: 0 running, 1 waiting. GRE: 2 step, 3 continue.
+    char pauseData[1024];
     char graphError[256];
     LONG stopping,inputLock,ready;
     GammaPlay::Input input;

@@ -13,6 +13,47 @@ class PlayView {
     IDirect3DTexture9* texture=nullptr;
     bool captured=false,popup=false;
     bool checking=false,turned=false;
+    unsigned pauseVisits=0,pauseFrames=0;
+    void inspectPause() {
+        releaseInput();
+        char uuid[37]{};
+        int id=0;
+        auto* data=link->pauseData;
+        if (sscanf_s(data,"%36s %d",uuid,37u,&id)!=2) { stop(); return; }
+        auto* doc=Blueprint::locate(uuid,id);
+        if (!doc) { stop(); return; }
+        ImGui::SameLine();
+        LONG command=ImGui::Button("Step")?2:0;
+        ImGui::SameLine();
+        if (ImGui::Button("Continue")) command=3;
+        auto vars=strchr(data+37,' ');
+        if (vars) {
+            ImGui::BeginChild("##Values",{176.f,0},true);
+            while (vars) {
+                int slot,value;
+                if (sscanf_s(vars," %d=%d",&slot,&value)!=2) { stop(); break; }
+                char label[32];
+                sprintf_s(label,"Slot %d",slot);
+                ImGui::SetNextItemWidth(88.f);
+                ImGui::InputInt(label,&value,0,0,ImGuiInputTextFlags_ReadOnly);
+                vars=strchr(vars+1,' ');
+            }
+            ImGui::EndChild();
+            ImGui::SameLine();
+        }
+        doc->suspended(id);
+        if (link->checkpointTest && ++pauseFrames>=4) {
+            if ((pauseVisits==0 && (id!=8 || data[38])) ||
+                (pauseVisits==1 && (id!=9 || strcmp(data+38," 1=1"))) || pauseVisits>1) {
+                Msg("! GRE unexpected breakpoint %.1023s",data);
+                stop(); return;
+            }
+            Msg("GRE graph suspended: %.1023s",data);
+            command=pauseVisits++?3:2;
+            pauseFrames=0;
+        }
+        if (command) InterlockedExchange(&link->pauseState,command);
+    }
     float initialX=0;
     ULONGLONG stoppingAt=0;
     unsigned w=0,h=0,serial=0;
@@ -108,6 +149,8 @@ public:
         link=static_cast<GammaIPC::Channel*>(MapViewOfFile(mapping,FILE_MAP_WRITE,0,0,sizeof(GammaIPC::Channel)));
         if (!link) return fail("view");
         link->graphs=graphs;
+        pauseVisits=pauseFrames=0;
+        if (!Blueprint::prepare(*link)) return fail("breakpoints or unsaved graph");
         link->checkpointTest=strstr(Core.Params,"-gamma-verify-graph")?1:0;
         link->session=id;
         link->abi=GammaPlay::version;
@@ -216,7 +259,8 @@ public:
                 ImGui::SameLine();
                 if (ImGui::Button("Release mouse  F8")) releaseInput();
             }
-            if (texture) {
+            if (InterlockedCompareExchange(&link->pauseState,0,0)==1) inspectPause();
+            else if (texture) {
                 auto space=ImGui::GetContentRegionAvail();
                 const float scale=(std::min)(space.x/w,space.y/h);
                 if (scale>0) {

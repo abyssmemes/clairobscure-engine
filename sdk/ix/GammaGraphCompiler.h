@@ -111,7 +111,8 @@ public:
             } else if (!n.op->pin(1) || n.op->pin(1)->type!=Type::Flow) continue;
             else if (!inputs.count(n.pin(1))) return fail(id,"unconnected flow");
             used.insert(id);
-            emit("f["+std::to_string(id)+"]=function(stack)",id);
+            emit("f["+std::to_string(id)+"]=function(stack,skip)",id);
+            emit("if stops and not skip and pause(f,key,"+std::to_string(id)+",stack) then return end");
             if (op=="branch") {
                 auto test=value(n.pin(3));
                 if (test.empty()) return fail(id,"missing boolean or comparison operand");
@@ -193,6 +194,46 @@ inline bool build(unsigned& count) {
 local entries={}
 local running=false
 local vars
+local stops
+local pending={}
+local paused
+local stepping
+local cursor=1
+local function pause(f,key,id,stack)
+    if paused then
+        pending[#pending+1]=function() f[id](stack) end
+        return true
+    end
+    local uuid=key:sub(6,41)
+    if not stepping and not stops[uuid..":"..id] then return false end
+    stepping=false
+    local data={uuid,id}
+    for i=1,64 do
+        local value=vars[key.."v"..i]
+        if value~=nil then data[#data+1]=i.."="..value end
+    end
+    paused=function() return f[id](stack,true) end
+    gre_emit("gre_break",table.concat(data," "))
+    return true
+end
+local function pump()
+    while not paused and #pending>0 do
+        local next_event=table.remove(pending,1)
+        next_event()
+    end
+    while not paused and cursor<=#entries do
+        local i=cursor
+        cursor=i+1
+        entries[i]()
+    end
+end
+function resume(step)
+    local execute=assert(paused,"graph is not suspended")
+    paused=nil
+    stepping=step
+    execute()
+    pump()
+end
 local function advance(minutes)
     assert(minutes>=0 and minutes<=1440,"invalid game time advance")
     level.change_game_time(0,0,minutes)
@@ -296,11 +337,12 @@ end
         if (output.size()>4*1024*1024) return false;
     }
     output+=R"BP(
-function start()
+function start(breakpoints)
     if running then return 0 end
     vars=get_stored_vars()
     running=true
-    for i=1,#entries do entries[i]() end
+    stops=breakpoints
+    pump()
     return #entries
 end
 )BP";
