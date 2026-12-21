@@ -3,6 +3,7 @@
 #include "GammaModel.h"
 #include "GammaProject.h"
 #include "GammaText.h"
+#include "GammaCommands.h"
 #include "GammaPrefabCheck.h"
 #include "GammaCompiler.h"
 #include "GammaGameMaterials.h"
@@ -35,6 +36,31 @@ class Workspace {
     Asset* releaseAfterFrame=nullptr;
     bool promptShown=false;
     bool choosingVisual=false;
+    Commands commands;
+    bool findPending=false;
+    void commandDialog() {
+        if (findPending && !active) {
+            UIObjectList::Search();
+            findPending=false;
+        }
+        auto entry=commands.draw(active!=nullptr);
+        using Action=Commands::Action;
+        switch (entry.action) {
+        case Action::Native:
+            if (!active && !Scene->locked() && entry.sub)
+                ExecCommand(entry.sub->parent->idx,entry.sub->p0,entry.sub->p1);
+            break;
+        case Action::Source: createText(); break;
+        case Action::Model: chooseVisual(); break;
+        case Action::Materials: openMaterials(); break;
+        case Action::Compiler: openCompiler(); break;
+        case Action::Shaders: openShaders(); break;
+        case Action::Objects: findObjects(); break;
+        case Action::Level: selectScene=true; pending=nullptr; break;
+        case Action::Save: if (active) saveActive(); break;
+        default: break;
+        }
+    }
     bool newText=false;
     int textKind=0;
     char textName[64]{};
@@ -294,6 +320,25 @@ public:
     // Opt-in integration check. Exercise real tabs across successive ImGui frames.
     int verifyStep(unsigned frame, const char* object) {
         const bool writing=strstr(Core.Params,"-gamma-verify-save")!=nullptr;
+        if (strstr(Core.Params,"-gamma-verify-commands")) {
+            auto& io=ImGui::GetIO();
+            if (frame==3) {
+                SDL_KeyboardEvent key{};
+                key.scancode=SDL_SCANCODE_P;
+                key.mod=SDL_KMOD_CTRL | SDL_KMOD_SHIFT;
+                if (!commandKey(key) || !commands.busy()) return 81;
+            }
+            if (frame==6) io.AddInputCharactersUTF8("game mat");
+            if (frame==9) io.AddKeyEvent(ImGuiKey_Enter,true);
+            if (frame==10) io.AddKeyEvent(ImGuiKey_Enter,false);
+            if (frame==13) {
+                if (commands.busy() || !active || documents.size()!=1 ||
+                    documents.front().key!=GAMEMTL_FILENAME || active!=documents.front().asset) return 82;
+                Msg("GRE commands: opened Game materials from search");
+                return 0;
+            }
+            return -1;
+        }
         if (strstr(Core.Params,"-gamma-verify-text")) {
             if (frame==3) {
                 std::error_code ec;
@@ -435,6 +480,11 @@ public:
             if (!promptShown || closing!=active) return 55;
             closeChoice=writing ? Choice::Save : Choice::Discard;
         }
+        if (frame==28 && strstr(Core.Params,"-gamma-verify-hierarchy")) {
+            if (!commands.check()) return 80;
+            Msg("GRE commands: scoped search and native zoom argument verified");
+            findObjects();
+        }
         if (frame==29 && strstr(Core.Params,"-gamma-verify-hierarchy") &&
             !UIObjectList::CheckHierarchy()) return 76;
         if (frame == 31) {
@@ -522,6 +572,26 @@ public:
         IXSetDocumentTabs(nullptr);
         while (!documents.empty()) remove(documents.back().asset);
     }
+    void searchCommands() { if (!closing && !playing() && !UI->IsPlayInEditor()) commands.show(); }
+    void findObjects() {
+        if (closing || playing() || UI->IsPlayInEditor()) return;
+        selectScene=true;
+        pending=nullptr;
+        findPending=true;
+    }
+    bool commandKey(const SDL_KeyboardEvent& event) {
+        if (commands.busy()) return true;
+        if (UI->IsPlayInEditor()) return false;
+        if ((event.mod & SDL_KMOD_CTRL) && (event.mod & SDL_KMOD_SHIFT) &&
+            (event.scancode==SDL_SCANCODE_P || event.scancode==SDL_SCANCODE_O)) {
+            if (!event.repeat && !ImGui::IsPopupOpen(nullptr,ImGuiPopupFlags_AnyPopup)) {
+                if (event.scancode==SDL_SCANCODE_P) searchCommands();
+                else findObjects();
+            }
+            return true;
+        }
+        return !active && ImGui::GetIO().WantTextInput;
+    }
     void createText() { newText=true; }
     void chooseVisual() {
         if (UI->IsPlayInEditor() || choosingVisual) return;
@@ -554,6 +624,7 @@ public:
     void draw(UIRenderForm& scene) {
         drawGame();
         if (playing()) return;
+        if (!UI->IsPlayInEditor()) commandDialog();
         textDialog();
         if (choosingVisual) {
             bool ok=false;

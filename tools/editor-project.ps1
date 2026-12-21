@@ -4,7 +4,7 @@ param([string]$Project="$PSScriptRoot/../.build/gre-sdk",
       [string]$Resources="$PSScriptRoot/../.build/gre-cop/resources",
       [ValidatePattern('^[a-z0-9_-]{1,63}$')][string]$Initialize,
       [ValidatePattern('^[a-z][a-z0-9_-]{0,62}$')][string]$Import,
-      [switch]$Open,[switch]$LoadStart,[switch]$VerifyActor,[switch]$VerifyPlay,[switch]$VerifyBuild,[switch]$VerifySave,[switch]$VerifyNative,[switch]$VerifyHierarchy,[switch]$VerifyText,
+      [switch]$Open,[switch]$LoadStart,[switch]$VerifyActor,[switch]$VerifyPlay,[switch]$VerifyBuild,[switch]$VerifySave,[switch]$VerifyNative,[switch]$VerifyHierarchy,[switch]$VerifyText,[switch]$VerifyCommands,
       [ValidateSet('create','update','reopen')][string]$VerifyPrefab,
       [ValidatePattern('^[\w.-]+(?:[\\/][\w.-]+)*\.object$')][string]$VerifyTabs, [switch]$Capture)
 $ErrorActionPreference='Stop'
@@ -16,6 +16,7 @@ $projectDir=(Get-Item -LiteralPath $Project).FullName
 $ix=(Get-Item -LiteralPath "$PSScriptRoot/../.build/ix").FullName
 if ($VerifyPrefab -and (!$VerifyTabs -or !$LoadStart -or $projectDir -cne $env:GRE_SAVE_CHECK -or
     [bool]$VerifySave -ne ($VerifyPrefab -ne 'reopen'))) {throw 'Prefab check requires a private save test'}
+if ($VerifyCommands -and (!$VerifyTabs -or $VerifyText -or $LoadStart -or $VerifyActor -or $VerifySave)) {throw 'Command check requires a standalone tab test'}
 if ($VerifyText -and (!$VerifyTabs -or $LoadStart -or $VerifyActor -or $VerifySave -or
     $projectDir -cne [IO.Path]::GetFullPath("$PSScriptRoot/../.build/gre-check-sdk/work/project") -or
     $projectDir -cne $env:GRE_SAVE_CHECK)) {throw 'Text check requires a private project'}
@@ -142,6 +143,7 @@ if($Capture){
     $captureFlag='-gamma-capture-tabs '
 }
 $frames=31
+if ($VerifyCommands) { $captureFlag+='-gamma-verify-commands '; $frames=13 }
 if ($VerifyText) { $captureFlag+='-gamma-verify-text '; $frames=10 }
 if ($VerifySave) { $captureFlag+='-gamma-verify-save ' }
 if ($VerifyPrefab) { $captureFlag+="-gamma-$VerifyPrefab-group " }
@@ -265,6 +267,11 @@ if(Select-String -LiteralPath $log.FullName -Pattern "FATAL ERROR|Can't find mod
 if(((Get-FileHash -LiteralPath $model.FullName).Hash -ne $hash) -ne [bool]$VerifySave){throw 'Unexpected model write state'}
 if ($LoadStart -and (((Get-FileHash -LiteralPath $part.FullName).Hash -ne $before) -ne [bool]$VerifySave -or
     !(Select-String -LiteralPath $log.FullName -SimpleMatch "GRE level: static=$placements " -Quiet))) {throw 'Start level missing placements or source changed'}
+if ($VerifyCommands) {
+    if (!(Select-String -LiteralPath $log.FullName -SimpleMatch 'opened Game materials from search' -Quiet)) {throw 'Command execution failed'}
+    if ($Capture -and !(Select-String -LiteralPath $log.FullName -SimpleMatch 'GRE command capture: 00000000' -Quiet)) {throw 'Cannot capture command palette'}
+    return
+}
 if ($VerifyText) {
     if ($Capture -and !(Test-Path -LiteralPath "$projectDir/screenshots/GRE-text.png")) {throw 'Cannot capture text editor'}
     return

@@ -190,7 +190,9 @@ hook('LevelEditor.cpp', [
   ['if (s.joinable()) s.join();\n\txr_delete(g_FontManager);','GammaSDK::shutdownGame();\n\t$&'],
   null,
   ['else UI->CurrentView().m_Camera.KeyDown','else if (GammaSDK::Workspace::get().usesViewport()) UI->CurrentView().m_Camera.KeyDown'],
-  ['if (GammaSDK::Workspace::get().hasAsset()) UI->CurrentView().m_Camera.KeyUp(Event.key.scancode, UI->GetShiftState());','if (GammaSDK::Workspace::get().hasAsset()) { if (GammaSDK::Workspace::get().usesViewport()) UI->CurrentView().m_Camera.KeyUp(Event.key.scancode, UI->GetShiftState()); }']
+  ['if (GammaSDK::Workspace::get().hasAsset()) UI->CurrentView().m_Camera.KeyUp(Event.key.scancode, UI->GetShiftState());','if (GammaSDK::Workspace::get().hasAsset()) { if (GammaSDK::Workspace::get().usesViewport()) UI->CurrentView().m_Camera.KeyUp(Event.key.scancode, UI->GetShiftState()); }'],
+  null,
+  [/case SDL_EVENT_KEY_DOWN:\s*if \(UI\)\s*\{/, '$&\n                    if (GammaSDK::Workspace::get().commandKey(Event.key)) break;']
 ]);
 hook('UI/UIMainMenuForm.cpp', [
   ['#include "IconsFontAwesome6.h"','$&\n'+include],
@@ -223,7 +225,9 @@ hook('UI/UIMainMenuForm.cpp', [
   ,null,
   ['GammaSDK::menu();','$&\n\t\t\tif (ImGui::MenuItem("Shaders")) GammaSDK::Workspace::get().openShaders();'],
   null,
-  ['if (ImGui::BeginMenu("File")){','$&\n\t\t\tif (ImGui::MenuItem("New source...")) GammaSDK::Workspace::get().createText();']
+  ['if (ImGui::BeginMenu("File")){','$&\n\t\t\tif (ImGui::MenuItem("New source...")) GammaSDK::Workspace::get().createText();'],
+  null,
+  ['if (ImGui::BeginMenu("File")){','$&\n\t\t\tif (ImGui::MenuItem("Commands...", "Ctrl+Shift+P")) GammaSDK::Workspace::get().searchCommands();\n\t\t\tif (ImGui::MenuItem("Find objects...", "Ctrl+Shift+O")) GammaSDK::Workspace::get().findObjects();']
 ]);
 source('src/Editors/xrECore/Editor/EditObjectProps.cpp',[[/^\s*PHelper\(\).CreateCaption\(items, PrepareKey\(pref, "Face Count"\)[^\n]*/m,'']]);
 hook('Nodes/UIMacroView.cpp', [
@@ -388,7 +392,12 @@ core('device.cpp',[
   ['const bool hierarchy=frame==31','const bool textCheck=strstr(Core.Params,"-gamma-verify-text")!=nullptr;\n        $&'],
   ['if (hierarchy || frame==7 || frame==9 || play','if (hierarchy || frame==7 || (frame==9 && !textCheck) || play'],
   ['D3DXSaveSurfaceToFileA(hierarchy','D3DXSaveSurfaceToFileA(textCheck ? "screenshots\\\\GRE-text.png" : hierarchy'],
-  ['Msg(hierarchy ? "GRE hierarchy','Msg(textCheck ? "GRE text capture: %08x" : hierarchy ? "GRE hierarchy']
+  ['Msg(hierarchy ? "GRE hierarchy','Msg(textCheck ? "GRE text capture: %08x" : hierarchy ? "GRE hierarchy'],
+  null,
+  ['const bool textCheck=strstr','const bool commandCheck=strstr(Core.Params,"-gamma-verify-commands")!=nullptr;\n        $&'],
+  ['if (hierarchy || frame==7 || (frame==9 && !textCheck) || play','if (commandCheck ? frame==9 : hierarchy || frame==7 || (frame==9 && !textCheck) || play'],
+  ['D3DXSaveSurfaceToFileA(textCheck','D3DXSaveSurfaceToFileA(commandCheck ? "screenshots\\\\GRE-commands.png" : textCheck'],
+  ['Msg(textCheck ? "GRE text','Msg(commandCheck ? "GRE command capture: %08x" : textCheck ? "GRE text']
 ]);
 source('src/Editors/xrEUI/XrUIManager.cpp',[
   ['io.ConfigFlags |= ImGuiConfigFlags_ViewportsEnable;','io.ConfigFlags &= ~ImGuiConfigFlags_ViewportsEnable;'],null,
@@ -477,6 +486,8 @@ hook('UI/ObjectList/UIObjectList.h', [
   ['ObjClassID m_cur_cls;', 'GammaSDK::Hierarchy* hierarchy;\n\tbool allTools=true;\n\tObjClassID m_cur_cls=OBJCLASS_DUMMY;'],
   ['static void Refresh();','$&\n\tstatic bool CheckHierarchy();'],
   ['UIObjectListItem* m_LastSelected;', 'UIObjectListItem* m_LastSelected=nullptr;'],
+  null,
+  ['static bool CheckHierarchy();','$&\n\tstatic void Search();\n\tbool focusSearch=false;'],
 ]);
 hook('UI/ObjectList/UIObjectList.cpp', [
   ['#include "stdafx.h"', '$&\n#include "../../../../../../../sdk/ix/GammaHierarchy.h"'],
@@ -513,7 +524,22 @@ $&`],
   null,
   ['if (!ImGui::Begin("Object List", &bOpen))','if (hierarchy->focusNext) { ImGui::SetNextWindowFocus(); hierarchy->focusNext=false; }\n\t$&'],
   ['Form = new UIObjectList();','$&\n\t\tForm->hierarchy->focusNext=true;'],
-  ['Form->allTools=true;', '$&\n    Form->hierarchy->focusNext=true;']
+  ['Form->allTools=true;', '$&\n    Form->hierarchy->focusNext=true;'],
+  null,
+  ['void UIObjectList::Close()',`void UIObjectList::Search()
+{
+    Show();
+    Form->bOpen=true;
+    Form->allTools=true;
+    Form->m_Mode=M_All;
+    Form->focusSearch=true;
+    Form->hierarchy->focusNext=true;
+    Refresh();
+}
+
+$&`],
+  ['if (ImGui::InputTextWithHint("##value",','if (focusSearch) { ImGui::SetKeyboardFocusHere(); focusSearch=false; }\n\t$&'],
+  ['if (!check.verifyMembership(members)) return false;','if (!Form || !Form->allTools || Form->m_Mode!=M_All || !check.verifyMembership(members)) return false;']
 ]);
 hook('UI/ObjectList/UIObjectListItem.h', [
   [/\s*float Draw\(\);\s*void DrawRoot\(\);/, '']
