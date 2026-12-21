@@ -1,6 +1,6 @@
 # План реализации и приёмки
 
-[Дорожная карта Gamma Ray Engine и Gamma Ray Editor](godot-integration.md) описывает редактор на базе Godot, игровое ядро на базе X-Ray и порядок их интеграции для Windows x64.
+[Утверждённый план Gamma Ray Engine и Gamma Ray Editor · этапы 0–8](sdk-roadmap.md) определяет приоритет работ для Windows x64. Основа GRE — IX-Ray SDK. Игровое ядро — Gamma Ray на базе Advanced X-Ray. Godot служит ориентиром для интерфейса. Ранее пронумерованные испытания движка и демонстрации учитываются отдельно.
 
 [Обзор](../ENGINE-SDK.md) · [Архитектура](runtime.md) · [SDK](sdk.md) · [Результаты этапа 0](stage0.md) · [Этап 1 и проверка Crossing](stage1.md) · [Этап 2 и проверка моста](stage2.md)
 

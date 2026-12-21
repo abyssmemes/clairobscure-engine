@@ -2,7 +2,9 @@
 
 [Обзор](../ENGINE-SDK.md) · [Движок](runtime.md) · [Приёмка](delivery.md)
 
-## Основа редактора
+**Действующее решение** — нативный GRE на базе IX-Ray SDK и игровое ядро Gamma Ray. [План 0–8](sdk-roadmap.md) · [Архитектура и владельцы систем](sdk-architecture.md) · [Проверка Затона](sdk-zaton.md). Ниже сохранены ранние предложения и описание отдельных экспериментов.
+
+## История выбора редактора
 
 В [решении AXR](https://github.com/DanceManiac/Advanced-X-Ray-Public/blob/823d7af77653d6ecd817d848ca5492dcab061558/SourcesAXR/engine.sln#L35) есть `editor` и `editor_controls`. В [window_ide.cpp](https://github.com/DanceManiac/Advanced-X-Ray-Public/blob/823d7af77653d6ecd817d848ca5492dcab061558/SourcesAXR/editor/window_ide.cpp#L28) видны инструменты окружения. В этой поставке нет полного проекта Level Editor с исходниками компиляторов уровней, AI и спавна. Каталог SDK содержит также библиотеки для сборки самого AXR.
 
