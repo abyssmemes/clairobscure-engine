@@ -550,7 +550,64 @@ func lift_fragment(link:GammaR4Object) -> bool:
     if loaded!=[60] or not failures.is_empty() or key!=link.tracked_identity() or link.held_bone()!=3:return false
     if not link.is_joint_broken(2) or not link.is_joint_broken(3) or not link.rig_component(1).anchored:return false
     if absf(link.held_mass()-3.125)>=.001 or not link.drop_body() or link.held_mass()!=0.0:return false
+    if not await stream_fragments(link):return false
     return await break_arch()
+
+func stream_fragments(link:GammaR4Object) -> bool:
+    var eye:=scene.get_observer()
+    var start:=eye.global_position
+    var slot:=link.tracked_id()
+    var holder:=game.get_motion(slot)
+    var key:=link.tracked_identity()
+    var tip:=link.rig_bone(3)
+    var top:=link.rig_bone(0)
+    var anchor:Vector3=link.joint_state(0).anchor_b
+    var target:=start+Vector3(10,2,0)
+    tip.global_position=target
+    tip.linear_velocity=Vector3(0,1.5,0)
+    tip.angular_velocity=Vector3(0,.8,0)
+    for tick in 15:
+        await get_tree().physics_frame
+        if not link.rig_bone(3):break
+    var parked:=link.inspect_rig()
+    print("ISLAND TIP OUT ",parked.resident_bones," velocity ",parked.bone_linear_velocities[3])
+    if link.rig_bone(3) or link.rig_component(3).resident or link.rig_bone()!=top or not link.rig_component(1).resident:return false
+    if parked.bone_poses[3].origin.distance_to(target)>.4 or parked.bone_linear_velocities[3].y<.5:return false
+    for tick in 6:await get_tree().physics_frame
+    if link.inspect_rig().bone_poses[3]!=parked.bone_poses[3]:return false
+    eye.global_position=target
+    for tick in 25:
+        await get_tree().physics_frame
+        if link.rig_bone(3) and not link.rig_bone(0):break
+    var far:=link.rig_bone(3)
+    print("ISLAND TIP IN ",link.inspect_rig().resident_bones," holder ",game.get_motion(slot)==holder)
+    if not far or far.linear_velocity.y<.3 or far.angular_velocity.y<.3:return false
+    if game.get_motion(slot)!=holder or link.rig_bone() or link.rig_bone(1) or not link.joint_state(0).is_empty():return false
+    if not link.set_joint_break_limits(1,50000,0):return false
+    # The same holder brings back the anchored pair and its world joint.
+    eye.global_position=start
+    for tick in 25:
+        await get_tree().physics_frame
+        if link.rig_bone(0) and not link.rig_bone(3):break
+    if game.get_motion(slot)!=holder or not link.rig_bone(1) or link.rig_bone()!=link.rig_bone(0):return false
+    if link.joint_state(0).is_empty() or link.joint_state(1).is_empty():return false
+    if anchor.distance_to(link.joint_state(0).anchor_b)>.001 or link.inspect_rig().break_limits[1]!=Vector2(50000,0):return false
+    eye.global_position=start+Vector3(0,0,11)
+    for tick in 30:
+        await get_tree().physics_frame
+        if not game.get_motion(slot):break
+    if game.get_motion(slot) or not link.inspect_rig().resident_bones.is_empty():return false
+    eye.global_position=target
+    for tick in 180:
+        await get_tree().physics_frame
+        if link.rig_bone(3):break
+    print("ISLAND RECLAIM ",link.inspect_rig().resident_bones," reach ",game.current.fracture_reach.get(slot))
+    if not link.rig_bone(3) or link.rig_bone() or link.tracked_identity()!=key:return false
+    eye.global_position=start
+    for tick in 90:
+        await get_tree().physics_frame
+        if game.get_motion(0) and link.rig_bone(0):break
+    return game.get_motion(0)!=null and link.rig_bone(0)!=null and failures.is_empty()
 
 func break_arch() -> bool:
     var hits:=[]

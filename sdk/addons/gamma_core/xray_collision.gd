@@ -199,6 +199,14 @@ func advance_stream(focus: Node3D, allow_install: bool) -> int:
         return StreamResult.PENDING
     return StreamResult.IDLE
 
+## The live CFORM node shares the R4 world's local frame. Leave the same
+## three-metre safety margin used for admission of whole rigs.
+func motion_bounds() -> AABB:
+    if not _live or not _shape or not _shape.shape:return AABB()
+    var center:=Vector3(_live_cell)*16.0+Vector3.ONE*8.0
+    var extent:=Vector3.ONE*20.999
+    return AABB(center-extent,extent*2.0)
+
 func covers_point(world_point: Vector3) -> bool:
     if not _shape or not _shape.shape:
         return false

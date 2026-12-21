@@ -32,6 +32,7 @@ class GammaMotionOwnership {
         float jump_speed=5.f,step_height=.32f,ladder_cooldown=0;
         std::shared_ptr<GammaPlay::Rig> rig;
         ObjectID parts[32],joints[32];
+        uint32_t live=0,layer=0,mask=0;
     };
     HashMap<int,Link> active;
     Ref<CapsuleShape3D> clearance;
@@ -473,7 +474,7 @@ class GammaMotionOwnership {
         const unsigned intact_before=~r.broken;
         Vector2 loads[32];
         for(unsigned j=0;j<r.joints;++j){
-            if(r.broken&(1u<<j))continue;
+            if((r.broken&(1u<<j))||!(l.live&(1u<<r.links[j].a)))continue;
             auto *joint=lookup<Joint3D>(l.joints[j]);
             if(!joint||joint->is_queued_for_deletion()||joint->get_parent()!=holder)return false;
             auto& limit=r.links[j];
@@ -493,6 +494,7 @@ class GammaMotionOwnership {
             }
         }
         for(unsigned i=0;i<r.count;++i){
+            if(!(l.live&(1u<<i)))continue;
             auto *body=lookup<RigidBody3D>(l.parts[i]);
             if(!usable(body,root)||body->get_parent()!=holder||
                !body->get_linear_velocity().is_finite()||!body->get_angular_velocity().is_finite())return false;
@@ -532,7 +534,7 @@ class GammaMotionOwnership {
             }
             apply_hits(id,l,root);
             for(unsigned i=0;i<r.joints;++i){
-                if(r.broken&(1u<<i))continue;
+                if((r.broken&(1u<<i))||!(l.live&(1u<<r.links[i].a)))continue;
                 auto& link=r.links[i];
                 for(unsigned axis=0;axis<(link.type==4?2:link.type);++axis){
                     if(previous[i].speed[axis]==link.speed[axis]&&previous[i].effort[axis]==link.effort[axis])continue;
@@ -737,7 +739,8 @@ public:
            !Math::is_finite(force)||!Math::is_finite(torque)||force<0||torque<0)return false;
         auto *l=active.getptr(id);
         if(l&&(!l->rig||l->rig->source!=GammaPlay::RigSource::Prop||unsigned(index)>=l->rig->joints||
-           !lookup<Joint3D>(l->joints[index])))return false;
+           (l->rig->broken&(1u<<index))||
+           ((l->live&(1u<<l->rig->links[index].a))&&!lookup<Joint3D>(l->joints[index]))))return false;
         auto edit=std::make_unique<GammaPlay::Rig>();
         edit->token=l?l->rig->token:0;
         edit->editJoint=unsigned(index);
@@ -768,6 +771,11 @@ public:
             out["native_prop"]=r->source==GammaPlay::RigSource::Prop;
             out["native_ragdoll"]=r->source==GammaPlay::RigSource::Ragdoll;
             out["active"]=r->token!=0;
+            const auto *adopted=active.getptr(id);
+            PackedInt32Array resident;
+            if(adopted&&adopted->rig&&adopted->rig->token==r->token)
+                for(unsigned i=0;i<r->count&&i<32;++i)if(adopted->live&(1u<<i))resident.push_back(r->bones[i]);
+            out["resident_bones"]=resident;
             GammaPlay::RigGroups groups;
             unsigned supports=0;
             if(r->count>32)return Dictionary();
@@ -831,7 +839,133 @@ public:
         }
         return out;
     }
-    Node3D *take(GammaR4::Session* session,int id,Node3D* root,bool rig,uint32_t layer,uint32_t mask){
+private:
+    static uint32_t select_parts(const Link& l,const Vector3& eye,float radius,const AABB& bounds,int held){
+        const auto& r=*l.rig;
+        if(!r.count||r.count>32)return 0;
+        if(!radius||!r.broken||r.source!=GammaPlay::RigSource::Prop)
+            return r.count==32?UINT32_MAX:(1u<<r.count)-1;
+        GammaPlay::RigGroups groups;
+        if(!groups.build(r.parts,r.count,r.links,r.joints,0,r.broken))return 0;
+        // Never cut a live constraint at the window edge. One nearby part
+        // admits its island, but every part must still have static coverage.
+        unsigned wanted=0,outside=0,selected=0;
+        for(unsigned i=0;i<r.count;++i){
+            const auto pos=B::read(r.parts[i].origin);
+            const unsigned group=1u<<groups.root[i];
+            const float range=radius+((l.live&(1u<<i))?2.f:0.f);
+            if(pos.distance_squared_to(eye)<range*range||int(r.bones[i])==held)wanted|=group;
+            if(!bounds.has_point(pos))outside|=group;
+        }
+        for(unsigned i=0;i<r.count;++i)
+            if((wanted&~outside)&(1u<<groups.root[i]))selected|=1u<<i;
+        return selected;
+    }
+    static bool create_parts(int id,Link& l,Node3D *root,Node3D *holder,unsigned add){
+        auto& r=*l.rig;
+        const bool has_rest=r.source!=GammaPlay::RigSource::Shell;
+        for(unsigned i=0;i<r.count;++i){
+            if(!(add&(1u<<i)))continue;
+            auto* body=B::make_part(id,r.parts[i],l.layer,l.mask);
+            l.parts[i]=body->get_instance_id();
+            body->set_name("Bone_"+String::num_int64(r.bones[i]));
+            body->set_meta("bone_id",int(r.bones[i]));
+            if(has_rest)body->set_transform(B::pose(r.rest[i]));
+            body->set_freeze_enabled(r.fixed[i]!=0);
+            holder->add_child(body);
+        }
+        for(unsigned j=0;j<r.joints;++j){
+            if((r.broken&(1u<<j))||!(add&(1u<<r.links[j].a)))continue;
+            auto& a=r.links[j];
+            auto* joint=make_joint(a);
+            if(!joint)return false;
+            joint->set_name("Joint_"+String::num_int64(j));
+            l.joints[j]=joint->get_instance_id();
+            auto* first=lookup<RigidBody3D>(l.parts[a.a]);
+            joint->set_node_a(NodePath(String("../")+String(first->get_name())));
+            joint->set_meta("gamma_frame_a",first->get_transform().inverse()*joint->get_transform());
+            if(a.b!=GammaPlay::worldAnchor){
+                auto* second=lookup<RigidBody3D>(l.parts[a.b]);
+                joint->set_node_b(NodePath(String("../")+String(second->get_name())));
+                joint->set_meta("gamma_frame_b",second->get_transform().inverse()*joint->get_transform());
+            }
+            holder->add_child(joint);
+        }
+        if(!holder->get_parent())root->add_child(holder,false,Node::INTERNAL_MODE_BACK);
+#ifdef MODULE_JOLT_PHYSICS_ENABLED
+        // A chain attached to the world can pull the top link away from
+        // its anchor during self-contact. Raise the iteration floor only
+        // for its connected solver island, leaving the scene defaults alone.
+        if((add&1u)&&r.source==GammaPlay::RigSource::Prop&&r.joints>1&&r.links[0].b==GammaPlay::worldAnchor){
+            auto* server=JoltPhysicsServer3D::get_singleton();
+            auto* anchor=lookup<Joint3D>(l.joints[0]);
+            if(server&&anchor&&server->get_joint(anchor->get_rid())){
+                const RID rid=anchor->get_rid();
+                if(JoltProjectSettings::simulation_velocity_steps<20)server->joint_set_solver_velocity_iterations(rid,20);
+                if(JoltProjectSettings::simulation_position_steps<10)server->joint_set_solver_position_iterations(rid,10);
+            }
+        }
+#endif
+        for(unsigned i=0;i<r.count;++i){
+            if(!(add&(1u<<i)))continue;
+            auto *body=lookup<RigidBody3D>(l.parts[i]);
+            if(!body)return false;
+            // Joint3D has now captured the two rest frames during POST_ENTER_TREE.
+            // Return the bodies to their live pose before the first solver step.
+            if(has_rest){
+                body->set_transform(B::pose(r.parts[i]));
+                body->reset_physics_interpolation();
+            }
+            if(r.fixed[i])continue;
+            body->set_linear_velocity(root->get_global_basis().xform(B::read(r.parts[i].linear)));
+            body->set_angular_velocity(root->get_global_basis().xform(B::read(r.parts[i].angular)));
+            if(has_rest&&r.parts[i].sleeping)body->set_sleeping(true);
+        }
+        l.live|=add;
+        return true;
+    }
+    static void park_parts(Link& l,Node3D* holder,unsigned remove){
+        auto& r=*l.rig;
+        // The last committed pose remains in the rig. Remove constraints
+        // before their bodies and vacate the bone paths in this same tick.
+        for(unsigned j=0;j<r.joints;++j){
+            if((r.broken&(1u<<j))||!(remove&(1u<<r.links[j].a)))continue;
+            if(auto *joint=lookup<Joint3D>(l.joints[j])){
+                joint->queue_free();
+                holder->remove_child(joint);
+            }
+            l.joints[j]=ObjectID();
+        }
+        for(unsigned i=0;i<r.count;++i){
+            if(!(remove&(1u<<i)))continue;
+            if(auto *body=lookup<RigidBody3D>(l.parts[i])){
+                body->queue_free();
+                holder->remove_child(body);
+            }
+            l.parts[i]=ObjectID();
+        }
+        l.live&=~remove;
+    }
+public:
+    // -1 keeps the normal whole-object policy. Zero retires the last island.
+    int stream_fragments(int id,Vector3 eye,float radius,AABB bounds,int held){
+        if(!Thread::is_main_thread()||!eye.is_finite()||!(radius>0&&radius<=12)||!bounds.is_finite())return 0;
+        auto* l=active.getptr(id);
+        if(!l||!l->rig||!l->rig->broken||l->rig->source!=GammaPlay::RigSource::Prop)return -1;
+        auto *root=lookup<Node3D>(l->root);
+        auto *holder=lookup<Node3D>(l->node);
+        if(!root||!usable(holder,root)||holder->get_parent()!=root)return 0;
+        const unsigned selected=select_parts(*l,eye,radius,bounds,held);
+        if(!selected)return 0;
+        if(selected==l->live)return 1;
+        const unsigned add=selected&~l->live;
+        if(add&&!create_parts(id,*l,root,holder,add))return 0;
+        park_parts(*l,holder,l->live&~selected);
+        return 1;
+    }
+    Node3D *take(GammaR4::Session* session,int id,Node3D* root,bool rig,uint32_t layer,uint32_t mask,
+                 Vector3 eye,float radius,AABB bounds,int held){
+        if(!eye.is_finite()||!(radius>=0&&radius<=12)||!bounds.is_finite())return nullptr;
         if(!Thread::is_main_thread()||id<0||id>=65535||!root||!root->is_inside_world()||
            !usable(root,root)||active.has(id)||active.size()>=64)return nullptr;
         Link l;
@@ -846,64 +980,12 @@ public:
             holder->set_meta("alife_id",id);
             if(r.source==GammaPlay::RigSource::Prop)holder->set_meta("native_prop",true);
             if(r.source==GammaPlay::RigSource::Ragdoll)holder->set_meta("native_ragdoll",true);
-            const bool has_rest=r.source!=GammaPlay::RigSource::Shell;
-            for(unsigned i=0;i<r.count;++i){
-                auto* body=B::make_part(id,r.parts[i],layer,mask);
-                l.parts[i]=body->get_instance_id();
-                body->set_name("Bone_"+String::num_int64(r.bones[i]));
-                body->set_meta("bone_id",int(r.bones[i]));
-                if(has_rest)body->set_transform(B::pose(r.rest[i]));
-                body->set_freeze_enabled(r.fixed[i]!=0);
-                holder->add_child(body);
-            }
-            for(unsigned j=0;j<r.joints;++j){
-                if(r.broken&(1u<<j))continue;
-                auto& a=r.links[j];
-                auto* joint=make_joint(a);
-                if(!joint){
-                    GammaR4::rig(session,id,GammaPlay::Cancel,r);
-                    memdelete(holder);return nullptr;
-                }
-                joint->set_name("Joint_"+String::num_int64(j));
-                l.joints[j]=joint->get_instance_id();
-                holder->add_child(joint);
-                auto* first=lookup<RigidBody3D>(l.parts[a.a]);
-                joint->set_node_a(joint->get_path_to(first));
-                joint->set_meta("gamma_frame_a",first->get_transform().inverse()*joint->get_transform());
-                if(a.b!=GammaPlay::worldAnchor){
-                    auto* second=lookup<RigidBody3D>(l.parts[a.b]);
-                    joint->set_node_b(joint->get_path_to(second));
-                    joint->set_meta("gamma_frame_b",second->get_transform().inverse()*joint->get_transform());
-                }
-            }
-            root->add_child(holder,false,Node::INTERNAL_MODE_BACK);
-#ifdef MODULE_JOLT_PHYSICS_ENABLED
-            // A chain attached to the world can pull the top link away from
-            // its anchor during self-contact. Raise the iteration floor only
-            // for its connected solver island, leaving the scene defaults alone.
-            if(r.source==GammaPlay::RigSource::Prop&&r.joints>1&&r.links[0].b==GammaPlay::worldAnchor){
-                auto* server=JoltPhysicsServer3D::get_singleton();
-                auto* anchor=lookup<Joint3D>(l.joints[0]);
-                if(server&&anchor&&server->get_joint(anchor->get_rid())){
-                    const RID rid=anchor->get_rid();
-                    if(JoltProjectSettings::simulation_velocity_steps<20)server->joint_set_solver_velocity_iterations(rid,20);
-                    if(JoltProjectSettings::simulation_position_steps<10)server->joint_set_solver_position_iterations(rid,10);
-                }
-            }
-#endif
-            for(unsigned i=0;i<r.count;++i){
-                auto *body=lookup<RigidBody3D>(l.parts[i]);
-                if(!body){discard(session,id,l,true);return nullptr;}
-                // Joint3D has now captured the two rest frames during POST_ENTER_TREE.
-                // Return the bodies to their live pose before the first solver step.
-                if(has_rest){
-                    body->set_transform(B::pose(r.parts[i]));
-                    body->reset_physics_interpolation();
-                }
-                if(r.fixed[i])continue;
-                body->set_linear_velocity(root->get_global_basis().xform(B::read(r.parts[i].linear)));
-                body->set_angular_velocity(root->get_global_basis().xform(B::read(r.parts[i].angular)));
-                if(has_rest&&r.parts[i].sleeping)body->set_sleeping(true);
+            holder->set_meta("root_bone",int(r.bones[0]));
+            l.layer=layer;l.mask=mask;
+            const auto selected=select_parts(l,eye,radius,bounds,held);
+            if(!selected||!create_parts(id,l,root,holder,selected)){
+                GammaR4::rig(session,id,GammaPlay::Cancel,r);
+                memdelete(holder);return nullptr;
             }
             apply_hits(id,l,root);
         }else{
@@ -1081,7 +1163,7 @@ public:
                 (l->rig?project(session,id,*l,root,closing):move(session,id,*l,root,delta,closing));
             if(ok&&!closing&&l->rig&&!l->rig->fracture){
                 for(unsigned part=0;part<l->rig->count;++part){
-                    if(!l->rig->fixed[part])GammaBuoyancy::apply(session,root,lookup<RigidBody3D>(l->parts[part]),delta);
+                    if((l->live&(1u<<part))&&!l->rig->fixed[part])GammaBuoyancy::apply(session,root,lookup<RigidBody3D>(l->parts[part]),delta);
                 }
             }
             if(ok&&!closing)report_floor(id,*l,previous_floor);

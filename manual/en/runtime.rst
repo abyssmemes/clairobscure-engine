@@ -145,6 +145,10 @@ Use **Shift + Use** (default F) on a dead NPC or a free Jolt assembly. Repeat th
 
 In a graph, call **GammaR4Object.rig_component(bone_id)** with a physical bone from **inspect_rig().bones**. This works while the bodies are parked. The result contains **root_bone** (the first physical bone of the group), **bones** (its members), **mass** in kg and **anchored** (whether it has a support). An unknown bone returns an empty dictionary. When calling through **GammaR4World**, pass the object ID before the bone index. **held_mass()** returns the mass in hand or zero.
 
+With **Characters and rigs**, fractured props stream one connected group at a time. One bone within **Motion Radius** admits the group, provided every bone has 3 m of static collision coverage. Active groups have a 2 m exit margin. A held group stays active within collision coverage. Parked parts retain their pose and velocities while simulation is suspended. Manual **adopt_rig** still admits the entire prop.
+
+Check **rig_component(bone_id).resident** or **inspect_rig().resident_bones**. If the root is parked, **rig_bone()** returns null even when a different piece is active. Specify the bone ID and reacquire the body after streaming. All pieces still share one A-Life record.
+
 Force acts on the selected part and the joints pull the others along. Automatic adoption requires **Characters and rigs** and an available slot. In manual mode call **adopt_rig** first. The released rig stays under physics control until ordinary retirement. Removing a held object emits **body_dropped** once.
 
 When the player holds an object, **save_world** records the persistent identities of both parties, the physical bone and whether the body was adopted manually. The native checkpoint provides poses and velocities. **load_world** waits for collision coverage around the player, then checks the target, mass, reach and line of sight. Graphs can read **held_body()** and **held_bone()** in **world_loaded**. Removing the object releases the grip. **travel_world** leaves the object on the source map.

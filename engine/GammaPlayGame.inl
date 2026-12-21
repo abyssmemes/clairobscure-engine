@@ -491,6 +491,18 @@ static unsigned GammaPlayObjects(GammaPlay::Object* rows,unsigned capacity){
         const auto& p=o->Position();
         dst.id=o->ID();dst.identity=GammaRegistry::identity(o->ID());
         dst.x=p.x;dst.y=p.y;dst.z=-p.z;
+        // Broad phase for the GRE physics window. A parked fragment can be
+        // near the player even when the original A-Life object is far away.
+        dst.fractureReach=-1.f;
+        const auto it=GammaSkeleton::poses.find(o->ID());
+        if(it!=GammaSkeleton::poses.end()&&it->second.owner==o&&it->second.prop&&it->second.broken){
+            float reach2=0.f;
+            for(const auto& part:it->second.pieces){
+                Fvector at;GammaSkeleton::unpack(at,part.origin);
+                reach2=_max(reach2,p.distance_to_sqr(at));
+            }
+            dst.fractureReach=sqrtf(reach2);
+        }
         const char* name=o->cNameSect().c_str();
         strncpy_s(dst.section,name?name:"",_TRUNCATE);
     }

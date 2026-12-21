@@ -958,10 +958,11 @@ func adopt_character(id: int, layer: int=4, mask: int=7) -> CharacterBody3D:
 func adopt_rig(id: int, layer: int=4, mask: int=7) -> Node3D:
     return _adopt_motion(id,true,layer,mask)
 
-func _adopt_motion(id: int, rig: bool, layer: int, mask: int) -> Node3D:
+func _adopt_motion(id: int, rig: bool, layer: int, mask: int, eye:=Vector3.ZERO, radius:=0.0, held:=-1) -> Node3D:
     if not runtime or _resuming or layer<0 or layer>0xffffffff or mask<0 or mask>0xffffffff:
         return null
-    var body: Node3D=runtime.adopt_motion(id,self,rig,layer,mask)
+    var bounds:=_collision.motion_bounds() if radius>0 else AABB()
+    var body: Node3D=runtime.adopt_motion(id,self,rig,layer,mask,to_local(eye),radius,bounds,held)
     if body and not rig and not set_step_height(id,character_step_height):
         runtime.release_motion(id)
         return null
@@ -1156,12 +1157,9 @@ func rig_bone(id:int, bone_id:int=-1) -> RigidBody3D:
     var holder:=get_motion(id)
     if not holder or holder.is_queued_for_deletion() or bone_id< -1:return null
     if bone_id>=0:return holder.get_node_or_null("Bone_%d"%bone_id) as RigidBody3D
-    if _managed_motion.has(id) and _managed_motion[id].rig:
-        var root=_managed_motion[id].anchor
-        return root as RigidBody3D if is_instance_valid(root) else null
-    for child in holder.get_children(true):
-        if child is RigidBody3D and child.has_meta(&"bone_id"):return child
-    return null
+    # A detached piece must never inherit the default root's identity.
+    if not holder.has_meta(&"root_bone"):return null
+    return holder.get_node_or_null("Bone_%d"%int(holder.get_meta(&"root_bone"))) as RigidBody3D
 
 ## World-space impulse in N·s. The solver distributes it through connected joints.
 func apply_rig_impulse(id:int, impulse:Vector3, bone_id:int=-1) -> bool:
@@ -1381,7 +1379,7 @@ static func _component(info:Dictionary,bone_id:int) -> Dictionary:
     var bones:=PackedInt32Array()
     for i in info.bones.size():
         if info.component_roots[i]==root:bones.append(info.bones[i])
-    return {"root_bone":root,"bones":bones,"mass":info.component_masses[slot],"anchored":info.anchored_bones.has(bone_id)}
+    return {"root_bone":root,"bones":bones,"mass":info.component_masses[slot],"anchored":info.anchored_bones.has(bone_id),"resident":info.resident_bones.has(bone_id)}
 
 func held_mass() -> float:
     if held_body()<0:return 0.0
@@ -1478,12 +1476,15 @@ func _start_rig_grip(id:int,eye:Vector3,direction:Vector3) -> bool:
     var holder:=get_motion(id)
     if not holder:
         if motion_policy!=3 or _managed_motion.size()>=motion_limit or not motion_layer or not static_layer:return false
-        if not _covers_body(info.position,3.0) or not _manage_motion(id,true):return false
+        if info.broken_joints.is_empty() and not _covers_body(info.position,3.0):return false
+        if not _manage_motion(id,true,eye,pick):return false
         # Admission emits signals. A graph may have dropped the item or
         # closed the world. Never bind a replacement to this request.
         if not runtime or _resuming or runtime.player_grip()!=id:return false
         holder=get_motion(id)
     if not holder or holder.is_queued_for_deletion():return false
+    if _managed_motion.has(id) and not rig_bone(id,pick):
+        if runtime.stream_fragments(id,to_local(eye),motion_radius,_collision.motion_bounds(),pick)!=1:return false
     var part:=rig_bone(id,pick)
     if not part or part.freeze or part.is_queued_for_deletion():return false
     _held=part
@@ -1845,16 +1846,19 @@ func _near_motion(id:int,eye:Vector3,reserved:bool=false) -> bool:
         point=to_global(data.position())
     else:
         point=to_global(objects[id].position)
-    if point.distance_to(eye)>motion_radius or not _covers_body(point,3.0):return false
+    var reach:float=current.fracture_reach.get(id,-1.0) if motion_policy==3 and not reserved else -1.0
+    if point.distance_to(eye)>motion_radius+maxf(reach,0.0):return false
+    if reach<0 and not _covers_body(point,3.0):return false
     if not data:data=read_entity(id)
+    if reach>=0 and (not data or not data.has_native_rig() or persistent_id(id)!=objects[id].identity):return false
     if not data or data.parent_id()!=-1:return false
     var rig:=not (data.is_living() and data.alive())
     if rig and (motion_policy!=3 or not (data.has_native_rig() or data.has_shell())):return false
-    return _manage_motion(id,rig)
+    return _manage_motion(id,rig,eye)
 
-func _manage_motion(id:int,rig:bool) -> bool:
+func _manage_motion(id:int,rig:bool,eye:=Vector3.ZERO,held:=-1) -> bool:
     var mask:=motion_mask|static_layer
-    var body:=_adopt_motion(id,rig,motion_layer,mask)
+    var body:=_adopt_motion(id,rig,motion_layer,mask,eye,motion_radius if rig else 0.0,held)
     if not body:return false
     # A rig holder is at the world origin. Remember its first physical bone
     # before graph callbacks can attach helpers or change the child order.
@@ -1882,7 +1886,7 @@ func _claim_ragdoll(eye:Vector3) -> bool:
         if p.distance_to(eye)>motion_radius+2.0 or not _covers_body(p,3.0):
             _pending_ragdolls.erase(id)
             continue
-        if (data.has_native_rig() or data.has_shell()) and _manage_motion(id,true):
+        if (data.has_native_rig() or data.has_shell()) and _manage_motion(id,true,eye):
             _pending_ragdolls.erase(id)
             return true
     return false
@@ -1900,7 +1904,11 @@ func _update_motion(eye:Vector3):
         var keep:bool=enabled and body!=null and body.get_instance_id()==old.instance
         keep=keep and (id==0 or motion_policy>=2) and (not old.rig or motion_policy==3)
         keep=keep and old.layer==motion_layer and old.mask==(motion_mask|static_layer)
-        if keep:
+        var islands:=-1
+        if keep and old.rig and body.has_meta(&"native_prop"):
+            islands=runtime.stream_fragments(id,to_local(eye),motion_radius,_collision.motion_bounds(),_held_bone if _held_id==id else -1)
+            if islands==0:keep=false
+        if keep and islands<0:
             keep=is_instance_valid(old.anchor) and not old.anchor.is_queued_for_deletion()
             if keep:
                 var point:Vector3=old.anchor.global_position

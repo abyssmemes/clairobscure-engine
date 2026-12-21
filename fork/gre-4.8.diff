@@ -106,10 +106,10 @@ index 0000000..d22f945
 +    pass
 diff --git a/modules/gamma_ray/register_types.cpp b/modules/gamma_ray/register_types.cpp
 new file mode 100644
-index 0000000..798eff4
+index 0000000..c896f5f
 --- /dev/null
 +++ b/modules/gamma_ray/register_types.cpp
-@@ -0,0 +1,1184 @@
+@@ -0,0 +1,1191 @@
 +#include "register_types.h"
 +#include "core/object/class_db.h"
 +#include "core/object/ref_counted.h"
@@ -322,7 +322,8 @@ index 0000000..798eff4
 +        ClassDB::bind_method(D_METHOD("set_impact_damage","id","scale"),&GammaR4Runtime::set_impact_damage);
 +        ClassDB::bind_method(D_METHOD("set_joint_break_limits","id","index","force","torque"),&GammaR4Runtime::set_joint_break_limits);
 +        ClassDB::bind_method(D_METHOD("inspect_motion","id","rig"),&GammaR4Runtime::inspect_motion);
-+        ClassDB::bind_method(D_METHOD("adopt_motion","id","root","rig","layer","mask"),&GammaR4Runtime::adopt_motion);
++        ClassDB::bind_method(D_METHOD("adopt_motion","id","root","rig","layer","mask","eye","radius","bounds","held"),&GammaR4Runtime::adopt_motion,DEFVAL(Vector3()),DEFVAL(0.f),DEFVAL(AABB()),DEFVAL(-1));
++        ClassDB::bind_method(D_METHOD("stream_fragments","id","eye","radius","bounds","held"),&GammaR4Runtime::stream_fragments,DEFVAL(-1));
 +        ClassDB::bind_method(D_METHOD("get_motion","id"),&GammaR4Runtime::get_motion);
 +        ClassDB::bind_method(D_METHOD("sweep_character","id","destination"),&GammaR4Runtime::sweep_character);
 +        ClassDB::bind_method(D_METHOD("set_player_stance","stance"),&GammaR4Runtime::set_player_stance);
@@ -745,8 +746,11 @@ index 0000000..798eff4
 +        return locomotion.set_break_limits(session,id,index,force,torque);
 +    }
 +    Dictionary inspect_motion(int id,bool rig) const{return locomotion.inspect(session,id,rig);}
-+    Node3D *adopt_motion(int id,Node3D* root,bool rig,uint32_t layer,uint32_t mask){
-+        return locomotion.take(session,id,root,rig,layer,mask);
++    int stream_fragments(int id,Vector3 eye,float radius,AABB bounds,int held){
++        return locomotion.stream_fragments(id,eye,radius,bounds,held);
++    }
++    Node3D *adopt_motion(int id,Node3D* root,bool rig,uint32_t layer,uint32_t mask,Vector3 eye,float radius,AABB bounds,int held){
++        return locomotion.take(session,id,root,rig,layer,mask,eye,radius,bounds,held);
 +    }
 +    Node3D *get_motion(int id) const{return locomotion.get(id);}
 +    Dictionary sweep_character(int id,Vector3 destination){return locomotion.sweep_character(id,destination);}
@@ -886,6 +890,7 @@ index 0000000..798eff4
 +            // Both calls run on the host thread at the same yield point.
 +            const unsigned size=GammaR4::objects(session,nullptr,0);
 +            client_objects.resize(size);
++            Dictionary fracture_reach;
 +            const unsigned count=GammaR4::objects(session,client_objects.ptr(),size);
 +            if(count>size)return {};
 +            PackedInt32Array ids;
@@ -903,12 +908,14 @@ index 0000000..798eff4
 +            for(unsigned i=0;i<count;++i){
 +                const auto &obj=client_objects[i];
 +                slots[i]=obj.id;
++                if(obj.fractureReach>=0)fracture_reach[int(obj.id)]=obj.fractureReach;
 +                keys[i]=int64_t(obj.identity);
 +                coords[i]=Vector3(obj.x,obj.y,obj.z);
 +                names[i]=String::latin1(Span<char>(obj.section,strlen(obj.section)));
 +            }
 +            result["identities"] = identities;
 +            result["ids"] = ids;
++            result["fracture_reach"]=fracture_reach;
 +            result["sections"] = sections;
 +            result["positions"] = positions;
 +        }
