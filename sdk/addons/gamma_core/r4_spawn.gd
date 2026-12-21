@@ -13,6 +13,20 @@ signal failed(reason: String)
 @export var level_name := "zaton"
 @export var auto_spawn := true
 @export var snap_to_ground := true
+@export_group("Physics Object")
+## Use section physic_object. The path is relative to the game's meshes directory.
+@export var physics_visual: String
+enum PhysicsMode { FIXED_CHAIN=1, FREE_CHAIN=2, SKELETON=3 }
+@export var physics_mode: PhysicsMode = PhysicsMode.SKELETON
+## Total chain mass. Skeletal props use the mass authored on their OGF bones.
+@export_range(0.1,10000,.1,"suffix:kg") var chain_mass:=10.0
+@export_group("Hanging Lamp")
+## Use lights_hanging_lamp with a rigid OGF and a non-root emissive bone.
+@export var lamp_bone:="bone_lamp"
+@export_color_no_alpha var lamp_color:=Color.WHITE
+@export_range(.01,100,.01) var lamp_brightness:=1.0
+@export_range(.1,100,.1,"suffix:m") var lamp_range:=10.0
+@export var lamp_shadows:=false
 var spawned_identity: int = 0
 var spawned_id: int:
     get:
@@ -72,6 +86,37 @@ func _reject(reason: String):
     push_warning(reason)
     failed.emit(reason)
 
+const CREATE_PHYSICS := """
+if level.name() ~= '%s' then error('Wrong active level') end
+return assert(level.gamma_id(gre_spawn_physics(%.8f,%.8f,%.8f,'%s',%d,%.8f,%.8f,%s%s)))
+"""
+
+func _mesh_key() -> String:
+    var path:=physics_visual.to_lower().replace("\\","/").trim_prefix("meshes/").trim_suffix(".ogf")
+    if path.is_empty() or path.length()>180:return ""
+    for part in path.split("/"):
+        if part.is_empty():return ""
+        for c in part:
+            if not c in "abcdefghijklmnopqrstuvwxyz0123456789_-":return ""
+    return path
+
+## Queue a single authored A-Life prop. Activation and failure use the marker's signals.
+func spawn_physics(visual:String, mode:PhysicsMode=PhysicsMode.SKELETON, mass_kg:float=10.0) -> void:
+    if _token or not _command.is_empty() or spawned_identity:return
+    section="physic_object"
+    physics_visual=visual
+    physics_mode=mode
+    chain_mass=mass_kg
+    spawn()
+
+func spawn_lamp(visual:String, bone:String="bone_lamp") -> void:
+    if _token or not _command.is_empty() or spawned_identity:return
+    section="lights_hanging_lamp"
+    physics_visual=visual
+    lamp_bone=bone
+    physics_mode=PhysicsMode.SKELETON
+    spawn()
+
 func spawn() -> void:
     if _token or not _command.is_empty() or spawned_id >= 0:
         return
@@ -82,7 +127,28 @@ func spawn() -> void:
     if not p.is_finite() or not section.is_valid_ascii_identifier() or section.length()>63 or not level_name.is_valid_ascii_identifier() or level_name.length()>63:
         _reject("Invalid position, level or item section")
         return
-    _command = CREATE % [section,level_name,p.x,p.y,-p.z,"true" if snap_to_ground else "false"]
+    var snap:="true" if snap_to_ground else "false"
+    if section=="physic_object" or section=="lights_hanging_lamp":
+        var key:=_mesh_key()
+        var facing:=world.global_basis.inverse()*global_basis
+        if key.is_empty() or not facing.is_finite() or not facing.y.is_equal_approx(Vector3.UP) or not facing.is_conformal() or facing.determinant()<=0:
+            _reject("Expected a rigid OGF path and an upright unscaled marker")
+            return
+        if not is_finite(chain_mass) or chain_mass<.1 or chain_mass>10000 or physics_mode<1 or physics_mode>3:
+            _reject("Invalid chain mass or physics mode")
+            return
+        var options:=""
+        if section=="lights_hanging_lamp":
+            if not lamp_bone.is_valid_ascii_identifier() or lamp_bone.length()>63 or physics_mode!=PhysicsMode.SKELETON:
+                _reject("Expected a lamp bone and Skeleton mode")
+                return
+            if not Vector3(lamp_color.r,lamp_color.g,lamp_color.b).is_finite() or not is_finite(lamp_brightness) or lamp_brightness<=0 or lamp_brightness>100 or not is_finite(lamp_range) or lamp_range<.1 or lamp_range>100:
+                _reject("Invalid lamp color, range or brightness")
+                return
+            options=",'%s',%d,%.8f,%.8f,%s"%[lamp_bone,(lamp_color.to_rgba32()>>8)&0xffffff,lamp_brightness,lamp_range,"true" if lamp_shadows else "false"]
+        _command=CREATE_PHYSICS % [level_name,p.x,p.y,-p.z,key,physics_mode,chain_mass,facing.get_euler().y,snap,options]
+    else:
+        _command = CREATE % [section,level_name,p.x,p.y,-p.z,snap]
     world._queue_placement(self)
 
 func _reply(token: int, result: Dictionary):

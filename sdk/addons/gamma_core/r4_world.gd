@@ -983,6 +983,19 @@ func monster_leap(id:int, destination:Vector3, seconds:float) -> bool:
     var result:=invoke_lua("return gre_monster_leap(%d,%.8f,%.8f,%.8f,%.8f)"%[id,local.x,local.y,local.z,seconds])
     return result.get("status",-1)==0 and result.get("text","")=="true"
 
+func _lamp(id:int,command:int) -> int:
+    if not runtime or _resuming or id<=0 or id>=65535:return -1
+    var result:=invoke_lua("return gre_lamp(%d,%d)"%[id,command])
+    var answer:String=result.get("text","")
+    return answer.to_int() if result.get("status",-1)==0 and answer in ["0","1"] else -1
+
+## 1 when the light is active, 0 when off, -1 for missing or unrelated objects.
+func lamp_state(id:int) -> int:
+    return _lamp(id,-1)
+
+func set_lamp_enabled(id:int,enabled:bool) -> bool:
+    return _lamp(id,int(enabled))==int(enabled)
+
 func _poltergeist_form(id:int,command:int) -> int:
     if not runtime or _resuming or id<=0 or id>=65535:return -1
     var result:=invoke_lua("return gre_poltergeist_form(%d,%d)"%[id,command])

@@ -152,6 +152,139 @@ static int GammaPlayVertex(lua_State* vm){
 #include "GammaPlayAssemblies.inl"
 #include "GammaPlayAction.inl"
 #include "GammaTravel.inl"
+#include "game_level_cross_table.h"
+#include "game_graph.h"
+#include "../xrEngine/Fmesh.h"
+#include "HangingLamp.h"
+
+static int GammaLampControl(lua_State* vm){
+    const int slot=luaL_checkint(vm,1),command=luaL_checkint(vm,2);
+    if(slot<=0||slot>=65535||command< -1||command>1||!g_pGameLevel||!Level().bReady)return 0;
+    auto* lamp=smart_cast<CHangingLamp*>(Level().Objects.net_Find(u16(slot)));
+    if(!lamp||lamp->getDestroy())return 0;
+    const int state=lamp->GammaLightState();
+    if(state<0)return 0;
+    if(command>=0&&state!=command){
+        if(command)lamp->TurnOn();else lamp->TurnOff();
+    }
+    lua_pushinteger(vm,command>=0&&state!=command?lamp->GammaLightState():state);
+    return 1;
+}
+
+// CHangingLamp expects both named bones at spawn. Validate references
+// before registration and never hide the entire skeleton when switching off.
+static bool GammaLampBone(IReader& reader,unsigned count,const char* target,string64& root){
+    const unsigned bytes=reader.find_chunk(OGF_S_BONE_NAMES);
+    if(bytes<4||bytes>reader.elapsed()||reader.r_u32()!=count)return false;
+    const char* p=static_cast<const char*>(reader.pointer());
+    const char* end=p+bytes-4;
+    bool found=false;
+    for(unsigned i=0;i<count;++i){
+        const char* stop=static_cast<const char*>(memchr(p,0,end-p));
+        if(!stop||stop==p||stop-p>=sizeof(root))return false;
+        const char* parent=stop+1;
+        const char* next=static_cast<const char*>(memchr(parent,0,end-parent));
+        if(!next||size_t(end-next)<1+sizeof(Fobb))return false;
+        if(!*parent)xr_strcpy(root,p);
+        else if(!strcmp(p,target))found=true;
+        p=next+1+sizeof(Fobb);
+    }
+    return found&&*root;
+}
+
+// Resolve the model in the gameplay VFS before allocating an A-Life ID.
+// Reject animation controllers and non-skeletal OGF files here.
+static bool GammaRigidVisual(const char* name,size_t n,int mode,const char* lampBone,string64& root){
+    if(!n||n>180||name[0]=='/'||name[n-1]=='/')return false;
+    string256 file;
+    for(size_t i=0;i<n;++i){
+        const char c=name[i];
+        if(c=='/'&&i&&name[i-1]=='/')return false;
+        if(!(c>='a'&&c<='z')&&!(c>='0'&&c<='9')&&c!='/'&&c!='_'&&c!='-')return false;
+        file[i]=c=='/'?'\\':c;
+    }
+    file[n]=0;xr_strcat(file,".ogf");
+    IReader* reader=FS.r_open("$game_meshes$",file);
+    if(!reader)return false;
+    const bool rigid=reader->find_chunk(OGF_HEADER)>=2&&reader->r_u8()==4&&reader->r_u8()==MT_SKELETON_RIGID&&
+        reader->find_chunk(OGF_S_IKDATA)>0&&reader->find_chunk(OGF_S_BONE_NAMES)>=4;
+    const unsigned bones=rigid?reader->r_u32():0;
+    const bool ok=bones>=(mode==epotSkeleton?1u:2u)&&bones<=32&&(!lampBone||GammaLampBone(*reader,bones,lampBone,root));
+    FS.r_close(reader);
+    return ok;
+}
+static int GammaSpawnPhysics(lua_State* vm){
+    const bool fixture=lua_gettop(vm)==13;
+    if((!fixture&&lua_gettop(vm)!=8)||!lua_isboolean(vm,8))return luaL_error(vm,"Expected position, visual, type, mass, yaw and snap");
+    if(!g_pGameLevel||!Level().bReady||!OnServer()||!IsGameTypeSingle()||!GammaPlayActive||
+       !GammaPlayActive->spawnPropsInJolt||!ai().get_alife())return luaL_error(vm,"Jolt world unavailable");
+    auto *game=Level().Server?smart_cast<game_sv_Single*>(Level().Server->game):nullptr;
+    if(!game||&game->alife()!=ai().get_alife())return luaL_error(vm,"No active A-Life session");
+    const char* section=fixture?"lights_hanging_lamp":"physic_object";
+    if(!pSettings->section_exist(section)||!pSettings->line_exist(section,"class"))return luaL_error(vm,"Missing physics section");
+    const char* cls=pSettings->r_string(section,"class");
+    if(fixture?strcmp(cls,"SO_HLAMP")&&strcmp(cls,"O_HLAMP"):strcmp(cls,"O_PHYS_S")&&strcmp(cls,"O_PHYSIC"))return luaL_error(vm,"Invalid physics section");
+    size_t length=0;
+    const char* visual=luaL_checklstring(vm,4,&length);
+    const int mode=luaL_checkint(vm,5);
+    const float mass=float(luaL_checknumber(vm,6)),yaw=float(luaL_checknumber(vm,7));
+    if(mode<epotFixedChain||mode>epotSkeleton||!_valid(yaw)||!_valid(mass)||mass<.1f||mass>10000.f)
+        return luaL_error(vm,"Invalid physics parameters");
+    const char* bone=nullptr;
+    string64 root={};
+    float brightness=0,range=0;
+    int rgb=0;
+    if(fixture){
+        size_t n=0;
+        bone=luaL_checklstring(vm,9,&n);
+        rgb=luaL_checkint(vm,10);
+        brightness=float(luaL_checknumber(vm,11));
+        range=float(luaL_checknumber(vm,12));
+        if(!n||n>=64||n!=strlen(bone)||mode!=epotSkeleton||rgb<0||rgb>0xffffff||
+           !_valid(brightness)||brightness<=0||brightness>100||!_valid(range)||range<.1f||range>100||
+           !lua_isboolean(vm,13))return luaL_error(vm,"Invalid fixture parameters");
+    }
+    GammaPlayVertex(vm);
+    const u32 node=u32(lua_tointeger(vm,-2));
+    const auto graph=ai().cross_table().vertex(node).game_vertex_id();
+    if(!ai().game_graph().valid_vertex_id(graph))return luaL_error(vm,"No game vertex");
+    if(!GammaRigidVisual(visual,length,mode,bone,root))return luaL_error(vm,"Expected a rigid skeletal OGF under meshes");
+    Fvector pos;pos.set(float(lua_tonumber(vm,1)),float(lua_tonumber(vm,2)),float(lua_tonumber(vm,3)));
+    if(lua_toboolean(vm,8))pos.y=float(lua_tonumber(vm,-1))+.12f;
+    auto& sim=game->alife();
+    auto* item=sim.spawn_item(section,pos,node,graph,u16(-1),false);
+    auto* object=smart_cast<CSE_ALifeObjectPhysic*>(item);
+    auto* lamp=smart_cast<CSE_ALifeObjectHangingLamp*>(item);
+    if(fixture?!lamp:!object){
+        if(item){sim.server().FreeID(item->ID,0);F_entity_Destroy(item);}
+        return luaL_error(vm,"Cannot create physics object");
+    }
+    string256 path;xr_strcpy(path,visual);
+    for(char* p=path;*p;++p)if(*p=='/')*p='\\';
+    item->o_Angle.set(0,yaw,0);
+    if(fixture){
+        using Lamp=CSE_ALifeObjectHangingLamp;
+        lamp->set_visual(path);
+        lamp->fixed_bones=root;
+        lamp->light_main_bone=bone;
+        lamp->light_ambient_bone=bone;
+        lamp->color=0xff000000u|u32(rgb);
+        lamp->brightness=brightness;
+        lamp->range=range;
+        lamp->flags.set(Lamp::flTypeSpot,FALSE);
+        lamp->flags.set(Lamp::flPhysic,TRUE);
+        lamp->flags.set(Lamp::flCastShadow,lua_toboolean(vm,13));
+        sim.register_object(lamp,true);
+    }else{
+        object->set_visual(path);
+        object->type=mode;
+        object->mass=mass;
+        object->_flags.set(CSE_PHSkeleton::flActive,TRUE);
+        sim.register_object(object,true);
+    }
+    lua_pushinteger(vm,item->ID);
+    return 1;
+}
 static int GammaPlayEvent(lua_State* vm){
     size_t n=0,m=0;
     const char* name=luaL_checklstring(vm,1,&n);
@@ -235,6 +368,8 @@ static void GammaPlayCommand(const GammaPlay::Command& request,const CALifeSimul
         const int top=lua_gettop(vm);
         lua_register(vm,"gre_emit",GammaPlayEvent);
         lua_register(vm,"gre_level_vertex",GammaPlayVertex);
+        lua_register(vm,"gre_spawn_physics",GammaSpawnPhysics);
+        lua_register(vm,"gre_lamp",GammaLampControl);
         lua_register(vm,"gre_character_impulse",GammaCharacterImpulse);
         lua_register(vm,"gre_character_state",GammaCharacterState);
         lua_register(vm,"gre_character_backend",GammaCharacterBackend);

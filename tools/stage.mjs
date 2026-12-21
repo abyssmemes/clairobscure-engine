@@ -770,7 +770,20 @@ patch('../xrGame/PHSkeleton.cpp',[
     '            m_flags.set(CSE_PHSkeleton::flSavedData,FALSE);\n        }else RestoreNetState(po);']
 ]);
 const assemblySpawn='    extern bool GammaSpawnAssembly(CPhysicsShellHolder*,CInifile*,LPCSTR,bool,int,float,bool,int);\n';
+patch('../xrGame/HangingLamp.h',[
+  [/void\s+TurnOn\s*\(\s*\);/,s=>s+'\n    int GammaLightState();']
+]);
 patch('../xrGame/HangingLamp.cpp',[
+  // A restored off lamp must hide its bulb and balance processing_activate even though load set m_bState to zero.
+  [/processing_activate\s*\(\s*\);\s*\/\/ temporal enable/,()=> 'processing_activate();\n        m_bState=1;'],
+  [/void CHangingLamp::TurnOn\s*\(\s*\)/,s=>
+    'int CHangingLamp::GammaLightState(){\n'+
+    '    if(!light_render)return -1;\n'+
+    '    const bool active=light_render->get_active();\n'+
+    '    if(active!=bool(m_bState))return -1;\n'+
+    '    auto* k=smart_cast<IKinematics*>(Visual());\n'+
+    '    if(k&&light_bone<k->LL_BoneCount()&&bool(k->LL_GetBoneVisible(light_bone))!=active)return -1;\n'+
+    '    return active?1:0;\n}\n'+s],
   [/#include "HangingLamp.h"/,s=>s+'\n#include "Level.h"'],
   [/if \(lamp->flags.is\(CSE_ALifeObjectHangingLamp::flPhysic\)\)\s*CreateBody\(lamp\);/,()=>
     assemblySpawn+'    if(lamp->flags.is(CSE_ALifeObjectHangingLamp::flPhysic)){\n'+

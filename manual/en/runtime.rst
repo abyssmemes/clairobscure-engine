@@ -210,6 +210,12 @@ Placing A-Life items
 
 Add **GammaR4Spawn** as a child of GammaR4World. Set Level Name and Section to names from the game configuration. To test on Zaton, use ``zaton``, ``bandage`` and local position (256.24, 20.01, -550.824). The marker and GammaR4Object follow translations and rotations of the world. Use unit scale.
 
+For a drawer, set **GammaR4Spawn** to **physic_object**, set **Physics Visual** to **dynamics/door/stol_8_ph_door** and select **Skeleton**. Choose **Characters and rigs** on the world. Place the marker on the navigation grid at unit scale. Rotation around Y is supported. The rigid skeletal OGF path is relative to meshes. For a chain, choose **Fixed Chain** to attach it to the world or **Free Chain** to leave it unattached. **Chain Mass** sets the total mass in kg. **Skeleton** uses the authored bone masses.
+
+For a hanging light, choose **lights_hanging_lamp**, **Skeleton**, **dynamics/light/light_illicha_1** and **bone_lamp**. Disable **Snap to Ground** and raise the marker up to 3 m above the floor. The root stays fixed. Set the light color, brightness, range and shadows before spawning.
+
+For a graph, disable **Auto Spawn** on the marker and call **spawn_lamp(visual, bone)** or **spawn_physics(visual, mode, mass_kg)**. Bind **GammaR4Object** to the marker in advance. Wait for **activated**. Call **set_lamp_enabled(false)** to turn off a lamp. **lamp_state()** returns 1 for on, 0 for off and −1 when unavailable. For the drawer, wait for **has_native_assembly()** and a physics body in the world, then call **drive_joint(0, 0, -1.5, 300)**. The tested meshes come from local game data. Breakable and animated skeletons are outside this test.
+
 To follow a specific A-Life object, select **Spawn marker** or **Persistent ID** on **GammaR4Object**. Set **Persistent Key** to the 16 hexadecimal digits returned by Lua **level.gamma_id(slot)**. **Network ID** follows the current occupant of a slot, which may change after deletion.
 
 In a graph, call **GammaR4World.persistent_id(slot)** and pass its result to **GammaR4Object.follow_identity(identity)**. The world's **resolve_id(identity)** also finds offline residents and returns −1 after removal. **read_persistent(identity)** reads client state only for an active object. In Lua, use **level.gamma_slot(key)** and **level.gamma_owner(key)**. Keep the key as a string in Lua to preserve every bit.

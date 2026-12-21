@@ -26,6 +26,7 @@ if($isolated){
     $graph=if($Guides){'twist-test.torch'}elseif($Phantoms){'phantoms-test.torch'}elseif($Grip){'grip-test.torch'}elseif($Water){'swim-test.torch'}elseif($Travel){'travel-test.torch'}else{'task-target-test.torch'}
     if($Travel -or $RegistryScale -or $Water -or $Grip -or $Guides -or $Phantoms){Copy-Item -LiteralPath "$Lab/$graph" -Destination $src}
     if($Phantoms){Copy-Item -LiteralPath "$Lab/poltergeist-test.torch" -Destination $src}
+    if($Guides){Copy-Item -LiteralPath "$Lab/drive-hinge-test.torch","$Lab/lamp-test.torch" -Destination $src}
     if($Water){Copy-Item -LiteralPath "$Lab/buoyancy-test.torch","$Lab/hazard-test.torch" -Destination $src}
     if($NpcBudget -or $Grip){Copy-Item -LiteralPath "$Lab/step-test.gd" -Destination $src}
     Copy-Item -LiteralPath "$Lab/test.gd" -Destination "$src/player.gd"

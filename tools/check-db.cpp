@@ -183,6 +183,24 @@ static void test_geometry(const Database& db){
 // Inspect the IK chunks directly, including models with unsupported render surfaces.
 // Read only from the merged archive index and leave all game data in place.
 static void inspect_joints(Database& db){
+    GammaLtx::Settings config;
+    std::string error;
+    if(GammaLtx::load(config,"system.ltx",[&](const std::string& key,std::string& out){
+        auto path="configs/"+key;
+        Bytes data(file_size(&db,path.c_str()));
+        if(data.empty()||!read_file(&db,path.c_str(),data.data(),unsigned(data.size())))return false;
+        out.assign(data.begin(),data.end());
+        return true;
+    },error)){
+        for(const auto& name:config.names){
+            const auto* cls=config.lookup(name,"class");
+            if(!cls||(*cls!="O_PHYSIC"&&*cls!="O_PHYS_S"&&*cls!="O_HLAMP"&&*cls!="SO_HLAMP"))continue;
+            const auto* visual=config.lookup(name,"visual");
+            const auto* fixed=config.lookup(name,"fixed_bones");
+            std::cout<<"physics section="<<name<<" class="<<*cls<<" visual="<<(visual?*visual:"-")
+                     <<" fixed="<<(fixed?*fixed:"-")<<std::endl;
+        }
+    }
     size_t models=0,rigs=0,sliders=0,skipped=0;
     for(const auto& [name,entry]:db.records){
         if(name.compare(0,7,"meshes/")!=0||name.size()<11||name.compare(name.size()-4,4,".ogf"))continue;
@@ -190,14 +208,33 @@ static void inspect_joints(Database& db){
         Bytes data(entry.size);
         if(!read_file(&db,name.c_str(),data.data(),entry.size)){++skipped;continue;}
         size_t at=0;
+        unsigned kind=0,count=0;
+        std::vector<std::string> joints;
         while(at<data.size()){
             if(data.size()-at<8){++skipped;break;}
             const unsigned id=dword(&data[at]),size=dword(&data[at+4]);
             at+=8;
             if(size>data.size()-at||id==(0x80000000u|16u)){++skipped;break;}
             const size_t end=at+size;
+            if(id==1&&size>=2)kind=data[at+1];
+            if(id==13&&size>=4){
+                count=dword(&data[at]);
+                size_t off=at+4;
+                for(unsigned i=0;i<count&&i<32&&off<end;++i){
+                    const auto begin=off;
+                    while(off<end&&data[off])++off;
+                    if(off==end)break;
+                    joints.emplace_back(reinterpret_cast<const char*>(&data[begin]),off-begin);
+                    ++off;
+                    while(off<end&&data[off])++off;
+                    if(end-off<61)break;
+                    off+=61;
+                }
+            }
             if(id!=16){at=end;continue;}
             ++rigs;
+            if(kind==10&&count>=3&&count<=32&&name.find("dynamics/light/")!=std::string::npos)
+                std::cout<<"fixture "<<name<<" type="<<kind<<" bones="<<count<<std::endl;
             unsigned bone=0;
             while(at<end){
                 if(end-at<4)break;
@@ -211,10 +248,13 @@ static void inspect_joints(Database& db){
                 // damping, break data, optional friction, rest pose, mass and COM.
                 const size_t stride=112+4+48+20+4*version+24+16;
                 if(end-at<stride)break;
+                if(name.find("dynamics/light/")!=std::string::npos&&kind==10&&count>=4&&bone<joints.size())
+                    std::cout<<"  "<<joints[bone]<<" shape="<<word(&data[at])<<" joint="<<dword(&data[at+112])
+                             <<" flags="<<dword(&data[at+172])<<std::endl;
                 if(dword(&data[at+112])==5){
                     float limits[6];
                     std::memcpy(limits,&data[at+116],sizeof(limits));
-                    std::cout<<"guide "<<name<<" bone="<<bone<<" travel="<<limits[0]<<","<<limits[1]
+                    std::cout<<"guide "<<name<<" type="<<kind<<" bone="<<bone<<" travel="<<limits[0]<<","<<limits[1]
                         <<" twist="<<limits[4]<<","<<limits[5]<<std::endl;
                     ++sliders;
                 }

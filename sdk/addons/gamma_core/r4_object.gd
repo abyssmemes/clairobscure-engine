@@ -259,6 +259,12 @@ func uses_navigation() -> bool:
 func navigation_step(displacement:Vector3) -> bool:
     return _id>0 and _binding_matches() and world.navigation_step(_id,displacement)
 
+func lamp_state() -> int:
+    return world.lamp_state(_id) if _id>0 and _binding_matches() else -1
+
+func set_lamp_enabled(enabled:bool) -> bool:
+    return _id>0 and _binding_matches() and world.set_lamp_enabled(_id,enabled)
+
 func poltergeist_form() -> int:
     return world.poltergeist_form(_id) if _id>0 and _binding_matches() else -1
 
