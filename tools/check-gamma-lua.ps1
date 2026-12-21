@@ -1,5 +1,6 @@
 #requires -Version 7.0
-param([switch]$Surfaces)
+param([switch]$Surfaces,[switch]$Hands)
+if($Hands -and $Surfaces){throw 'Select one test path'}
 $ErrorActionPreference='Stop'
 $root=[IO.Path]::GetFullPath("$PSScriptRoot/..")
 $runtime="$root\.build\gre-source\bin\GammaXR"
@@ -25,12 +26,21 @@ Invoke-GreTestWorkspace sdk {
         $log="$logs/lua-compat.log"
         $options=@("$runtime\GammaXR.dll",'--gre-basic-r4')
         if($Surfaces){$options+='--surfaces'}
+        if($Hands){$options+='--hands'}
         $probe=Start-Process -FilePath "$scratch/check-gamma-lua.exe" -WorkingDirectory $scratch -WindowStyle Hidden -PassThru -ArgumentList $options -RedirectStandardError $log
         if(!$probe.WaitForExit(150000)){$probe.Kill();$probe.WaitForExit();throw 'GRE Lua timed out'}
         Get-Content $log -Tail 6
         if($probe.ExitCode -or !(Select-String -LiteralPath $log -SimpleMatch 'direct=1 status=0 zaton:')){
             Get-ChildItem "$scratch/mfs_userdata/logs" -File -Filter '*.log' -ErrorAction SilentlyContinue |ForEach-Object {Get-Content $_.FullName -Tail 14}
             throw "GRE Lua exited $($probe.ExitCode)"
+        }
+        if($Hands){
+            $logsOnDisk=Get-ChildItem "$scratch/mfs_userdata/logs" -File -Filter '*.log'
+            foreach($line in 'bone=27 scale=0.65','bone=6 scale=0.50'){
+                if(!$logsOnDisk -or !(Select-String -LiteralPath $logsOnDisk.FullName -SimpleMatch "Gamma hand: attached gre_pickup $line" -Quiet)){
+                    throw "No render submission for $line"
+                }
+            }
         }
     }finally{
         $env:PATH=$prior

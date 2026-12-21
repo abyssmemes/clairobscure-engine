@@ -89,6 +89,72 @@ static int checkSurface(GammaR4::Session* session)
     return 0;
 }
 
+static int checkHands(GammaR4::Session* session)
+{
+    auto run=[&](const char* code){
+        GammaPlay::Reply reply{};
+        const bool ok=GammaR4::direct(session,code,reply);
+        fprintf(stderr,"GRE hands %d %s\n",reply.status,reply.text);
+        return ok&&!reply.status;
+    };
+    std::vector<unsigned char> pixels;
+    auto frames=[&](int count){
+        for(int i=0;i<count;++i){
+            GammaR4::Tick tick{};
+            if(!GammaR4::step(session,1./60,tick))return false;
+            unsigned dims[3]{};
+            GammaPlay::Camera view{};
+            if(GammaR4::image(session,dims,nullptr,0,&view,nullptr)){
+                if(view.rgba16f)return false;
+                pixels.resize(dims[0]*dims[1]*4);
+                if(!GammaR4::image(session,dims,pixels.data(),unsigned(pixels.size()),&view,nullptr))return false;
+            }
+        }
+        return !pixels.empty();
+    };
+    if(!frames(45)||!run(R"LUA(
+        assert(not game.actor_weapon_lowered())
+        local actor=db.actor
+        local slot=actor:item_in_slot(2) and 2 or 1
+        assert(actor:item_in_slot(slot),"expected a weapon on Zaton")
+        actor:activate_slot(slot)
+        return "equip "..actor:item_in_slot(slot):section()
+    )LUA"))return 20;
+    if(!frames(90)||!run(R"LUA(
+        local actor=db.actor
+        assert(actor:active_item(),"no active weapon")
+        game.actor_lower_weapon(true)
+        assert(game.actor_weapon_lowered())
+        local path=system_ini():r_string("medkit","visual")
+        local first=actor:add_attachment("gre_pickup",path)
+        assert(first:valid() and first:set_type(0) and not first:set_type(9))
+        assert(not first:set_scale(0) and not first:set_parent_bone(-1))
+        assert(first:set_parent_bone(27) and first:set_scale(0.65))
+        assert(not actor:add_attachment("gre_pickup","../missing"):valid())
+        assert(first:valid(),"invalid replacement discarded original")
+        gre_hand_test=first
+        return actor:active_item():section().." with "..path
+    )LUA"))return 21;
+    if(!frames(32)||!run(R"LUA(
+        game.actor_lower_weapon(false)
+        assert(not game.actor_weapon_lowered())
+        local path=system_ini():r_string("medkit","visual"):gsub("%.ogf$","")
+        local next=db.actor:add_attachment("gre_pickup",path)
+        assert(not gre_hand_test:valid() and not gre_hand_test:set_scale(1))
+        assert(next:valid() and next:set_parent_bone(6) and next:set_scale(0.5))
+        gre_hand_test=next
+        return "replaced"
+    )LUA"))return 22;
+    if(!frames(32)||!run(R"LUA(
+        assert(db.actor:remove_attachment("gre_pickup"))
+        assert(not db.actor:remove_attachment("gre_pickup"))
+        assert(not gre_hand_test:valid() and not gre_hand_test:set_parent_bone(27))
+        gre_hand_test=nil
+        return "removed"
+    )LUA"))return 23;
+    return frames(2)?0:24;
+}
+
 int wmain(int argc,wchar_t** argv)
 {
     if(argc<2)return 2;
@@ -168,6 +234,7 @@ int wmain(int argc,wchar_t** argv)
         const bool ran=GammaR4::direct(session,check,result);
         fprintf(stderr,"GRE Lua direct=%d status=%d %s\n",int(ran),result.status,result.text);
         if(!ran||result.status)return 5;
+        if(argc>3&&!wcscmp(argv[3],L"--hands"))return checkHands(session);
         return argc>3&&!wcscmp(argv[3],L"--surfaces") ? checkSurface(session) : 0;
     }
     return 6;

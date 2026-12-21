@@ -63,9 +63,9 @@ function patch(name,edits) {
       // Both jobs read the game-thread A-Life identity index. Run in order in GRE.
       [/if \(g_mt_config.test\(mtMap\)\)\s*Device.seqParallel.push_back\s*\(fastdelegate::FastDelegate0<>\(m_map_manager,/,s=>s.replace('if (','if (!GammaPlayActive && ')],
       [/if \(g_mt_config.test\(mtMap\)\)\s*Device.seqParallel.push_back\s*\(fastdelegate::FastDelegate0<>\(m_game_task_manager,/,s=>s.replace('if (','if (!GammaPlayActive && ')],
-      [/CLevel::~CLevel\(\)\s*\{/,s=>s+'\n    extern ENGINE_API void GammaResetSurface();GammaResetSurface();\n    extern void GammaPlayReleaseLights();GammaPlayReleaseLights();\n    extern void GammaPlayReleaseLadders();GammaPlayReleaseLadders();\n    extern void GammaPlayResetTrigger();GammaPlayResetTrigger();\n    extern void GammaReportRelease();GammaReportRelease();'+
+      [/CLevel::~CLevel\(\)\s*\{/,s=>s+'\n    GammaHands::clear();\n    extern ENGINE_API void GammaResetSurface();GammaResetSurface();\n    extern void GammaPlayReleaseLights();GammaPlayReleaseLights();\n    extern void GammaPlayReleaseLadders();GammaPlayReleaseLadders();\n    extern void GammaPlayResetTrigger();GammaPlayResetTrigger();\n    extern void GammaReportRelease();GammaReportRelease();'+
         '\n    extern void GammaReportSounds();GammaReportSounds();'],
-      [/#include "pch_script.h"/,s=>s+'\n#include "../xrEngine/GammaFrameProfile.h"'],
+      [/#include "pch_script.h"/,s=>s+'\n#include "../xrEngine/GammaFrameProfile.h"\n#include "GammaHands.h"'],
       [/void CLevel::ProcessGameEvents\s*\(\s*\)\s*\{/,s=>'#include "GammaSpawnStacks.inl"\n#include "../xrScripts/GammaBindTrace.h"\n'+s+
         '\n    GammaSpawnStacks::Batch gammaStacks;\n    GammaBindTrace::Batch gammaCalls(Device.dwFrame);'],
       [/cl_Process_Spawn\(P\);/,s=>'gammaStacks.packet();\n                    '+partScope('Spawn')+'\n                    '+s],
@@ -280,7 +280,19 @@ patch('../xrGame/map_location.cpp',[
     '}\n\n'+s+'\n    if(m_gamma_identity&&GammaRegistry::identity(m_objectID)!=m_gamma_identity){m_owner_se_object=nullptr;return false;}']
 ]);
 put('../xrGame/GammaLevelLua.inl',readFileSync('engine/GammaLevelLua.inl'));
-for(const file of ['GammaDetectorLua.inl','GammaNightVision.inl'])put('../xrGame/'+file,readFileSync('engine/'+file));
+for(const file of ['GammaDetectorLua.inl','GammaNightVision.inl','GammaHands.h','GammaHands.inl'])put('../xrGame/'+file,readFileSync('engine/'+file));
+patch('../xrGame/player_hud.cpp',[
+  [/player_hud\* g_player_hud = NULL;/,s=>s+'\n#include "GammaHands.inl"'],
+  [/player_hud::~player_hud\(\)\s*\{/,s=>s+'\n    GammaHands::clear();'],
+  [/::Render->add_Visual\s*\(m_model_2->dcast_RenderVisual\(\), true\);/,s=>s+
+    '\n    GammaHands::render(m_model->dcast_PKinematics(),m_model_2->dcast_PKinematics(),m_transform,m_transform_2);'],
+  [/m_attached_items\[0\]->m_parent_hud_item->UpdateHudAdditional\(trans\);/,s=>s+
+    '\n    GammaHands::pose(trans,m_attached_items[0]?m_attached_items[0]->m_parent_hud_item:nullptr);']
+]);
+patch('../xrGame/Weapon.cpp',[
+  [/bool CWeapon::Action\(u16 cmd, u32 flags\)\s*\{/,s=>'#include "GammaHands.h"\n'+s+
+    '\n    if((flags&CMD_START)&&(cmd==kWPN_FIRE||cmd==kWPN_ZOOM)&&GammaHands::raiseForInput(this))return true;']
+]);
 patch('../xrGame/CustomDetector.h',[
   [/void\s+HideDetector\s*\([^\n]+/,s=>s+'\n    void FinishHide(bool interrupt);']
 ]);
@@ -294,8 +306,10 @@ patch('../xrGame/CustomDetector.cpp',[
     '    auto notify=std::move(m_hideCallback);\n    ClearHideCallback();\n    if (notify) notify();\n}\n\n'+s]
 ]);
 patch('../xrGame/script_game_object_script2.cpp',[
-  [/#include "script_game_object.h"/,s=>s+'\n#include "GammaDetectorLua.inl"'],
+  [/#include "script_game_object.h"/,s=>s+'\n#include "GammaDetectorLua.inl"\n#include "GammaHands.h"'],
   [/\.def\("active_detector",[^\n]+/,s=>s+
+    '\n        .def("add_attachment", &GammaHands::add)'+
+    '\n        .def("remove_attachment", &GammaHands::remove)'+
     '\n        .def("show_detector", &GammaDetectorLua::show)'+
     '\n        .def("hide_detector", &GammaDetectorLua::hide)'+
     '\n        .def("force_hide_detector", &GammaDetectorLua::forceHide)']
@@ -320,7 +334,7 @@ patch('../xrGame/key_binding_registrator_script.cpp',[
     '\n        def("bind_to_dik", &GammaBinding),\n        def("bind_to_dik", &GammaPrimaryBinding),']
 ]);
 patch('../xrGame/level_script.cpp',[
-  [/void CLevel::script_register\(lua_State \*L\)/,s=>'#include "GammaLevelLua.inl"\nextern ENGINE_API bool GammaSetSurface(const char*,int);\nextern ENGINE_API void GammaResetSurface();\nextern void GammaSetNightFactor(float);\n'+s],
+  [/void CLevel::script_register\(lua_State \*L\)/,s=>'#include "GammaHands.h"\n#include "GammaLevelLua.inl"\nextern ENGINE_API bool GammaSetSurface(const char*,int);\nextern ENGINE_API void GammaResetSurface();\nextern void GammaSetNightFactor(float);\n'+s],
   [/def\("send_event_key_press",/,s=>
     'def("press_action", &GammaLevelLua::press),\n'+
     '        def("release_action", &GammaLevelLua::release),\n'+
@@ -329,6 +343,14 @@ patch('../xrGame/level_script.cpp',[
     '        def("actor_moving_state", &GammaLevelLua::movement),\n'+
     '        def("get_env_rads", &GammaLevelLua::radiation),\n'+
     '        def("iterate_nearest", &GammaLevelLua::nearest),\n        '+s],
+  [/class_< xrTime >\("CTime"\)/,s=>
+    'class_<GammaHands::Attachment>("hand_attachment")\n'+
+    '        .def("valid", &GammaHands::Attachment::valid)\n'+
+    '        .def("set_type", &GammaHands::Attachment::type)\n'+
+    '        .def("set_parent_bone", &GammaHands::Attachment::bone)\n'+
+    '        .def("set_scale", &GammaHands::Attachment::scale),\n'+
+    '    def("actor_weapon_lowered", &GammaHands::lowered),\n'+
+    '    def("actor_lower_weapon", &GammaHands::lower),\n    '+s],
   [/def\("play_hud_motion",/,s=>'def("set_nv_lumfactor", &GammaSetNightFactor),\n        def("play_hud_motion", &GammaLevelLua::motion),\n        '+s],
   [/void CLevel::script_register\(lua_State \*L\)/,s=>'#include "GammaRegistryLua.inl"\n'+s],
   [/def\("get_saves_lock_status",\s*get_saves_lock_status\)\s*\];/,s=>s+'\n    if(strstr(Core.Params,"-gamma_yanov"))GammaRegistry::exportScripts(L);else if(strstr(Core.Params,"-gamma_gre"))GammaRegistry::exportIdentity(L);']
