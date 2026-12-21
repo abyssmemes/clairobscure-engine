@@ -236,7 +236,19 @@ bool write(IWriter& stream,u32 registry,const std::set<u64>& saved){
         if(!saved.count(row.first))continue;
         const Entry& e=row.second;
         if(!valid(e)){
-            Msg("! GRE Jolt: invalid pose id=%llu",row.first);
+            Msg("! GRE Jolt: invalid pose id=%llu model=%u parts=%u skin=%u",row.first,e.model,unsigned(e.parts.size()),unsigned(e.skin.size()));
+            const auto check=[](const char* label,unsigned i,const Frame& f){
+                if(valid(f))return;
+                Fvector x,y,z;
+                GammaDynamics::unpack(x,f.axis);
+                GammaDynamics::unpack(y,f.axis+3);
+                GammaDynamics::unpack(z,f.axis+6,-1);
+                Msg("! GRE Jolt: invalid %s[%u] axis lengths %.6f %.6f %.6f",label,i,x.magnitude(),y.magnitude(),z.magnitude());
+            };
+            if(!e.skin.empty())check("root",0,e.rootInverse);
+            for(unsigned i=0;i<e.skin.size();++i)check("skin",i,e.skin[i]);
+            for(unsigned i=0;i<e.rest.size();++i)check("rest",i,e.rest[i]);
+            for(unsigned i=0;i<e.parts.size();++i)check("pose",i,e.parts[i].pose);
             return false;
         }
         payload.w_u64(row.first);payload.w_u32(e.model);

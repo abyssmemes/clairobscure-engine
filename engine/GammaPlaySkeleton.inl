@@ -168,6 +168,22 @@ static bool propJoint(const IBoneData& bone,const Fmatrix& world,IKinematics& vi
         for(unsigned i=0;i<a.type;++i)a.effort[i]=ik.friction;
     return true;
 }
+// Interpolated OGF rotations accumulate a little scale and shear down a
+// bone chain. Jolt, joint frames and saved rest transforms need the same
+// rigid basis. Reject corrupt or mirrored data before removing that drift.
+static bool rigidBoneFrame(Fmatrix& m){
+    if(!_valid(m)||_abs(m.i.square_magnitude()-1.f)>.1f||
+       _abs(m.j.square_magnitude()-1.f)>.1f||_abs(m.k.square_magnitude()-1.f)>.1f||
+       _abs(m.i.dotproduct(m.j))>.1f||_abs(m.i.dotproduct(m.k))>.1f||
+       _abs(m.j.dotproduct(m.k))>.1f)return false;
+    Fvector z;
+    z.crossproduct(m.i,m.j);
+    if(z.dotproduct(m.k)<=0.f)return false;
+    m.i.normalize_safe();
+    m.k.normalize_safe(z);
+    m.j.crossproduct(m.k,m.i);
+    return true;
+}
 static bool collect(Pose& pose,u16 id,unsigned parent,const Fvector& velocity,
                     const GammaPlay::RigFrame* offsets=nullptr){
     auto& visual=*pose.visual;
@@ -186,7 +202,7 @@ static bool collect(Pose& pose,u16 id,unsigned parent,const Fvector& velocity,
         if(pose.pieces.size()>=32)return false;
         index=unsigned(pose.pieces.size());
         Fmatrix global;global.mul_43(pose.owner->XFORM(),local);
-        if(!_valid(global))return false;
+        if(!_valid(global)||(!pose.prop&&!rigidBoneFrame(global)))return false;
         pose.pieces.emplace_back(GammaPlay::Dynamics{});
         pose.bones.push_back(id);
         auto& part=pose.pieces.back();
@@ -207,6 +223,7 @@ static bool collect(Pose& pose,u16 id,unsigned parent,const Fvector& velocity,
     else{
         Fmatrix inv;inv.invert(visual.LL_GetTransform(u16(pose.bones[index])));
         skin.local.mul_43(inv,local);
+        if(!pose.prop&&!rigidBoneFrame(skin.local))return false;
     }
     if(solid&&!shape(bone,skin.local,pose.pieces[index]))return false;
     for(u16 c=0;c<bone.GetNumChildren();++c)
@@ -273,6 +290,7 @@ static bool build_character(Pose& candidate,CEntityAlive* npc,const Fvector& vel
     candidate.skin.resize(k->LL_BoneCount());
     for(auto& bone:candidate.skin){bone.part=unsigned(-1);bone.local.identity();}
     candidate.rootInverse.invert(k->LL_GetTransform(root));
+    if(!rigidBoneFrame(candidate.rootInverse))return false;
     if(!collect(candidate,root,unsigned(-1),velocity,offsets)||
        candidate.pieces.size()<2||candidate.joints.size()+1!=candidate.pieces.size())return false;
     candidate.rest.resize(candidate.pieces.size());
@@ -388,6 +406,13 @@ static bool transfer(Pose& pose,GammaPlay::Ownership mode,GammaPlay::Rig& state)
 }
 namespace GammaJoltSave { bool restore_character(CEntityAlive* npc); }
 bool GammaStartRagdoll(CEntityAlive* npc,CPHMovementControl* movement,const SHit* hit){
+    // The death handler releases these actors instead of leaving corpses.
+    // Retire their controller through the normal death cleanup without
+    // constructing a shell for the interval before the removal event.
+    extern bool GammaDissolvingPoltergeist(CEntityAlive*);
+    if(GammaPlayActive&&npc&&npc->cast_base_monster()&&
+       (!xr_strcmp(pSettings->r_string(*npc->cNameSect(),"class"),"SM_DOG_F")||
+        GammaDissolvingPoltergeist(npc)))return true;
     if(!hit&&GammaJoltSave::restore_character(npc))return true;
     return GammaSkeleton::begin(npc,movement,hit);
 }

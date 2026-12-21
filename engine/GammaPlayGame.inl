@@ -239,6 +239,7 @@ static void GammaPlayCommand(const GammaPlay::Command& request,const CALifeSimul
         lua_register(vm,"gre_character_state",GammaCharacterState);
         lua_register(vm,"gre_character_backend",GammaCharacterBackend);
         lua_register(vm,"gre_psy_phantoms",GammaPsyPhantoms);
+        lua_register(vm,"gre_poltergeist_form",GammaPoltergeistForm);
         lua_register(vm,"gre_ladder_frame",GammaLadderFrame);
         lua_register(vm,"gre_water_column",GammaWaterColumn);
         lua_register(vm,"gre_swimming",GammaSwimming);

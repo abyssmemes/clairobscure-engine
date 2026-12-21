@@ -680,6 +680,13 @@ static int GammaNavigationStep(lua_State* vm){
     lua_pushboolean(vm,ok);
     return 1;
 }
+static int GammaPoltergeistForm(lua_State* vm){
+    extern int GammaPoltergeistCommand(unsigned,int);
+    const int id=luaL_checkint(vm,1);
+    const int command=luaL_optint(vm,2,-1);
+    lua_pushinteger(vm,GammaPoltergeistCommand(unsigned(id),command));
+    return 1;
+}
 static int GammaPsyPhantoms(lua_State* vm){
     extern int GammaPsyDogCommand(unsigned,int,int);
     const int id=luaL_checkint(vm,1);

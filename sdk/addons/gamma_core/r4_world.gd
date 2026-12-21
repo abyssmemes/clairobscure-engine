@@ -983,6 +983,19 @@ func monster_leap(id:int, destination:Vector3, seconds:float) -> bool:
     var result:=invoke_lua("return gre_monster_leap(%d,%.8f,%.8f,%.8f,%.8f)"%[id,local.x,local.y,local.z,seconds])
     return result.get("status",-1)==0 and result.get("text","")=="true"
 
+func _poltergeist_form(id:int,command:int) -> int:
+    if not runtime or _resuming or id<=0 or id>=65535:return -1
+    var result:=invoke_lua("return gre_poltergeist_form(%d,%d)"%[id,command])
+    var answer:String=result.get("text","")
+    return answer.to_int() if result.get("status",-1)==0 and answer.is_valid_int() else -1
+
+## 0 is airborne, 1 is solid and -1 means the owner is unavailable.
+func poltergeist_form(id:int) -> int:
+    return _poltergeist_form(id,-1)
+
+func manifest_poltergeist(id:int,solid:bool) -> bool:
+    return _poltergeist_form(id,int(solid))==int(solid)
+
 func _psy_phantoms(id:int,command:int,value:int=0) -> int:
     if not runtime or _resuming or id<=0 or id>=65535:return -1
     var result:=invoke_lua("return gre_psy_phantoms(%d,%d,%d)"%[id,command,value])

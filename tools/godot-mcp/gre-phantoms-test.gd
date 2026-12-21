@@ -3,6 +3,10 @@ extends Node
 var game:=GammaR4World.new()
 var scene:=GammaWorld3D.new()
 var target:=GammaR4Object.new()
+var saves:=GammaR4Save.new()
+var failures:=[]
+var saved:=[]
+var loaded:=[]
 
 func _ready():
     run.call_deferred()
@@ -17,6 +21,14 @@ func run():
     observer.position=Vector3(256.24,20.01,-550.824)
     scene.add_child(observer)
     scene.observer_path=NodePath("Observer")
+    var progress:=GammaProgress.new()
+    progress.campaign="gre_phantoms"
+    saves.progress=progress
+    game.add_child(progress)
+    game.add_child(saves)
+    saves.operation_failed.connect(func(_slot,reason):failures.append(reason))
+    saves.world_saved.connect(func(slot):saved.append(slot))
+    saves.world_loaded.connect(func(slot):loaded.append(slot))
     scene.add_child(game)
     add_child(scene)
     var ok:=await exercise()
@@ -97,7 +109,10 @@ func exercise() -> bool:
     print("PHANTOM DEATH ",game.read_entity(a)," ",game.get_motion(a)," owner rig ",corpse and corpse.has_native_rig())
     if game.read_entity(a) or game.get_motion(a) or not corpse or not corpse.has_native_rig():return false
     if target.set_psy_phantoms(1) or target.psy_phantom_target()!=-2:return false
-    return await check_dismissal()
+    if not await check_dismissal():return false
+    if not await check_poltergeist("m_poltergeist_normal_tele",true):return false
+    if not await check_poltergeist("m_poltergeist_normal_flame",false):return false
+    return await check_restore(mark.spawned_identity)
 
 func check_dismissal() -> bool:
     var mark:=GammaR4Spawn.new()
@@ -130,3 +145,83 @@ func check_dismissal() -> bool:
     for tick in 15:await get_tree().physics_frame
     print("PHANTOM DISMISSED ",a," ",b," AI target ",owner.psy_phantom_target())
     return owner.online and owner.psy_phantom_target()==-1
+
+func check_poltergeist(section:String,solid_death:bool) -> bool:
+    if not game.configure_motion(3,12,12.0,4,7):return false
+    var mark:=GammaR4Spawn.new()
+    mark.auto_spawn=false
+    mark.section=section
+    mark.position=Vector3(253.8,20.01,-550.824)
+    game.add_child(mark)
+    var ghost:=GammaR4Object.new()
+    ghost.name="Ghost"
+    ghost.initial_poltergeist_form=0
+    if not ghost.follow_spawn(mark):return false
+    game.add_child(ghost)
+    mark.spawn()
+    for tick in 240:
+        await get_tree().physics_frame
+        if ghost.online:break
+    var id:=mark.spawned_id
+    print("POLTERGEIST SPAWN ",section," ",id," form ",ghost.poltergeist_form()," backend ",backend(id))
+    if not ghost.online or ghost.poltergeist_form()!=0 or game.get_motion(id) or backend(id)!="":return false
+    if game.manifest_poltergeist(0,true) or ghost.set_psy_phantoms(1):return false
+    var graph:=Node.new()
+    graph.set_script(load("res://poltergeist-test.torch"))
+    game.add_child(graph)
+    graph.queue_free()
+    for pass_index in 2:
+        if pass_index and not ghost.manifest_poltergeist(true):return false
+        for tick in 120:
+            await get_tree().physics_frame
+            if game.get_motion(id):break
+        print("POLTERGEIST SOLID ",pass_index," ",ghost.poltergeist_form()," ",backend(id))
+        if not game.get_motion(id) is CharacterBody3D or ghost.poltergeist_form()!=1 or backend(id)!="direct":return false
+        if not ghost.manifest_poltergeist(true) or not ghost.manifest_poltergeist(false):return false
+        for tick in 12:await get_tree().physics_frame
+        var entity:=game.read_entity(id)
+        print("POLTERGEIST FLIGHT ",pass_index," ",ghost.poltergeist_form()," ",backend(id))
+        if not entity or entity.has_shell() or not entity.alive() or ghost.poltergeist_form()!=0:return false
+        if game.get_motion(id) or backend(id)!="":return false
+    if not game.configure_motion(1,1,12.0,4,7) or not ghost.manifest_poltergeist(true):return false
+    for tick in 12:await get_tree().physics_frame
+    print("POLTERGEIST NAVIGATION ",backend(id))
+    if backend(id)!="navigation" or game.get_motion(id):return false
+    if solid_death:
+        if not game.configure_motion(3,12,12.0,4,7):return false
+        for tick in 120:
+            await get_tree().physics_frame
+            if game.get_motion(id):break
+        if backend(id)!="direct":return false
+    elif not ghost.manifest_poltergeist(false):return false
+    var result:=game.invoke_lua("local npc=level.object_by_id(%d) if npc and npc:alive() then npc:kill(npc) return 'sent' end"%id)
+    if result.get("text")!="sent":return false
+    for tick in 90:
+        await get_tree().physics_frame
+        var dead:=game.read_entity(id)
+        if dead and dead.has_shell():
+            print("POLTERGEIST LEGACY SHELL ",section," ",tick)
+            return false
+        if not dead and not game.get_motion(id):break
+    var corpse:=game.read_entity(id)
+    print("POLTERGEIST DEATH ",section," removed ",not corpse," rig ",corpse and corpse.has_native_rig())
+    if game.get_motion(id) or ghost.poltergeist_form()!=-1 or ghost.manifest_poltergeist(true):return false
+    ghost.queue_free()
+    mark.queue_free()
+    await get_tree().process_frame
+    return not corpse or (not corpse.alive() and corpse.has_native_rig())
+
+func check_restore(key:int) -> bool:
+    if not key or not game.configure_motion(3,12,12.0,4,7):return false
+    for tick in 12:await get_tree().physics_frame
+    var before:=game.read_entity(game.resolve_id(key))
+    if not before or not before.has_native_rig():return false
+    if not saves.save_world(63):return false
+    while saves.is_busy():await get_tree().process_frame
+    print("PHANTOM SAVE ",saved," ",failures)
+    if saved!=[63] or not failures.is_empty() or not saves.load_world(63):return false
+    while saves.is_busy():await get_tree().process_frame
+    var id:=game.resolve_id(key)
+    var after:=game.read_entity(id)
+    print("PHANTOM RELOAD ",loaded," ",failures," id ",id," rig ",after and after.has_native_rig())
+    return failures.is_empty() and loaded==[63] and after and not after.alive() and after.has_native_rig() and not after.has_shell() and not game.get_motion(id)

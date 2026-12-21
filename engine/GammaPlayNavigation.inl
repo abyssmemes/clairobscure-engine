@@ -3,9 +3,9 @@
 static bool groundMonster(CEntityAlive* npc){
     if(!npc||!npc->cast_base_monster()||npc->use_simplified_visual())return false;
     const char* cls=pSettings->r_string(*npc->cNameSect(),"class");
-    // Only persistent ground creatures can create a dead skeleton.
+    // Includes the solid form of a poltergeist. Its hidden form has no controller.
     static const char* classes[]={"SM_DOG_S","SM_BOARW","SM_FLESH","SM_P_DOG","SM_BLOOD","SM_BURER",
-        "SM_CHIMS","SM_CONTR","SM_GIANT","SM_SNORK","SM_TUSHK","SM_DOG_P","SM_CAT_S","SM_IZLOM","SM_ZOMBI"};
+        "SM_CHIMS","SM_CONTR","SM_GIANT","SM_SNORK","SM_TUSHK","SM_DOG_P","SM_CAT_S","SM_IZLOM","SM_ZOMBI","SM_POLTR"};
     for(auto name:classes)if(!xr_strcmp(cls,name))return true;
     return false;
 }

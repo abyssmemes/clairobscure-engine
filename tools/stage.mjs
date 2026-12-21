@@ -432,7 +432,42 @@ patch('../xrGame/ai/monsters/pseudodog/psy_dog.cpp',[
 ]);
 // A hovering monster chooses a new deadline and altitude together. Those
 // draws must not depend on how much randomness earlier AI updates consumed.
+patch('../xrGame/ai/monsters/poltergeist/poltergeist.h',[
+  [/bool\s+is_hidden\s*\(\)\s*\{return state_invisible;\}/,s=>s+'\n    int GammaForm(int command);\n    bool GammaDissolves() const {return !m_bPolterVisibleDie;}']
+]);
 patch('../xrGame/ai/monsters/poltergeist/poltergeist.cpp',[
+  [/#include "poltergeist.h"/,s=>s+'\n#include "../../../../xrEngine/GammaPlay.h"'],
+  [/void CPoltergeist::Show\(\)/,s=>[
+    'int CPoltergeist::GammaForm(int command){',
+    '    if(!g_Alive()||getDestroy()||H_Parent())return -1;',
+    '    if(command==0)Hide();',
+    '    else if(command==1)Show();',
+    '    else if(command!=-1)return -1;',
+    '    return is_hidden()?0:1;',
+    '}',
+    'bool GammaDissolvingPoltergeist(CEntityAlive* npc){',
+    '    auto* ghost=smart_cast<CPoltergeist*>(npc);',
+    '    return ghost&&ghost->GammaDissolves();',
+    '}',
+    'int GammaPoltergeistCommand(unsigned id,int command){',
+    '    if(!g_pGameLevel||!id||id>=65535)return -1;',
+    '    auto* ghost=smart_cast<CPoltergeist*>(Level().Objects.net_Find(u16(id)));',
+    '    return ghost?ghost->GammaForm(command):-1;',
+    '}',s].join('\n')],
+  // Reserve the ground pose before changing visibility. A failed reservation
+  // must leave the flying controller and its particle state intact.
+  [/if \(!state_invisible\) return;\s*state_invisible = false;/,s=>s.replace('state_invisible = false;',[
+    'if(GammaPlayActive){',
+    '        extern bool GammaSpawnNPC(CEntityAlive*,CPHMovementControl*);',
+    '        const auto airborne=Position();',
+    '        Position()=m_current_position;',
+    '        if(!GammaSpawnNPC(this,character_physics_support()->get_movement())){',
+    '            Position()=airborne;',
+    '            return;',
+    '        }',
+    '    }',
+    '    state_invisible = false;'].join('\n'))],
+  [/character_physics_support\(\)->get_movement\(\)->SetPosition\(Position\(\)\);\s*character_physics_support\(\)->get_movement\(\)->CreateCharacter\(\);/,s=>'if(!GammaPlayActive){\n        '+s+'\n    }'],
   [/#include "stdafx.h"/,s=>s+'\n#include "../../../GammaRegistry.h"\n#include "../../../../xrEngine/GammaReplayClock.h"'],
   [/time_height_updated\s*=\s*cur_time\s*\+\s*Random\.randI\([^;]+;\s*target_height\s*=\s*Random\.randF\([^;]+;/,s=>
     'const u64 gammaActor=GammaReplayClock::active()?GammaRegistry::identity(ID()):0;\n'+

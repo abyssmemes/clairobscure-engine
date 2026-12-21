@@ -13,6 +13,7 @@ const World = preload("res://addons/gamma_core/r4_world.gd")
 @export var squad: GammaR4Squad
 ## Apply on entering the active world. -1 keeps the psy-dog's own AI.
 @export_range(-1,255,1) var initial_psy_phantoms:=-1
+@export_enum("Unchanged:-1","Airborne:0","Solid:1") var initial_poltergeist_form:int=-1
 signal target_changed(id: int)
 var _expected := ""
 @export var follow_position := true
@@ -140,8 +141,14 @@ func _process(delta: float):
     if online!=present:
         online = present
         _elapsed = 0
-        if online and initial_psy_phantoms>=0 and not set_psy_phantoms(initial_psy_phantoms):
-            push_warning("Cannot apply initial psy-dog phantom count")
+        # A corpse can come online again after travel or loading a checkpoint.
+        if online and (initial_psy_phantoms>=0 or initial_poltergeist_form>=0):
+            var actor:=world.read_entity(id)
+            if actor and actor.alive():
+                if initial_psy_phantoms>=0 and not set_psy_phantoms(initial_psy_phantoms):
+                    push_warning("Cannot apply initial psy-dog phantom count")
+                if initial_poltergeist_form>=0 and not manifest_poltergeist(initial_poltergeist_form==1):
+                    push_warning("Cannot apply initial poltergeist form")
         online_changed.emit(online)
     _elapsed -= delta
     if not _token and _elapsed<=0:
@@ -250,6 +257,12 @@ func uses_navigation() -> bool:
 
 func navigation_step(displacement:Vector3) -> bool:
     return _id>0 and _binding_matches() and world.navigation_step(_id,displacement)
+
+func poltergeist_form() -> int:
+    return world.poltergeist_form(_id) if _id>0 and _binding_matches() else -1
+
+func manifest_poltergeist(solid:bool) -> bool:
+    return _id>0 and _binding_matches() and world.manifest_poltergeist(_id,solid)
 
 func set_psy_phantoms(count:int) -> bool:
     return _id>0 and _binding_matches() and world.set_psy_phantoms(_id,count)

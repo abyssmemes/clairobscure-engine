@@ -27,9 +27,10 @@ if level.name() ~= target then error('Wrong active level') end
 """ + preload("res://addons/gamma_core/r4_items.gd").VALIDATE + """
 local mutants={SM_DOG_S=true,SM_BOARW=true,SM_FLESH=true,SM_P_DOG=true,SM_BLOOD=true,
     SM_BURER=true,SM_CHIMS=true,SM_CONTR=true,SM_GIANT=true,SM_SNORK=true,SM_TUSHK=true,
-    SM_DOG_P=true,SM_CAT_S=true,SM_IZLOM=true,SM_ZOMBI=true}
+    SM_DOG_P=true,SM_POLTR=true,SM_CAT_S=true,SM_IZLOM=true,SM_ZOMBI=true}
 local character=cls=='AI_STL_S' or mutants[cls]
 if mutants[cls] then
+    if cls=='SM_POLTR' and not ini:line_exist(section,'type') then error('Missing poltergeist type') end
     if not ini:line_exist(section,'visual') or not ini:line_exist(section,'species') then error('Incomplete mutant section') end
 elseif not character then validate_item() end
 local x,y,z = %.8f,%.8f,%.8f
