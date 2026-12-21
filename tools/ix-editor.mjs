@@ -120,6 +120,8 @@ hook('UI/UIMainMenuForm.cpp', [
   ,null,
   ['#include "IconsFontAwesome6.h"','$&\n#include "../../../../../../sdk/ix/GammaViewport.h"'],
   [/\{\s*bool selected = UIObjectList::IsOpen\(\);/,'if (!GammaSDK::Workspace::get().hasAsset()) {\n\t\t\tif (ImGui::Checkbox("All helpers",&GammaSDK::allHelpers)) UI->RedrawScene();\n\t\t\tImGui::SameLine();\n\t\t\tbool selected = UIObjectList::IsOpen();']
+  ,null,
+  ['GammaSDK::menu();','$&\n\t\t\tif (ImGui::MenuItem("Compile materials")) GammaSDK::Workspace::get().openCompiler();']
 ]);
 source('src/Editors/xrECore/Editor/EditObjectProps.cpp',[[/^\s*PHelper\(\).CreateCaption\(items, PrepareKey\(pref, "Face Count"\)[^\n]*/m,'']]);
 hook('Nodes/UIMacroView.cpp', [
@@ -182,6 +184,8 @@ hook('UI/UIMainForm.cpp',[
    'if (LUI->GetEState() == esEditCustom || LUI->GetEState() == esEditLibrary) {\n\t\tLUI->EndEState();\n\t\tLUI->BeginEState(esEditScene);\n\t}']
   ,null,
   [/m_LeftBar->Draw\(\);\s*m_Properties->Draw\(\);\s*m_WorldProperties->Draw\(\);/,'if (!GammaSDK::Workspace::get().hasAsset()) {\n\t\t$&\n\t}']
+  ,null,
+  ['if (UI->ViewID == 0)','if (UI->ViewID == 0 && !GammaSDK::Workspace::get().hasAsset())']
 ]);
 hook('UI/UITopBarForm.cpp',[
   ['#include "UITopBarForm.h"','$&\n#include "../../../../../../sdk/ix/GammaWorkspace.h"'],
@@ -203,6 +207,9 @@ hook('Editor/Utils/ContentView.cpp',[
    'FileInfo.File = xr_string(Name) + "." + ext;\n\t\t\tFiles.push_back(FileInfo);\n\t\t}\n\t\telse if (path.empty() && PEPath.has_parent_path())'],
   ['const char* ext, void* Ptr','const char* ext'],
   [/"(pe|pg)", \(\*P[eg]\)/g,'"$1"']
+  ,null,
+  ['if (FilePath.File.extension() == ".object") GammaSDK','if (FilePath.File.extension() == ".object" || FilePath.File.extension() == ".level") GammaSDK'],
+  [/UI->SetStatus\("Level loading\.\.\."\);\s*ExecCommand\(COMMAND_CLEAR\);[\s\S]*?Scene->Load\(Path.xstring\(\).c_str\(\), false\);/,'GammaSDK::Workspace::get().open(Path);']
 ]);
 
 const art=resolve('branding').replaceAll('\\','/');
@@ -236,6 +243,10 @@ core('device.cpp',[
   ['if (++frame==24)', '++frame;\n        if (frame==24 || (frame==30 && strstr(Core.Params,"-gamma-load-start")))'],
   ['D3DXSaveSurfaceToFileA("screenshots\\\\GRE-materials.png",','D3DXSaveSurfaceToFileA(frame==24 ? "screenshots\\\\GRE-materials.png" : "screenshots\\\\GRE-level.png",'],
   ['Msg("GRE capture result: %08x",hr);','Msg(frame==24 ? "GRE capture result: %08x" : "GRE level capture: %08x",hr);']
+  ,null,
+  ['if (frame==24 || (frame==30','if (frame==13 || frame==24 || (frame==30'],
+  ['D3DXSaveSurfaceToFileA(frame==24','D3DXSaveSurfaceToFileA(frame==13 ? "screenshots\\\\GRE-compiler.png" : frame==24'],
+  ['Msg(frame==24 ? "GRE capture','Msg(frame==13 ? "GRE compiler capture: %08x" : frame==24 ? "GRE capture']
 ]);
 source('src/Editors/xrEUI/XrUIManager.cpp',[
   ['io.ConfigFlags |= ImGuiConfigFlags_ViewportsEnable;','io.ConfigFlags &= ~ImGuiConfigFlags_ViewportsEnable;'],null,

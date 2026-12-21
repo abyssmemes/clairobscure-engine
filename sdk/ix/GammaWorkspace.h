@@ -2,6 +2,7 @@
 #include "Viewports/ViewportMesh.h"
 #include "GammaModel.h"
 #include "GammaProject.h"
+#include "GammaCompiler.h"
 #include "GammaParticles.h"
 #include "Viewports/ViewportParticle.h"
 #include "../xrECore/Editor/imgui_EditorEx.h"
@@ -17,18 +18,18 @@ class Workspace {
         Asset* asset;
     };
     xr_vector<Document> documents;
-    IViewport* active = nullptr;
-    IViewport* pending = nullptr;
+    Asset* active = nullptr;
+    Asset* pending = nullptr;
     bool selectScene = false;
-    IViewport* closing=nullptr;
-    IViewport* releaseAfterFrame=nullptr;
+    Asset* closing=nullptr;
+    Asset* releaseAfterFrame=nullptr;
     bool promptShown=false;
     enum class Choice { Wait, Save, Discard, Cancel };
     Choice closeChoice=Choice::Wait;
 
-    void requestClose(IViewport* view) {
+    void requestClose(Asset* view) {
         if (closing || !view) return;
-        if (!assetFor(view)->dirty()) { releaseAfterFrame=view; return; }
+        if (!view->dirty()) { releaseAfterFrame=view; return; }
         closing=view;
         closeChoice=Choice::Wait;
         promptShown=false;
@@ -39,14 +40,14 @@ class Workspace {
         if (!promptShown) ImGui::OpenPopup(title);
         if (!ImGui::BeginPopupModal(title,nullptr,ImGuiWindowFlags_AlwaysAutoResize)) return;
         promptShown=true;
-        for (auto& doc : documents) if (doc.viewport==closing)
+        for (auto& doc : documents) if (doc.asset==closing)
             ImGui::Text("Save changes to %s?",xr_path(doc.key).xfilename().c_str());
         if (ImGui::Button("Save")) closeChoice=Choice::Save;
         ImGui::SameLine();
         if (ImGui::Button("Discard")) closeChoice=Choice::Discard;
         ImGui::SameLine();
         if (ImGui::Button("Cancel") || ImGui::IsKeyPressed(ImGuiKey_Escape)) closeChoice=Choice::Cancel;
-        if (closeChoice==Choice::Save && !assetFor(closing)->save()) {
+        if (closeChoice==Choice::Save && !closing->save()) {
             Msg("! GRE: asset save refused, keeping document open");
             closeChoice=Choice::Wait;
         }
@@ -60,8 +61,8 @@ class Workspace {
         if (discard) releaseAfterFrame=discard;
     }
 
-    Asset* assetFor(IViewport* target) {
-        for (auto& doc : documents) if (doc.viewport==target) return doc.asset;
+    IViewport* viewFor(Asset* target) {
+        for (auto& doc : documents) if (doc.asset==target) return doc.viewport;
         return nullptr;
     }
 
@@ -76,10 +77,11 @@ class Workspace {
         return false;
     }
 
-    void select(IViewport* target) {
+    void select(Asset* target) {
         if (target == active) return;
         active = target;
-        UI->ViewID = active ? active->form().ViewportID : 0;
+        auto* current=viewFor(active);
+        UI->ViewID = current ? current->form().ViewportID : 0;
         // IX stores camera transforms per view, but renders with one device.
         UI->CurrentView().m_Camera.BuildCamera();
         UI->RedrawScene();
@@ -106,37 +108,38 @@ class Workspace {
             ImGui::EndTabItem();
         }
         selectScene = false;
-        IViewport* close = nullptr;
+        Asset* close = nullptr;
         for (auto& doc : documents) {
             bool open = true;
-            const bool focus = pending == doc.viewport;
+            const bool focus = pending == doc.asset;
             ImGuiTabItemFlags options = focus ? ImGuiTabItemFlags_SetSelected : 0;
             if (doc.asset && doc.asset->dirty()) options |= ImGuiTabItemFlags_UnsavedDocument;
             if (ImGui::BeginTabItem(doc.title.c_str(), &open, options)) {
                 if (!UI->IsPlayInEditor() && (!pending || focus)) {
-                    select(doc.viewport);
+                    select(doc.asset);
                     pending = nullptr;
                 }
                 ImGui::EndTabItem();
             }
-            if (!open) close = doc.viewport;
+            if (!open) close = doc.asset;
         }
         if (close) requestClose(close);
     }
 
-    void remove(IViewport* view) {
+    void remove(Asset* view) {
         if (pending == view) pending = nullptr;
         if (active == view) {
             select(nullptr);
             selectScene = true;
         }
         const auto it = std::find_if(documents.begin(),documents.end(),
-            [view](const Document& doc){ return doc.viewport == view; });
+            [view](const Document& doc){ return doc.asset == view; });
         if (it == documents.end()) return;
+        auto* viewport=it->viewport;
         auto* asset=it->asset;
         asset->unbind();
         documents.erase(it);
-        xr_delete(view);
+        if (viewport) xr_delete(viewport);
         xr_delete(asset);
     }
 
@@ -148,18 +151,31 @@ public:
     }
     bool hasAsset() const { return active != nullptr; }
     void toolbar() {
-        auto* asset=assetFor(active);
+        auto* asset=active;
         if (!asset) return;
         ImGui::BeginDisabled(!asset->dirty());
         if (ImGui::Button("Save")) saveActive();
         ImGui::EndDisabled();
         ImGui::SameLine();
         asset->tools();
+        if (asset->compilerShader()) {
+            ImGui::SameLine();
+            if (ImGui::Button("Compile materials")) ImGui::OpenPopup("##surface-compiler");
+            if (ImGui::BeginPopup("##surface-compiler")) {
+                for (auto* surface:static_cast<Model*>(asset)->surfaces()) {
+                    ImGui::PushID(surface);
+                    const char* shader=surface->_ShaderXRLCName();
+                    if (ImGui::MenuItem(surface->_Name(),shader)) openCompiler(shader);
+                    ImGui::PopID();
+                }
+                ImGui::EndPopup();
+            }
+        }
         ImGui::SameLine();
         if (ImGui::Button("Back to level")) selectScene=true;
     }
     bool saveActive() {
-        auto* asset=assetFor(active);
+        auto* asset=active;
         if (!asset) return false;
         if (asset->save()) return true;
         Msg("! GRE: could not save asset");
@@ -195,28 +211,34 @@ public:
             if (!active || UI->ViewID!=firstId || UI->GetEState()!=esEditCustom) return 34;
             modelEye=UI->CurrentView().m_Camera.GetPosition();
             if (!modelEye.similar(EDevice->vCameraPosition)) return 47;
-            if (!assetFor(active) || !assetFor(active)->verifyEdit()) return 41;
+            if (!active || !active->verifyEdit()) return 41;
+            openCompiler(active->compilerShader());
+            openCompiler(active->compilerShader());
+            if (documents.size()!=2 || UI->Views.size()!=originalViews+1) return 56;
+        }
+        if (frame==13) {
+            if (active!=documents.back().asset || viewFor(active) || !active->verifyEdit()) return 57;
             auto& lib=RImplementation.PSLibrary;
             if (lib.FirstPED()==lib.LastPED()) return 35;
             open((xr_string(*(*lib.FirstPED())->m_Name)+".pe").c_str());
-            if (documents.size()!=2 || UI->Views.size()!=originalViews+2) return 36;
+            if (documents.size()!=3 || UI->Views.size()!=originalViews+2) return 36;
         }
         if (frame == 17) {
-            if (active!=documents.back().viewport || UI->ViewID==firstId) return 37;
-            if (!assetFor(active)->verifyEdit()) return 43;
+            if (active!=documents.back().asset || UI->ViewID==firstId) return 37;
+            if (!active->verifyEdit()) return 43;
             auto& lib=RImplementation.PSLibrary;
             if (lib.FirstPGD()==lib.LastPGD()) return 44;
             open((xr_string(*(*lib.FirstPGD())->m_Name)+".pg").c_str());
-            if (documents.size()!=3 || UI->Views.size()!=originalViews+3) return 45;
+            if (documents.size()!=4 || UI->Views.size()!=originalViews+3) return 45;
         }
         if (frame == 21) {
-            if (active!=documents.back().viewport || !assetFor(active)->verifyEdit()) return 46;
-            pending=documents.front().viewport;
+            if (active!=documents.back().asset || !active->verifyEdit()) return 46;
+            pending=documents.front().asset;
         }
         if (frame == 24) {
-            if (active!=documents.front().viewport || UI->ViewID!=firstId) return 38;
+            if (active!=documents.front().asset || UI->ViewID!=firstId) return 38;
             if (!modelEye.similar(EDevice->vCameraPosition)) return 48;
-            if (!assetFor(active)->dirty()) return 42;
+            if (!active->dirty()) return 42;
             requestClose(active);
         }
         if (frame==25) {
@@ -224,7 +246,7 @@ public:
             closeChoice=Choice::Cancel;
         }
         if (frame==26) {
-            if (closing || active!=documents.front().viewport || !assetFor(active)->dirty()) return 54;
+            if (closing || active!=documents.front().asset || !active->dirty()) return 54;
             requestClose(active);
         }
         if (frame==27) {
@@ -235,8 +257,10 @@ public:
             if (active || UI->ViewID!=0 || UI->GetEState()!=esEditScene) return 39;
             if (!sceneEye.similar(EDevice->vCameraPosition)) return 49;
             if (strstr(Core.Params,"-gamma-load-start") && !verifyPlacement(object)) return 52;
-            remove(documents.back().viewport);
-            remove(documents.back().viewport);
+            remove(documents.back().asset);
+            remove(documents.back().asset);
+            if (documents.size()!=1 || !documents.front().asset->dirty()) return 58;
+            remove(documents.front().asset);
             if (UI->Views.size()!=originalViews || !documents.empty()) return 40;
             return 0;
         }
@@ -288,7 +312,7 @@ public:
     }
     void detach() {
         IXSetDocumentTabs(nullptr);
-        while (!documents.empty()) remove(documents.back().viewport);
+        while (!documents.empty()) remove(documents.back().asset);
     }
     void draw(UIRenderForm& scene) {
         if (!active || UI->IsPlayInEditor()) {
@@ -296,17 +320,45 @@ public:
             prompt();
             return;
         }
-        active->form().Draw();
-        if (auto* asset=assetFor(active)) asset->draw();
+        if (auto* viewport=viewFor(active)) viewport->form().Draw();
+        else {
+            if (ImGui::Begin(scene.ViewportName)) active->center();
+            ImGui::End();
+        }
+        active->draw();
         prompt();
+    }
+    void openCompiler(const char* shader=nullptr) {
+        if (UI->IsPlayInEditor()) return;
+        for (auto& doc:documents) if (doc.key=="shaders_xrlc.xr") {
+            static_cast<CompilerMaterials*>(doc.asset)->focus(shader);
+            pending=doc.asset;
+            return;
+        }
+        auto* editor=new CompilerMaterials();
+        if (!editor->initialize()) {
+            Msg("! GRE: cannot load compiler materials");
+            xr_delete(editor);
+            return;
+        }
+        editor->focus(shader);
+        documents.push_back({"shaders_xrlc.xr","Compile materials###gre-compiler",nullptr,editor});
+        pending=editor;
     }
     void open(const xr_path& path) {
         if (UI->IsPlayInEditor()) return;
+        if (path.extension()==".level") {
+            if (Project::get().request(path)) {
+                selectScene=true;
+                pending=nullptr;
+            } else Msg("! GRE: level outside project %s",path.xstring().c_str());
+            return;
+        }
         xr_string key = path.lexically_normal().string().c_str();
         xr_strlwr(key);
         for (auto& doc : documents) {
             if (doc.key == key) {
-                pending = doc.viewport;
+                pending = doc.asset;
                 return;
             }
         }
@@ -356,7 +408,7 @@ public:
         xr_strcpy(form.ViewportName, MainForm->GetRenderForm()->ViewportName);
         xr_string title = path.xfilename() + "###gre-" + xr_string::ToString((u32)form.ViewportID);
         documents.push_back({key,title,view,asset});
-        pending = view;
+        pending = asset;
     }
 };
 }

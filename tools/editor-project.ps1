@@ -119,5 +119,7 @@ if((Get-FileHash -LiteralPath $model.FullName).Hash -ne $hash){throw 'Source obj
 if ($LoadStart -and ((Get-FileHash -LiteralPath $part.FullName).Hash -ne $before -or
     !(Select-String -LiteralPath $log.FullName -SimpleMatch "GRE level: static=$placements " -Quiet))) {throw 'Start level missing placements or source changed'}
 if($Capture -and !(Select-String -LiteralPath $log.FullName -SimpleMatch 'GRE capture result: 00000000' -Quiet)){ throw 'Cannot capture GRE frame' }
+if(!(Select-String -LiteralPath $log.FullName -SimpleMatch 'GRE compiler materials: entries=' -Quiet)){throw 'Compiler materials missing'}
+if($Capture -and !(Select-String -LiteralPath $log.FullName -SimpleMatch 'GRE compiler capture: 00000000' -Quiet)){throw 'Cannot capture GRE materials library'}
 if($Capture -and $LoadStart -and !(Select-String -LiteralPath $log.FullName -SimpleMatch 'GRE level capture: 00000000' -Quiet)){throw 'Cannot capture GRE level frame'}
 [pscustomobject]@{Object=$VerifyTabs;Frames=31;InputSha256=$hash;Log=$log.FullName}

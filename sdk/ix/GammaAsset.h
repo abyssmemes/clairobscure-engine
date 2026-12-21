@@ -10,6 +10,8 @@ struct Asset {
     virtual bool save() = 0;
     virtual void inspect() = 0;
     virtual void tools() = 0;
+    virtual void center() {}
+    virtual const char* compilerShader() const { return nullptr; }
     virtual bool verifyEdit() = 0;
 
     void draw() {

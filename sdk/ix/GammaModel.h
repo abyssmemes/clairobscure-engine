@@ -64,6 +64,10 @@ public:
         return true;
     }
     void unbind() override { properties.ClearProperties(); }
+    auto& surfaces() { return object.Surfaces(); }
+    const char* compilerShader() const override {
+        return object.SurfaceCount() ? object.Surfaces().front()->_ShaderXRLCName() : nullptr;
+    }
     void tools() override {
         if (ImGui::Button("Frame model")) UI->CurrentView().m_Camera.ZoomExtents(object.GetBox());
     }

@@ -94,6 +94,16 @@ public:
         ImGui::EndMenu();
     }
     void openStart() { requested=start; }
+    bool request(const xr_path& path) {
+        const auto key=path.stem().string();
+        if (std::find(regions.begin(),regions.end(),key)==regions.end()) return false;
+        string_path expected;
+        FS.update_path(expected,"$maps$",(key+".level").c_str());
+        std::error_code ec;
+        if (!std::filesystem::equivalent(path,expected,ec) || ec) return false;
+        requested=key;
+        return true;
+    }
     void dispatch() {
         if (requested.empty() || UI->ViewID!=0 || UI->IsPlayInEditor() || Scene->locked()) return;
         string_path filename;
