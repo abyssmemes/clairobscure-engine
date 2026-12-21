@@ -42,6 +42,8 @@ func exercise() -> bool:
     for tick in 12:await get_tree().physics_frame
     if not await moving_support(actor):return false
     if not await hazards(actor):return false
+    if not await npc_hazard("sim_default_stalker_1"):return false
+    if not await npc_hazard("dog_normal"):return false
     var start:=game.to_global(Vector3(-141,-7.22,-398))
     var sample:=game.water_column(start)
     print("COLUMN ",sample)
@@ -238,6 +240,27 @@ func hazards(actor:CharacterBody3D) -> bool:
     if not game.set_step_material(-1,floor_body):return false
     for tick in 3:await get_tree().physics_frame
     if game.player_exposure().x!=0:return false
+    var wall:=StaticBody3D.new()
+    var wall_shape:=CollisionShape3D.new()
+    var wall_box:=BoxShape3D.new()
+    wall_box.size=Vector3(.12,5,3)
+    wall_shape.shape=wall_box
+    wall.add_child(wall_shape)
+    wall.collision_layer=32
+    wall.collision_mask=0
+    scene.add_child(wall)
+    wall.global_position=actor.global_position+Vector3.RIGHT*.85
+    if not game.set_step_material(index,wall):return false
+    for tick in 32:
+        if not player.drive_character(Vector3.RIGHT*3):return false
+        await get_tree().physics_frame
+    print("HAZARD WALL ",game.floor_material(0)," ",player.character_exposure()," ",actor.is_on_wall())
+    if game.floor_material(0)!=-1 or not is_equal_approx(game.player_exposure().x,dose):return false
+    for tick in 12:
+        if not player.drive_character(Vector3.LEFT*2):return false
+        await get_tree().physics_frame
+    if not game.player_exposure().is_zero_approx():return false
+    wall.queue_free()
     actor.collision_mask=old_mask
     floor_body.queue_free()
     for tick in 6:await get_tree().physics_frame
@@ -343,3 +366,63 @@ func moving_support(actor:CharacterBody3D) -> bool:
     platform.queue_free()
     for i in 28:await get_tree().physics_frame
     return actor.is_on_floor() and game.get_motion(0)==actor
+
+
+func npc_hazard(section:String) -> bool:
+    var spawn:=GammaR4Spawn.new()
+    spawn.auto_spawn=false
+    spawn.section=section
+    spawn.position=Vector3(253.8,20.01,-550.824)
+    game.add_child(spawn)
+    spawn.spawn()
+    var id:=-1
+    for tick in 160:
+        await get_tree().physics_frame
+        id=spawn.spawned_id
+        if id>0 and game.read_entity(id):break
+    spawn.queue_free()
+    var data:=game.read_entity(id)
+    if id<=0 or not data or not data.alive():return false
+    var npc:=GammaR4Object.new()
+    npc.object_id=id
+    game.add_child(npc)
+    var body:=game.adopt_character(id)
+    print("HAZARD NPC ",section," ",id," ",body," health ",data.health())
+    if not body:return false
+    var zone:=hazard_at(body.global_position)
+    (zone.get_child(0).shape as BoxShape3D).size=Vector3(12,6,12)
+    zone.affect_player=false
+    zone.affect_npcs=false
+    zone.burn=.45
+    for tick in 12:
+        if not game.drive_character(id,Vector3.ZERO):return false
+        await get_tree().physics_frame
+    var before:=game.read_entity(id).health()
+    if not zone.overlaps_body(body) or not zone.overlaps_body(game.get_motion(0)):return false
+    if not npc.character_exposure().is_zero_approx() or not game.player_exposure().is_zero_approx():return false
+    zone.affect_npcs=true
+    for tick in 21:
+        if not game.drive_character(id,Vector3.ZERO):return false
+        await get_tree().physics_frame
+    var after:=game.read_entity(id).health()
+    print("HAZARD ACTIVE ",section," ",npc.character_exposure()," hp ",before," -> ",after)
+    if after<=0 or after>=before or not is_equal_approx(npc.character_exposure().z,.45):return false
+    if not game.player_exposure().is_zero_approx() or not game.release_motion(id):return false
+    for tick in 4:await get_tree().physics_frame
+    if not game.read_entity(id).uses_navigation() or not npc.character_exposure().is_zero_approx():return false
+    zone.queue_free()
+    await get_tree().physics_frame
+    if not game.adopt_character(id):return false
+    for tick in 12:
+        if not game.drive_character(id,Vector3.ZERO):return false
+        await get_tree().physics_frame
+    print("HAZARD RETURN ",section," ",npc.character_exposure()," health ",game.read_entity(id).health())
+    if not npc.character_exposure().is_zero_approx() or game.read_entity(id).health()<after-.001:return false
+    if not game.release_motion(id):return false
+    npc.queue_free()
+    var remove:=game.invoke_lua("local sim=alife() local npc=sim:object(%d) if npc then sim:release(npc,true) return 'sent' end"%id)
+    if remove.get("text","")!="sent":return false
+    for tick in 90:
+        await get_tree().physics_frame
+        if not game.read_entity(id):return true
+    return false

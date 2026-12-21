@@ -21,6 +21,7 @@ static bool useNavigation(Loan& loan){
     if(!npc||!npc->g_Alive()||!loan.control->PHCharacter()||
         loan.control->PHCharacter()->get_body()||loan.control->PHCharacter()->b_exist)return false;
     loan.grip.Release();
+    loan.clearExposure();
     loan.navigation=true;
     loan.ballistic=loan.grounded=false;loan.airAcceleration=0.f;
     loan.gravity=loan.stepSeconds=0.f;

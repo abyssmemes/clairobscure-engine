@@ -216,6 +216,9 @@ func held_bone() -> int:
 func drop_body() -> bool:
     return _binding_matches() and world.held_body()==_id and world.drop_body()
 
+func character_exposure() -> Vector4:
+    return world.character_exposure(_id) if _binding_matches() else Vector4.ZERO
+
 func player_exposure() -> Vector4:
     return world.player_exposure() if _id==0 and _binding_matches() else Vector4.ZERO
 

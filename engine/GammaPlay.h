@@ -3,7 +3,7 @@
 // boundary only. Neither side retains pointers into the other's object graph.
 namespace GammaFrame12 { struct Scene; }
 namespace GammaPlay {
-constexpr unsigned version=43;
+constexpr unsigned version=44;
 // Only the GRE tick boundary may request a level transition.
 enum class WorldPhase : unsigned { Running, Leave, Menu, Start };
 constexpr unsigned spawnCapacity=64;
@@ -84,6 +84,9 @@ struct Controller {
     int grabTarget,grabBone; // OGF physics bone, -1 for a rigid prop or an unselected ragdoll.
     float exposure[4]; // Radiation, telepathy, burn, chemical burn per second from GRE volumes.
     float materialRadiation;
+    static constexpr unsigned contactCapacity=8;
+    unsigned contactCount;
+    int contactMaterials[contactCapacity]; // Distinct non-support surfaces touched in this move.
     int floorMaterial; // Runtime GMLib index, -1 without a mapped contact.
     int stance;
     unsigned token,grounded,jump;

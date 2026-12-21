@@ -83,6 +83,14 @@ struct Loan {
     int stance=-1;
     int floorMaterial=-1;
     float exposure[4]{};
+    int hazardMaterial=-1;
+    float dose[4]{},exposureTime=0.f;
+    void clearExposure(){
+        hazardMaterial=-1;
+        exposureTime=0.f;
+        for(auto& value:dose)value=0.f;
+        for(auto& rate:exposure)rate=0.f;
+    }
     bool returning=false;
     bool directSpawn=false;
     unsigned waitingTicks=0;
@@ -93,6 +101,58 @@ struct Loan {
     float gravity=0.f,stepSeconds=0.f,airAcceleration=0.f;
     u32 vertex=u32(-1);
 };
+// Player damage is delivered by ActorCondition together with other auras.
+// Walking NPCs have no ActorCondition. Integrate their rates on accepted
+// physics steps and use normal xrGame hits for immunities and death events.
+static void updateExposure(Loan& loan,GammaPlay::Controller& state,bool active){
+    state.materialRadiation=0.f;
+    if(!active||!_valid(state.stepSeconds)||state.stepSeconds<=0.f||state.stepSeconds>.25f){
+        loan.clearExposure();
+        return;
+    }
+    loan.hazardMaterial=-1;
+    auto surface=[&](int index){
+        if(index<0||unsigned(index)>=GMLib.CountMaterial())return;
+        const auto* material=GMLib.GetMaterialByIdx(u16(index));
+        if(material->Flags.test(SGameMtl::flInjurious)&&_valid(material->fInjuriousSpeed)&&
+           material->fInjuriousSpeed>state.materialRadiation){
+            loan.hazardMaterial=index;
+            state.materialRadiation=material->fInjuriousSpeed;
+        }
+    };
+    surface(loan.floorMaterial);
+    for(unsigned i=0;i<state.contactCount&&i<GammaPlay::Controller::contactCapacity;++i)
+        surface(state.contactMaterials[i]);
+    for(int i=0;i<4;++i){
+        const float rate=state.exposure[i];
+        loan.exposure[i]=_valid(rate)&&rate>0.f?_min(rate,10.f):0.f;
+    }
+    if(!loan.object->ID())return;
+    bool affected=false;
+    for(int i=0;i<4;++i){
+        const float rate=loan.exposure[i]+(i==0?state.materialRadiation:0.f);
+        if(rate<=0.f){loan.dose[i]=0.f;continue;}
+        affected=true;
+        loan.dose[i]+=rate*state.stepSeconds;
+    }
+    if(!affected){loan.exposureTime=0.f;return;}
+    loan.exposureTime+=state.stepSeconds;
+    if(loan.exposureTime+1.e-6f<.1f)return;
+    loan.exposureTime=0.f;
+    static const ALife::EHitType types[]={ALife::eHitTypeRadiation,ALife::eHitTypeTelepatic,
+        ALife::eHitTypeBurn,ALife::eHitTypeChemicalBurn};
+    for(int i=0;i<4;++i){
+        const float power=loan.dose[i];
+        loan.dose[i]=0.f;
+        if(power<=EPS||!_valid(power))continue;
+        Fvector direction;direction.set(0,1,0);
+        SHit hit(power,direction,nullptr,BI_NONE,Fvector().set(0,0,0),0.f,types[i],0.f,false);
+        hit.GenHeader(GE_HIT,loan.object->ID());
+        NET_Packet packet;
+        hit.Write_Packet(packet);
+        loan.object->u_EventSend(packet);
+    }
+}
 static xr_map<unsigned,Loan> actors;
 // The ID map has stable node addresses. Retire its reverse entry first.
 static std::unordered_map<const CPHMovementControl*,Loan*> controls;
@@ -194,7 +254,7 @@ static void handBack(decltype(actors)::iterator it){
             loan.space=nullptr;loan.fit=nullptr;loan.sweep=nullptr;
             loan.desired.set(0,0,0);loan.jump=false;
             loan.stance=-1;loan.floorMaterial=-1;
-            for(auto& rate:loan.exposure)rate=0.f;
+            loan.clearExposure();
             loan.grounded=loan.ballistic=false;
             loan.gravity=loan.stepSeconds=loan.airAcceleration=0.f;
             loan.sync.floor.set(0,1,0);
@@ -309,6 +369,8 @@ static bool transfer(unsigned id,GammaPlay::Ownership mode,GammaPlay::Controller
         loan.sync.publish(p,speed,true);
         loan.sync.floor.set(0,1,0);
         loan.floorMaterial=state->floorMaterial=-1;
+        loan.clearExposure();
+        state->materialRadiation=0.f;state->contactCount=0;
         m->GammaPublishPose(p,speed,false,0);
         return true;
     }
@@ -381,18 +443,7 @@ static bool transfer(unsigned id,GammaPlay::Ownership mode,GammaPlay::Controller
         if(!state->grounded||state->floorMaterial<0||unsigned(state->floorMaterial)>=GMLib.CountMaterial())
             state->floorMaterial=-1;
         loan.floorMaterial=state->floorMaterial;
-        if(id==0){
-            for(int i=0;i<4;++i){
-                const float rate=state->exposure[i];
-                loan.exposure[i]=mode==GammaPlay::Commit&&_valid(rate)&&rate>0.f?_min(rate,10.f):0.f;
-            }
-            state->materialRadiation=0.f;
-            if(loan.floorMaterial>=0){
-                const auto* material=GMLib.GetMaterialByIdx(u16(loan.floorMaterial));
-                if(material->Flags.test(SGameMtl::flInjurious)&&_valid(material->fInjuriousSpeed))
-                    state->materialRadiation=_max(0.f,material->fInjuriousSpeed);
-            }
-        }
+        updateExposure(loan,*state,mode==GammaPlay::Commit&&!loan.sync.relocating);
         if(loan.floorMaterial>=0)m->PHCharacter()->GammaSetFloorMaterial(u16(loan.floorMaterial));
         loan.gravity=state->gravity;
         loan.stepSeconds=state->stepSeconds;
@@ -473,10 +524,8 @@ bool GammaMotionHazardMaterial(const CPHMovementControl* m,u16& material){
     const auto* loan=GammaMotion::managed(m);
     if(!loan)return false;
     material=GAMEMTL_NONE_IDX;
-    if(loan->token&&loan->grounded&&loan->floorMaterial>=0&&unsigned(loan->floorMaterial)<GMLib.CountMaterial()){
-        const auto index=u16(loan->floorMaterial);
-        if(GMLib.GetMaterialByIdx(index)->Flags.test(SGameMtl::flInjurious))material=index;
-    }
+    if(loan->token&&!loan->sync.relocating&&loan->hazardMaterial>=0&&unsigned(loan->hazardMaterial)<GMLib.CountMaterial())
+        material=u16(loan->hazardMaterial);
     return true;
 }
 void GammaMotionExposure(const CPHMovementControl* m,float& rad,float& psy,float& fire,float& acid){

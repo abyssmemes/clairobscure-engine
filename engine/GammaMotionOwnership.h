@@ -150,17 +150,17 @@ class GammaMotionOwnership {
         l.commanded=false;l.support={};l.contact={};l.placed=true;l.impulse=Vector3();
         body->set_velocity(root->get_global_basis().xform(velocity));
         body->set_global_transform(target);
+        if(body->has_meta(SNAME("gamma_material_radiation")))body->remove_meta(SNAME("gamma_material_radiation"));
         body->reset_physics_interpolation();
         return true;
     }
     // Use the same support as the moving capsule. A step may rest on the
     // leading rim for a frame before the origin passes over the tread.
-    static int support_material(CharacterBody3D* body,const Vector3& feet,const Vector3& up,const GammaCharacterBody3D::StepSupport& tread){
+    static int surface_material(CharacterBody3D* body,const Vector3& point,const Vector3& up,RID required){
         if(!Engine::get_singleton()->is_in_physics_frame())return -1;
         auto* server=PhysicsServer3D::get_singleton();
         auto* space=server->space_get_direct_state(server->body_get_space(body->get_rid()));
         if(!space)return -1;
-        const Vector3 point=tread.active()?tread.point:feet;
         PS3DT::RayParameters ray;
         ray.from=point+up*.12f;
         ray.to=point-up*.20f;
@@ -170,18 +170,42 @@ class GammaMotionOwnership {
         server->body_get_collision_exceptions(body->get_rid(),&exceptions);
         for(const RID& rid:exceptions)ray.exclude.insert(rid);
         PS3DT::RayResult hit;
-        if(!space->intersect_ray(ray,hit)||hit.normal.dot(up)<.45f||(tread.active()&&hit.rid!=tread.collider))return -1;
+        if(!space->intersect_ray(ray,hit)||hit.normal.dot(up)<.45f||(required.is_valid()&&hit.rid!=required))return -1;
         Object* floor=ObjectDB::get_instance(hit.collider_id);
         if(!floor)return -1;
         if(hit.face_index>=0&&floor->has_method("gamma_face_flags")){
             const int64_t flags=floor->call("gamma_face_flags",hit.face_index);
             if(flags>=0)return int(flags&0x3fff);
         }
-        if(!floor->has_meta("gamma_step_material"))return -1;
+        return mapped_material(floor);
+    }
+    static int mapped_material(Object* floor){
+        if(!floor->has_meta(SNAME("gamma_step_material")))return -1;
         const Variant material=floor->get_meta("gamma_step_material");
         if(material.get_type()!=Variant::INT)return -1;
         const int64_t index=material;
         return index>=0&&index<0x4000?int(index):-1;
+    }
+    // Keep walls and ceilings independent of footstep selection. Only
+    // CFORM needs a short probe to recover the actual triangle index.
+    static void collect_surfaces(CharacterBody3D* body,const Vector3& up,GammaPlay::Controller& c){
+        c.contactCount=0;
+        for(int i=0;i<body->get_slide_collision_count();++i){
+            const auto hit=body->get_slide_collision(i);
+            for(int j=0;j<hit.collision_count;++j){
+                const auto& contact=hit.collisions[j];
+                if(contact.normal.dot(up)>=.45f||contact.normal.length_squared()<.5f)continue;
+                auto* object=ObjectDB::get_instance(contact.collider_id);
+                if(!object)continue;
+                const int index=object->has_method(SNAME("gamma_face_flags"))?
+                        surface_material(body,contact.position,contact.normal,contact.collider):mapped_material(object);
+                if(index<0||index==c.floorMaterial)continue;
+                unsigned n=0;
+                while(n<c.contactCount&&c.contactMaterials[n]!=index)++n;
+                if(n==c.contactCount)c.contactMaterials[c.contactCount++]=index;
+                if(c.contactCount==GammaPlay::Controller::contactCapacity)return;
+            }
+        }
     }
     void report_floor(int id,const Link& l,int previous){
         if(l.rig||previous==l.control.floorMaterial||events.size()>=128)return;
@@ -291,6 +315,7 @@ class GammaMotionOwnership {
             if(constrained)body->set_floor_snap_length(snap);
             if(!moved){
                 c.stepSeconds=0;
+                if(body->has_meta(SNAME("gamma_material_radiation")))body->remove_meta(SNAME("gamma_material_radiation"));
                 B::write(c.position,inverse.xform(body->get_global_position()));
                 B::write(c.velocity,inverse.basis.xform(body->get_velocity()));
                 return GammaR4::controller(session,id,GammaPlay::Commit,c);
@@ -308,22 +333,23 @@ class GammaMotionOwnership {
                 if(wet>0.f)body->set_meta(SNAME("gamma_water"),Vector3(wet,c.water.material-1,swim?1.f:0.f));
                 else if(body->has_meta(SNAME("gamma_water")))body->remove_meta(SNAME("gamma_water"));
             }
-            c.floorMaterial=c.grounded?support_material(body,current_feet,up,l.support):-1;
+            c.floorMaterial=c.grounded?surface_material(body,l.support.active()?l.support.point:current_feet,up,l.support.collider):-1;
+            collect_surfaces(body,up,c);
             B::write(c.floorNormal,body->is_on_floor()?inverse.basis.xform(body->get_floor_normal()):Vector3(0,1,0));
         }
         if(!body->get_velocity().is_finite())return false;
         B::write(c.position,inverse.xform(body->get_global_position()));
         B::write(c.velocity,inverse.basis.xform(body->get_velocity()));
-        // Physics overlap signals update the player's local contributions.
+        // Physics overlap signals update this character's local contributions.
         // No global area scan, script callback or damage delivery on this path.
         Vector4 rates;
-        if(id==0&&!closing){
+        if(!closing){
             rates=body->get_meta(SNAME("gamma_area_rates"),Vector4());
             if(!rates.is_finite())rates=Vector4();
             for(int i=0;i<4;++i)c.exposure[i]=float(CLAMP(rates[i],0.f,10.f));
         }
         if(!GammaR4::controller(session,id,closing?GammaPlay::Return:GammaPlay::Commit,c))return false;
-        if(id==0&&!closing){
+        if(!closing){
             const auto key=SNAME("gamma_material_radiation");
             if(c.materialRadiation>0)body->set_meta(key,c.materialRadiation);
             else if(body->has_meta(key))body->remove_meta(key);
