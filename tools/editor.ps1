@@ -1,6 +1,7 @@
 #requires -Version 7.0
 [CmdletBinding()]
-param([ValidateRange(1,8)][int]$Jobs=2, [switch]$ConfigureOnly)
+param([ValidateRange(1,8)][int]$Jobs=2, [switch]$ConfigureOnly,
+      [ValidateSet('LevelEditor','xrLevelBuilder','Both')][string]$Target='LevelEditor')
 $ErrorActionPreference='Stop'
 Push-Location (Split-Path $PSScriptRoot)
 try {
@@ -28,12 +29,31 @@ try {
         if($LASTEXITCODE){throw 'IX-Ray checkout failed'}
     }
     if((git -C $src rev-parse HEAD) -ne $rev){throw "Use a clean IX-Ray checkout at $rev"}
-    if(git -C $src status --porcelain --untracked-files=no){throw 'Tracked IX-Ray sources differ from baseline'}
-    & $cm -S $src -B $out -G 'Visual Studio 17 2022' -A x64 -DIXRAY_EDITORS=ON -DIXRAY_UTILS=OFF -DIXRAY_PROFILER=OFF -DIXRAY_USE_R1=OFF -DIXRAY_USE_R2=OFF *> .build/ix-config.log
+    node "$PSScriptRoot/ix-editor.mjs"
+    if($LASTEXITCODE){throw 'Cannot apply Gamma Ray SDK editor integration'}
+    $targets=@(if($Target -eq 'Both'){'LevelEditor','xrLevelBuilder'}else{$Target})
+    $configure=@()
+    if(Test-Path "$out/CMakeCache.txt"){
+        $sourcePath=(Resolve-Path $src).Path.Replace('\','/')
+        $cache=Get-Content "$out/CMakeCache.txt"
+        if($cache -notcontains "CMAKE_HOME_DIRECTORY:INTERNAL=$sourcePath"){$configure+='--fresh'}
+    }
+    # FetchContent keeps its own absolute paths after a workspace move.
+    foreach($dep in 'sdl3','luabind','lunasvg','freetype'){
+        $sub="$out/_deps/$dep-subbuild"
+        $tree="$out/_deps/$dep-src"
+        if((Test-Path "$sub/CMakeCache.txt") -and (Test-Path "$tree/CMakeLists.txt")){
+            $dir=(Resolve-Path $sub).Path.Replace('\','/')
+            if((Get-Content "$sub/CMakeCache.txt") -notcontains "CMAKE_CACHEFILE_DIR:INTERNAL=$dir"){
+                $configure+="-DFETCHCONTENT_SOURCE_DIR_$($dep.ToUpperInvariant())=$((Resolve-Path $tree).Path)"
+            }
+        }
+    }
+    & $cm @configure -S $src -B $out -G 'Visual Studio 17 2022' -A x64 -DIXRAY_EDITORS=ON -DIXRAY_UTILS=ON -DIXRAY_PROFILER=OFF -DIXRAY_USE_R1=OFF -DIXRAY_USE_R2=OFF *> .build/ix-config.log
     if($LASTEXITCODE){throw 'IX-Ray configuration failed. See .build/ix-config.log'}
     if(!$ConfigureOnly){
-        & $cm --build $out --target LevelEditor --config RelWithDebInfo -- /m:1 /nr:false "/p:CL_MPCount=$Jobs" /v:minimal *> .build/ix-build.log
+        & $cm --build $out --target @targets --config RelWithDebInfo -- /m:1 /nr:false "/p:CL_MPCount=$Jobs" /v:minimal *> .build/ix-build.log
         if($LASTEXITCODE){throw 'IX-Ray build failed. See .build/ix-build.log'}
-        Get-Item "$out/bin/RelWithDebInfo/LevelEditor.exe"
+        foreach($name in $targets){Get-Item "$out/bin/RelWithDebInfo/$name.exe"}
     }
 } finally { Pop-Location }
