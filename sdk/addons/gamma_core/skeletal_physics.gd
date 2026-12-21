@@ -5,6 +5,45 @@ extends RefCounted
 var holder:Node3D
 var bodies:Dictionary={}
 var joints:Dictionary={}
+var _watchers:Dictionary={}
+signal fractured(bone:String,force:float,torque:float)
+
+static func source_limits(b:Dictionary) -> Vector2:
+    if (int(b.get("joint_flags",0))&1)==0:return Vector2.ZERO
+    var strength:=Vector2(b.break_force,b.break_torque)
+    return strength if strength!=Vector2.ZERO else Vector2(-1,-1)
+
+static func valid_limits(kind:int,strength:Vector2) -> bool:
+    return strength.is_finite() and strength.x>=0 and strength.y>=0 and not (kind==1 and strength.x==0 and strength.y>0)
+
+func is_broken(index:int) -> bool:
+    return _watchers.has(index) and _watchers[index].is_broken()
+
+func limits(index:int) -> Vector2:
+    if not joints.has(index):return Vector2(-1,-1)
+    var watcher:GammaBreakableJoint3D=_watchers.get(index)
+    return Vector2(watcher.break_force,watcher.break_torque) if watcher else Vector2.ZERO
+
+func set_limits(index:int,bone:String,strength:Vector2) -> bool:
+    var link:Joint3D=joints.get(index)
+    if not is_instance_valid(link) or is_broken(index):return false
+    if not valid_limits(1 if link is PinJoint3D else 0,strength):return false
+    var watcher:GammaBreakableJoint3D=_watchers.get(index)
+    if strength==Vector2.ZERO:
+        if watcher:
+            _watchers.erase(index)
+            watcher.free()
+        return true
+    if not watcher:
+        watcher=GammaBreakableJoint3D.new()
+        watcher.broken.connect(_on_break.bind(bone))
+        _watchers[index]=watcher
+        link.add_child(watcher)
+    return watcher.set_limits(strength.x,strength.y)
+
+func _on_break(force:float,torque:float,bone:String):
+    fractured.emit(bone,force,torque)
+
 var _roots:Dictionary={}
 var _before:Array[Transform3D]=[]
 var _order:=PackedInt32Array()
@@ -66,7 +105,11 @@ static func _joint(b:Dictionary) -> Joint3D:
         var lo:=limits[slot]
         var hi:=limits[slot+1]
         # OGF stores negated, exchanged ODE endpoints. Mirroring Z reverses X and Y angles.
-        if axis==2:
+        if b.joint==0:
+            # A breakable weld is a separate body even if the file has stale angle ranges.
+            lo=0.0
+            hi=0.0
+        elif axis==2:
             lo=-limits[slot+1]
             hi=-limits[slot]
         var suffix:=["x","y","z"][axis] as String
@@ -91,7 +134,8 @@ static func _guide_root(skel:Skeleton3D,i:int) -> bool:
         if b.joint!=5 or b.shape==0 or (int(b.flags)&4)!=0:return false
     return true
 
-func _build(skel:Skeleton3D,layer:int,mask:int) -> bool:
+func _build(skel:Skeleton3D,layer:int,mask:int,overrides:Dictionary) -> bool:
+    var strengths:Dictionary={}
     var ancestor:Dictionary={}
     var parent:Dictionary={}
     _order=skel.get_parentless_bones()
@@ -121,10 +165,15 @@ func _build(skel:Skeleton3D,layer:int,mask:int) -> bool:
             continue
         if b.shape==0 or (int(b.flags)&4)!=0:continue
         if b.joint not in [0,1,2,4,5] or b.mass<0 or b.limits.size()!=12:return false
+        var bone:=skel.get_bone_name(i)
+        var strength:Vector2=overrides.get(bone,source_limits(b))
+        if upstream>=0 and b.joint!=4:
+            if not valid_limits(b.joint,strength):return false
+            if strength!=Vector2.ZERO:strengths[i]=strength
         var part:=_shape(b)
         if not part:return false
         var key:=upstream
-        if upstream<0 or b.joint!=0:
+        if upstream<0 or b.joint!=0 or strengths.has(i):
             key=i
             var body:=RigidBody3D.new()
             body.name="Bone_%d"%i
@@ -146,6 +195,9 @@ func _build(skel:Skeleton3D,layer:int,mask:int) -> bool:
         root.center_of_mass=(root.center_of_mass*old+(relative*b.center_of_mass)*added)/(old+added)
         root.mass=old+added
     if _roots.is_empty():return false
+    for bone in overrides:
+        var index:=skel.find_bone(bone)
+        if not parent.has(index) and not (overrides[bone]==Vector2.ZERO and bodies.has(index) and not _roots.has(index)):return false
     for i in parent:
         var link:=_joint(skel.get_bone_meta(i,&"gamma_joint"))
         if not link:return false
@@ -157,9 +209,10 @@ func _build(skel:Skeleton3D,layer:int,mask:int) -> bool:
         link.node_b=NodePath("../Bone_%d"%i)
         holder.add_child(link)
         joints[i]=link
+        if strengths.has(i) and not set_limits(i,skel.get_bone_name(i),strengths[i]):return false
     return true
 
-func start(skel:Skeleton3D,player:AnimationPlayer,velocity:Vector3,layer:int,mask:int,controller:CharacterBody3D) -> bool:
+func start(skel:Skeleton3D,player:AnimationPlayer,velocity:Vector3,layer:int,mask:int,controller:CharacterBody3D,overrides:Dictionary) -> bool:
     if not velocity.is_finite() or not skel.is_inside_tree():return false
     var frame:=skel.global_transform
     if not frame.is_finite() or not frame.basis.get_scale().is_equal_approx(Vector3.ONE):return false
@@ -167,7 +220,7 @@ func start(skel:Skeleton3D,player:AnimationPlayer,velocity:Vector3,layer:int,mas
     holder.name="Ragdoll"
     holder.top_level=true
     holder.transform=frame
-    if not _build(skel,layer,mask):
+    if not _build(skel,layer,mask,overrides):
         holder.free()
         return false
     _local=skel.transform

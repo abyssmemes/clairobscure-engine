@@ -201,7 +201,7 @@ static void inspect_joints(Database& db){
                      <<" fixed="<<(fixed?*fixed:"-")<<std::endl;
         }
     }
-    size_t models=0,rigs=0,sliders=0,skipped=0;
+    size_t models=0,rigs=0,sliders=0,breakable=0,skipped=0;
     for(const auto& [name,entry]:db.records){
         if(name.compare(0,7,"meshes/")!=0||name.size()<11||name.compare(name.size()-4,4,".ogf"))continue;
         ++models;
@@ -251,6 +251,14 @@ static void inspect_joints(Database& db){
                 if(name.find("dynamics/light/")!=std::string::npos&&kind==10&&count>=4&&bone<joints.size())
                     std::cout<<"  "<<joints[bone]<<" shape="<<word(&data[at])<<" joint="<<dword(&data[at+112])
                              <<" flags="<<dword(&data[at+172])<<std::endl;
+                if(dword(&data[at+172])&1u){
+                    float strength[2];
+                    std::memcpy(strength,&data[at+176],sizeof(strength));
+                    std::cout<<"breakable "<<name<<" type="<<kind<<" bone="<<bone
+                        <<" shape="<<word(&data[at])<<" joint="<<dword(&data[at+112])
+                        <<" force="<<strength[0]<<" torque="<<strength[1]<<std::endl;
+                    ++breakable;
+                }
                 if(!bone)root_shape=word(&data[at]);
                 if(dword(&data[at+112])==5){
                     float limits[6];
@@ -266,7 +274,7 @@ static void inspect_joints(Database& db){
             break;
         }
     }
-    std::cout<<"OGF models="<<models<<" IK="<<rigs<<" guides="<<sliders<<" unreadable="<<skipped<<std::endl;
+    std::cout<<"OGF models="<<models<<" IK="<<rigs<<" guides="<<sliders<<" breakable="<<breakable<<" unreadable="<<skipped<<std::endl;
     assert(models&&rigs&&!skipped);
 }
 

@@ -26,6 +26,10 @@ class_name GammaSkeletalModel3D
 @export var replace_character_layer:=true
 @export_flags_3d_physics var ragdoll_layer:=4
 @export_flags_3d_physics var ragdoll_mask:=1
+## Per-bone limits for the next activation. X in N, Y in N·m. Zero disables a channel.
+## Omit the bone to use the original OGF limits.
+@export var bone_break_overrides:Dictionary[String,Vector2]={}
+signal bone_fractured(bone:String,force:float,torque:float)
 signal ragdoll_changed(active:bool)
 signal model_ready
 signal clip_loaded(clip:String)
@@ -302,8 +306,9 @@ func set_ragdoll(enabled:bool,velocity:Vector3=Vector3.ZERO) -> bool:
         if Engine.is_editor_hint() or not _skeleton or not _player:return false
         var next:=PhysicsRig.new()
         var controller:=get_parent() as CharacterBody3D if replace_character_layer else null
-        if not next.start(_skeleton,_player,velocity,ragdoll_layer,ragdoll_mask,controller):return _fail("ragdoll")
+        if not next.start(_skeleton,_player,velocity,ragdoll_layer,ragdoll_mask,controller,bone_break_overrides):return _fail("ragdoll")
         _rig=next
+        _rig.fractured.connect(_on_fractured.bind(next.get_instance_id()),CONNECT_DEFERRED)
         set_physics_process(true)
     else:
         _stop_physics()
@@ -316,7 +321,22 @@ func bone_body(bone:String) -> RigidBody3D:
 
 func bone_joint(bone:String) -> Joint3D:
     if not _rig:return null
-    return _rig.joints.get(_skeleton.find_bone(bone)) as Joint3D
+    var index:=_skeleton.find_bone(bone)
+    return null if _rig.is_broken(index) else _rig.joints.get(index) as Joint3D
+
+func _on_fractured(bone:String,force:float,torque:float,rig_id:int):
+    if _rig and _rig.get_instance_id()==rig_id:bone_fractured.emit(bone,force,torque)
+
+func is_bone_broken(bone:String) -> bool:
+    return _rig!=null and _rig.is_broken(_skeleton.find_bone(bone))
+
+func bone_break_limits(bone:String) -> Vector2:
+    if not _rig:return Vector2(-1,-1)
+    return _rig.limits(_skeleton.find_bone(bone))
+
+## Change the running rig only. The next start reads the inspector and OGF again.
+func set_bone_break_limits(bone:String,force:float,torque:float) -> bool:
+    return _rig!=null and _rig.set_limits(_skeleton.find_bone(bone),bone,Vector2(force,torque))
 
 func push_bone(bone:String,impulse:Vector3) -> bool:
     var body:=bone_body(bone)

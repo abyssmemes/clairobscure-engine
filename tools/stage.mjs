@@ -826,6 +826,42 @@ patch('XR_IOConsole.cpp',[
   [/#include "XR_IOConsole.h"/,s=>s+'\n#include "GammaPlay.h"'],
   [/void CConsole::OnRender\(\)\s*\{/,s=>s+'\n    if(GammaPlayActive)return;']
 ]);
+// Keep every in-flight manager call alive across slot retirement. ParticleAction
+// has no virtual destructor. The archive path retains the concrete allocation
+// in make_shared so unloading a level never has to rediscover its type via RTTI.
+patch('../xrParticles/particle_actions.h',[
+  [/#define particle_actionsH/,s=>s+'\n#include <memory>'],
+  [/DEFINE_VECTOR\(ParticleAction\*,PAVec,PAVecIt\);/,()=> 'using ActionOwner = std::shared_ptr<ParticleAction>;\n    DEFINE_VECTOR(ActionOwner,PAVec,PAVecIt);'],
+  [/~ParticleActions\(\)[\s\S]*?IC bool\s+empty/,()=> 'ParticleActions(const ParticleActions&)=delete;\n'+
+    '        ParticleActions& operator=(const ParticleActions&)=delete;\n'+
+    '        void clear(){m_actions.clear();}\n'+
+    '        void append(ActionOwner pa){m_actions.push_back(std::move(pa));}\n        IC bool empty']
+]);
+patch('../xrParticles/particle_manager.h',[
+  [/using ParticleEffectVec[\s\S]*?GetActionListPtr\s*\(int alist_id\);/,s=>s
+    .replace(/(ParticleEffect|ParticleActions)\*/g,'std::shared_ptr<$1>')]
+]);
+patch('../xrParticles/particle_manager.cpp',[
+  [/ParticleEffect\*\s+CParticleManager::GetEffectPtr[\s\S]*?void CParticleManager::SaveActions[\s\S]*?GetActionListPtr\(alist_id\);/,s=>s
+    .replace(/(ParticleEffect|ParticleActions)\*\s+CParticleManager::/g,'std::shared_ptr<$1> CParticleManager::')
+    .replace(/Particle(?:Effect|Actions)\s*\*\s*(pa|pe)\s*=\s*Get/g,'auto $1 = Get')
+    .replace(/xr_new<(ParticleActions|ParticleEffect)>/g,'std::make_shared<$1>')
+    .replace(/xr_delete\((m_\w+_vec\[\w+\])\);/g,'$1.reset();')
+    .replace(/(static_cast<PA\w+\*>\()\*it\)/g,'$1it->get())')
+    .replace('ParticleAction* action = *it;', 'ParticleAction* action = it->get();')
+    .replace('action->Execute(pe,','action->Execute(pe.get(),')
+    .replace('ParticleAction* CParticleManager::CreateAction(PActionEnum type)',
+      'template<class T> static T* allocate_action(ActionOwner* owner){\n'+
+      '    if(!owner)return xr_new<T>();\n'+
+      '    auto action=std::make_shared<T>();auto* ptr=action.get();*owner=std::move(action);return ptr;\n}\n'+
+      'static ParticleAction* create_action(PActionEnum type,ActionOwner* owner)')
+    .replace(/xr_new<(PA\w+)>\(\)/g,'allocate_action<$1>(owner)')
+    .replace('u32 CParticleManager::LoadActions',
+      'ParticleAction* CParticleManager::CreateAction(PActionEnum type){return create_action(type,nullptr);}\n\nu32 CParticleManager::LoadActions')
+    .replace(/ParticleAction\* act\s*= CreateAction\s*\(\(PActionEnum\)R.r_u32\(\)\);/,
+      'ActionOwner act;\n            create_action((PActionEnum)R.r_u32(),&act);')
+    .replace(/pa->append\s*\(act\);/,'pa->append(std::move(act));')]
+]);
 patch('IGame_Level.cpp',[...airWorld,
   // A GRE world reload also retires persistent particle groups. Release their
   // child visuals while R4 still owns the level's sectors and shader tables.

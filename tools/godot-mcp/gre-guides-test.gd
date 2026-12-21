@@ -123,6 +123,49 @@ func original() -> bool:
     if not model.set_ragdoll(true):return false
     joint=model.bone_joint(name_b) as Generic6DOFJoint3D
     if not joint or GammaR4Runtime.set_joint_drive(joint,0,1,1,false):return false
+    if not model.set_ragdoll(false) or not model.get_player().active:return false
+    return await fracture(model,db)
+
+func fracture(model:GammaSkeletalModel3D,db:GammaXRayDatabase) -> bool:
+    if not model.load_visual(db,"dynamics/scene_objects/hospital/part/hospital_arka_5_part_1"):return false
+    var packed:=model.pack_model()
+    if not packed or not model.load_packed(packed):return false
+    var skeleton:=model.get_skeleton()
+    var root:=skeleton.get_bone_name(0)
+    var a:=skeleton.get_bone_name(1)
+    var b:=skeleton.get_bone_name(2)
+    for i in skeleton.get_bone_count():
+        var data:Dictionary=skeleton.get_bone_meta(i,&"gamma_joint")
+        print("OGF WELD ",data.name," parent ",data.parent," shape ",data.shape," mass ",data.mass," flags ",data.joint_flags)
+    if not model.set_ragdoll(true):return false
+    var body:=model.bone_body(a)
+    print("OGF LIMITS ",model.bone_break_limits(a)," ",model.bone_break_limits(b))
+    if not body or body==model.bone_body(root) or body==model.bone_body(b):return false
+    if model.bone_break_limits(a)!=Vector2(50,50) or model.bone_break_limits(b)!=Vector2(50,50):return false
+    if model.set_bone_break_limits(root,100,0) or model.set_bone_break_limits(a,NAN,0):return false
+    model.name="Arch"
+    var graph:=Node.new()
+    graph.set_script(load("res://bone-break-test.torch"))
+    add_child(graph)
+    graph.queue_free()
+    if model.bone_break_limits(b)!=Vector2.ZERO:return false
+    var hits:=[]
+    model.bone_fractured.connect(func(bone,force,torque):hits.append([bone,force,torque]))
+    if not model.push_bone(a,Vector3.UP*body.mass*4):return false
+    for tick in 10:await get_tree().physics_frame
+    print("OGF FRACTURE ",hits)
+    if hits.size()!=1 or hits[0][0]!=a or maxf(hits[0][1],hits[0][2])<=50:return false
+    if not model.is_bone_broken(a) or model.bone_joint(a) or not model.bone_joint(b):return false
+    if model.set_bone_break_limits(a,1,0) or model.bone_body(a)!=body:return false
+    if not model.set_ragdoll(false):return false
+    model.bone_break_overrides[a]=Vector2.ZERO
+    model.bone_break_overrides[b]=Vector2(0,.01)
+    if not model.set_ragdoll(true) or model.bone_body(a)!=model.bone_body(root):return false
+    if model.bone_break_limits(b)!=Vector2(0,.01):return false
+    model.bone_body(b).apply_torque_impulse(Vector3.RIGHT*50)
+    for tick in 10:await get_tree().physics_frame
+    print("OGF TORQUE ",hits)
+    if hits.size()!=2 or hits[1][0]!=b or hits[1][2]<=.01:return false
     return model.set_ragdoll(false) and model.get_player().active
 
 var game:=GammaR4World.new()
@@ -506,4 +549,30 @@ func lift_fragment(link:GammaR4Object) -> bool:
     print("LIFT RESTORED ",loaded," ",failures," bone ",link.held_bone()," kg ",link.held_mass())
     if loaded!=[60] or not failures.is_empty() or key!=link.tracked_identity() or link.held_bone()!=3:return false
     if not link.is_joint_broken(2) or not link.is_joint_broken(3) or not link.rig_component(1).anchored:return false
-    return absf(link.held_mass()-3.125)<.001 and link.drop_body() and link.held_mass()==0.0
+    if absf(link.held_mass()-3.125)>=.001 or not link.drop_body() or link.held_mass()!=0.0:return false
+    return await break_arch()
+
+func break_arch() -> bool:
+    var hits:=[]
+    game.rig_fractured.connect(func(slot,joint,force,torque):
+        hits.append([slot,joint,force,torque,Engine.get_physics_frames()]))
+    var link:=await place("Arch","dynamics/scene_objects/hospital/part/hospital_arka_5_part_1",GammaR4Spawn.PhysicsMode.SKELETON,Vector3(259.1,22.1,-550.8))
+    if not link:return false
+    var id:=link.tracked_id()
+    var state:=link.inspect_rig()
+    print("LIVE WELD ",state.break_limits," ",state.total_mass," ",hits)
+    if state.break_limits.size()!=2 or not hits.is_empty():return false
+    for value in state.break_limits:
+        if value!=Vector2(50,50):return false
+    if not link.apply_rig_impulse(Vector3.UP*200,0):return false
+    for tick in 8:await get_tree().physics_frame
+    print("LIVE WELD SPLIT ",hits," ",link.inspect_rig().broken_joints)
+    if hits.size()!=2 or hits[0][4]!=hits[1][4] or hits[0][1]==hits[1][1]:return false
+    for hit in hits:
+        if hit[0]!=id or maxf(hit[2],hit[3])<=50 or not link.is_joint_broken(hit[1]):return false
+    var total:=0.0
+    for bone in 3:
+        var part:=link.rig_component(bone)
+        if part.anchored or part.bones!=PackedInt32Array([bone]):return false
+        total+=part.mass
+    return absf(total-state.total_mass)<.001 and failures.is_empty()

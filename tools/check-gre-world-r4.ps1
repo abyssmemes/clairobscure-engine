@@ -28,7 +28,7 @@ if($RegistryScale -or $Travel -or $Water -or $Grip -or $Guides -or $Phantoms){
     Copy-Item -LiteralPath "$root/tools/godot-mcp/$graph" -Destination $lab
     if($Phantoms){Copy-Item -LiteralPath "$root/tools/godot-mcp/poltergeist-test.torch" -Destination $lab}
     if($Travel){Copy-Item -LiteralPath "$root/tools/godot-mcp/gre-travel-region.tscn","$root/tools/godot-mcp/drive-hinge-test.torch","$root/tools/godot-mcp/lamp-test.torch" -Destination $lab}
-    if($Guides){Copy-Item -LiteralPath "$root/tools/godot-mcp/drive-hinge-test.torch","$root/tools/godot-mcp/lamp-test.torch","$root/tools/godot-mcp/parked-guide-test.torch","$root/tools/godot-mcp/fracture-test.torch" -Destination $lab}
+    if($Guides){Copy-Item -LiteralPath "$root/tools/godot-mcp/drive-hinge-test.torch","$root/tools/godot-mcp/lamp-test.torch","$root/tools/godot-mcp/parked-guide-test.torch","$root/tools/godot-mcp/fracture-test.torch","$root/tools/godot-mcp/bone-break-test.torch" -Destination $lab}
     if($Water){Copy-Item -LiteralPath "$root/tools/godot-mcp/buoyancy-test.torch","$root/tools/godot-mcp/hazard-test.torch" -Destination $lab}
 }
 $scenario=if($Guides){'gre-guides-test.gd'}elseif($Phantoms){'gre-phantoms-test.gd'}elseif($Grip){'gre-grip-test.gd'}elseif($Water){'gre-water-test.gd'}elseif($Ladder){'gre-ladder-test.gd'}elseif($Travel){'gre-travel-test.gd'}elseif($RegistryScale){'gre-registry-scale-test.gd'}elseif($Cycle){'gre-cycle-test.gd'}elseif($NpcBudget){'gre-npc-budget-test.gd'}elseif($SpawnResume){'gre-spawn-resume-test.gd'}else{'gre-world-r4-test.gd'}
