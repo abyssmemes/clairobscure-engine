@@ -22,6 +22,7 @@ struct Twist {float low,high;};
 static_assert(sizeof(Twist)==8,"GJP4 twist layout");
 struct Entry {
     xr_vector<Twist> twists;
+    int light=-1;
     u32 model=0;
     xr_vector<Part> parts;
     xr_vector<Frame> rest,links;
@@ -57,6 +58,7 @@ static bool valid(const Entry& e){
         GammaDynamics::unpack(v,b.linear);GammaDynamics::unpack(w,b.angular);
         if(!valid(b.pose)||!_valid(v)||!_valid(w)||b.sleeping>1)return false;
     }
+    if(e.light>=0&&(!e.skin.empty()||e.rest.empty()||e.light>1))return false;
     if(!e.twists.empty()){
         if(!e.skin.empty()||e.twists.size()!=e.links.size()||e.motors.size()!=e.links.size())return false;
         for(const auto& v:e.twists)
@@ -113,6 +115,8 @@ void remember(CPhysicsShellHolder* object){
     const u64 key=GammaRegistry::identity(object->ID());
     if(!key)return;
     Entry& e=records[key];e.model=model(object,rig);
+    auto* lamp=smart_cast<CHangingLamp*>(object);
+    e.light=rig&&lamp?lamp->GammaLightState():-1;
     e.twists.clear();
     if(rig&&rig->prop){
         for(unsigned j=0;j<rig->joints.size();++j){
@@ -155,6 +159,14 @@ void remember(CPhysicsShellHolder* object){
         std::copy_n(link.speed,3,e.motors[j].speed);
         std::copy_n(link.effort,3,e.motors[j].effort);
     }
+}
+// The A-Life switch path can destroy the client without calling net_Save.
+// Capture the last committed state while both the slot and the owner are valid.
+void leaving(u16 slot){
+    if(!GammaPlayActive||!g_pGameLevel||!Level().bReady)return;
+    auto* holder=smart_cast<CPhysicsShellHolder*>(Level().Objects.net_Find(slot));
+    if(holder&&!holder->getDestroy()&&(GammaSkeleton::assembly(holder)||GammaProps::find(holder)))
+        remember(holder);
 }
 bool restore_character(CEntityAlive* npc){
     if(!GammaPlayActive||!npc||records.empty()||npc->g_Alive()||npc->getDestroy()||
@@ -203,7 +215,8 @@ bool restore(CPhysicsShellHolder* object){
     const Entry& e=it->second;
     auto* prop=GammaProps::find(object);
     auto* rig=GammaSkeleton::assembly(object);
-    if(!e.skin.empty()||(!prop&&!rig)||e.model!=model(object,rig)||bool(rig)!=!e.rest.empty()||
+    auto* lamp=smart_cast<CHangingLamp*>(object);
+    if(!e.skin.empty()||(e.light>=0&&!lamp)||(!prop&&!rig)||e.model!=model(object,rig)||bool(rig)!=!e.rest.empty()||
        (rig&&(rig->pieces.size()!=e.parts.size()||rig->joints.size()!=e.links.size()))){
         Msg("! GRE Jolt: model mismatch id=%u",unsigned(object->ID()));
         records.erase(it);
@@ -246,6 +259,8 @@ bool restore(CPhysicsShellHolder* object){
             rig->sync[i].record(true);
         }
         rig->sync.back().publish_pose();
+        // CPHSkeleton::Spawn precedes CHangingLamp's balanced on/off initialization.
+        if(lamp&&e.light>=0)lamp->GammaRestoreLight(e.light!=0);
     }
     records.erase(it);
     return true;
@@ -277,7 +292,9 @@ bool write(IWriter& stream,u32 registry,const std::set<u64>& saved){
         payload.w_u64(row.first);payload.w_u32(e.model);
         // A previously unloaded GJP1 object may still have no drive override.
         // Bit 15 distinguishes this from a deliberate zero-effort command.
-        payload.w_u16(u16(e.parts.size()|(e.motors.empty()?0:0x8000)|(e.skin.empty()?0:0x4000)|(e.twists.empty()?0:0x2000)));
+        // Bits 11-12 store absent, off or on for a physical lamp.
+        payload.w_u16(u16(e.parts.size()|(e.motors.empty()?0:0x8000)|(e.skin.empty()?0:0x4000)|
+            (e.twists.empty()?0:0x2000)|((e.light+1)<<11)));
         payload.w_u8(u8(e.rest.size()));payload.w_u8(u8(e.links.size()));
         payload.w(e.parts.data(),u32(e.parts.size()*sizeof(Part)));
         if(!e.rest.empty())payload.w(e.rest.data(),u32(e.rest.size()*sizeof(Frame)));
@@ -321,7 +338,9 @@ bool read(IReader& stream,u32 registry,const std::set<u64>& saved){
         Entry& e=pending[key];
         e.model=stream.r_u32();
         const unsigned raw=stream.r_u16(),r=stream.r_u8(),j=stream.r_u8();
-        const unsigned n=raw&0x1fff;
+        const unsigned n=raw&0x07ff;
+        e.light=int((raw>>11)&3)-1;
+        if(e.light>=0&&(!withTwists||e.light>1))return false;
         const bool twists=(raw&0x2000)!=0;
         if(twists&&(!withTwists||!j||(raw&0xc000)!=0x8000))return false;
         const bool character=(raw&0x4000)!=0;

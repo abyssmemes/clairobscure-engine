@@ -247,6 +247,8 @@ func assemblies() -> bool:
     var lamp_key:=lamp.marker.spawned_identity
     var key:=link.marker.spawned_identity
     if not await cycle_area(link,lamp):return false
+    if not await cycle_alife(link,lamp,false):return false
+    if not await cycle_alife(link,lamp,true):return false
     if not saves.save_world(60):return false
     while saves.is_busy():await get_tree().process_frame
     print("GUIDE SAVED ",saved," ",failures)
@@ -277,6 +279,48 @@ func assemblies() -> bool:
     if absf(state.twist+.18)>.006 or absf(state.twist_lower+.18)>.0001 or absf(state.twist_upper-.2)>.0001:return false
     if absf(state.motor_speeds.y+1.3)>.001 or state.motor_limits.y!=500:return false
     return await chains()
+
+func cycle_alife(link:GammaR4Object,lamp:GammaR4Object,persist:bool) -> bool:
+    var policy:=GammaR4Gameplay.new()
+    game.add_child(policy)
+    var drawer:=link.tracked_identity()
+    var light:=lamp.tracked_identity()
+    var a:=game.resolve_id(drawer)
+    var b:=game.resolve_id(light)
+    if not policy.set_simulation_policy(a,false,true) or not policy.set_simulation_policy(b,false,true):return false
+    for tick in 300:
+        await get_tree().physics_frame
+        if not link.online and not lamp.online and not game.read_entity(a) and not game.read_entity(b) and not game.get_motion(a) and not game.get_motion(b):break
+    print("PROPS OFFLINE ",a," => ",game.resolve_id(drawer)," ",b," => ",game.resolve_id(light)," client ",link.online," ",lamp.online)
+    if link.online or lamp.online or game.read_entity(a) or game.read_entity(b) or game.get_motion(a) or game.get_motion(b):return false
+    if link.drive_joint(0,0,1,300) or lamp.set_lamp_enabled(true):return false
+    if persist:
+        if not saves.save_world(60):return false
+        while saves.is_busy():await get_tree().process_frame
+        if saved!=[60] or not failures.is_empty():return false
+        if not saves.load_world(60):return false
+        while saves.is_busy():await get_tree().process_frame
+        if loaded!=[60] or not failures.is_empty():return false
+        saved.clear()
+        loaded.clear()
+        for tick in 30:await get_tree().physics_frame
+        print("PROPS OFFLINE RESTORED ",link.tracked_id()," ",lamp.tracked_id()," client ",link.online," ",lamp.online)
+        if link.online or lamp.online or game.read_entity(game.resolve_id(drawer)) or game.read_entity(game.resolve_id(light)):return false
+        if link.marker.spawned_identity!=drawer or lamp.marker.spawned_identity!=light:return false
+    a=game.resolve_id(drawer)
+    b=game.resolve_id(light)
+    if a<=0 or b<=0 or not policy.set_simulation_policy(a,true,false) or not policy.set_simulation_policy(b,true,false):return false
+    for tick in 360:
+        await get_tree().physics_frame
+        if link.online and lamp.online and game.get_motion(game.resolve_id(drawer)) and game.get_motion(game.resolve_id(light)):break
+    var state:=link.joint_state(0)
+    print("PROPS ONLINE ",link.tracked_id()," ",lamp.tracked_id()," client ",link.online," ",lamp.online," lamp ",lamp.lamp_state()," drive ",state)
+    if link.tracked_identity()!=drawer or lamp.tracked_identity()!=light or not link.online or not lamp.online:return false
+    if not link.has_native_assembly() or not lamp.has_native_assembly() or not lamp.rig_bone() or lamp.lamp_state()!=0:return false
+    if not state.has("travel") or absf(state.travel+.5)>.002 or absf(state.twist+.18)>.006:return false
+    if state.motor_speeds.distance_to(Vector3(-1.5,-1.3,0))>.001 or state.motor_limits!=Vector3(300,500,0):return false
+    policy.queue_free()
+    return true
 
 func cycle_area(link:GammaR4Object,lamp:GammaR4Object) -> bool:
     var eye:=scene.get_observer()

@@ -760,6 +760,10 @@ const motionHooks=[
   [/Fvector previous_position \{ vPosition \};/,s=>gammaDrive('Fvector().mul(vAccel,0.1f)','jump')+s],
   [/m_character->SetAcceleration\(dir\);/,s=>gammaDrive('Fvector().mul(dir,speed)','0.f')+s]
 ];
+patch('../xrGame/alife_switch_manager.cpp',[
+  [/void CALifeSwitchManager::remove_online\s*\(/,s=>'namespace GammaJoltSave {void leaving(u16);}\n'+s],
+  [/server\(\)\.Perform_destroy\s*\(object,net_flags\(TRUE,TRUE\)\);/,s=>'GammaJoltSave::leaving(object->ID);\n    '+s]
+]);
 patch('../xrGame/PHSkeleton.cpp',[
   [/bool CPHSkeleton::Spawn\s*\(/,s=>'namespace GammaJoltSave {void remember(CPhysicsShellHolder*); bool restore(CPhysicsShellHolder*);}\n'+s],
   [/void\s+CPHSkeleton::SaveNetState\s*\(NET_Packet& P\)\s*\{/,s=>s+
@@ -771,7 +775,7 @@ patch('../xrGame/PHSkeleton.cpp',[
 ]);
 const assemblySpawn='    extern bool GammaSpawnAssembly(CPhysicsShellHolder*,CInifile*,LPCSTR,bool,int,float,bool,int);\n';
 patch('../xrGame/HangingLamp.h',[
-  [/void\s+TurnOn\s*\(\s*\);/,s=>s+'\n    int GammaLightState();']
+  [/void\s+TurnOn\s*\(\s*\);/,s=>s+'\n    int GammaLightState();\n    void GammaRestoreLight(bool enabled){m_bState=enabled?1:0;}']
 ]);
 patch('../xrGame/HangingLamp.cpp',[
   // A restored off lamp must hide its bulb and balance processing_activate even though load set m_bState to zero.
