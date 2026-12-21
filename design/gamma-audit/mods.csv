@@ -1,0 +1,551 @@
+﻿ID,Layer,Files,Selected,Overridden,OverriddenBy,DB,Lua,Shaders,Config,Textures,Audio,Motion,Mesh,Binary,Other,DLTX_Candidates,GameStart,MCM,XML
+1,"SaloEater's Double Click to Use Tools",4,4,0,"",0,1,0,3,0,0,0,0,0,0,1,0,0,0
+2,"G.A.M.M.A. Accurate Defense Values",9,9,0,"",0,2,0,4,2,0,0,0,0,1,0,2,0,0
+3,"Anomaly 1.5.3 Shaders Fix",3,3,0,"",0,0,3,0,0,0,0,0,0,0,0,0,0,0
+4,"G.A.M.M.A. New Main Menu",5,5,0,"",0,0,0,0,3,1,0,0,0,1,0,0,0,0
+5,"Momopate's Barrel Condition Effects Display",1,1,0,"",0,1,0,0,0,0,0,0,0,0,0,1,0,0
+6,"Serious Tasks QoL Pack",34,34,0,"",0,27,0,6,1,0,0,0,0,0,1,11,1,0
+7,"G.A.M.M.A. Inspect on double tap F disabler",1,1,0,"",0,1,0,0,0,0,0,0,0,0,0,0,0,0
+8,"G.A.M.M.A. Unjam Reload on the same key",10,9,1,"7",0,4,0,5,0,0,0,0,0,0,0,3,0,0
+9,"G.A.M.M.A. Deer Hunter as 338 Federal",1,1,0,"",0,0,0,1,0,0,0,0,0,0,1,0,0,0
+10,"442- Expanded & Fixed Maps - HailTheMonolith",84,84,0,"",0,0,0,0,0,0,0,0,0,84,0,0,0,0
+11,"438- Sights and Optics Retexture - Meowie",591,591,0,"",0,0,0,0,591,0,0,0,0,0,0,0,0,0
+12,"437- Weighted NPC Random Loadouts - SD",2,2,0,"",0,1,0,1,0,0,0,0,0,0,0,1,0,0
+13,"428- Authentic Reticle for 3DSS - Napolemon",21,21,0,"",0,0,0,7,14,0,0,0,0,0,6,0,0,0
+14,"360- GAMMA Reload Timing Fix - aegis27",98,98,0,"",0,0,0,0,0,0,98,0,0,0,0,0,0,0
+15,"441- HOWA20 Makeover - Andtheherois & Phant0m",38,38,0,"",0,0,0,2,1,0,1,34,0,0,1,0,0,0
+16,"427- IWP SV98 3DSS - Andtheherois & IWP Team",101,94,7,"11 14",0,0,0,12,48,4,25,5,0,0,2,0,0,0
+17,"Oleh's Miscellaneous Sound Improvements",312,312,0,"",0,1,0,11,0,300,0,0,0,0,4,1,0,0
+18,"Oleh's Weapons Sounds Tweaks and Fixes",2946,2942,4,"16",0,8,0,41,0,2880,7,0,0,6,17,5,1,0
+19,"434- 3DSS M4A1 Siber Reanimation - Andtheherois",156,146,10,"14 18",0,0,0,2,62,0,57,23,0,2,1,0,0,0
+20,"431- 3DSS ISG AK Makeover - Andtheherois & BAS Team",180,180,0,"",0,0,0,13,12,0,1,152,0,2,7,0,0,0
+21,"429- The Covenant Weapon Pack 3DSS - Andtheherois & TCWP Team",821,688,133,"14 18",0,1,0,27,232,259,66,102,1,0,16,0,0,0
+22,"430- M98B 3DSS Update - Andtheherois & frostychun",34,33,1,"14",0,0,0,5,8,7,9,4,0,0,3,0,0,0
+23,"G.A.M.M.A. Repair Kit Renaming",8,8,0,"",0,0,0,6,2,0,0,0,0,0,1,0,0,0
+24,"G.A.M.M.A. Guns Have No Condition",13,10,3,"2 23",0,7,0,2,1,0,0,0,0,0,2,3,0,0
+25,"417- New Extensible RF Sources - Catspaw",69,69,0,"",0,6,0,31,5,27,0,0,0,0,3,1,1,0
+26,"416- Devices of Anomaly Redone - BarryBogs",186,135,51,"25",0,9,0,6,40,26,36,18,0,0,4,6,0,0
+27,"447- FDDA Redone - lizzardman",386,386,0,"",0,57,0,37,161,22,60,46,0,3,13,25,1,0
+28,"287- G.A.M.M.A. Massive Text Overhaul Project - SageDaHerb and Dr.Pr1nkos",499,484,15,"2 6 8 20 21 23 25 27",0,4,0,480,0,0,0,0,0,0,0,4,0,0
+29,"G.A.M.M.A. Short Psi Storms",4,4,0,"",0,1,0,2,0,1,0,0,0,0,0,0,0,0
+30,"388- Aydins Grass Tweaks SSS Terrain LOD Compatibility - aytabag",34,34,0,"",0,0,0,0,34,0,0,0,0,0,0,0,0,0
+31,"290- Atmospherics Shaders Weathers and Reshade Latest - Hippobot",890,888,2,"29",0,19,14,34,821,0,0,0,0,0,0,2,14,0
+32,"190- Screen Space Shaders 23 - Ascii1457",411,354,57,"30 31",1,48,184,47,74,0,0,0,0,0,1,25,4,0
+33,"189- Beef's NVG - theRealBeef",15,7,8,"17 27 28 31 32",0,1,4,1,0,0,0,0,0,1,0,0,1,0
+34,"188- Enhanced Shaders - KennShade",52,19,33,"31 32",0,0,19,0,0,0,0,0,0,0,0,0,0,0
+35,"289- Grass Tweaks (reinstall for different options) - Aydin",80,74,6,"30 32",0,0,0,0,74,0,0,0,0,0,0,0,0,0
+36,"410- 3DSS for GAMMA - Redotix99 & Andtheherois & party50",2290,2259,31,"11 13 19 20 22",0,13,23,189,238,1,72,1720,0,3,170,8,4,0
+37,"436- Alpha AKM Reanimation - SeDzhiMol",56,33,23,"14 18 36",0,0,0,1,0,0,25,7,0,0,0,0,0,0
+38,"411- Renegades Fixed Ports Collection - Cr3pis",1,1,0,"",0,0,0,1,0,0,0,0,0,0,1,0,0,0
+39,"409- Mark Switch - party50 & meowie",48,2,46,"11 20 36",0,0,0,0,2,0,0,0,0,0,0,0,0,0
+40,"422- Desert Eagle Re-animated - TheShinyHaxorus",71,64,7,"14 18 36",0,0,0,1,54,0,7,2,0,0,0,0,0,0
+41,"Retrogue's Additional Weapons",388,332,56,"14 28 36",0,3,0,17,238,0,3,71,0,0,6,0,0,0
+42,"G.A.M.M.A. Dark Signal Audio Lite",9,0,9,"18",0,0,0,0,0,0,0,0,0,0,0,0,0,0
+43,"G.A.M.M.A. Silenced Shots Audio AI Comments",148,62,86,"18 21",0,0,0,0,0,62,0,0,0,0,0,0,0,0
+44,"285- Dark Signal Blowout and Anomalies Audio - Shrike",157,156,1,"29",0,0,0,0,0,156,0,0,0,0,0,0,0,0
+45,"275- Dark Signal Footsteps - Shrike",350,350,0,"",0,0,0,0,0,144,0,0,0,206,0,0,0,0
+46,"274- Dark Signal Audio Pack - Shrike",2016,1083,933,"17 18 21 43",0,0,0,0,0,1082,0,0,0,1,0,0,0,0
+47,"G.A.M.M.A. Vices are free",2,2,0,"",0,2,0,0,0,0,0,0,0,0,0,1,0,0
+48,"G.A.M.M.A. NPCs Faster Reactions",11,11,0,"",0,0,0,3,0,0,8,0,0,0,1,0,0,0
+49,"G.A.M.M.A. AI Rework",56,55,1,"47",0,3,0,52,0,0,0,0,0,0,0,2,0,0
+50,"xcvb's Guards Spawner",2,2,0,"",0,2,0,0,0,0,0,0,0,0,0,2,0,0
+51,"Wildkins's DAO Svarog Patch",2,2,0,"",0,0,0,2,0,0,0,0,0,0,0,0,0,0
+52,"Wildkins's Ammo Parts on Hover",1,1,0,"",0,1,0,0,0,0,0,0,0,0,0,1,0,0
+53,"Serious Workshop optimization",10,10,0,"",0,10,0,0,0,0,0,0,0,0,0,1,0,0
+54,"Slugler's & Andtheherois's No old ammo in wheel",7,7,0,"",0,0,0,5,2,0,0,0,0,0,1,0,0,0
+55,"SixSloth's & Veerserif's Hideout Furnitures 2.2.1 GAMMA patch",9,7,2,"53",0,1,0,6,0,0,0,0,0,0,3,0,0,0
+56,"Veerserif's Hideout Furniture Craft and Trade",19,19,0,"",0,0,0,19,0,0,0,0,0,0,11,0,0,0
+57,"Simpington's Cocaine Animation for GAMMA",9,9,0,"",0,0,0,2,2,1,3,1,0,0,2,0,0,0
+58,"SilverBlack's Gas Mask Sounds",65,65,0,"",0,0,0,0,0,65,0,0,0,0,0,0,0,0
+59,"SaloEater's Replace Shows Parts Health",1,1,0,"",0,1,0,0,0,0,0,0,0,0,0,0,0,0
+60,"SaloEater's Voiced Actor Gamma Patch",2,2,0,"",0,1,0,1,0,0,0,0,0,0,0,0,0,0
+61,"Trabopap's Field Strip Shows Parts Health",1,1,0,"",0,1,0,0,0,0,0,0,0,0,0,1,0,0
+62,"Tiskar's weapon part color clarity fix",5,2,3,"23 24",0,0,0,1,1,0,0,0,0,0,0,0,0,0
+63,"Tiskar's repair threshold Icon replacers",5,0,5,"23 24",0,0,0,0,0,0,0,0,0,0,0,0,0,0
+64,"Tiskar's colored upgrade kit icons",1,1,0,"",0,0,0,0,1,0,0,0,0,0,0,0,0,0
+65,"Teepo's Speed Fix",1,1,0,"",0,1,0,0,0,0,0,0,0,0,0,1,0,0
+66,"368- Attachment Alignment Fixes - Tiskar & Burn",4,3,1,"36",0,0,0,1,2,0,0,0,0,0,1,0,0,0
+67,"Teivaz's Gunslinger Exo Animations Port",67,66,1,"27",0,0,13,3,35,2,3,10,0,0,0,0,0,0
+68,"Solarint's New Piano Songs",88,88,0,"",0,0,0,2,0,0,0,0,0,86,0,0,0,0
+69,"Redotix99's Walking Reanimation",3,3,0,"",0,0,0,1,0,0,2,0,0,0,1,0,0,0
+70,"Razfarg's Scroll Fix",1,1,0,"",0,1,0,0,0,0,0,0,0,0,0,0,0,0
+71,"Particles Cinematic VFX 3.5 1.1.2 BOTZ YAWM",2937,2937,0,"",0,0,0,0,321,0,0,0,0,2616,0,0,0,0
+72,"Nullpath's KSG23",67,62,5,"18 36",0,0,0,5,10,11,15,20,0,1,2,0,0,0
+73,"Norfair's Saiga12 Textures Improvements",4,4,0,"",0,2,0,0,2,0,0,0,0,0,0,0,0,2
+74,"Maid's and Grok's BaS Dynamic Zoom Enabler",2,1,1,"28",0,0,0,1,0,0,0,0,0,0,1,0,0,0
+75,"Momopate's Improved Pulses",2,2,0,"",0,1,0,1,0,0,0,0,0,0,0,0,0,0
+76,"Momopate's Detailed Weapon Stats",4,1,3,"2 28",0,1,0,0,0,0,0,0,0,0,0,0,0,0
+77,"LVutner's Shader Corner Shadow Fix",1,0,1,"31",0,0,0,0,0,0,0,0,0,0,0,0,0,0
+78,"LSZ AI Tweaks",4,3,1,"49",0,0,0,3,0,0,0,0,0,0,0,0,0,0
+79,"330- Personal Adjustable Waypoint - Catspaw",45,43,2,"25 28",0,8,0,26,6,3,0,0,0,0,0,3,1,1
+80,"Kute's Free Zoom Rewrite",6,5,1,"28",0,4,0,1,0,0,0,0,0,0,0,2,1,0
+81,"ilrathCXV's Meat Spoiling Timer in Tooltips",3,3,0,"",0,1,0,2,0,0,0,0,0,0,0,1,0,0
+82,"Grulag's In-game G.A.M.M.A. Manual",31,30,1,"28",0,1,0,6,23,0,0,0,0,0,0,0,0,0
+83,"Grizzy's Guns Inertia",1,1,0,"",0,0,0,1,0,0,0,0,0,0,0,0,0,0
+84,"Grok's and Darkasleif's Armor Exchange",19,17,2,"28",0,2,0,15,0,0,0,0,0,0,1,0,0,0
+85,"Grok's & Bert's Casings Falling Sounds",169,168,1,"18",0,0,0,0,0,168,0,0,0,0,0,0,0,0
+86,"Garbage Transition Point in Rostok CLOSER",3,3,0,"",0,1,0,2,0,0,0,0,0,0,0,1,0,0
+87,"G_FLAT's Unusable Parts Handler",4,4,0,"",0,2,0,2,0,0,0,0,0,0,0,1,1,0
+88,"G_FLAT's Status Icons Always Shown",1,1,0,"",0,1,0,0,0,0,0,0,0,0,0,0,0,0
+89,"G_FLAT's Remember Belt Items",3,3,0,"",0,2,0,1,0,0,0,0,0,0,0,1,1,0
+90,"G_FLAT's More Measurement Task Maps",5,5,0,"",0,2,0,3,0,0,0,0,0,0,0,1,1,0
+91,"G_FLAT's Gavrilenko Tasks Fix",1,1,0,"",0,1,0,0,0,0,0,0,0,0,0,1,0,0
+92,"G_FLAT's Msv Above Radiation Icon",3,3,0,"",0,1,0,2,0,0,0,0,0,0,0,1,1,0
+93,"G_FLAT's Inventory Anti-Closing",2,2,0,"",0,1,0,1,0,0,0,0,0,0,1,1,0,0
+94,"G_FLAT's Individualy Recruitable Companions",5,5,0,"",0,3,0,2,0,0,0,0,0,0,0,2,0,1
+95,"G_FLAT's Indirect Parts Favoriter",3,2,1,"28",0,1,0,1,0,0,0,0,0,0,0,1,0,0
+96,"G_FLAT's and Grok's Hunting Kit Rework",3,3,0,"",0,1,0,1,1,0,0,0,0,0,1,1,0,0
+97,"Frosty's NPC Weapons Reposition",1,1,0,"",0,0,0,1,0,0,0,0,0,0,1,0,0,0
+98,"Flueno's Safer Artifact Melting",3,3,0,"",0,1,0,2,0,0,0,0,0,0,0,1,1,0
+99,"FishWings XR Reach Task Script Fix",1,1,0,"",0,1,0,0,0,0,0,0,0,0,0,0,0,0
+100,"Fermuto's Part Disassembly Fix",1,1,0,"",0,1,0,0,0,0,0,0,0,0,0,1,0,0
+101,"Demonized More Dangerous Phantoms",3,3,0,"",0,2,0,1,0,0,0,0,0,0,1,1,0,0
+102,"Demonized FDDA New Time Events",2,0,2,"27 80",0,0,0,0,0,0,0,0,0,0,0,0,0,0
+103,"Darkasleif's Text Edits",8,2,6,"28",0,0,0,2,0,0,0,0,0,0,0,0,0,0
+104,"Darkasleif's Stop Selling Documents",1,1,0,"",0,1,0,0,0,0,0,0,0,0,0,0,0,0
+105,"Darkasleif's Nimble Upgrades Guns",5,4,1,"84",0,1,0,3,0,0,0,0,0,0,0,0,0,0
+106,"Darkasleif's More Vodka Trades",4,4,0,"",0,1,0,3,0,0,0,0,0,0,0,0,0,0
+107,"Darkasleif's Cars Fixes",3,1,2,"28",0,1,0,0,0,0,0,0,0,0,0,1,0,0
+108,"Damien's Bolt Fix",2,2,0,"",0,0,0,1,0,0,1,0,0,0,0,0,0,0
+109,"Burn's Optimised World Models",362,352,10,"15 20 36 41",0,0,0,1,152,0,0,145,0,54,1,0,0,0
+110,"Ayra's Better Glowsticks Position",1,1,0,"",0,0,0,1,0,0,0,0,0,0,0,0,0,0
+111,"Asnen's and Grok's Better Cigarettes Animations",13,6,7,"27",0,0,0,3,0,0,2,0,0,1,0,0,0,0
+112,"Anomaly 1.5.2 fixes",7,7,0,"",0,0,0,5,0,0,0,2,0,0,0,0,0,0
+113,"AlphaLion's Reworked Stash Quest and Map Markers",19,19,0,"",0,9,0,6,4,0,0,0,0,0,0,0,0,9
+114,"G.A.M.M.A. MCM values - Rename to keep your personal changes",1,1,0,"",0,0,0,1,0,0,0,0,0,0,0,0,0,0
+115,"G.A.M.M.A. ZCP 1.4 Balanced Spawns",50,46,4,"6 28 32 47",0,22,0,18,0,0,0,0,0,6,0,8,7,0
+116,"G.A.M.M.A. X10 spawn rebalance",4,4,0,"",0,1,0,3,0,0,0,0,0,0,0,0,0,0
+117,"G.A.M.M.A. Voiced Actor",224,224,0,"",0,2,0,0,0,222,0,0,0,0,0,2,0,0
+118,"G.A.M.M.A. Vehicles Edits",22,22,0,"",0,0,0,22,0,0,0,0,0,0,0,0,0,0
+119,"G.A.M.M.A. Vehicles in Darkscape",1,1,0,"",0,1,0,0,0,0,0,0,0,0,0,1,0,0
+120,"G.A.M.M.A. Weathers",16,0,16,"31",0,0,0,0,0,0,0,0,0,0,0,0,0,0
+121,"G.A.M.M.A. Tutorials",74,74,0,"",0,6,0,23,26,0,0,0,0,19,0,6,6,0
+122,"G.A.M.M.A. Stealth Crash Fix",1,0,1,"31",0,0,0,0,0,0,0,0,0,0,0,0,0,0
+123,"G.A.M.M.A. Snipers Remover",1,1,0,"",0,1,0,0,0,0,0,0,0,0,0,1,0,0
+124,"G.A.M.M.A. Scopes radius fixes",24,15,9,"36",0,1,0,0,14,0,0,0,0,0,0,0,0,0
+125,"G.A.M.M.A. Rostok Mutant Arena Remover",4,4,0,"",0,1,0,3,0,0,0,0,0,0,0,1,0,0
+126,"G.A.M.M.A. Reliable Animation Settings",4,0,4,"27",0,0,0,0,0,0,0,0,0,0,0,0,0,0
+127,"G.A.M.M.A. Part Type Fixer",1,1,0,"",0,1,0,0,0,0,0,0,0,0,0,1,0,0
+128,"G.A.M.M.A. Optimised World Models",1,1,0,"",0,0,0,1,0,0,0,0,0,0,1,0,0,0
+129,"G.A.M.M.A. Not so instant tooltip",1,1,0,"",0,1,0,0,0,0,0,0,0,0,0,1,0,0
+130,"G.A.M.M.A. No NPC Friendly Fire",1,1,0,"",0,1,0,0,0,0,0,0,0,0,0,1,0,0
+131,"G.A.M.M.A. No Masks Textures",60,60,0,"",0,0,0,0,60,0,0,0,0,0,0,0,0,0
+132,"G.A.M.M.A. Light Sources Spawner",3,2,1,"55",0,1,0,1,0,0,0,0,0,0,0,0,0,0
+133,"G.A.M.M.A. Heavy Metal Magazines",6,5,1,"28",0,0,0,2,3,0,0,0,0,0,1,0,0,0
+134,"G.A.M.M.A. Hands Legs Models Swap",2,2,0,"",0,0,0,2,0,0,0,0,0,0,1,0,0,0
+135,"G.A.M.M.A. Fast Transfer fix",1,1,0,"",0,1,0,0,0,0,0,0,0,0,0,1,0,0
+136,"G.A.M.M.A. Keybinds fixes",7,2,5,"8 36 80 117",0,2,0,0,0,0,0,0,0,0,0,2,0,0
+137,"G.A.M.M.A. Items Parts Fixes",4,4,0,"",0,0,0,4,0,0,0,0,0,0,3,0,0,0
+138,"G.A.M.M.A. Quests Rebalance",38,23,15,"6 28",0,6,0,17,0,0,0,0,0,0,4,3,0,0
+139,"G.A.M.M.A. Disguise does not remove patches",1,1,0,"",0,1,0,0,0,0,0,0,0,0,0,1,0,0
+140,"G.A.M.M.A. Crook's Identification UI Fix",2,2,0,"",0,2,0,0,0,0,0,0,0,0,0,2,1,0
+141,"G.A.M.M.A. Camera reanimation fixes",1,1,0,"",0,1,0,0,0,0,0,0,0,0,0,1,0,0
+142,"G.A.M.M.A. Burnt Fuzz Balance",1,1,0,"",0,0,0,1,0,0,0,0,0,0,0,0,0,0
+143,"G.A.M.M.A. Burer Fix",1,1,0,"",0,0,0,1,0,0,0,0,0,0,0,0,0,0
+144,"G.A.M.M.A. Books Pass Time",3,1,2,"28",0,1,0,0,0,0,0,0,0,0,0,0,0,0
+145,"G.A.M.M.A. Binoculars Rework",13,9,4,"22 28 136",0,0,0,9,0,0,0,0,0,0,2,0,0,0
+146,"G.A.M.M.A. Arzsi's Mutants Bleeding Fixes",1,1,0,"",0,1,0,0,0,0,0,0,0,0,0,0,0,0
+147,"G.A.M.M.A. Anim Checker",1,1,0,"",0,1,0,0,0,0,0,0,0,0,0,1,0,0
+148,"G.A.M.M.A. Alife optimization",11,11,0,"",0,0,0,11,0,0,0,0,0,0,0,0,0,0
+149,"G.A.M.M.A. Alife fixes",1,1,0,"",0,1,0,0,0,0,0,0,0,0,0,1,0,0
+150,"G.A.M.M.A. Additional Storylines fixes",44,33,11,"28 84",0,2,0,31,0,0,0,0,0,0,11,1,0,0
+151,"G.A.M.M.A. 3D PDA and Headlamp Animations",5,5,0,"",0,1,0,1,0,0,3,0,0,0,0,1,0,0
+152,"G.A.M.M.A. Soundtrack",31,31,0,"",0,0,0,1,0,30,0,0,0,0,0,0,0,0
+153,"G.A.M.M.A. Soundscape Overhaul",14,14,0,"",0,0,0,0,0,14,0,0,0,0,0,0,0,0
+154,"G.A.M.M.A. More guitar tracks",38,38,0,"",0,0,0,0,0,38,0,0,0,0,0,0,0,0
+155,"G.A.M.M.A. No harmonica",2,2,0,"",0,2,0,0,0,0,0,0,0,0,0,0,0,0
+156,"G.A.M.M.A. Footsteps",230,156,74,"17 45",0,0,0,1,0,132,0,0,0,23,1,0,0,0
+157,"G.A.M.M.A. DNPCAV Crash Fix",1,1,0,"",0,1,0,0,0,0,0,0,0,0,0,0,0,0
+158,"G.A.M.M.A. Desman Horror Overhaul fixes",4,4,0,"",0,0,0,0,0,4,0,0,0,0,0,0,0,0
+159,"G.A.M.M.A. Better Mercs Voices",982,982,0,"",0,0,0,2,0,964,0,0,0,16,0,0,0,0
+160,"Blackgrowl's Extra Guns Replacers",35,24,11,"14 36",0,0,0,1,7,0,3,13,0,0,0,0,0,0
+161,"G.A.M.M.A. Wepl Hit Effects Rework",5,5,0,"",0,2,0,3,0,0,0,0,0,0,0,1,1,0
+162,"G.A.M.M.A. Weapon Pack",825,725,100,"8 14 16 18 19 26 28 36 41 109 124",0,21,0,149,434,24,43,48,0,6,78,9,0,0
+163,"423- Mossberg 590 Reanimation - SoulCrystal",314,290,24,"8 18 26 28 36 162",0,15,0,34,126,35,38,29,0,13,25,1,0,0
+164,"421- AK Family Reanimation - NickolasNikova",450,412,38,"8 18 26 36 162",0,0,0,12,217,1,74,108,0,0,0,0,0,0
+165,"G.A.M.M.A. Large Files",2356,1486,870,"4 11 14 15 18 21 26 28 36 40 82 109 124 152 160 162 164",0,1,3,6,1292,59,22,94,0,9,3,0,0,0
+166,"G.A.M.M.A. Sleep Balance",7,6,1,"28",0,3,0,3,0,0,0,0,0,0,3,3,0,0
+167,"G.A.M.M.A. Skill System Balance",2,2,0,"",0,1,0,1,0,0,0,0,0,0,0,1,0,0
+168,"G.A.M.M.A. Sin and Mutants are Allies",1,1,0,"",0,1,0,0,0,0,0,0,0,0,0,1,0,0
+169,"G.A.M.M.A. Radiation Dynamic Areas",3,3,0,"",0,1,0,2,0,0,0,0,0,0,0,1,0,0
+170,"G.A.M.M.A. Radiation Effects Overhaul",21,20,1,"117",0,2,0,2,0,15,0,0,0,1,2,1,0,0
+171,"G.A.M.M.A. Quick Action Wheel Balance",3,3,0,"",0,1,0,2,0,0,0,0,0,0,0,1,1,0
+172,"G.A.M.M.A. Psy rework",1,1,0,"",0,1,0,0,0,0,0,0,0,0,0,1,0,0
+173,"G.A.M.M.A. Psy Fields in the North",4,3,1,"28",0,1,0,1,0,1,0,0,0,0,0,1,0,0
+174,"G.A.M.M.A. P90 One Handed",1,0,1,"162",0,0,0,0,0,0,0,0,0,0,0,0,0,0
+175,"G.A.M.M.A. Outfits Balances",2,2,0,"",0,0,0,2,0,0,0,0,0,0,1,0,0,0
+176,"G.A.M.M.A. NPC Spawns",128,127,1,"148",0,0,0,127,0,0,0,0,0,0,0,0,0,0
+177,"G.A.M.M.A. Mutants Overhaul",7,7,0,"",0,0,0,7,0,0,0,0,0,0,0,0,0,0
+178,"G.A.M.M.A. Agroprom Underground Remake",3,3,0,"",0,1,0,2,0,0,0,0,0,0,1,1,0,0
+179,"G.A.M.M.A. Miracle Machine Remake",6,6,0,"",0,1,0,5,0,0,0,0,0,0,0,1,0,0
+180,"G.A.M.M.A. MP7 Replacer EFT position",9,3,6,"23 24 28 66 162",0,0,0,3,0,0,0,0,0,0,1,0,0,0
+181,"G.A.M.M.A. Guns easier cleaning",1,1,0,"",0,0,0,1,0,0,0,0,0,0,1,0,0,0
+182,"G.A.M.M.A. Enhanced Recoil",6,6,0,"",0,1,0,5,0,0,0,0,0,0,4,1,0,0
+183,"G.A.M.M.A. Close Quarter Combat",44,39,5,"8 28",1,3,0,10,0,23,2,0,0,0,3,3,0,0
+184,"G.A.M.M.A. Better Quick Release System",1,1,0,"",0,1,0,0,0,0,0,0,0,0,0,1,0,0
+185,"G.A.M.M.A. BAS anm fixes",233,221,12,"28 36 124 162",0,0,0,2,0,0,218,0,0,1,0,0,0,0
+186,"G.A.M.M.A. Bandage and Tourniquet Reanimation",16,16,0,"",0,0,0,2,7,1,3,3,0,0,2,0,0,0
+187,"G.A.M.M.A. Armors Balancing",2,2,0,"",0,0,0,1,0,0,0,0,0,1,1,0,0,0
+188,"G.A.M.M.A. Actor Damage Balancer",40,36,4,"2 28 177",0,4,0,12,2,17,0,0,0,1,8,2,0,0
+189,"Roadside's Lens Flares",5,0,5,"31",0,0,0,0,0,0,0,0,0,0,0,0,0,0
+190,"G.A.M.M.A. Postprocess Effects",1,1,0,"",0,0,0,0,0,0,0,0,0,1,0,0,0,0
+191,"G.A.M.M.A. Icons replacer and fixes",11,7,4,"23 24",0,1,0,2,4,0,0,0,0,0,1,0,0,0
+192,"G.A.M.M.A. Icons Cr3pis Ammo",2,1,1,"165",0,0,0,1,0,0,0,0,0,0,0,0,0,0
+193,"G.A.M.M.A. Icons",7,5,2,"36 64",0,0,0,1,2,0,0,0,0,2,1,0,0,0
+194,"G.A.M.M.A. Press Key to Drop Item",3,2,1,"28",0,1,0,1,0,0,0,0,0,0,0,1,1,0
+195,"G.A.M.M.A. Minimalist HUD",52,50,2,"28",0,2,0,10,37,0,0,0,0,1,0,2,1,0
+196,"G.A.M.M.A. UI",106,72,34,"2 4 8 24 28 36 54 103 108 166 188 191 195",0,8,0,26,37,0,0,0,0,1,0,3,0,0
+197,"G.A.M.M.A. Artefacts Reinvention",231,208,23,"4 28 53 79",0,16,0,148,25,12,1,2,0,4,10,10,1,0
+198,"G.A.M.M.A. Starting Locations",3,1,2,"28",0,0,0,1,0,0,0,0,0,0,0,0,0,0
+199,"G.A.M.M.A. Starting Loadouts",8,6,2,"162",0,2,0,4,0,0,0,0,0,0,2,1,1,0
+200,"G.A.M.M.A. Starter items are not broken",1,0,1,"52",0,0,0,0,0,0,0,0,0,0,0,0,0,0
+201,"G.A.M.M.A. Rare Stashes Balance",5,5,0,"",0,4,0,1,0,0,0,0,0,0,0,3,0,0
+202,"G.A.M.M.A. NPC Loot Claim Remade",5,4,1,"28",0,3,0,1,0,0,0,0,0,0,0,1,0,0
+203,"G.A.M.M.A. NPC Loadouts",16,15,1,"162",0,0,0,15,0,0,0,0,0,0,1,0,0,0
+204,"G.A.M.M.A. No trade with random stalkers",1,1,0,"",0,0,0,1,0,0,0,0,0,0,0,0,0,0
+205,"G.A.M.M.A. Medications Balance",15,12,3,"23 28",0,2,0,4,1,0,2,0,0,3,1,1,1,0
+206,"G.A.M.M.A. Lottery Rebalance",4,2,2,"28",0,1,0,1,0,0,0,0,0,0,0,0,0,0
+207,"G.A.M.M.A. Killing Friends Reduces Goodwill",3,2,1,"28",0,1,0,1,0,0,0,0,0,0,0,1,0,0
+208,"G.A.M.M.A. Helmets need armor repair kits",5,5,0,"",0,1,0,4,0,0,0,0,0,0,2,0,1,0
+209,"G.A.M.M.A. Expert toolkits tier 5",1,1,0,"",0,0,0,1,0,0,0,0,0,0,0,0,0,0
+210,"G.A.M.M.A. Exo Balance",5,5,0,"",0,0,0,5,0,0,0,0,0,0,2,0,0,0
+211,"G.A.M.M.A. Economy no BAS injection",47,47,0,"",0,1,0,46,0,0,0,0,0,0,0,0,0,0
+212,"G.A.M.M.A. Economy (don't disable, turn on Black Market to buy gear)",99,91,8,"12 28 84 96 106 197 208",0,16,0,75,0,0,0,0,0,0,12,7,0,0
+213,"G.A.M.M.A. Dynamic Tasks Balance",6,5,1,"28",0,0,0,5,0,0,0,0,0,0,1,0,0,0
+214,"G.A.M.M.A. Dynamic Loot Balance",1,1,0,"",0,0,0,1,0,0,0,0,0,0,0,0,0,0
+215,"G.A.M.M.A. Dynamic Despawner",4,4,0,"",0,2,0,2,0,0,0,0,0,0,0,1,1,0
+216,"G.A.M.M.A. Disable WPO Overheat",1,1,0,"",0,0,0,1,0,0,0,0,0,0,0,0,0,0
+217,"G.A.M.M.A. Difficulty Presets Rebalance",1,1,0,"",0,0,0,1,0,0,0,0,0,0,0,0,0,0
+218,"G.A.M.M.A. Crafting Tools Weight Reduce",1,1,0,"",0,0,0,1,0,0,0,0,0,0,1,0,0,0
+219,"G.A.M.M.A. Cooking Overhaul",12,10,2,"27",0,3,0,7,0,0,0,0,0,0,6,2,0,0
+220,"G.A.M.M.A. Arti Recipes Overhaul",28,18,10,"5 23 27 28 65 80 162 197",0,8,0,10,0,0,0,0,0,0,0,4,0,0
+221,"G.A.M.M.A. Armors no integrated helmet",7,6,1,"28",0,0,0,5,1,0,0,0,0,0,5,0,0,0
+222,"G.A.M.M.A. Armors repair like WPO",2,2,0,"",0,1,0,1,0,0,0,0,0,0,1,1,0,0
+223,"G.A.M.M.A. Achievements Balance",1,1,0,"",0,1,0,0,0,0,0,0,0,0,0,0,0,0
+224,"455- EFT RSH-12 - frostychun",262,108,154,"11 18 21 46 203",0,1,0,7,21,38,16,25,0,0,5,0,0,0
+225,"454- Spawning Shenanigans Prevention - Kute",2,2,0,"",0,1,0,1,0,0,0,0,0,0,0,1,1,0
+226,"453- Items Model Drop After Usage - Kute",250,246,4,"57 80 162",0,1,0,5,137,36,0,65,1,1,0,1,0,0
+227,"452- Interaction Dot Marks - Catspaw",44,38,6,"25 79",0,17,0,19,2,0,0,0,0,0,5,6,1,2
+228,"451- Ashot and Yar Special Delivery Quest - FreeStalkerLhan",4,4,0,"",0,2,0,2,0,0,0,0,0,0,1,0,0,1
+229,"450- Useful Idiots - bellyillish",59,59,0,"",0,41,0,15,3,0,0,0,0,0,8,4,1,1
+230,"Yet Another Knife Reanimation - lizzardman",34,29,5,"8 26 162 183",0,1,0,3,0,6,19,0,0,0,3,0,0,0
+231,"448- New Player Experience - strangerism",60,40,20,"17 79 147",0,13,0,12,7,8,0,0,0,0,2,11,2,0
+232,"446- Quick Action Wheel - HarukaSai",13,9,4,"27 171",0,1,0,4,4,0,0,0,0,0,0,0,0,0
+233,"445- M60 Texture Improved - Kryiron",83,83,0,"",0,0,0,0,83,0,0,0,0,0,0,0,0,0
+234,"443- Photo of a Loved One Animated - Apathy_Knight",9,9,0,"",0,0,0,3,1,1,3,1,0,0,1,0,0,0
+235,"433- UDP-9 Carbine - Pilliii",205,183,22,"8 14 26 28 36 162 163 182 199",0,2,0,13,139,8,9,9,0,3,10,1,0,0
+236,"432- BRN-180 Assault Rifle - JMerc75",61,32,29,"28 36 162 182",0,0,0,8,21,0,2,1,0,0,7,0,0,0
+237,"Oleh's Extended MovementSFX",93,92,1,"79",0,6,0,2,0,84,0,0,0,0,0,4,1,0
+238,"Oleh's Bolt Impact Sounds",30,30,0,"",0,0,0,4,0,24,0,2,0,0,0,0,0,0
+239,"Teamson & Oleh's Bullet and Grenade Impact Sounds",198,198,0,"",0,0,0,3,0,191,0,4,0,0,0,0,0,0
+240,"426- Dynamic Emission Cover - Utjan",5,4,1,"79",0,1,0,3,0,0,0,0,0,0,0,1,1,0
+241,"425- Dynamic News Manager Fixes and Tweaks - dEmergence",1,1,0,"",0,1,0,0,0,0,0,0,0,0,0,1,0,0
+242,"424- Weapon Inertia Expanded - lizzardman",31,30,1,"26",0,6,0,3,0,0,21,0,0,0,1,4,1,0
+243,"419- Artefacts Belt Scroller - Demonized",5,5,0,"",0,2,0,2,1,0,0,0,0,0,0,0,0,0
+244,"418- Dynamic Icons Indicators - HarukaSai",15,15,0,"",0,1,0,12,2,0,0,0,0,0,0,0,1,0
+245,"415- M98B Reanimation - frostychun",33,2,31,"14 22 162 164",0,0,0,2,0,0,0,0,0,0,1,0,0,0
+246,"440- Alternative Snorks - KynesPeace",37,37,0,"",0,0,0,1,24,0,0,12,0,0,1,0,0,0
+247,"414- Alternative Pseudogiants - KynesPeace",12,12,0,"",0,0,0,0,6,0,0,6,0,0,0,0,0,0
+248,"413- Milspec PDA - Catspaw",32,26,6,"25 28 79",0,10,0,14,2,0,0,0,0,0,5,2,1,1
+249,"408- BAS Pistols Reanimation Pack - frostychun",49,30,19,"36 162",0,0,0,12,0,0,0,18,0,0,12,0,0,0
+250,"407- IWP MP9 - frostychun",136,117,19,"14 28 36 162 182",0,0,0,5,45,45,12,5,1,4,3,0,0,0
+251,"406- Random RPK Reanimation - Firebreath",36,24,12,"8 18 26 36 212",0,1,0,5,0,2,14,2,0,0,0,0,0,0
+252,"405- IWP Benelli - frostychun",77,55,22,"18 28 36 162 250",0,1,0,2,13,15,22,2,0,0,2,0,0,0
+253,"404- DesertTech MDR Pack - Andtheherois & Bert",198,148,50,"8 26 28 36 162 165 212",0,1,0,7,76,13,15,36,0,0,4,0,0,0
+254,"403- New Tasks - iTheon",89,83,6,"6 28",0,30,0,34,1,11,2,5,0,0,1,15,1,1
+255,"400- Bar Map Edits - Karobeccary",4,0,4,"10",0,0,0,0,0,0,0,0,0,0,0,0,0,0
+256,"399- Tosox Mini Mods Repo - Tosox",10,10,0,"",0,7,0,3,0,0,0,0,0,0,0,0,1,0
+257,"396- Glowsticks Reanimated - lizzardman",5,2,3,"28 199",0,0,0,1,0,0,1,0,0,0,1,0,0,0
+258,"395- Pripyat Department Store Open Doors - ComradeCatilina",2,2,0,"",0,0,0,2,0,0,0,0,0,0,0,0,0,0
+259,"394- Return Menu Music - Mirrowel",1,1,0,"",0,1,0,0,0,0,0,0,0,0,0,1,0,0
+260,"393- Disassembly Item Tweaks - Asshall",4,3,1,"28",0,2,0,1,0,0,0,0,0,0,0,1,1,0
+261,"392- NPCs Don't Attack Boxes - OnTuMuCT",1,1,0,"",0,1,0,0,0,0,0,0,0,0,0,0,0,0
+262,"390- Workshop Parts Inventory - strangerism",4,3,1,"28",0,3,0,0,0,0,0,0,0,0,0,1,1,0
+263,"389- Meadow Terrain Mask Fix - zorius",1,1,0,"",0,0,0,0,1,0,0,0,0,0,0,0,0,0
+264,"386- PS6 Voin and Aztec NPCs Overhaul - Strogglet15",16,16,0,"",0,0,0,0,13,0,0,3,0,0,0,0,0,0
+265,"385- Even More Hideout Furnitures - facelessez",150,139,11,"28 56",0,0,0,13,21,0,0,105,0,0,6,0,0,0
+266,"384- Armsel Protecta Reanimation - NickolasNikova",82,61,21,"8 18 26 28 162",0,0,0,1,40,0,11,9,0,0,0,0,0,0
+267,"382- Guitar Animation - Daiviey",11,11,0,"",0,2,0,1,2,0,4,2,0,0,1,0,0,0
+268,"378- FDDA Enhanced Animations - lizzardman",90,89,1,"27",0,0,0,8,54,4,12,11,0,0,8,0,0,0
+269,"375- THAP Re-work - Max_im16",871,856,15,"67 134",0,0,0,19,684,0,0,153,0,0,0,0,0,0
+270,"374- Stealth Kill Detection Fix - Catspaw",1,1,0,"",0,1,0,0,0,0,0,0,0,0,0,1,0,0
+271,"373- Gunslinger Binoculars - vektacitys",14,14,0,"",0,0,0,1,6,2,3,2,0,0,0,0,0,0
+272,"372- Guitar Position Fix - VodoXleb",2,2,0,"",0,1,0,1,0,0,0,0,0,0,1,0,0,0
+273,"Boomsticks and Sharpsticks 2022 Guns",292,221,71,"11 18 28 36 165",0,0,0,6,165,29,4,17,0,0,1,0,0,0
+274,"371- FDDA Enhanced Animations - Mirrowel & MFS Team & Gunslinger Team",168,155,13,"226",0,0,0,9,75,9,26,29,0,7,9,0,0,0
+275,"370- Smooth Campfire Illumination - MrWhite",2,2,0,"",0,0,0,1,0,0,0,0,0,1,0,0,0,0
+276,"369- Psysucker Redone - gergi2000",1,0,1,"4",0,0,0,0,0,0,0,0,0,0,0,0,0,0
+277,"366- AS VAL Reanimation - SeDzhiMol",58,31,27,"8 14 18 26 28 36 162",0,0,0,1,6,3,3,18,0,0,1,0,0,0
+278,"364- Alternative Bloodsuckers - KynesPeace",34,34,0,"",0,0,0,0,24,0,0,10,0,0,0,0,0,0
+279,"363- Winchester 1892 - billwa",92,35,57,"8 18 26 28 36 162 165",0,2,0,3,10,4,15,1,0,0,3,1,0,0
+280,"362- No More Flashlights on BAS Weapons - MotaRin",214,41,173,"15 20 36 109 165",0,0,0,0,0,0,0,41,0,0,0,0,0,0
+281,"361- BAS SR-2M Reanimated - Synd1cate",69,40,29,"8 14 18 26 36 109 162",0,0,0,0,0,5,8,27,0,0,0,0,0,0
+282,"359- Pretty Pistols Reanimated - FIREBREATH",248,208,40,"8 14 18 36 162",0,1,0,8,0,25,156,16,0,2,7,0,0,0
+283,"358- Global Map Rework - DeadEnvoy",32,32,0,"",0,0,0,0,32,0,0,0,0,0,0,0,0,0
+284,"357- Grey Tree Barks Begone - Joe325",1,0,1,"4",0,0,0,0,0,0,0,0,0,0,0,0,0,0
+285,"356- Lurker HD Remodel - KeatonB_08 & KynesPeace",11,6,5,"165",0,0,0,0,3,0,0,3,0,0,0,0,0,0
+286,"355- Steyr Scout - JMerc75",41,27,14,"4 14 28 36 162",0,0,0,6,16,1,2,2,0,0,1,0,0,0
+287,"354- AK12 Reanimation - SeDzhiMol",78,53,25,"8 14 26 36 162",0,0,0,1,0,11,31,10,0,0,0,0,0,0
+288,"353- RPD Reanimation - NickolasNikova",31,19,12,"8 18 26 162",0,0,0,2,7,0,9,1,0,0,1,0,0,0
+289,"352- SV98 Reanimation - NickolasNikova",32,19,13,"14 16 18 145",0,0,0,1,0,4,13,1,0,0,0,0,0,0
+290,"351- M249 Reanimation - NickolasNikova",30,15,15,"8 18 26 36 162",0,0,0,1,0,0,9,5,0,0,0,0,0,0
+291,"350- Ledge Grabbing - Demonized",31,30,1,"79",0,4,0,3,0,20,2,0,0,1,0,1,1,0
+292,"349- Hideout Furniture Expansion - Maid & HarukaSai",84,75,9,"27 28 56 81",0,6,0,9,24,2,1,33,0,0,2,1,1,0
+293,"348- FN F2000 Remodel and Reanimation - SeDzhiMol",90,58,32,"8 14 18 26 28 36 162 279",0,0,0,1,20,6,25,6,0,0,0,0,0,0
+294,"347- MP7 Remodel and Reanimation - SeDzhiMol",110,43,67,"8 11 14 18 26 28 36 66 162 165",0,0,0,1,13,3,20,6,0,0,0,0,0,0
+295,"346- Controller Sound Replacer - TJGSASQUATCH",3,2,1,"158",0,0,0,0,0,2,0,0,0,0,0,0,0,0
+296,"345- HUD Icons Time - bvcx",1,1,0,"",0,1,0,0,0,0,0,0,0,0,0,1,0,0
+297,"344- Lesser Camera Sway When Hit - PsychologicalBit",7,7,0,"",0,0,0,0,0,0,7,0,0,0,0,0,0,0
+298,"341- Extra Level Transitions Rostok Garbage Yantar Facing Fix - Qball",2,2,0,"",0,0,0,2,0,0,0,0,0,0,0,0,0,0
+299,"339- XM4 Rifle - KeatonB_08",94,55,39,"14 28 36 109 162 165",0,1,0,2,49,2,0,1,0,0,1,0,0,0
+300,"338- Soulslike Gamemode - Jabbers",22,19,3,"28",0,9,0,10,0,0,0,0,0,0,0,2,1,0
+301,"337- QoL Bundle - Utjan",9,4,5,"6 28 53 292",0,4,0,0,0,0,0,0,0,0,0,3,0,0
+302,"336- Item UI Improvements - Utjan",13,10,3,"23 28 292",0,5,0,5,0,0,0,0,0,0,0,2,1,0
+303,"335- Auto-Stacking Items - Zatura",1,1,0,"",0,1,0,0,0,0,0,0,0,0,0,1,0,0
+304,"334- Defended Lab X10 - _Shen_",2,1,1,"116",0,0,0,1,0,0,0,0,0,0,0,0,0,0
+305,"435- Fixed Artifact for Anomaly - Strogglet15",65,65,0,"",0,0,0,1,5,0,0,59,0,0,1,0,0,0
+306,"333- Fixed Artefacts Colision and Visuals - KronQ and Longreed",57,1,56,"305",0,0,0,1,0,0,0,0,0,0,1,0,0,0
+307,"332- QoL Patch to Tweak_Breeki's RF Receiver Hidden Packages - Cookbook",12,9,3,"27 28 212",0,1,0,7,1,0,0,0,0,0,1,0,1,0
+308,"331- Barrier Defense Task Emission Fix - Catspaw",2,2,0,"",0,1,0,1,0,0,0,0,0,0,0,0,0,0
+309,"329- Fair Fast Travel 2.7+ - Catspaw",23,19,4,"25 28 79",0,4,0,13,2,0,0,0,0,0,3,3,2,0
+310,"328- Higher Rank NPCs Headlight Disabled - KraizerX",1,1,0,"",0,1,0,0,0,0,0,0,0,0,0,0,0,0
+311,"327- Semi Radiant AI - xcvb",95,95,0,"",0,2,0,93,0,0,0,0,0,0,58,0,1,0
+312,"326- Miserable Axe and Sledgehammer Retexture - Reconboi",5,5,0,"",0,0,0,0,5,0,0,0,0,0,0,0,0,0
+313,"325- Alternative Cats - KynesPeace",56,56,0,"",0,0,0,0,37,0,0,19,0,0,0,0,0,0
+314,"324- Alternative Fleshes - KynesPeace",33,33,0,"",0,0,0,0,18,0,0,15,0,0,0,0,0,0
+315,"323- Alternative Boars - KynesPeace",28,28,0,"",0,0,0,0,16,0,0,12,0,0,0,0,0,0
+316,"322- Tactical Torch Reanimation - Skywhyz",2,2,0,"",0,0,0,1,0,0,1,0,0,0,1,0,0,0
+317,"321- 9a91 Reanimation - SeDzhiMol",61,37,24,"8 14 26 28 36 162",0,0,0,2,10,3,5,17,0,0,0,0,0,0
+318,"320- PP2000 Remodel & Reanimation - SeDzhiMol",104,27,77,"8 11 14 26 28 36 162 165 294",0,0,0,0,4,7,12,4,0,0,0,0,0,0
+319,"319- Vihr Reanimation - SeDzhiMol",37,10,27,"8 14 26 28 36 162 277",0,0,0,0,0,3,6,1,0,0,0,0,0,0
+320,"318- BAS Saiga Reanimation v2 - Synd1cate",45,14,31,"8 14 18 26 36 162",0,0,0,2,0,3,4,5,0,0,2,0,0,0
+321,"317- SPAS12 Reanimation & Remodel Addons - Firebreath",7,7,0,"",0,0,0,1,6,0,0,0,0,0,1,0,0,0
+322,"316- SPAS12 Reanimation & Remodel - Firebreath",89,26,63,"8 18 26 28 162 252 282 321",0,2,0,2,3,0,4,1,0,14,1,1,0,0
+323,"315- SVU Reanimation & Remodel - BarryBogs",76,61,15,"8 18 26 162",0,3,0,0,44,2,12,0,0,0,0,3,0,0
+324,"312- Gunslinger Guns for Anomaly - Teivazcz & Gunslinger Team",1248,955,293,"4 11 14 18 21 28 36 39 46 124 160 162 165 196 273 282 294",0,0,0,19,522,82,182,150,0,0,2,0,0,0
+325,"367- 9x39 Family Beautification - Blackgrowl",69,53,16,"36 277 317 319 324",0,0,0,0,51,0,0,2,0,0,0,0,0,0
+326,"308- Tactical Fonts for Anomaly 1k - CryoManne",61,61,0,"",0,0,0,1,30,0,0,0,0,30,0,0,0,0
+327,"306- Modular Compass Minimap -  lifestorock",9,0,9,"195",0,0,0,0,0,0,0,0,0,0,0,0,0,0
+328,"304- Dark Signal Weather and Ambiance Audio - Shrike",1461,1361,100,"44 153 158",0,0,0,55,0,1306,0,0,0,0,0,0,0,0
+329,"303- Dark Signal UI Audio - Shrike",139,51,88,"17 274",0,1,0,0,0,47,0,0,0,3,0,1,0,0
+330,"302- Minimalist companion UI - Kageeskl",1,1,0,"",0,0,0,1,0,0,0,0,0,0,0,0,0,0
+331,"301- Immersive Skinning - Utjan",1,1,0,"",0,1,0,0,0,0,0,0,0,0,0,1,0,0
+332,"299- Blind Dogs Remodel and Retexture - KynesPeace",64,64,0,"",0,0,0,0,32,0,0,32,0,0,0,0,0,0
+333,"298- Pseudodogs and Psydogs Remodel and Retexture - KynesPeace",31,31,0,"",0,0,0,0,16,0,3,12,0,0,0,0,0,0
+334,"297- Safer Hip Model Replacer -  gyiafdsgyil",1,1,0,"",0,0,0,0,0,0,0,1,0,0,0,0,0,0
+335,"296- Custom Companions Squad Size -  CatspawMods",5,5,0,"",0,2,0,3,0,0,0,0,0,0,0,1,1,0
+336,"295- Descriptive Stash Coordinates - Aoldri",1,1,0,"",0,1,0,0,0,0,0,0,0,0,0,0,0,0
+337,"294- Autolooter - iTheon",8,7,1,"28",0,3,0,3,1,0,0,0,0,0,0,2,1,0
+338,"293- PDA Taskboard - iTheon",14,7,7,"6 220",0,2,0,5,0,0,0,0,0,0,0,0,1,0
+339,"292- Ithaca M37 Shotgun - Blackgrowl",99,64,35,"8 18 26 28 162 212 251",0,1,0,5,14,5,29,10,0,0,1,0,0,0
+340,"291- Configurable Balanced Mutants - izperehoda",11,10,1,"212",0,0,0,10,0,0,0,0,0,0,10,0,0,0
+341,"313- ACE52 Rifle Replacer Patches - Firebreath",31,9,22,"28 36 162",0,0,0,5,0,0,0,4,0,0,0,0,0,0
+342,"288- ACE52 Rifle Replacer - Firebreath",68,41,27,"14 18 26 28 36 109 162 212 220 251 339",0,1,0,5,17,3,13,1,0,1,0,0,0,0
+343,"286- High-level Toolkits Include Low-level Toolkits - ilrathcxv",1,0,1,"53",0,0,0,0,0,0,0,0,0,0,0,0,0,0
+344,"284- Headlamp Reanimated - Celestrilia",4,0,4,"151",0,0,0,0,0,0,0,0,0,0,0,0,0,0
+345,"283- Autumn No Leaves LOD Fix - owencraig08",1,1,0,"",1,0,0,0,0,0,0,0,0,0,0,0,0,0
+346,"282- GAMMA Loading Screens - CS Eden",183,182,1,"196",0,0,0,0,182,0,0,0,0,0,0,0,0,0
+347,"281- Axes Remodel and Reanimation - BarryBogs",61,28,33,"8 18 26 27 28 162 212 312",0,2,0,1,11,0,6,8,0,0,1,1,0,0
+348,"280- Gunslinger Controller Audio Improved - DesmanMetzger",15,13,2,"158",0,0,0,0,0,13,0,0,0,0,0,0,0,0
+349,"279- Crafting Info in Tooltips - Utjan",4,2,2,"28",0,2,0,0,0,0,0,0,0,0,0,1,1,0
+350,"278- Kar 98 Remodel and Reanimation - JadeyMoyaison",26,12,14,"18 36 162 165",0,0,0,0,0,4,7,1,0,0,0,0,0,0
+351,"277- Tommy Gun - Firebreath",108,85,23,"18 26 28 162 212 251 339 342",0,1,0,7,13,27,25,4,0,8,1,0,0,0
+352,"276- Dark Signal Mutants Audio - Shrike",713,702,11,"17 158 295 348",0,0,0,0,0,701,0,0,0,1,0,0,0,0
+353,"269- HQ Glass Overlay - Cr3pis",10,10,0,"",0,0,10,0,0,0,0,0,0,0,0,0,0,0
+354,"268- VSSK Reanimation and Remodel - BarryBogs",144,107,37,"8 14 18 26 28 36 162 165 279 323",0,1,0,23,54,7,13,9,0,0,0,0,0,0
+355,"267- Dynamic Dialog UI - Demonized",6,6,0,"",0,2,0,4,0,0,0,0,0,0,0,1,1,0
+356,"266- UMP Reanimation Addons - FIREBREATH",56,39,17,"36 109",0,0,0,1,0,0,0,38,0,0,0,0,0,0
+357,"265- NPCs Die in Emissions for Real - TheMrDemonized",25,16,9,"31 44 80",0,14,0,2,0,0,0,0,0,0,0,2,0,0
+358,"262- MP412 Rex Reanimation - Aoldri",39,17,22,"8 14 18 26 28 36 162",0,3,0,4,6,2,1,1,0,0,2,3,0,0
+359,"256- Water Flask Animation Rework - Apathy_Knight",18,9,9,"274",0,0,0,2,4,0,1,2,0,0,2,0,0,0
+360,"255- Coffee in the Zone - sticknou",47,33,14,"28 162 226 274",0,2,0,4,19,1,2,5,0,0,4,0,0,0
+361,"254- Better RF Receiver sound - Coverdrave",5,3,2,"25 212",0,1,0,2,0,0,0,0,0,0,0,0,1,0
+362,"253- Attach Patches with hotkey - Demonized",3,1,2,"28",0,1,0,0,0,0,0,0,0,0,0,1,1,0
+363,"251- Better Portraits Icons - Lauta_ro",5,5,0,"",0,1,0,4,0,0,0,0,0,0,1,0,0,0
+364,"250- Better Bullet Casing - toxicfox777",6,5,1,"238",0,0,0,0,4,0,0,1,0,0,0,0,0,0
+365,"249- Backpack Icons - DeadEnvoy",10,7,3,"23 24 96",0,0,0,1,0,0,0,0,0,6,0,0,0,0
+366,"248- Night Mutants - xcvb",2,2,0,"",0,1,0,1,0,0,0,0,0,0,0,1,0,0
+367,"247- Player Icon Fix - MissingnoBW",1,1,0,"",0,1,0,0,0,0,0,0,0,0,0,1,0,0
+368,"246- Gunslinger Controller Suicide - Demonized",13,2,11,"65 348",0,1,0,1,0,0,0,0,0,0,1,1,0,0
+369,"245- Hideout Furniture - Aoldri",689,665,24,"28 53 55 56 79 132 162 220",0,29,0,80,17,502,0,7,0,30,13,8,1,0
+370,"243- AUGmented Weapon Pack Addons - Firebreath",48,37,11,"28 36 162",0,0,0,1,1,0,0,35,0,0,0,0,0,0
+371,"239- Torch Reanimation - Ishtar",1,1,0,"",0,0,0,0,0,0,1,0,0,0,0,0,0,0
+372,"238- Binocular Reanimation - Firebreath",16,7,9,"271",0,0,0,0,1,0,6,0,0,0,0,0,0,0
+373,"236- 1st Person Visible Body Ported from SWM - Wang_Laoshi & SWM Team",479,478,1,"134",0,5,6,4,143,8,2,310,0,0,0,1,1,0
+374,"235- Weapon Cover Tilt - Demonized",36,12,24,"18 79 80 162 291",0,10,0,2,0,0,0,0,0,0,0,3,1,0
+375,"234- Dynamic Anomalies Overhaul - Demonized",240,218,22,"44 65 80 162 169 190 197 220 351 357",0,6,0,53,69,27,0,0,0,63,0,2,1,0
+376,"233- AUGmented Weapon Pack - Firebreath",137,109,28,"14 18 28 36 109 162 370",0,1,0,1,53,3,17,34,0,0,0,0,0,0
+377,"230- Repair Bonuses in Details Window - Demonized",3,2,1,"28",0,1,0,1,0,0,0,0,0,0,0,0,0,0
+378,"227- Increased Companions Distance - Dhatri",3,2,1,"49",0,2,0,0,0,0,0,0,0,0,0,0,0,0
+379,"226- Display Campfires on Map - Maid",8,7,1,"28",0,1,0,5,1,0,0,0,0,0,0,1,1,0
+380,"225- Placeable Campfires - xcvb",17,13,4,"28 162 219",0,1,0,5,4,1,0,1,0,1,0,0,1,0
+381,"No Weapon Jam Chance at Full Condition",1,1,0,"",0,0,0,1,0,0,0,0,0,0,1,0,0,0
+382,"311- NPC Stop Looting Dead Bodies - DTTheGunslinger",2,1,1,"212",0,0,0,1,0,0,0,0,0,0,0,0,0,0
+383,"206- Areas transition without confirmation (smoother gameflow) - Tom_Sharikov",1,1,0,"",0,1,0,0,0,0,0,0,0,0,0,0,0,0
+384,"205- Old to ammo to new ammo converter (less item bloat) - Great_Day",1,1,0,"",0,1,0,0,0,0,0,0,0,0,0,1,0,0
+385,"203- YACS Better Campfire Saves (forces campfire saves but they are better) - Ishmaeel",4,2,2,"28",0,2,0,0,0,0,0,0,0,0,0,1,1,0
+386,"201- SquareDOV (square minimap) - RavenAscendant",16,6,10,"195 196",0,0,0,2,2,2,0,0,0,0,0,0,0,0
+387,"197- New Storylines (DLTX minimodpack) - Demonized",197,119,78,"28 51 84 138 150 305",0,6,0,74,19,7,3,8,0,2,33,3,0,0
+388,"196- DLTX Minimodpack - Demonized",16,12,4,"23 96 162",0,2,0,9,0,0,0,0,0,1,9,0,0,0
+389,"195- Better blood decals - Ni7L5T",28,28,0,"",0,0,0,1,27,0,0,0,0,0,1,0,0,0
+390,"192- Cr3pis Iconpack Helmet Less Armors - Cr3pis",34,28,6,"162 226 360",0,0,0,21,7,0,0,0,0,0,21,0,0,0
+391,"186- Shader Driven Scopes BAS patch - CrookR",1,0,1,"124",0,0,0,0,0,0,0,0,0,0,0,0,0,0
+392,"185- Shader Driven Scopes - CrookR",4,2,2,"33 124",0,1,1,0,0,0,0,0,0,0,0,1,0,0
+393,"184- Body Health System - Grokitach",49,32,17,"28 52 54 65 188 195 205",0,1,0,2,2,27,0,0,0,0,0,0,0,0
+394,"183- GBOOBS BWRR patch - Grokitach",35,34,1,"162",0,0,0,0,0,0,34,0,0,0,0,0,0,0
+395,"182- GBOOBS vanilla ammo - Grokitach",2,0,2,"165 192",0,0,0,0,0,0,0,0,0,0,0,0,0,0
+396,"181- Ballistics Overhaul (GBOOBS) - Grokitach",22,7,15,"28 162 165 170 182 183 192",0,1,0,1,1,0,0,0,0,4,0,1,0,0
+397,"178- Free Zoom - SlowVibe",1,0,1,"80",0,0,0,0,0,0,0,0,0,0,0,0,0,0
+398,"177- Minimap Toggle - RavenAscendant",3,2,1,"28",0,1,0,1,0,0,0,0,0,0,0,1,1,0
+399,"176- Encyclopedia Messages Restored - RavenAscendant",1,1,0,"",0,1,0,0,0,0,0,0,0,0,0,1,0,0
+400,"175- Battery Warning - RavenAscendant",1,1,0,"",0,1,0,0,0,0,0,0,0,0,0,1,0,0
+401,"174- Save Name Change - RavenAscendant",1,1,0,"",0,1,0,0,0,0,0,0,0,0,0,0,0,0
+402,"173- Parts in tooltip - Demonized",1,1,0,"",0,1,0,0,0,0,0,0,0,0,0,0,0,0
+403,"172- Cost in tooltip - RavenAscendant",3,2,1,"28",0,1,0,1,0,0,0,0,0,0,0,1,0,0
+404,"171- Instant tooltip - RavenAscendant",1,0,1,"129",0,0,0,0,0,0,0,0,0,0,0,0,0,0
+405,"170- New mutants icons parts - TDLemon",64,64,0,"",0,0,0,1,1,0,0,62,0,0,0,0,0,0
+406,"168- Alternative icons - Strogglet15",17,0,17,"195",0,0,0,0,0,0,0,0,0,0,0,0,0,0
+407,"167- New sorting tabs htsb patch - Bartoche",3,0,3,"2 196",0,0,0,0,0,0,0,0,0,0,0,0,0,0
+408,"166- New sorting tabs - Bartoche",15,0,15,"2 28 108 196",0,0,0,0,0,0,0,0,0,0,0,0,0,0
+409,"164- Hunger Thirst Sleep UI 0.71 - xcvb",2,2,0,"",0,0,0,2,0,0,0,0,0,0,0,0,0,0
+410,"163- Identification UI - CrookR",14,12,2,"28 140",0,0,0,2,8,0,0,0,0,2,0,0,0,0
+411,"161- Improved player and NPCs ranks (longer for player, faster for companions) - mandothreesixtee",80,75,5,"84 212 223",0,0,0,75,0,0,0,0,0,0,0,0,0,0
+412,"160- Military not attacked by duty at Rostok - GhenTuong",1,1,0,"",0,1,0,0,0,0,0,0,0,0,0,1,0,0
+413,"159- Extra level transitions - Demonized",10,8,2,"28 298",0,3,0,5,0,0,0,0,0,0,0,1,1,0
+414,"158- ABF - Jurkonov",17,11,6,"142 143 188 197 375",0,3,0,8,0,0,0,0,0,0,0,3,0,0
+415,"157- Fixed Player Thermal Res - Indescript",1,0,1,"197",0,0,0,0,0,0,0,0,0,0,0,0,0,0
+416,"156- No Exos in the South - Grokitach",4,4,0,"",0,2,0,2,0,0,0,0,0,0,0,2,0,0
+417,"155- UNISG Trader Fix - Qball",6,4,2,"84 138",0,0,0,4,0,0,0,0,0,0,0,0,0,0
+418,"154- RF Receiver Tasks - Tweaki_Breeki",68,64,4,"25 212 307",0,0,0,2,1,61,0,0,0,0,0,0,0,0
+419,"153- More Dynamic Tasks - xcvb",4,0,4,"28 213",0,0,0,0,0,0,0,0,0,0,0,0,0,0
+420,"152- Configurable loot condition - dph",7,6,1,"212",0,3,0,3,0,0,0,0,0,0,0,0,3,0
+421,"149- Upgrades pricing overhaul - KronQ",32,29,3,"28 212 220",0,3,0,26,0,0,0,0,0,0,0,0,1,0
+422,"148- Outfit Drop Chance - arti",2,0,2,"208",0,0,0,0,0,0,0,0,0,0,0,0,0,0
+423,"147- Streamlined Upgrades - arti",13,7,6,"28 64 213 220",0,4,0,3,0,0,0,0,0,0,0,1,1,0
+424,"146- Ammo Maker BAS Patch - arti",3,2,1,"220",0,1,0,1,0,0,0,0,0,0,0,1,0,0
+425,"145- Ammo Maker - arti",9,4,5,"28 220",0,0,0,3,1,0,0,0,0,0,0,0,0,0
+426,"144- Prefer Best Disassembly Tool - Demonized",1,1,0,"",0,1,0,0,0,0,0,0,0,0,0,0,0,0
+427,"143- Keep Crafting Window Opened - Demonized",5,3,2,"53 80",0,3,0,0,0,0,0,0,0,0,0,1,0,0
+428,"141- Fixed Crafting with Multi-Use Items - thisisntmysteamid",1,1,0,"",0,1,0,0,0,0,0,0,0,0,0,0,0,0
+429,"140- Weapon Parts Overhaul - arti",43,31,12,"5 7 8 212 216 220",0,5,0,4,1,21,0,0,0,0,0,1,1,0
+430,"139- Craft and Repair Overhaul - Grokitach",6,2,4,"28 197 212",0,0,0,2,0,0,0,0,0,0,0,0,0,0
+431,"136- Previous weapon is automatically pulled after closing PDA - Demonized",1,1,0,"",0,1,0,0,0,0,0,0,0,0,0,1,0,0
+432,"135- Undercover Communications - Banjaji",1,0,1,"139",0,0,0,0,0,0,0,0,0,0,0,0,0,0
+433,"134- Weapons Drop on bodies - Jabbers",1,1,0,"",0,1,0,0,0,0,0,0,0,0,0,0,0,0
+434,"132- Companion anti awol - Skieppy",4,3,1,"28",0,2,0,1,0,0,0,0,0,0,0,1,1,0
+435,"131- Life granter Counter - ToothlessShark",1,0,1,"28",0,0,0,0,0,0,0,0,0,0,0,0,0,0
+436,"130- Decreased Bush Earing distance for NPC - Blindside",8,0,8,"156",0,0,0,0,0,0,0,0,0,0,0,0,0,0
+437,"129- Mask Reflections - shader fix - Grokitach",5,5,0,"",0,2,2,1,0,0,0,0,0,0,0,2,0,0
+438,"128- Guide Tasks Fix - RavenAscendant",1,0,1,"6",0,0,0,0,0,0,0,0,0,0,0,0,0,0
+439,"127- Toggle Scope - Ishmaeel",5,3,2,"8 28",0,2,0,1,0,0,0,0,0,0,0,2,1,0
+440,"126- Companions no headlamps in Stealth - Tweaki_Breeki",1,1,0,"",0,1,0,0,0,0,0,0,0,0,0,0,0,0
+441,"125- New Safe Zones - Tweaki_Breeki",7,7,0,"",0,2,0,3,1,0,0,1,0,0,0,1,0,0
+442,"124- Nitpickers Modpack - Ishmaeel",19,14,5,"2 28 135 188",0,9,0,5,0,0,0,0,0,0,0,7,0,0
+443,"123- Modular Tweaks - Vintar0",9,4,5,"78 139 162 177",0,2,0,2,0,0,0,0,0,0,0,1,0,0
+444,"122- Zone Tales in Loading Screens - Oni",2,0,2,"28",0,0,0,0,0,0,0,0,0,0,0,0,0,0
+445,"121- He is with me - RavenAscendant",1,1,0,"",0,1,0,0,0,0,0,0,0,0,0,1,0,0
+446,"120- Glowsticks position - Kidzukami",1,0,1,"110",0,0,0,0,0,0,0,0,0,0,0,0,0,0
+447,"119- HD Glowsticks - r3zy",41,32,9,"28 32 34 110 162 199",0,0,6,0,8,2,1,15,0,0,0,0,0,0
+448,"118- Gotta go Also Slow - reter",1,1,0,"",0,1,0,0,0,0,0,0,0,0,0,0,1,0
+449,"117- Gotta Go Fast - Grokitach",5,2,3,"28 65 448",0,1,0,1,0,0,0,0,0,0,0,1,0,0
+450,"116- Dialogues Expanded - indyora",7,4,3,"24 28 196",0,1,0,3,0,0,0,0,0,0,0,1,0,0
+451,"115- Campfire slowly regens life - arti",1,1,0,"",0,1,0,0,0,0,0,0,0,0,0,1,0,0
+452,"114- Aslan Lottery Fixes - Starcry_",4,0,4,"28 206",0,0,0,0,0,0,0,0,0,0,0,0,0,0
+453,"113- Knife Pistol in Binocular Slot - RavenAscendant",3,0,3,"2 162 196",0,0,0,0,0,0,0,0,0,0,0,0,0,0
+454,"111- Immersive Sleep - tkcrits",4,0,4,"28 166",0,0,0,0,0,0,0,0,0,0,0,0,0,0
+455,"110- SortingPlus - RavenAscendant",9,5,4,"27 28 292",0,2,0,1,2,0,0,0,0,0,0,2,1,0
+456,"109- MCM Mod Configuration Menu - RavenAscendant",17,14,3,"28 196",0,5,0,6,3,0,0,0,0,0,0,3,0,1
+457,"108- Remove dropping weapons from damage - Great_Day",3,1,2,"151 443",0,1,0,0,0,0,0,0,0,0,0,1,0,0
+458,"106- Remove (BAS) label from guns names - Joheed",6,0,6,"28",0,0,0,0,0,0,0,0,0,0,0,0,0,0
+459,"105- Re-sound for BAS snipers and pistols - Rex1534",104,49,55,"18 46",0,0,0,0,0,49,0,0,0,0,0,0,0,0
+460,"104- L96 Reanimation JSRS patch - FIREBREATH",1,1,0,"",0,0,0,1,0,0,0,0,0,0,0,0,0,0
+461,"103- L96 Reanimation - FIREBREATH",29,20,9,"14 18 36 460",0,0,0,1,0,2,9,1,0,7,0,0,0,0
+462,"102- UMP Reanimation - FIREBREATH",62,38,24,"14 18 66 109 356",0,0,0,0,1,0,24,5,0,8,0,0,0,0
+463,"101- BAS scopes extravaganza 2D shader-based scopes patch - Kuez",1,0,1,"124",0,0,0,0,0,0,0,0,0,0,0,0,0,0
+464,"100- BAS Scopes Extravaganza 2d scopes - Kuez",26,19,7,"124",0,0,0,1,18,0,0,0,0,0,0,0,0,0
+465,"99- BAS Scopes Extravaganza red dots - Kuez",23,6,17,"11 36 39",0,0,0,0,6,0,0,0,0,0,0,0,0,0
+466,"98- Better Bolt Animations - TheShinyHaxorus",4,2,2,"108",0,0,0,0,0,0,1,1,0,0,0,0,0,0
+467,"97- CLAD lasers for BAS - Nrsy",4,0,4,"36 124 324",0,0,0,0,0,0,0,0,0,0,0,0,0,0
+468,"96- BAS Stealth sound fix - Unknown",1,0,1,"18",0,0,0,0,0,0,0,0,0,0,0,0,0,0
+469,"95- Doom-like weapon inspection - Grokitach",24,13,11,"197",0,1,0,0,0,12,0,0,0,0,0,1,0,0
+470,"93- Fire Mode Switcher - TheVoidPancake",10,8,2,"18 28",0,2,0,1,0,5,0,0,0,0,0,1,1,0
+471,"92- Vityaz Replacer Remake - Blackgrowl",57,29,28,"8 14 18 26 28 36 162 282 342",0,0,0,2,8,4,5,8,0,2,0,0,0,0
+472,"91- Pretty Pistols Pack - Blackgrowl",567,341,226,"28 36 40 162 165 212 282 324 342 358",0,1,0,30,252,0,3,54,0,1,14,0,0,0
+473,"90- EFT Reposition Gun's Replacers patch - sneaky",4,4,0,"",0,0,0,4,0,0,0,0,0,0,0,0,0,0
+474,"89- Dragunov Replacer patch - Strogglet15",30,28,2,"390 473",0,0,0,0,13,0,1,14,0,0,0,0,0,0
+475,"88- Dragunov Replacer - Strogglet15",30,0,30,"390 473 474",0,0,0,0,0,0,0,0,0,0,0,0,0,0
+476,"87- G36Pack patch - Strogglet15",90,79,11,"28 162 212 324 473",0,0,0,0,44,0,3,32,0,0,0,0,0,0
+477,"86- G36Pack - Strogglet15",90,0,90,"28 162 212 324 473 476",0,0,0,0,0,0,0,0,0,0,0,0,0,0
+478,"85- Saiga 12K replacer patches - Strogglet15",20,14,6,"18 36 46 473",0,0,0,0,7,0,2,5,0,0,0,0,0,0
+479,"84- Saiga 12K replacer - Strogglet15",14,0,14,"36 473 478",0,0,0,0,0,0,0,0,0,0,0,0,0,0
+480,"83- Abakan Replacer patch - Strogglet15",28,26,2,"390 473",0,0,0,0,9,0,2,15,0,0,0,0,0,0
+481,"82- Abakan Replacer - Strogglet15",28,0,28,"390 473 480",0,0,0,0,0,0,0,0,0,0,0,0,0,0
+482,"81- MP7 Reposition - PYP",1,0,1,"162",0,0,0,0,0,0,0,0,0,0,0,0,0,0
+483,"80- MP7 Replacer - PYP",27,11,16,"36 162 165 294",0,0,0,0,10,0,0,1,0,0,0,0,0,0
+484,"79- Better silenced BAS shotguns - Karlack",42,36,6,"18 162 185",0,0,0,1,0,35,0,0,0,0,0,0,0,0
+485,"78- EFT Reposition BAS JSRS patch - sneaky",89,60,29,"15 19 20 37 162 164 185 287",0,0,0,60,0,0,0,0,0,0,0,0,0,0
+486,"77- EFT Reposition BAS patch - sneaky",99,4,95,"15 19 20 36 37 51 108 162 164 183 185 271 287 485",0,0,0,4,0,0,0,0,0,0,0,0,0,0
+487,"76- BAS patch 28-12-21 (2nd 76) - Mich",476,121,355,"14 15 18 19 20 28 36 109 137 162 164 185 199 203 211 249 394 459 472 485",0,0,6,0,13,20,52,30,0,0,0,0,0,0
+488,"76- Boomsticks and Sharpsticks - Mich",5077,2358,2719,"11 13 14 15 17 18 19 20 21 28 31 36 37 39 46 51 71 73 108 109 124 136 137 162 164 165 183 185 192 196 199 203 211 219 249 271 273 280 281 287 294 320 324 394 459 464 485 486 487",0,0,48,4,1381,343,42,536,0,4,0,0,0,0
+489,"75- JSRS BWRR patch - sneaky",32,0,32,"18 46",0,0,0,0,0,0,0,0,0,0,0,0,0,0
+490,"74- EFT Reposition BWRR vanilla stats patch - sneaky",33,9,24,"21 162 163 164 251 324 472 473",0,0,0,9,0,0,0,0,0,0,0,0,0,0
+491,"73- EFT Reposition BWRR patch - sneaky",33,0,33,"21 162 163 164 251 324 472 473 490",0,0,0,0,0,0,0,0,0,0,0,0,0,0
+492,"72- Adjustable Scope View - sneaky",7,6,1,"28",0,2,0,4,0,0,0,0,0,0,0,1,1,0
+493,"71- Weapons Reanimation and Rebalance - Blindside",350,123,227,"14 18 21 36 46 162 163 164 251 324 394 472 473 478 490 492",0,0,0,0,32,0,66,24,0,1,0,0,0,0
+494,"70- EFT Reposition AWAR patch - sneaky",57,17,40,"16 18 22 40 160 162 164 289 290 317 324 356 461 471 472 473 485 490",0,0,0,17,0,0,0,0,0,0,0,0,0,0
+495,"69- AWAR - JCesarN",185,109,76,"14 16 18 22 40 46 160 162 164 289 290 317 319 324 354 356 461 471 472 473 485 488 490 493 494",0,0,0,0,5,61,41,2,0,0,0,0,0,0
+496,"68- FAL animations - Souvlaki",10,9,1,"494",0,0,0,0,0,2,2,5,0,0,0,0,0,0
+497,"67- JSRS - Solarint",1914,524,1390,"17 18 21 22 43 46",0,0,0,16,0,507,0,0,0,1,0,0,0,0
+498,"66- EFT Reposition Main - sneaky",124,15,109,"16 21 22 40 51 108 160 162 163 164 183 251 266 271 288 289 290 317 322 324 356 376 461 471 472 473 485 486 490 494",0,0,0,14,1,0,0,0,0,0,0,0,0,0
+499,"65- Fluid Aim - Skieppy",1,1,0,"",0,1,0,0,0,0,0,0,0,0,0,1,0,0
+500,"63- Stash Overhaul BAS - Grokitach",1,0,1,"201",0,0,0,0,0,0,0,0,0,0,0,0,0,0
+501,"62- Stash Overhaul No Loot - Grokitach",3,0,3,"201",0,0,0,0,0,0,0,0,0,0,0,0,0,0
+502,"61- Stash Overhaul TBFix - Grokitach",1,0,1,"201",0,0,0,0,0,0,0,0,0,0,0,0,0,0
+503,"60- Stash Overhaul - Grokitach",4,0,4,"201 209",0,0,0,0,0,0,0,0,0,0,0,0,0,0
+504,"59- Fixes bugged stashes - Tweaki_Breeki",2,1,1,"201",0,0,0,1,0,0,0,0,0,0,0,0,0,0
+505,"58- New Stashes Location - Tweaki_Breeki",193,193,0,"",0,1,0,2,162,0,0,28,0,0,0,0,0,0
+506,"56- Phantoms at low psy health - xcvb",2,2,0,"",0,1,0,1,0,0,0,0,0,0,0,1,0,0
+507,"52- Perk-Based Artefacts - Demonized",143,128,15,"27 28 65 80 197 220",0,5,0,13,1,107,2,0,0,0,0,1,2,0
+508,"51- Tougher important NPCs and companions - hexef",1,1,0,"",0,1,0,0,0,0,0,0,0,0,0,1,0,0
+509,"50- Disable Burnt Fuzz - _STYX_",1,0,1,"142",0,0,0,0,0,0,0,0,0,0,0,0,0,0
+510,"49- Skill System - Haruka",21,12,9,"28 65 167 220",0,2,0,7,3,0,0,0,0,0,0,1,1,0
+511,"48- Powered Exos ExoServomotorSounds patch - arti",2,2,0,"",0,2,0,0,0,0,0,0,0,0,0,1,1,0
+512,"47- Powered Exos - arti",24,18,6,"28 197 210 222",0,3,0,4,4,3,0,4,0,0,0,2,2,0
+513,"46- Outfits Affects Movespeed - arti",7,2,5,"28 65 188 210",0,2,0,0,0,0,0,0,0,0,0,1,1,0
+514,"45- Stealth Overhaul - xcvb",15,10,5,"28 31 48 49",0,5,0,3,2,0,0,0,0,0,0,3,1,0
+515,"42- Camera Reanimation INERTIA - IENCE",59,52,7,"28 141 151 297",0,1,0,1,0,0,50,0,0,0,0,0,1,0
+516,"41- LowerSprintAnimaiton - Skieppy",1,1,0,"",0,1,0,0,0,0,0,0,0,0,0,0,0,0
+517,"40- Food Drugs and Drinks Animations FDDA - Feel_Fried",629,483,146,"17 26 27 28 71 111 205 226 274 329",0,0,3,22,233,1,56,164,0,4,0,0,0,0
+518,"39- RemadeAnimations - ChadSTALKEREnjoyer",90,78,12,"48 515",0,0,0,0,0,0,68,0,0,10,0,0,0,0
+519,"36- Better Rain texture - Detron",2,2,0,"",0,0,0,0,2,0,0,0,0,0,0,0,0,0
+520,"35- Wet Surfaces Fix - CryoManne",1,0,1,"32",0,0,0,0,0,0,0,0,0,0,0,0,0,0
+521,"34- Nicer Flashlights - shortnamesalex",3,3,0,"",0,0,0,1,2,0,0,0,0,0,1,0,0,0
+522,"33- HD mutant models and textures - Umbrellord",1,1,0,"",1,0,0,0,0,0,0,0,0,0,0,0,0,0
+523,"32- FVM Nosorogs models - Blackgrowl",43,43,0,"",0,0,0,0,34,0,0,9,0,0,0,0,0,0
+524,"31- Fixed Vanilla Models and Textures - Blackgrowl",1198,1189,9,"387 523",0,0,0,0,586,0,0,603,0,0,0,0,0,0
+525,"30- Dux's Innemurable Characters Kit Blackjack patch - DuxFortis",9,2,7,"84",0,0,0,2,0,0,0,0,0,0,0,0,0,0
+526,"29- Dux's Innemurable Characters Kit - DuxFortis",5766,5211,555,"84 159 176 188 203 264 363 387 411 523 524 525",0,0,0,47,1338,293,0,3533,0,0,0,0,0,0
+527,"28- Black Jack - Feel_Fried",30,14,16,"28 84 525",0,1,0,8,2,3,0,0,0,0,0,1,1,0
+528,"26- High Res PDA Maps - Bazingarrey",38,6,32,"283",0,0,0,0,6,0,0,0,0,0,0,0,0,0
+529,"25- High Res Loading Screens - Bazingarrey",1,1,0,"",1,0,0,0,0,0,0,0,0,0,0,0,0,0
+530,"24- Skies Redux - d_nan",218,117,101,"31",0,0,0,0,117,0,0,0,0,0,0,0,0,0
+531,"23- THAP Rework - IENCE",639,152,487,"67 134 269",0,0,0,0,152,0,0,0,0,0,0,0,0,0
+532,"20- EFT footsteps and tinnitus 1.1 - Souvlakii",55,0,55,"45 156",0,0,0,0,0,0,0,0,0,0,0,0,0,0
+533,"19- Horror Overhaul - DesmanMetzger",139,53,86,"29 44 158 179 328 348 352 418",0,1,0,2,0,49,0,0,1,0,0,0,0,0
+534,"18- Ambient Music Pack - Wojach",151,151,0,"",0,0,0,0,0,151,0,0,0,0,0,0,0,0
+535,"17- Inventory open close sound - HollidayW",2,0,2,"17",0,0,0,0,0,0,0,0,0,0,0,0,0,0
+536,"16- Hit Effects - Wepl",254,251,3,"161",0,0,0,0,0,201,50,0,0,0,0,0,0,0
+537,"15- Voiced Actor - DesmanMetzger",658,590,68,"58 117 172 196",0,0,0,0,0,590,0,0,0,0,0,0,0,0
+538,"13- Quieter Wood Boxes Breaking - cringeybabey",3,0,3,"17",0,0,0,0,0,0,0,0,0,0,0,0,0,0
+539,"12- PDA Radio Extended - Starcry_",228,228,0,"",0,0,0,1,0,227,0,0,0,0,0,0,0,0
+540,"11- Preblowout Murder - Ethylia",7,0,7,"44 357",0,0,0,0,0,0,0,0,0,0,0,0,0,0
+541,"10- Better sound - Grokitach",1,0,1,"250",0,0,0,0,0,0,0,0,0,0,0,0,0,0
+542,"9- Exo Servomotor Sounds - HarukaSai",18,15,3,"28 511",0,1,0,1,0,13,0,0,0,0,0,0,0,0
+543,"8- Better Merc voicelines - YankeeGolf",1346,546,800,"159",0,0,0,0,0,545,0,0,0,1,0,0,0,0
+544,"7- EFT Jump and Land SFX - HarukaSai",18,15,3,"28 237",0,0,0,1,0,14,0,0,0,0,0,0,0,0
+545,"6- EFT Aim Rattle - Qudix",44,2,42,"18 46",0,0,0,1,1,0,0,0,0,0,0,0,0,0
+546,"5- Anomaly Radio Extended - DesmanMetzger",571,570,1,"387",0,1,0,9,0,560,0,0,0,0,0,0,0,0
+547,"4- Injury Audio Extended - DesmanMetzger",530,501,29,"159 543",0,0,0,0,0,501,0,0,0,0,0,0,0,0
+548,"3- Soundscape Overhaul - Solarint",1914,36,1878,"17 29 44 143 153 156 158 177 295 328 348 352 443",0,0,0,6,0,30,0,0,0,0,0,0,0,0
+549,"2- Main Menu Theme - Deathcard Cabin - Grokitach",1,0,1,"4",0,0,0,0,0,0,0,0,0,0,0,0,0,0
+550,"Anomaly base",183,169,14,"3 32 33 34 114 124 392",68,49,23,24,3,0,0,0,0,2,6,80,0,3

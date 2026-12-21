@@ -6,7 +6,7 @@
 
 [Архитектура SDK и движка](design/sdk-architecture.md) · [Сверка форматов Затона](design/sdk-zaton.md) · [MCP для SDK](tools/sdk-mcp/README.md)
 
-[Утверждённый план Gamma Ray Engine и Gamma Ray Editor · этапы 0–8](design/sdk-roadmap.md) определяет приоритет работ для Windows x64. Основа GRE — IX-Ray SDK. Игровое ядро — Gamma Ray на базе Advanced X-Ray. Godot служит ориентиром для интерфейса. Ранее пронумерованные испытания движка и демонстрации учитываются отдельно.
+[Утверждённый план Gamma Ray Engine и Gamma Ray Editor · этапы 0–10](design/sdk-roadmap.md) определяет приоритет работ для Windows x64. Основа GRE — IX-Ray SDK. Игровое ядро — Gamma Ray на базе Advanced X-Ray. Godot служит ориентиром для интерфейса. Ранее пронумерованные испытания движка и демонстрации учитываются отдельно.
 
 Gamma-Ray — проект новой ветки Advanced X-Ray и SDK для авторов модификаций. Цель проекта — единый бесшовный мир, в котором NPC продолжают свой маршрут через границы районов, а авторы могут менять размер чанков без переделки квестов.
 

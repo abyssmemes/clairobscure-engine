@@ -153,7 +153,7 @@ tool('sdk_verify','Run the existing X-Ray Forge level verifier on one local data
   return {level,dataset,report:stdout.slice(-4000),messages:stderr.slice(-1200)};
 });
 tool('sdk_progress','Read current roadmap completion by stage. Optionally include the tasks for one stage.',{
-  stage:z.number().int().min(0).max(8).optional()
+  stage:z.number().int().min(0).max(10).optional()
 },async({stage})=>{
   const plan=await readSource('design','design/sdk-roadmap.md');
   const stages=[];
@@ -171,7 +171,7 @@ tool('sdk_progress','Read current roadmap completion by stage. Optionally includ
     current.total++; if(done)current.done++;
     if(current.stage===stage)(current.items??=[]).push({done,task:item[2]});
   }
-  if(stages.length!==9 || stages.some(s=>!s.total))throw Error('Incomplete roadmap');
+  if(stages.length!==11 || stages.some(s=>!s.total))throw Error('Incomplete roadmap');
   const done=stages.reduce((n,s)=>n+s.done,0), total=stages.reduce((n,s)=>n+s.total,0);
   return {done,total,percent:Number((100*done/total).toFixed(1)),stages};
 });

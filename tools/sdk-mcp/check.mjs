@@ -14,9 +14,11 @@ try{
   const {tools}=await client.listTools();
   assert.equal(tools.length,8);
   const plan=await call('sdk_progress',{stage:0});
-  assert.equal(plan.stages.length,9);
+  assert.equal(plan.stages.length,11);
   assert.equal(plan.stages[0].items.length,plan.stages[0].total);
-  assert.equal(plan.total,98);
+  assert.equal(plan.total,170);
+  const delivery=await call('sdk_progress',{stage:10});
+  assert.equal(delivery.stages[10].items.length,plan.stages[10].total);
   assert.equal(plan.percent,Number((100*plan.done/plan.total).toFixed(1)));
   console.log(JSON.stringify({done:plan.done,total:plan.total,percent:plan.percent,stages:plan.stages.map(s=>[s.done,s.total])}));
   const file=join(import.meta.dirname,'../../design/sdk-roadmap.md');
@@ -31,7 +33,7 @@ try{
     '| Этап | Принято | Состояние |',
     '| --- | ---: | --- |',
     ...plan.stages.map(s=>'| '+s.stage+'. '+s.name+' | '+s.done+' / '+s.total+' | '+
-      (s.done===s.total?'Завершён':s===active?'В работе':'Запланирован')+' |'),
+      (s.done===s.total?'Завершён':s===active?'В работе':s.done?'Частично':'Запланирован')+' |'),
     '<!-- /sdk-progress -->'
   ].join(source.includes('\r\n')?'\r\n':'\n');
   const updated=source.replace(block,()=>summary);
