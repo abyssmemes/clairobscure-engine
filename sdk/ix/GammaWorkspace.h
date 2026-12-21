@@ -4,6 +4,7 @@
 #include "GammaProject.h"
 #include "GammaText.h"
 #include "GammaCommands.h"
+#include "GammaWeatherPreset.h"
 #include "GammaPrefabCheck.h"
 #include "GammaCompiler.h"
 #include "GammaGameMaterials.h"
@@ -315,7 +316,7 @@ public:
     bool canQuit() {
         if (closing || LTools->GammaStatus==STILL_ACTIVE) return false;
         for (auto& doc : documents) if (!mayClose(doc)) return false;
-        return Scene->IfModified();
+        return environment.canQuit() && Scene->IfModified();
     }
     // Opt-in integration check. Exercise real tabs across successive ImGui frames.
     int verifyStep(unsigned frame, const char* object) {
@@ -379,6 +380,7 @@ public:
         if (checkPlay && frame>last) {
             static unsigned passes=0;
             if (passes==0 || passes==2) {
+                if (strstr(Core.Params,"-gamma-verify-weather") && !environment.verify(passes==2)) return 83;
                 if (playing() || UI->IsPlayInEditor() || !play() || play()) return 62;
                 ++passes;
                 return -1;

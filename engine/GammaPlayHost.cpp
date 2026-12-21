@@ -18,6 +18,8 @@ int play(Channel& link,const wchar_t* dll) {
         GammaR4::Session* game;
         ~Close(){ GammaR4::close(game); }
     } guard{game};
+    if (link.weather[0] && !GammaR4::profile(game,reinterpret_cast<const unsigned char*>(link.weather),sizeof(link.weather)))
+        return ERROR_INVALID_DATA;
     bool checked=false;
     LARGE_INTEGER frequency,last;
     QueryPerformanceFrequency(&frequency);

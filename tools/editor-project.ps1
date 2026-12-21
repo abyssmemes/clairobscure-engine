@@ -4,7 +4,7 @@ param([string]$Project="$PSScriptRoot/../.build/gre-sdk",
       [string]$Resources="$PSScriptRoot/../.build/gre-cop/resources",
       [ValidatePattern('^[a-z0-9_-]{1,63}$')][string]$Initialize,
       [ValidatePattern('^[a-z][a-z0-9_-]{0,62}$')][string]$Import,
-      [switch]$Open,[switch]$LoadStart,[switch]$VerifyActor,[switch]$VerifyPlay,[switch]$VerifyBuild,[switch]$VerifySave,[switch]$VerifyNative,[switch]$VerifyHierarchy,[switch]$VerifyText,[switch]$VerifyCommands,
+      [switch]$Open,[switch]$LoadStart,[switch]$VerifyActor,[switch]$VerifyPlay,[switch]$VerifyBuild,[switch]$VerifySave,[switch]$VerifyNative,[switch]$VerifyHierarchy,[switch]$VerifyText,[switch]$VerifyCommands,[switch]$VerifyWeather,
       [ValidateSet('create','update','reopen')][string]$VerifyPrefab,
       [ValidatePattern('^[\w.-]+(?:[\\/][\w.-]+)*\.object$')][string]$VerifyTabs, [switch]$Capture)
 $ErrorActionPreference='Stop'
@@ -16,6 +16,7 @@ $projectDir=(Get-Item -LiteralPath $Project).FullName
 $ix=(Get-Item -LiteralPath "$PSScriptRoot/../.build/ix").FullName
 if ($VerifyPrefab -and (!$VerifyTabs -or !$LoadStart -or $projectDir -cne $env:GRE_SAVE_CHECK -or
     [bool]$VerifySave -ne ($VerifyPrefab -ne 'reopen'))) {throw 'Prefab check requires a private save test'}
+if ($VerifyWeather -and (!$VerifyPlay -or $env:GRE_PRESET_CHECK -cne [IO.Path]::GetFullPath("$PSScriptRoot/../.build/gre-check-sdk/work"))) {throw 'Weather check requires the SDK test workspace'}
 if ($VerifyCommands -and (!$VerifyTabs -or $VerifyText -or $LoadStart -or $VerifyActor -or $VerifySave)) {throw 'Command check requires a standalone tab test'}
 if ($VerifyText -and (!$VerifyTabs -or $LoadStart -or $VerifyActor -or $VerifySave -or
     $projectDir -cne [IO.Path]::GetFullPath("$PSScriptRoot/../.build/gre-check-sdk/work/project") -or
@@ -86,6 +87,7 @@ $lines=foreach($line in Get-Content -LiteralPath "$ix/fs.ltx"){
         if($path.IndexOfAny([char[]]"|;") -ge 0 -or $path -match '[^\x20-\x7e]'){throw "Unsupported IX mount path $path"}
         if($Matches[2] -eq 'game_data'){
             if($archives -match '[^\x20-\x7e]|[|;]'){throw "Unsupported archive mount path $archives"}
+            '$gre_presets$ = false| false| '+$projectDir+'\import\||grw|Weather presets'
             '$gre_forge$ = false| false| '+$forge+'\|'
             '$gre_runtime$ = false| false| '+$runtime+'\'
             '$gre_editor_textures$ = true| false| '+$ix+'\gamedata\textures\'
@@ -153,6 +155,7 @@ if ($VerifyActor) {
     $frames=40
 }
 if ($VerifyBuild) { $captureFlag+='-gamma-verify-build ' }
+if ($VerifyWeather) { $captureFlag+='-gamma-verify-weather ' }
 if ($VerifyPlay) { $captureFlag+='-gamma-verify-play ' }
 if ($LoadStart) {
     $captureFlag+='-gamma-load-start '
@@ -249,6 +252,14 @@ if ($VerifyPlay -and $log) {
     }
     $runs=@(Get-ChildItem -LiteralPath "$projectDir/mfs_userdata/logs" -Filter 'xray_*.log' -File | Where-Object LastWriteTime -ge $start)
     if ($runs.Count -ne 2) {throw 'Expected two fresh AXR sessions'}
+    if ($VerifyWeather) {
+        $values=foreach ($run in $runs) {
+            $entry=Select-String -LiteralPath $run.FullName -Pattern 'Gamma weather: GRW3 mist (\d+) haze 80 rain 95 shafts 20' -List
+            if (!$entry) {throw "Missing GRW3 in $run"}
+            $entry.Matches[0].Groups[1].Value
+        }
+        if (($values | Sort-Object) -join ',' -ne '111,173') {throw "Unexpected mist levels $values"}
+    }
     foreach ($run in $runs) {
         foreach ($file in 'level','level.geom','level.cform') {
             $size=(Get-Item -LiteralPath "$projectDir/gamedata/levels/$initial/$file").Length

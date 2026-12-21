@@ -6,8 +6,9 @@
 #include <vector>
 
 
+#include "GammaWeatherPreset.h"
+
 namespace GammaSDK {
-#include "../../engine/GammaWeatherProfile.inl"
 
 inline const char* fields[] = {
 #define FIELD(name, ...) #name,
@@ -19,60 +20,6 @@ inline const char* presets[] = {"Morning","Drizzle","Storm","Sunset","Marsh"};
 inline constexpr size_t firstWeather = 0x10000;
 inline constexpr size_t saveWeather = firstWeather + std::size(presets);
 
-struct Environment {
-    WeatherProfile profile;
-    bool visible=false;
-    std::filesystem::path file;
-    Environment(){profile.preset(0);}
-
-    bool selectScene(){
-        auto* name=LTools->m_LastFileName.c_str();
-        std::filesystem::path next;
-        if(name && *name){
-            // LevelEditor converts map paths to Windows-1251 on load.
-            const int n=MultiByteToWideChar(1251,0,name,-1,nullptr,0);
-            if(n>1){
-                std::wstring decoded(n,L'\0');
-                MultiByteToWideChar(1251,0,name,-1,decoded.data(),n);
-                decoded.resize(n-1);
-                next=decoded;
-                if(_wcsicmp(next.extension().c_str(),L".level")==0)
-                    next.replace_extension(L".grw");
-                else next.clear();
-            }
-        }
-        if(next!=file){
-            file=next;
-            profile.preset(0);
-            if(!file.empty() && GetFileAttributesW(file.c_str())!=INVALID_FILE_ATTRIBUTES && !profile.read(file.c_str()))
-                Msg("! Gamma SDK: invalid weather profile");
-        }
-        return !file.empty();
-    }
-    void save(){
-        if(!selectScene())return;
-        auto pending=file;
-        pending+=L".writing";
-        FILE* out=nullptr;
-        if(_wfopen_s(&out,pending.c_str(),L"wbx")){
-            Msg("! Gamma SDK: cannot create weather profile");
-            return;
-        }
-        const unsigned signature=0x33575247;
-        const bool written=fwrite(&signature,sizeof signature,1,out)==1 &&
-            fwrite(profile.values,sizeof profile.values,1,out)==1;
-        const bool closed=fclose(out)==0;
-        WeatherProfile check;
-        if(!written || !closed || !check.read(pending.c_str()) ||
-           memcmp(check.values,profile.values,sizeof profile.values) ||
-           !MoveFileExW(pending.c_str(),file.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH)){
-            DeleteFileW(pending.c_str());
-            Msg("! Gamma SDK: cannot publish weather profile");
-        }
-    }
-};
-inline Environment environment;
-
 inline void menu(){
     ImGui::MenuItem("Gamma Ray Weather",nullptr,&environment.visible);
 }
@@ -81,23 +28,43 @@ inline void draw(){
     auto& state=environment;
     if(!state.visible)return;
     const bool active=state.selectScene();
+    WeatherDraft unbound;
+    auto& draft=active?*state.selected:unbound;
     ImGui::SetNextWindowSize(ImVec2(480,540),ImGuiCond_FirstUseEver);
     if(ImGui::Begin("Gamma Ray Weather",&state.visible)){
-        ImGui::BeginDisabled(!active);
+        ImGui::BeginDisabled(!active || draft.invalid);
         if(ImGui::BeginCombo("Preset","Select preset")){
             for(int i=0;i<int(std::size(presets));++i)
-                if(ImGui::Selectable(presets[i]))state.profile.preset(i);
+                if(ImGui::Selectable(presets[i]))state.apply(i);
             ImGui::EndCombo();
         }
-        if(ImGui::Button("Save profile"))state.save();
+        if(ImGui::Button("Import preset")) {
+            xr_string name;
+            if(EFS.GetOpenName("$gre_presets$",name,false,nullptr,-1,"*.grw") && !draft.importFrom(name.c_str()))
+                Msg("! GRE: rejected weather preset");
+        }
         ImGui::SameLine();
-        if(ImGui::Button("Reload") && !state.profile.read(state.file.c_str()))
+        if(ImGui::Button("Export preset")) {
+            xr_string name;
+            if(EFS.GetSaveName("$gre_presets$",name,nullptr,-1,"*.grw")) {
+                fs::path target=name.c_str();
+                if(target.extension().empty()) target+=L".grw";
+                if(!draft.write(target,false)) Msg("! GRE: could not export weather preset");
+            }
+        }
+        if(ImGui::Button("Save profile"))state.save();
+        ImGui::EndDisabled();
+        ImGui::BeginDisabled(!active);
+        ImGui::SameLine();
+        if(ImGui::Button("Reload") && !draft.load(draft.file))
             Msg("! Gamma SDK: cannot read weather profile");
+        ImGui::EndDisabled();
+        ImGui::BeginDisabled(!active || draft.invalid);
         using P=WeatherProfile;
         auto group=[&](const char* label,int first,int end){
             if(!ImGui::CollapsingHeader(label))return;
             for(int i=first;i<end;++i)
-                ImGui::SliderInt(fields[i],&state.profile.values[i],P::schema[i][0],P::schema[i][1],"%d",ImGuiSliderFlags_AlwaysClamp);
+                if(ImGui::SliderInt(fields[i],&draft.profile.values[i],P::schema[i][0],P::schema[i][1],"%d",ImGuiSliderFlags_AlwaysClamp)) draft.enabled=true;
         };
         group("Sun and sky",P::Azimuth,P::Exposure);
         group("Camera",P::Exposure,P::Haze);
@@ -128,7 +95,7 @@ inline bool weatherCommand(size_t id){
         return true;
     }
     if(id==saveWeather)environment.save();
-    else environment.profile.preset(int(id-firstWeather));
+    else environment.apply(int(id-firstWeather));
     return true;
 }
 

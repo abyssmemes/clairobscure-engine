@@ -106,6 +106,8 @@ public:
         link->abi=GammaPlay::version;
         link->version=GammaIPC::protocol;
         strcpy_s(link->region,level);
+        if (!environment.selectScene() || environment.selected->invalid) return fail("weather source");
+        if (environment.selected->enabled && !environment.selected->encode(link->weather)) return fail("weather profile");
         serial=lastExit=0;
         JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits{};
         limits.BasicLimitInformation.LimitFlags=JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;

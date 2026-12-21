@@ -1,6 +1,6 @@
 #requires -Version 7.0
 [CmdletBinding()]
-param([switch]$CookAndPlay,[switch]$Prefab,[switch]$Text)
+param([switch]$CookAndPlay,[switch]$Prefab,[switch]$Text,[switch]$Weather)
 if (($Prefab -and $CookAndPlay) -or ($Text -and ($Prefab -or $CookAndPlay))) {throw 'Choose a single integration check'}
 $ErrorActionPreference='Stop'
 . "$PSScriptRoot/gre-test-workspace.ps1"
@@ -19,6 +19,22 @@ function Get-GreSectionHash([string]$Path,[uint32]$Section) {
         }
         throw "Missing section $Section in $Path"
     } finally { $inputFile.Dispose() }
+}
+
+if ($Weather) {
+    if ($CookAndPlay -or $Prefab -or $Text) {throw 'Choose a single integration check'}
+    Invoke-GreTestWorkspace sdk {
+        param($scratch,$logs)
+        $old=$env:GRE_PRESET_CHECK
+        try {
+            $env:GRE_PRESET_CHECK=$scratch
+            [IO.File]::WriteAllText("$scratch/invalid.grw",'GRW3')
+            & "$PSScriptRoot/editor-project.ps1" -VerifyTabs 'levels\zaton\zaton_tree_9.object' -VerifyPlay -VerifyWeather -LoadStart -Capture
+            $bytes=[IO.File]::ReadAllBytes("$scratch/storm.grw")
+            if ($bytes.Length -ne 388 -or [BitConverter]::ToInt32($bytes,56) -ne 173) {throw 'Unexpected GRW3 export'}
+        } finally { $env:GRE_PRESET_CHECK=$old }
+    }
+    return
 }
 
 # Import into a private directory. Never send the save test to an existing project.
