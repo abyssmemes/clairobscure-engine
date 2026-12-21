@@ -18,7 +18,7 @@ try {
         git -C $src remote add origin https://github.com/ixray-team/ixray-1.6-stcop.git
         if($LASTEXITCODE){throw 'Cannot set IX-Ray origin'}
         git -C $src sparse-checkout init --cone
-        git -C $src sparse-checkout set src cmake sdk
+        git -C $src sparse-checkout set src cmake sdk gamedata rawdata/objects
         if($LASTEXITCODE){throw 'Cannot configure sparse checkout'}
     }
     git -C $src rev-parse --verify --quiet HEAD | Out-Null
@@ -29,6 +29,10 @@ try {
         if($LASTEXITCODE){throw 'IX-Ray checkout failed'}
     }
     if((git -C $src rev-parse HEAD) -ne $rev){throw "Use a clean IX-Ray checkout at $rev"}
+    if(!(Test-Path "$src/gamedata/configs/system.ltx")){
+        git -C $src sparse-checkout add gamedata rawdata/objects
+        if($LASTEXITCODE){throw 'Cannot prepare native editor assets'}
+    }
     node "$PSScriptRoot/ix-editor.mjs"
     if($LASTEXITCODE){throw 'Cannot apply Gamma Ray SDK editor integration'}
     $targets=@(if($Target -eq 'Both'){'LevelEditor','xrLevelBuilder'}else{$Target})

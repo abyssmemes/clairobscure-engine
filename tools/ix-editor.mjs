@@ -10,17 +10,22 @@ if(git('rev-parse','HEAD').trim()!=='70897f6a88a0ae4a399f030aa0018f6b99bd3145')
 const hooks = new Map();
 const include = '#include "../../../../../../sdk/ix/GammaWeatherEditor.h"';
 function hook(file, edits) {
-  const path = 'src/Editors/LevelEditor/'+file;
-  const before = git('show','HEAD:'+path);
+  source('src/Editors/LevelEditor/'+file,edits);
+}
+function source(path, edits, encoding='latin1') {
+  const before = Buffer.from(git('show','HEAD:'+path),'latin1').toString(encoding).replaceAll('\r\n','\n');
+  const known = new Set([before]);
   let after = before;
-  for (const [match,replace] of edits) {
+  for (const edit of edits) {
+    if (edit===null) { known.add(after); continue; }
+    const [match,replace] = edit;
     const patched = after.replace(match,replace);
     if (patched===after) throw Error('IX-Ray hook missing: '+match);
     after=patched;
   }
-  const current = readFileSync(resolve(root,path),'latin1').replaceAll('\r\n','\n');
-  if(current!==before && current!==after) throw Error('Local IX-Ray changes in '+path);
-  hooks.set(path,{current,after});
+  const current = readFileSync(resolve(root,path),encoding).replaceAll('\r\n','\n');
+  if(!known.has(current) && current!==after) throw Error('Local IX-Ray changes in '+path);
+  hooks.set(path,{current,after,encoding});
 }
 
 const identity='#include "../../../../../../../sdk/ix/GammaIdentity.h"';
@@ -38,6 +43,9 @@ hook('Editor/Entry/CustomObject.cpp', [
 hook('Editor/Scene/SceneIO.cpp', [
   ['#include "stdafx.h"','$&\n'+identity],
   [/bool EScene::LoadSelection[^{]+\{/, '$&\n    GammaSDK::Instantiate createPlacements;'],
+  null,
+  [/IX-Ray Level Editor \[/g,'Gamma Ray Editor ['],
+  [/Name \+= map_name;/g,'Name += xr_path(map_name).stem().string().c_str();'],
 ]);
 hook('Editor/Entry/Group/GroupObject.cpp', [
   ['#include "stdafx.h"','$&\n#include "../../../../../../../../sdk/ix/GammaIdentity.h"'],
@@ -50,11 +58,33 @@ hook('Editor/Entry/StaticObject/SceneObjectIO.cpp', [
 hook('LevelEditor.cpp', [
   ['ECORE_API extern bool bIsLevelEditor;', '#include "../../../../../sdk/ix/GammaIdentityCheck.h"\n$&'],
   ['bIsLevelEditor = true;', '$&\n\tif (!strcmp(pCmdLine, "-gamma-verify-ids")) {\n\t\tCore._initialize("GRE", nullptr, false);\n\t\tconst int status = GammaSDK::checkPlacements();\n\t\tCore._destroy();\n\t\treturn status;\n\t}'],
+  null,
+  ['#include "../../../../../sdk/ix/GammaIdentityCheck.h"','$&\n#include "../../../../../sdk/ix/GammaWorkspace.h"'],
+  ['std::jthread s(splash::Show);','const char* check = strstr(pCmdLine, "-gamma-verify-tabs ");\n\tint checkResult = check ? -1 : 0;\n\tunsigned checkFrame = 0;\n\tstd::jthread s;\n\tif (!check) s = std::jthread(splash::Show);'],
+  ['MainForm->Frame();','$&\n\t\tif (check && !NeedExit) {\n\t\t\tcheckResult = GammaSDK::Workspace::get().verifyStep(++checkFrame,check+strlen("-gamma-verify-tabs "));\n\t\t\tif (checkResult>=0) { GContentView->Destroy(); NeedExit=true; }\n\t\t}'],
+  ['s.join();','if (s.joinable()) s.join();'],
+  [/Core\._destroy\(\);\s*return 0;/,'Core._destroy();\n\treturn checkResult;'],
+  null,
+  ['MainForm->Frame();','if (check) EDevice->b_is_Active=true;\n\t\t$&'],
+  null,
+  ['if (Event.window.windowID == MainWndID)','if (Event.window.windowID == MainWndID && GammaSDK::Workspace::get().canQuit())'],
+  ['UI->ApplyShortCutInput(Event.key.scancode);','if (GammaSDK::Workspace::get().hasAsset() && Event.key.scancode == SDL_SCANCODE_S && (Event.key.mod & SDL_KMOD_CTRL)) {\n\t\t\t\t\t\tif (!Event.key.repeat) GammaSDK::Workspace::get().saveActive();\n\t\t\t\t\t} else $&'],
+  null,
+  ['GContentView->Init();', 'UILogForm::Hide();\n\t$&'],
+  ['if (checkResult>=0) { GContentView->Destroy(); NeedExit=true; }',
+   'if (checkResult>=0) { Msg("GRE documents: result=%d frame=%u",checkResult,checkFrame); GContentView->Destroy(); NeedExit=true; }'],
+  ['#include "../../../../../sdk/ix/GammaIdentityCheck.h"', '#include "../xrECore/Editor/UILogForm.h"\n$&'],
 ]);
 hook('UI/UIMainMenuForm.cpp', [
   ['#include "IconsFontAwesome6.h"','$&\n'+include],
   [/if \(ImGui::BeginMenu\("Windows"\)\)\s*\{/, '$&\n\t\t\tGammaSDK::menu();'],
   ['ImGui::PopStyleVar(1);','$&\n\tGammaSDK::draw();'],
+  null,
+  [/ImGui::ProgressBar\(UI->ProgressStatus[\s\S]*?ImGui::Text\(UI->ProgressStatusName.c_str\(\)\);/,'ImGui::ProgressBar(UI->ProgressStatus / 100.f, {250, 22}, "");'],
+  null,
+  ['#include "../../../../../../sdk/ix/GammaWeatherEditor.h"','$&\n#include "../../../../../../sdk/ix/GammaWorkspace.h"'],
+  [/DrawMenuItemI\("Save", ICON_FA_FLOPPY_DISK[^\n]+\s*DrawMenuItemI\("Save As\.\.\.",[^\n]+/,
+   'if (GammaSDK::Workspace::get().hasAsset()) {\n\t\t\t\tif (ImGui::MenuItem("Save Asset", "Ctrl+S")) GammaSDK::Workspace::get().saveActive();\n\t\t\t} else {\n\t\t\t\t$&\n\t\t\t}']
 ]);
 hook('Nodes/UIMacroView.cpp', [
   ['#include "UIMacroView.h"','$&\n'+include],
@@ -67,9 +97,103 @@ hook('Nodes/UIMacroView.cpp', [
   ['MacroType Type = Node->GetType();','if (GammaSDK::weatherCommand(Node->MacroCommandID)) return;\n\t$&'],
   [/\s*for \(INodeUnknown\* Macro : Node->OutNodes\)\s*\{\s*ExecMacro\(\(CNodeMacro\*\)Macro\);\s*\}/, ''],
 ]);
+const core = (file,edits) => source('src/Editors/xrECore/Editor/'+file,edits);
+core('imgui_EditorEx.h',[
+  ['ECORE_API bool IXBeginMainMenuBar();','$&\nECORE_API void IXSetDocumentTabs(void (*draw)());']
+]);
+core('imgui_EditorEx.cpp',[
+  ['ECORE_API bool IXBeginMainMenuBar()', 'static void (*greTabs)() = nullptr;\nECORE_API void IXSetDocumentTabs(void (*draw)()) { greTabs = draw; }\n$&'],
+  ['for (const auto& [Name, Callback] : UI->GeneralTabs)','if (greTabs) greTabs();\n\t\t\telse $&']
+]);
+hook('Viewports/IViewport.h',[
+  ['virtual void Render() = 0;', '$&\n    UIRenderForm& form() { return View; }']
+]);
+for (const type of ['Mesh','Particle']) {
+  const mesh = type==='Mesh';
+  hook('Viewports/Viewport'+type+'.h',[
+    [/\s*UIRenderForm View;/,''],
+    ...(mesh ? [['void OpenModel','bool OpenModel'],null,
+        ['bool OpenModel(const xr_path& File);','bool OpenModel(const xr_path& File, const char* name);\n    CEditableObject& object() { return *ViewMesh; }']] : [])
+  ]);
+  hook('Viewports/Viewport'+type+'.cpp',[
+    [/LUI->EndEState\(esEditLibrary\);\s*LUI->EndEState\(esEditScene\);\s*LUI->BeginEState\(esEditCustom\);/,
+     'if (LUI->GetEState() == esEditScene || LUI->GetEState() == esEditLibrary) {\n\t\tLUI->EndEState();\n\t\tLUI->BeginEState(esEditCustom);\n\t}'],
+    ...(mesh ? [['void CViewportMesh::OpenModel','bool CViewportMesh::OpenModel'],
+        ['ViewMesh->Load(Str.c_str());','return $&'],null,
+        ['OpenModel(const xr_path& File)','OpenModel(const xr_path& File, const char* name)'],
+        ['new CEditableObject(Str.c_str())','new CEditableObject(name)']] : [])
+  ]);
+}
+hook('UI/UIMainForm.cpp',[
+  ['UIMainForm* MainForm = nullptr;', '#include "../../../../../../sdk/ix/GammaWorkspace.h"\n$&'],
+  ['m_Render = new UIRenderForm();','$&\n\tGammaSDK::Workspace::get().attach();'],
+  ['UIMainForm::~UIMainForm()\n{','$&\n\tGammaSDK::Workspace::get().detach();'],
+  ['m_Render->Draw();','GammaSDK::Workspace::get().draw(*m_Render);'],
+  [/LUI->EndEState\(esEditLibrary\);\s*LUI->BeginEState\(esEditScene\);/,
+   'if (LUI->GetEState() == esEditCustom || LUI->GetEState() == esEditLibrary) {\n\t\tLUI->EndEState();\n\t\tLUI->BeginEState(esEditScene);\n\t}']
+]);
+hook('Editor/Utils/ContentView.h',[
+  [/\s*xr_hash_map<xr_string, void\*> ParticlesCache;/,'']
+]);
+hook('Editor/Utils/ContentView.cpp',[
+  ['CContentView* GContentView = nullptr;', '#include "../../../../../../../sdk/ix/GammaWorkspace.h"\n$&'],
+  [/CViewportMesh\* MeshView = new CViewportMesh;[\s\S]*?UI->Push\(MeshView\);/,'GammaSDK::Workspace::get().open(Path);'],
+  [/CViewportParticle\* MeshView = new CViewportParticle;[\s\S]*?UI->Push\(MeshView\);/,'GammaSDK::Workspace::get().open(Path);'],
+  [/\/\/ You might want to implement particle editing[\s\S]*?COMMAND_EDIT_PARTICLE[^\n]+/,'GammaSDK::Workspace::get().open(Data.File);'],
+  ['if (FilePath.File.extension() == ".xml")','if (FilePath.File.extension() == ".object") GammaSDK::Workspace::get().open(FilePath.File);\n\t\t\t\telse $&'],
+  [/\s*ParticlesCache\[[^\n]+/g,''],
+  [/FileInfo.File = Name;\s*FileInfo.File.replace_extension\(ext\);/,'FileInfo.File = xr_string(Name) + "." + ext;'],
+  [/FileInfo.File = Name;\s*Files.push_back\(FileInfo\);\s*\}\s*else if \(path.empty\(\) && PEPath.has_parent_path\(\)\)/,
+   'FileInfo.File = xr_string(Name) + "." + ext;\n\t\t\tFiles.push_back(FileInfo);\n\t\t}\n\t\telse if (path.empty() && PEPath.has_parent_path())'],
+  ['const char* ext, void* Ptr','const char* ext'],
+  [/"(pe|pg)", \(\*P[eg]\)/g,'"$1"']
+]);
+
+const art=resolve('branding').replaceAll('\\','/');
+source('src/Editors/LevelEditor/LevelEditor.rc',[
+  ['"le_icon.ico"','"'+art+'/gamma-ray.ico"']
+],'utf16le');
+source('src/Editors/xrECore/xrECore.rc',[
+  [/IDB_LE\s+PNG\s+"[^"]+"/,'IDB_LE PNG "'+art+'/splash.png"\n112 PNG "'+art+'/gamma-ray.png"']
+],'utf16le');
+hook('Editor/Scene/scene.cpp',[['IX-Ray Level Editor','Gamma Ray Editor']]);
+core('device.cpp',[
+  ['"IX-Ray Editor"','"Gamma Ray Editor"'],null,
+  [/if \(EPrefs->start_maximized\)\s*SDL_MaximizeWindow\(g_AppInfo.Window\);[\s\S]*?SDL_RaiseWindow\(g_AppInfo.Window\);/,'if (!strstr(Core.Params, "-gamma-verify-tabs")) {\n\t\t$&\n\t}'],
+  [/Set(ForegroundWindow|Focus)\(EDevice->GetHWND\(\)\);/g,'if (!strstr(Core.Params, "-gamma-verify-tabs")) $&']
+]);
+source('src/Editors/xrEUI/XrUIManager.cpp',[
+  ['io.ConfigFlags |= ImGuiConfigFlags_ViewportsEnable;','io.ConfigFlags &= ~ImGuiConfigFlags_ViewportsEnable;'],null,
+  ['#include "imgui_internal.h"','$&\n#include "../../../../../sdk/ix/GammaDock.h"'],
+  ['ImGui::DockSpace(dockMain);','GammaSDK::initialLayout(dockMain);\n\t\t$&']
+]);
+core('UIRenderForm.cpp',[[/\s*\/\/Statistic\s*DrawStatistics\(\);/,'']]);
+core('ui_main.cpp',[
+  ['#include "imgui_EditorEx_Icons.h"','$&\n#include "../../../../../../sdk/ix/GammaBrand.h"'],
+  [/chezze_svg_temporary::RasterizeSvg\(IX_RAY_LOGO[^\n]+/,'GammaSDK::headerLogo();']
+]);
+source('src/Editors/xrEUI/Windows/Help.cpp',[
+  ['TextCentered("IX-Ray SDK 1.0");','TextCentered("Gamma Ray Editor");\n\t\tImGui::HyperLink("IX-Ray SDK", "https://github.com/ixray-team/ixray-1.6-stcop", true);']
+]);
+source('src/xrPlay/Splash.cpp',[
+  ['WINDOW_HEIGHT = surface->h;', '$&\n#ifdef _EDITOR\n\t\tWINDOW_WIDTH = (std::min)(720, surface->w);\n\t\tWINDOW_HEIGHT = WINDOW_WIDTH * surface->h / surface->w;\n\t\tconst char* title = "Gamma Ray Editor";\n#else\n\t\tconst char* title = "IX-Ray Engine";\n#endif'],
+  ['SDL_CreateWindowAndRenderer("IX-Ray Engine",','SDL_CreateWindowAndRenderer(title,'],
+  ['UpdatepProgressBar(progress_percent, SPLASH_STATUS);','#ifdef _EDITOR\n\t\t\tUpdatepProgressBar(progress_percent);\n#else\n\t\t\t$&\n#endif']
+]);
+core('ELog.cpp',[['UILogForm::SetActive();','// Errors stay in the log until the user opens it.']]);
+source('src/Layers/xrRenderDX9/dx9Texture.cpp',[
+  ['IReader* S = nullptr;\n\n\tif (FS.exist(fn, "$level$", fname, ".dds"))',
+   'IReader* S = nullptr;\n\tconst char* editorTextures = _game_textures_;\n#ifdef _EDITOR\n\tif (FS.path_exist("$gre_editor_textures$")) {\n\t\teditorTextures = "$gre_editor_textures$";\n\t\tif (!strncmp(fname, "ed\\\\", 3) && FS.exist(fn, editorTextures, fname, ".dds")) goto _DDS;\n\t}\n#endif\n\tif (FS.exist(fn, "$level$", fname, ".dds"))'],
+  [/_game_textures_, "ed\\\\ed_/g,'editorTextures, "ed\\\\ed_'],
+  ['if (!FS.exist(fn, _game_textures_, fname, ".dds") && strstr(fname, "_bump"))',
+   '#ifdef _EDITOR\n\tif (FS.exist(fn, editorTextures, fname, ".dds")) goto _DDS;\n#endif\n\tif (strstr(fname, "_bump"))']
+]);
+core('UI_MainCommand.cpp',[
+  [/(CommandQuit\(CCommandVar p1, CCommandVar p2\)\s*\{[\s\S]*?)UI->Quit\s*\(\);/,'$1SDL_Event close{};\n\tclose.type = SDL_EVENT_WINDOW_CLOSE_REQUESTED;\n\tclose.window.windowID = SDL_GetWindowID(g_AppInfo.Window);\n\tSDL_PushEvent(&close);']
+]);
 for(const name of git('diff','HEAD','--name-only','-z').split('\0')){
   if(name && !hooks.has(name)) throw Error('Unexpected IX-Ray source changes: '+name);
 }
-for(const [name,{current,after}] of hooks){
-  if(current!==after) writeFileSync(resolve(root,name),after.replaceAll('\n','\r\n'),'latin1');
+for(const [name,{current,after,encoding}] of hooks){
+  if(current!==after) writeFileSync(resolve(root,name),after.replaceAll('\n','\r\n'),encoding);
 }
