@@ -91,6 +91,9 @@ Invoke-GreTestWorkspace sdk {
             if ($Prefab) {
                 $ids=@(Select-String -LiteralPath $result.Log -Pattern '^GRE group file (\S+ (?:[0-9a-f-]{36} ){4})scale ' |
                     ForEach-Object {$_.Matches[0].Groups[1].Value})
+                if ($pass -eq 1 -and !(Select-String -LiteralPath $result.Log -SimpleMatch 'GRE reimport: updated 2 of 2 group instances' -Quiet)) {
+                    throw 'No group reimport on publication'
+                }
                 if ($ids.Count -ne 2) {throw "Expected two GRE instances on pass $pass"}
                 if (!$pass) { $original=$ids -join '|' }
                 elseif ($original -cne ($ids -join '|')) {throw "Instance IDs changed on pass $pass"}

@@ -25,6 +25,7 @@ bool CGroupObject::GammaSaveTemplate(const char* path)
     GammaSource=source;
     if (!publish(path,data.pointer(),data.size(),exists?&stamp:nullptr)) return false;
     GammaSource=id;
+    GammaRevision=Prefab::revision(path);
     SetRefName(relative.replace_extension().string().c_str());
     FS.rescan_path(root.string().c_str(),true);
     return true;

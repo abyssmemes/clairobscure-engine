@@ -131,6 +131,28 @@ public:
         editor.SetText(saved);
         return text()==saved;
     }
+    void changedOnDisk(const fs::path& path,fs::file_time_type time) override {
+        if (_wcsicmp(path.c_str(),file.c_str()) || time==stamp) return;
+        if (dirty()) {
+            Msg("! GRE reimport: text draft preserved after external edit");
+            return;
+        }
+        TextDocument next;
+        if (!next.load(path)) { Msg("! GRE reimport: invalid text file"); return; }
+        const auto cursor=editor.GetCursorPosition();
+        stamp=next.stamp;
+        bom=next.bom;
+        crlf=next.crlf;
+        encoding=next.encoding;
+        if (saved==next.saved) return;
+        saved.swap(next.saved);
+        editor.SetText(saved);
+        editor.SetCursorPosition(cursor);
+        const auto clamped=editor.GetCursorPosition();
+        editor.SetSelection(clamped,clamped);
+        editor.SetCursorPosition(clamped);
+        Msg("GRE reimport: text updated");
+    }
     bool dirty() override { return changed; }
     bool save() override {
         auto current=text();
@@ -177,6 +199,34 @@ public:
         editor.Render("##source");
         if (editor.IsTextChanged()) refresh();
         ImGui::PopID();
+    }
+    template<class Listener>
+    bool verifyConflict(Listener& watch) {
+        const auto path=file.parent_path().parent_path()/"configs"/"loadscreen.ltx";
+        TextDocument external;
+        if (!external.load(path)) return false;
+        auto publishEdit=[&](const char* value) {
+            const auto before=fs::last_write_time(path);
+            if (!publish(path,value,strlen(value),&before) || !watch.waitForPublication(path)) return false;
+            bool called=false;
+            watch.drain(false,[&](const fs::path& changed,fs::file_time_type time) {
+                if (!_wcsicmp(path.c_str(),changed.c_str())) {
+                    external.changedOnDisk(changed,time);
+                    called=true;
+                }
+            });
+            return called;
+        };
+        if (!publishEdit("[loadscreen]\n") || external.text()!="[loadscreen]\n") return false;
+        external.editor.SetCursorPosition({1,0});
+        external.editor.InsertText("visible = true");
+        external.refresh();
+        if (!external.dirty() || !publishEdit("[loadscreen]\nvisible = false\n") ||
+            external.text()!="[loadscreen]\nvisible = true" || external.save()) return false;
+        TextDocument disk;
+        if (!disk.load(path) || disk.text()!="[loadscreen]\nvisible = false\n") return false;
+        Msg("GRE text: clean reload and dirty conflict verified");
+        return true;
     }
     bool verifyEdit() override {
         xr_strcpy(query,"tips_table");

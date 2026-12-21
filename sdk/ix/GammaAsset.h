@@ -5,6 +5,7 @@ namespace GammaSDK {
 
 struct Asset {
     virtual ~Asset() = default;
+    virtual void changedOnDisk(const fs::path&,fs::file_time_type) {}
     virtual void unbind() {}
     virtual bool dirty() = 0;
     virtual bool save() = 0;

@@ -6,6 +6,11 @@
 namespace GammaSDK {
 #include "../../engine/GammaWeatherProfile.inl"
 
+inline bool sdkTestFolder(const fs::path& dir) {
+    const auto leaf=dir.filename().wstring();
+    return dir.parent_path().filename()=="gre-check-sdk" && leaf.size()==16 &&
+        leaf.substr(0,4)==L"run-" && leaf.find_first_not_of(L"0123456789abcdef",4)==std::wstring::npos;
+}
 struct WeatherDraft {
     WeatherProfile profile,baseline;
     fs::path file;
@@ -118,8 +123,7 @@ struct Environment {
         std::error_code ec;
         if (!allowed) return false;
         const auto folder=fs::canonical(allowed,ec);
-        if (ec || folder!=fs::path(allowed) || folder.filename()!="work" ||
-            folder.parent_path().filename()!="gre-check-sdk") return false;
+        if (ec || folder!=fs::path(allowed) || !sdkTestFolder(folder)) return false;
         const auto sample=folder/"storm.grw";
         if (!again) {
             if (fs::exists(sample,ec) || ec) return false;

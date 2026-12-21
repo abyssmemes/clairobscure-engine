@@ -4,7 +4,13 @@
 #include "GammaPublication.h"
 
 namespace GammaSDK::Prefab {
+unsigned reload(const ObjectList& targets);
 constexpr u32 sourceChunk=0xf90b;
+inline fs::file_time_type revision(const fs::path& path) {
+    std::error_code ec;
+    auto time=fs::last_write_time(path,ec);
+    return ec?fs::file_time_type{}:time;
+}
 inline fs::path library() {
     string_path root;
     FS.update_path(root,_groups_,"");

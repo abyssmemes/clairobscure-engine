@@ -14,16 +14,23 @@ if ($Import) {
 }
 $projectDir=(Get-Item -LiteralPath $Project).FullName
 $ix=(Get-Item -LiteralPath "$PSScriptRoot/../.build/ix").FullName
+function Test-GreSdkRun([string]$Folder) {
+    if (!$Folder) { return $false }
+    $parent=[IO.Path]::GetFullPath("$PSScriptRoot/../.build/gre-check-sdk")
+    $item=Get-Item -LiteralPath $Folder -Force
+    return $item.Name -cmatch '^run-[0-9a-f]{12}$' -and $item.Parent.FullName -ceq $parent -and
+        $item.FullName -ceq $Folder -and !($item.Attributes -band [IO.FileAttributes]::ReparsePoint)
+}
 if ($VerifyPrefab -and (!$VerifyTabs -or !$LoadStart -or $projectDir -cne $env:GRE_SAVE_CHECK -or
     [bool]$VerifySave -ne ($VerifyPrefab -ne 'reopen'))) {throw 'Prefab check requires a private save test'}
 if ($VerifyInspector -and (!$VerifyTabs -or !$LoadStart -or $VerifySave -or $VerifyHierarchy -or $VerifyActor -or $VerifyPlay -or $VerifyBuild)) {throw 'Inspector check requires a standalone level test'}
-if ($VerifyWeather -and (!$VerifyPlay -or $env:GRE_PRESET_CHECK -cne [IO.Path]::GetFullPath("$PSScriptRoot/../.build/gre-check-sdk/work"))) {throw 'Weather check requires the SDK test workspace'}
+if ($VerifyWeather -and (!$VerifyPlay -or !(Test-GreSdkRun $env:GRE_PRESET_CHECK))) {throw 'Weather check requires the SDK test workspace'}
 if ($VerifyCommands -and (!$VerifyTabs -or $VerifyText -or $LoadStart -or $VerifyActor -or $VerifySave)) {throw 'Command check requires a standalone tab test'}
 if ($VerifyText -and (!$VerifyTabs -or $LoadStart -or $VerifyActor -or $VerifySave -or
-    $projectDir -cne [IO.Path]::GetFullPath("$PSScriptRoot/../.build/gre-check-sdk/work/project") -or
+    [IO.Path]::GetFileName($projectDir) -cne 'project' -or !(Test-GreSdkRun ([IO.Path]::GetDirectoryName($projectDir))) -or
     $projectDir -cne $env:GRE_SAVE_CHECK)) {throw 'Text check requires a private project'}
 if ($VerifySave -and (!$VerifyTabs -or !$LoadStart -or $VerifyPlay -or $VerifyBuild -or
-    $projectDir -cne [IO.Path]::GetFullPath("$PSScriptRoot/../.build/gre-check-sdk/work/project") -or
+    [IO.Path]::GetFileName($projectDir) -cne 'project' -or !(Test-GreSdkRun ([IO.Path]::GetDirectoryName($projectDir))) -or
     $projectDir -cne $env:GRE_SAVE_CHECK)) {throw 'Save check requires an isolated, newly imported level'}
 if ($VerifyHierarchy -and (!$VerifyTabs -or !$LoadStart -or $VerifySave)) {throw 'Hierarchy check requires a read-only level test'}
 if ($VerifyNative -and !$VerifyPlay) {throw '-VerifyNative requires -VerifyPlay'}
@@ -217,7 +224,10 @@ try {
     }
     if($p.ExitCode -ne 0){throw "Workspace check failed ($($p.ExitCode)). See GammaWorkspace.h"}
 }finally{
-    if (!$p.HasExited) { $p.Kill($true) }
+    if (!$p.HasExited) {
+        $p.Kill($true)
+        if (!$p.WaitForExit(15000)) { throw 'Editor still holds the private project' }
+    }
     $p.Dispose()
 }
 $log=Get-ChildItem -LiteralPath "$projectDir/logs" -Filter 'leveleditor*.log' -File |

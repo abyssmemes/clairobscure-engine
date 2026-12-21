@@ -5,6 +5,7 @@
 #include "GammaText.h"
 #include "GammaCommands.h"
 #include "GammaWeatherFields.h"
+#include "GammaReimport.h"
 #include "GammaPrefabCheck.h"
 #include "GammaCompiler.h"
 #include "GammaGameMaterials.h"
@@ -262,6 +263,21 @@ public:
         }
         if (releaseAfterFrame) remove(releaseAfterFrame);
         releaseAfterFrame=nullptr;
+        if (!playing() && !UI->IsPlayInEditor() && !closing && !Scene->locked() &&
+            !LTools->IsCompilerRunning() && !ImGui::GetIO().WantTextInput && !ImGui::IsAnyItemActive()) {
+            reimport.drain(!active && UI->GetEState()==esEditScene && MainForm->GetPropertiesForm()->PropUpdateIsCompleted,
+                [this](const fs::path& path,fs::file_time_type time) {
+                    if (!_wcsicmp(path.extension().c_str(),L".grw")) {
+                        for (auto& item:environment.drafts) {
+                            auto& state=item.second;
+                            if (_wcsicmp(path.c_str(),item.first.c_str()) || time==state.stamp) continue;
+                            if (state.modified() || !state.load(path))
+                                Msg("! GRE reimport: weather draft preserved");
+                            else Msg("GRE reimport: weather updated");
+                        }
+                    } else for (auto& doc:documents) doc.asset->changedOnDisk(path,time);
+                });
+        }
     }
     void showWeather() { requestedPage=Page::Weather; }
     void showWorld() { requestedPage=Page::World; }
@@ -392,8 +408,7 @@ public:
                 const auto allowed=std::getenv("GRE_SAVE_CHECK");
                 const auto file=dir/"gamedata"/"scripts"/"loadscreen.script";
                 if (ec || !allowed || dir!=fs::path(allowed) || fs::canonical(file,ec)!=file || ec ||
-                    dir.filename()!="project" || dir.parent_path().filename()!="work" ||
-                    dir.parent_path().parent_path().filename()!="gre-check-sdk") return 68;
+                    dir.filename()!="project" || !sdkTestFolder(dir.parent_path())) return 68;
                 if (!TextDocument::create("loadscreen",true).empty() ||
                     !TextDocument::create("../outside",false).empty() ||
                     !TextDocument::destination("con",false).empty()) return 79;
@@ -405,6 +420,7 @@ public:
             }
             if (frame==6 && (!active || usesViewport() || !active->verifyEdit() || !active->dirty() ||
                 !active->save() || active->dirty())) return 78;
+            if (frame==9 && !static_cast<TextDocument*>(active)->verifyConflict(reimport)) return 88;
             return frame==10 ? 0 : -1;
         }
         if (frame==3 && strstr(Core.Params,"-gamma-load-start")) {
@@ -474,8 +490,7 @@ public:
                 const auto dir=fs::current_path(ec);
                 const auto allowed=std::getenv("GRE_SAVE_CHECK");
                 if (ec || !allowed || dir!=fs::path(allowed) || fs::canonical(dir,ec)!=dir || ec ||
-                    dir.filename()!="project" || dir.parent_path().filename()!="work" ||
-                    dir.parent_path().parent_path().filename()!="gre-check-sdk" ||
+                    dir.filename()!="project" || !sdkTestFolder(dir.parent_path()) ||
                     !Project::get().currentRegion() ||
                     fs::canonical(file,ec)!=dir/"rawdata"/"objects"/object || ec) return 68;
             }
@@ -635,9 +650,11 @@ public:
         return workspace;
     }
     void attach() {
+        reimport.start();
         IXSetDocumentTabs([](){ get().tabs(); });
     }
     void detach() {
+        reimport.stop();
         shutdownGame();
         IXSetDocumentTabs(nullptr);
         while (!documents.empty()) remove(documents.back().asset);

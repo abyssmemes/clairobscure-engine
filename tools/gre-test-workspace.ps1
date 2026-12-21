@@ -51,7 +51,10 @@ function Invoke-GreTestWorkspace {
             throw "Unexpected link in GRE test path $path"
         }
     }
-    $scratch = Join-Path $logs 'work'
+    # Isolate SDK editor runs. A crashed writer must not block a new run
+    # or give its successor ownership of previously created files.
+    $leaf=if ($Name -eq 'sdk') { 'run-'+[guid]::NewGuid().ToString('N').Substring(0,12) } else { 'work' }
+    $scratch = Join-Path $logs $leaf
     # Do not use -Force. A running check or an interrupted run owns an existing directory.
     $null = New-Item -ItemType Directory -Path $scratch -ErrorAction Stop
     $started=[datetime]::UtcNow

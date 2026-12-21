@@ -34,6 +34,8 @@ inline bool checkPrefabFiles(bool writing) {
         a->SetScale(scale);
         source.UngroupObjects();
         if (!saved) return false;
+        if (update && (!reimport.waitForPublication(path) ||
+            reimport.drain(true,[](const fs::path&,fs::file_time_type){})!=2)) return false;
     }
     auto id=Prefab::identity(path);
     if (id==xrGUID{}) return false;
@@ -54,7 +56,7 @@ inline bool checkPrefabFiles(bool writing) {
             for (auto* object:Scene->ListObj(OBJCLASS_GROUP))
                 if (!strcmp(object->GetName(),name)) instance=static_cast<CGroupObject*>(object);
             if (!instance || instance->GammaSource!=id ||
-                !instance->RefCompare(update?"grove":"bank") || !instance->UpdateReference(true)) return false;
+                !instance->RefCompare("bank")) return false;
         }
         ObjectList children;
         if (!instance->RefCompare(ref) || instance->GammaSource!=id ||

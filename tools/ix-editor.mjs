@@ -128,12 +128,16 @@ bool CGroupObject::SetReference(const char* ref_name)
                 SetRefName(resolved.c_str());
             }
         }`],
+  null,
+  ['SetRefName(resolved.c_str());','$&\n                GammaRevision=GammaSDK::Prefab::revision(GammaSDK::Prefab::library()/fn.c_str());'],
 ]);
 hook('Editor/Entry/Group/GroupObject.h', [
   ['CCustomObject*	pObject;', '$&\n        xrGUID gammaSlot{};'],
   [/bool\s+UpdateReference/, 'bool            GammaApplyTemplate(IReader& source);\n    $&']
   ,null,
   ['bool            GammaApplyTemplate', 'xrGUID GammaSource{};\n    bool            GammaSaveTemplate(const char* path);\n    $&'],
+  null,
+  ['xrGUID GammaSource{};', '$&\n    std::filesystem::file_time_type GammaRevision{};'],
 ]);
 hook('Editor/Entry/StaticObject/SceneObjectIO.cpp', [
   [/CCustomObject::LoadLTX\s*\(ini, sect_name\);/,'if (!CCustomObject::LoadLTX(ini, sect_name)) return false;'],
@@ -579,7 +583,25 @@ hook('Editor/Tools/Group/ESceneGroupTools.cpp', [
             Scene->UndoSave();
         }`]
   ,null,
-  [/IWriter\* W\s*= FS.w_open\(fn.c_str\(\)\);[\s\S]*?else\s*ELog.DlgMsg\s*\(mtError, "Cant write file [^\n]+/, 'if (obj->GammaSaveTemplate(fn.c_str())) Scene->UndoSave();\n            else Msg("! GRE group save failed: %s",fn.c_str());']
+  [/IWriter\* W\s*= FS.w_open\(fn.c_str\(\)\);[\s\S]*?else\s*ELog.DlgMsg\s*\(mtError, "Cant write file [^\n]+/, 'if (obj->GammaSaveTemplate(fn.c_str())) Scene->UndoSave();\n            else Msg("! GRE group save failed: %s",fn.c_str());'],
+  null,
+  ['#include "stdafx.h"', '$&\n#include "../../../../../../../../sdk/ix/GammaGroupResource.h"'],
+  [/void ESceneGroupTool::ReloadRefsSelectedObject\(\)\s*\{\s*ObjectList lst\s*= m_Objects;/,
+   'unsigned GammaSDK::Prefab::reload(const ObjectList& targets) {\n    ObjectList lst=targets;'],
+  [/(ObjectList lst=targets;)\s*int sel_cnt\s*=\s*0;/,'$1'],
+  ['if ((*it)->Selected())\n            {\n\t\t\t    sel_cnt++;','if (*it)\n            {'],
+  [/bModif\s*= true;\s*\}else\s*\{\s*ELog.Msg\s*\(mtError,"Can.t reload group:[^\n]+/,
+   'bModif=true;\n                    ++updated;\n                } else {\n                    Msg("! GRE group reload failed: %s",obj->GetName());'],
+  ['ObjectList lst=targets;', '$&\n    unsigned updated=0;'],
+  ['if (!sectorsReady || !portalsReady) Msg("! GRE group references could not be refreshed");',
+   '$&\n            Scene->GetOTool(OBJCLASS_GROUP)->SetChanged(true);\n            UIObjectList::Refresh();\n            Tools->UpdateProperties(true);'],
+  [/if \(0==sel_cnt\)\s*ELog.Msg\s*\(mtError,"Nothing selected."\);(?=\s*\}\s*void ESceneGroupTool::SaveSelectedObject)/,`return updated;
+}
+
+void ESceneGroupTool::ReloadRefsSelectedObject() {
+    ObjectList targets;
+    for (auto* object:m_Objects) if (object->Selected()) targets.push_back(object);
+    if (!targets.empty()) GammaSDK::Prefab::reload(targets);`]
 ]);
 for(const name of git('diff','HEAD','--name-only','-z').split('\0')){
   if(name && !hooks.has(name)) throw Error('Unexpected IX-Ray source changes: '+name);
