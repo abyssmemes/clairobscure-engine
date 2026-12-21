@@ -1,6 +1,6 @@
 #requires -Version 7.0
-param([switch]$RainTiming,[switch]$Surfaces,[switch]$Hands,[switch]$Events,[switch]$State,[switch]$Disarm)
-if(([int]$RainTiming.IsPresent+[int]$Hands.IsPresent+[int]$Surfaces.IsPresent+[int]$Events.IsPresent+[int]$State.IsPresent+[int]$Disarm.IsPresent) -gt 1){throw 'Select one test path'}
+param([switch]$Shelter,[switch]$RainTiming,[switch]$Surfaces,[switch]$Hands,[switch]$Events,[switch]$State,[switch]$Disarm)
+if(([int]$Shelter.IsPresent+[int]$RainTiming.IsPresent+[int]$Hands.IsPresent+[int]$Surfaces.IsPresent+[int]$Events.IsPresent+[int]$State.IsPresent+[int]$Disarm.IsPresent) -gt 1){throw 'Select one test path'}
 $ErrorActionPreference='Stop'
 $root=[IO.Path]::GetFullPath("$PSScriptRoot/..")
 $runtime="$root\.build\gre-source\bin\GammaXR"
@@ -38,6 +38,7 @@ Invoke-GreTestWorkspace sdk {
         }
         $log="$logs/lua-compat.log"
         $options=@("$runtime\GammaXR.dll",'--gre-basic-r4')
+        if($Shelter){$options+='--gre-wet-shelter'}
         if($RainTiming){$options+='--gre-rain-timing'}
         if($Surfaces){$options+='--surfaces'}
         if($Hands){$options+='--hands'}
@@ -45,7 +46,17 @@ Invoke-GreTestWorkspace sdk {
         if($State){$options+='--state'}
         if($Disarm){$options+='--disarm'}
         $probe=Start-Process -FilePath "$scratch/check-gamma-lua.exe" -WorkingDirectory $scratch -WindowStyle Hidden -PassThru -ArgumentList $options -RedirectStandardError $log
-        if(!$probe.WaitForExit(150000)){$probe.Kill();$probe.WaitForExit();throw 'GRE Lua timed out'}
+        $deadline=[datetime]::UtcNow.AddSeconds(150)
+        while(!$probe.WaitForExit(1000)){
+            $probe.Refresh()
+            if($probe.MainWindowTitle -eq 'Fatal error' -or [datetime]::UtcNow -ge $deadline){
+                $reason=if($probe.MainWindowTitle -eq 'Fatal error'){'fatal error'}else{'timeout'}
+                if(!$probe.HasExited){$probe.Kill();$probe.WaitForExit()}
+                Get-Content $log -Tail 8
+                Get-ChildItem "$scratch/mfs_userdata/logs" -File -Filter '*.log' -ErrorAction SilentlyContinue | ForEach-Object {Get-Content $_.FullName -Tail 48}
+                throw "GRE Lua $reason"
+            }
+        }
         Get-Content $log -Tail 12
         if($Events -or $State -or $Disarm){
             $fails=Get-ChildItem "$scratch/mfs_userdata/logs" -File -Filter '*.log' | Select-String -SimpleMatch '! Gamma callback'
@@ -55,8 +66,33 @@ Invoke-GreTestWorkspace sdk {
             Get-ChildItem "$scratch/mfs_userdata/logs" -File -Filter '*.log' -ErrorAction SilentlyContinue |ForEach-Object {Get-Content $_.FullName -Tail 14}
             throw "GRE Lua exited $($probe.ExitCode)"
         }
+        if($Shelter){
+            $wet=@(Get-ChildItem "$scratch/mfs_userdata/logs" -File -Filter '*.log' |
+                Select-String -Pattern 'GRE wet buffer film=([\d.]+) object=([\d.]+) gloss=([\d.]+)' |
+                ForEach-Object {
+                    $values=$_.Matches[0].Groups
+                    [pscustomobject]@{film=[double]$values[1].Value;object=[double]$values[2].Value;gloss=[double]$values[3].Value}
+                })
+            # Each preset reset is followed by an off / on / off bracket.
+            if($wet.Count -ne 24){throw "Expected six G-buffer brackets, got $($wet.Count) samples"}
+            $index=0
+            foreach($site in 'asphalt','deck','shelter'){
+                $key=if($site -eq 'asphalt'){'film'}else{'object'}
+                foreach($mode in 'drying','rain'){
+                    $before,$during,$after=$wet[($index+1)..($index+3)]
+                    $index+=4
+                    if($before.$key -ne 0 -or $during.$key -ne 1 -or $after.$key -ne 0){throw "Bad $site $mode controls"}
+                    $delta=$during.gloss-($before.gloss+$after.gloss)/2
+                    Write-Host "R4 $site $mode gloss $($before.gloss) -> $($during.gloss) -> $($after.gloss)"
+                    if([math]::Abs($before.gloss-$after.gloss) -gt 1){throw "$site baseline changed"}
+                    if($site -eq 'shelter'){
+                        if([math]::Abs($delta) -gt 1){throw "Rain leaks through the roof ($mode)"}
+                    }elseif($delta -lt 10){throw "$site has no wet response ($mode)"}
+                }
+            }
+        }
         if($RainTiming){
-            $groups=@{dry=@();rain=@();drying=@();walk=@();lod=@()}
+            $groups=@{dry=@();rain=@();filmOnly=@();drying=@();walk=@();lod=@()}
             $crossings=0
             Get-ChildItem "$scratch/mfs_userdata/logs" -File -Filter '*.log' | ForEach-Object {
                 foreach($line in [IO.File]::ReadLines($_.FullName)){
@@ -65,7 +101,9 @@ Invoke-GreTestWorkspace sdk {
                         $crossings++
                     }
                     if($line -match 'GRE rain frame=\d+ rain=([\d.]+) wet=([\d.]+) ms=([\d.]+) normals=(-?\d+)'){
-                        $phase=if([double]$Matches[1] -gt 0){'rain'}elseif([double]$Matches[2] -gt .78){'walk'}elseif([double]$Matches[2] -gt .5){'drying'}elseif([double]$Matches[2] -gt .1){'lod'}else{'dry'}
+                        $phase=if([double]$Matches[1] -gt 0){
+                            if([double]$Matches[2] -lt .4){'filmOnly'}else{'rain'}
+                        }elseif([double]$Matches[2] -gt .78){'walk'}elseif([double]$Matches[2] -gt .5){'drying'}elseif([double]$Matches[2] -gt .1){'lod'}else{'dry'}
                         $expected=if($phase -eq 'rain'){1}elseif($phase -eq 'dry'){-1}else{0}
                         if([int]$Matches[4] -ne $expected){throw "Unexpected normal pass in $line"}
                         $groups[$phase]+=[double]$Matches[3]
@@ -74,7 +112,7 @@ Invoke-GreTestWorkspace sdk {
             }
             if(!$crossings){throw "No wet terrain LOD change during walking"}
             Write-Host "R4 wet terrain LOD transitions $crossings"
-            foreach($name in 'dry','rain','drying','walk','lod'){
+            foreach($name in 'dry','rain','filmOnly','drying','walk','lod'){
                 $ms=@($groups[$name] | Select-Object -Skip 24 | Sort-Object)
                 $count=$ms.Count
                 if($count -lt 32){throw "Not enough GPU timestamps for $name ($count)"}

@@ -19,23 +19,29 @@ static int checkRainTiming(GammaR4::Session* session)
     GammaPlay::Camera camera{},start{};
     std::vector<unsigned char> pixels;
     // Hold the same view for the cost comparison. Walk and pan only afterwards.
-    for(int phase=0;phase<5;++phase){
+    struct Case {int rain,wet,frames;bool drops,walk,low;};
+    const Case cases[]={{0,0,96,true,false,false},{100,50,96,true,false,false},
+        {100,25,96,false,false,false},{0,75,96,true,false,false},
+        {0,90,180,true,true,false},{0,35,240,true,true,true}};
+    int phase=0;
+    for(auto test:cases){
         // At QHD the normal cutoff can be beyond the visible geometry.
         // Use the supported low LOD setting only for the last walking segment.
-        if(phase==4){
+        if(test.low){
             GammaPlay::Reply reply{};
             if(!GammaR4::direct(session,"get_console():execute('r__geometry_lod 0.1') return 1",reply)||reply.status)return 23;
         }
-        weather.values[WeatherProfile::Rain]=phase==1?100:0;
-        weather.values[WeatherProfile::Wet]=phase==0?0:phase==1?50:phase==2?75:phase==3?90:35;
+        weather.values[WeatherProfile::Rain]=test.rain;
+        weather.values[WeatherProfile::Wet]=test.wet;
+        weather.values[WeatherProfile::ObjectDrops]=weather.values[WeatherProfile::ObjectRunoff]=test.drops?100:0;
         int packet[WeatherProfile::words]={WeatherProfile::magic};
         std::copy_n(weather.values,WeatherProfile::Count,packet+1);
         if(!GammaR4::profile(session,reinterpret_cast<const unsigned char*>(packet),sizeof(packet)))return 19;
         unsigned captured=0;
-        for(int i=0;i<(phase==4?240:phase==3?180:96);++i){
+        for(int i=0;i<test.frames;++i){
             GammaPlay::Input input{};
             if(phase==0 && camera.dy>-.3f)input.dy=20;
-            if(phase>=3){input.keys[0x11]=1;input.dx=phase==3?2:-2;}
+            if(test.walk){input.keys[0x11]=1;input.dx=test.low?-2:2;}
             GammaR4::input(session,input);
             GammaR4::Tick tick{};
             if(!GammaR4::step(session,1./60,tick))return 20;
@@ -48,8 +54,9 @@ static int checkRainTiming(GammaR4::Session* session)
             phase,dims[0],dims[1],camera.x,camera.y,camera.z,camera.dy);
         if(!captured||dims[0]!=2560||dims[1]!=1440||camera.dy>-.25f)return 21;
         if(!phase)start=camera;
-        else if(phase<=2 && (std::hypot(camera.x-start.x,camera.z-start.z)>.02f ||
+        else if(!test.walk && (std::hypot(camera.x-start.x,camera.z-start.z)>.02f ||
             std::abs(camera.dy-start.dy)>.01f))return 24;
+        ++phase;
     }
     const float travel=std::hypot(camera.x-start.x,camera.z-start.z);
     fprintf(stderr,"R4 travel %.3f m\n",travel);
@@ -143,6 +150,86 @@ static auto runScript(GammaR4::Session* session,const char* scenario)
         fprintf(stderr,"GRE %s %d %s\n",scenario,reply.status,reply.text);
         return ok&&!reply.status;
     };
+}
+
+// Real Zaton geometry. At x=115, z=178 the lower and upper walkable
+// surfaces are stacked metal decks. The road at (-120,-348) is asphalt.
+// Compare the final image without rain, then isolate the gloss channel in
+// the G-buffer during precipitation. Keep splash normals off for that pass.
+static int checkShelter(GammaR4::Session* session)
+{
+    WeatherProfile weather;
+    weather.preset(0);
+    weather.wetPreset();
+    weather.values[WeatherProfile::Rain]=0;
+    weather.values[WeatherProfile::Wet]=100;
+    int packet[WeatherProfile::words]={WeatherProfile::magic};
+    std::copy_n(weather.values,WeatherProfile::Count,packet+1);
+    auto setRain=[&](bool rain){
+        packet[WeatherProfile::Rain+1]=rain?100:0;
+        packet[WeatherProfile::Wet+1]=rain?80:100;
+        packet[WeatherProfile::ObjectDrops+1]=packet[WeatherProfile::ObjectRunoff+1]=rain?0:100;
+        return GammaR4::profile(session,reinterpret_cast<const unsigned char*>(packet),sizeof(packet));
+    };
+    if(!setRain(false))return 25;
+    auto run=runScript(session,"shelter");
+    GammaPlay::Camera camera{};
+    unsigned dims[3]{};
+    std::vector<unsigned char> pixels;
+    auto frames=[&](int count){
+        for(int i=0;i<count;++i){
+            GammaPlay::Input input{};
+            if(camera.dy>-.975f)input.dy=40;
+            GammaR4::input(session,input);
+            GammaR4::Tick tick{};
+            if(!GammaR4::step(session,1./60,tick))return false;
+            if(!GammaR4::image(session,dims,nullptr,0,&camera,nullptr))continue;
+            if(dims[0]!=1280||dims[1]!=720||camera.rgba16f)return false;
+            pixels.resize(dims[0]*dims[1]*4);
+            if(!GammaR4::image(session,dims,pixels.data(),unsigned(pixels.size()),&camera,nullptr))return false;
+        }
+        return !pixels.empty() && camera.dy<-.95f;
+    };
+    if(!frames(90))return 26;
+    struct Site {const char* name;float x,y,z;};
+    const Site sites[]={{"asphalt",-120,19.73f,-348},{"deck",115,1.96f,178},{"shelter",115,-1.34f,178}};
+    for(auto site:sites){
+        char code[256];
+        std::snprintf(code,sizeof code,"db.actor:set_actor_position(vector():set(%.3f,%.3f,%.3f)) return 1",site.x,site.y+.08f,site.z);
+        const char* reset="level.gamma_reset_surface() assert(level.gamma_set_surface('PuddleGloss',0)) return 1";
+        if(!setRain(false)||!run(reset)||!run(code)||!frames(75))return 27;
+        std::vector<unsigned char> shots[4];
+        const char* key=!strcmp(site.name,"asphalt")?"GroundFilm":"ObjectGloss";
+        for(int i=0;i<4;++i){
+            std::snprintf(code,sizeof code,"assert(level.gamma_set_surface('%s',%d)) return level.rain_wetness()",key,i==2?100:0);
+            if(!run(code)||!frames(10))return 28;
+            shots[i]=pixels;
+        }
+        unsigned changed=0,stable=0;
+        double sum=0;
+        for(unsigned y=200;y<360;++y)
+            for(unsigned x=520;x<760;++x){
+                const unsigned off=4*(y*dims[0]+x);
+                auto luma=[&](int i){auto p=shots[i].data()+off;return (p[0]+2*p[1]+p[2])/4;};
+                int a=luma(0),b=luma(1),c=luma(2),d=luma(3);
+                if(abs(a-b)>2 || abs(b-d)>2)continue;
+                ++stable;
+                sum+=abs(b-c);
+                if(abs(b-c)>=5 && abs(d-c)>=5)++changed;
+            }
+        if(std::abs(camera.x-site.x)>.3f||std::abs(camera.z+site.z)>.3f||
+           std::abs(camera.y-site.y-1.65f)>.15f||stable<30000)return 29;
+        fprintf(stderr,"R4 %s at %.3f %.3f %.3f pitch %.3f gloss %u/%u mean %.3f\n",
+            site.name,camera.x,camera.y,-camera.z,camera.dy,changed,stable,sum/std::max(1u,stable));
+        if(!strcmp(site.name,"deck") && changed<stable/4)return 30;
+        if(!strcmp(site.name,"shelter") && changed>stable/100)return 31;
+        if(!setRain(true)||!run(reset)||!frames(10))return 32;
+        for(int value:{0,100,0}){
+            std::snprintf(code,sizeof code,"assert(level.gamma_set_surface('%s',%d)) return level.rain_wetness()",key,value);
+            if(!run(code)||!frames(8))return 33;
+        }
+    }
+    return 0;
 }
 
 static int checkHands(GammaR4::Session* session)
@@ -583,13 +670,15 @@ int wmain(int argc,wchar_t** argv)
     int packet[WeatherProfile::words+1]{};
     std::copy_n(p.values,WeatherProfile::Count,packet+1);
     const auto* bytes=reinterpret_cast<const unsigned char*>(packet);
-    const int lengths[]={WeatherProfile::SkyX,WeatherProfile::StartHour,WeatherProfile::WetMaterials,WeatherProfile::Count};
-    for(int version=0;version!=4;++version){
+    const int lengths[]={WeatherProfile::SkyX,WeatherProfile::StartHour,WeatherProfile::WetMaterials,WeatherProfile::ObjectGloss,WeatherProfile::Count};
+    packet[WeatherProfile::ObjectGloss+1]=35;
+    for(int version=0;version!=5;++version){
         packet[0]=0x31575247+(version<<24);
         const unsigned size=(1+lengths[version])*sizeof(int);
         WeatherProfile imported;
         if(!imported.decode(packet[0],packet+1,size-sizeof(int)) ||
-            imported.values[WeatherProfile::WetMaterials] ||
+            imported.values[WeatherProfile::WetMaterials] || imported.values[WeatherProfile::ObjectGloss]!=(version==4?35:100) ||
+            imported.values[WeatherProfile::ObjectDrops]!=100 || imported.values[WeatherProfile::ObjectRunoff]!=100 ||
             !GammaR4::profile(session,bytes,size) || GammaR4::profile(session,bytes,size-1) ||
             GammaR4::profile(session,bytes,size+1))return 7;
     }
@@ -606,6 +695,10 @@ int wmain(int argc,wchar_t** argv)
             assert(actor and level.name()=="zaton","expected player on Zaton")
             assert(not level.gamma_set_surface("Rain",12),"material keys only")
             assert(not level.gamma_set_surface("PuddleEdge",100),"out of range")
+            for _,field in ipairs({"ObjectGloss","ObjectDrops","ObjectRunoff"}) do
+                assert(not level.gamma_set_surface(field,101) and not level.gamma_set_surface(field,-1),field)
+                assert(level.gamma_set_surface(field,0) and level.gamma_set_surface(field,100),field)
+            end
             assert(level.gamma_set_surface("PuddleGloss",0),"zero gloss")
             assert(level.gamma_set_surface("WetMaterials",1),"enable wet materials")
             level.gamma_reset_surface()
@@ -648,6 +741,7 @@ int wmain(int argc,wchar_t** argv)
         if(argc>3&&!wcscmp(argv[3],L"--disarm"))return checkDisarm(session);
         if(argc>3&&!wcscmp(argv[3],L"--state"))return checkState(session);
         if(argc>3&&!wcscmp(argv[3],L"--events"))return checkEvents(session);
+        if(argc>3&&!wcscmp(argv[3],L"--gre-wet-shelter"))return checkShelter(session);
         if(argc>3&&!wcscmp(argv[3],L"--hands"))return checkHands(session);
         if(argc>3&&!wcscmp(argv[3],L"--gre-rain-timing"))return checkRainTiming(session);
         return argc>3&&!wcscmp(argv[3],L"--surfaces") ? checkSurface(session) : 0;

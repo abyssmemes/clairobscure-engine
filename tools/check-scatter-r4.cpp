@@ -394,8 +394,8 @@ void main(uint id:SV_DispatchThreadID){
     results[id]=gammaSurface(.12,.25,.45,-axis,axis,light,id==0?0:1,
         id==4?0:1,id==3?1:0,id==5?0:1,id==2?.05:0).x;
     results[8+id]=gammaRainFilm(id==6?0:1,id==7?0:1,id==1?0:1,id==2?-1:1,
-        id==3?300:5,250,.5f,id==4,id==5);
-    results[16+id]=gammaRainFilm(1,1,1,1,id==0?0.5f:5,250,.98f,false,false);
+        id==3?300:5,250,.5f,id==4,id==5,1);
+    results[16+id]=gammaRainFilm(1,1,1,1,id==0?0.5f:5,250,id==1?.98f:.5f,false,false,id==2?.4f:id==3?0:1);
 }
 )","Direct","cs_5_0");
     cs.Reset();
@@ -412,6 +412,7 @@ void main(uint id:SV_DispatchThreadID){
     assert(std::abs(values[8]-.2f)<.0001f && std::abs(values[15]-.15f)<.0001f);
     for(int i=9;i<=14;++i)assert(values[i]==0);
     assert(values[16]==0 && std::abs(values[17]-.025f)<.0001f);
+    assert(std::abs(values[18]-.08f)<.0001f && values[19]==0);
     printf("Rain gloss exposed %.3f sheltered %.3f drying %.3f\n",values[8],values[9],values[15]);
     printf("GGX dry %.4f wet %.4f roughened %.4f foliage %.4f\n",values[0],values[1],values[2],values[3]);
     ctx->Unmap(read.Get(),0);

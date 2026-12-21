@@ -32,7 +32,8 @@ if ($Weather) {
             [IO.File]::WriteAllText("$scratch/invalid.grw",'GRW3')
             & "$PSScriptRoot/editor-project.ps1" -VerifyTabs 'levels\zaton\zaton_tree_9.object' -VerifyPlay -VerifyWeather -LoadStart -Capture
             $bytes=[IO.File]::ReadAllBytes("$scratch/storm.grw")
-            if ($bytes.Length -ne 420 -or [BitConverter]::ToInt32($bytes,0) -ne 0x34575247 -or [BitConverter]::ToInt32($bytes,404) -ne 58 -or [BitConverter]::ToInt32($bytes,56) -ne 173) {throw 'Unexpected GRW4 export'}
+            if ($bytes.Length -ne 432 -or [BitConverter]::ToInt32($bytes,0) -ne 0x35575247 -or [BitConverter]::ToInt32($bytes,404) -ne 58 -or [BitConverter]::ToInt32($bytes,56) -ne 173 -or
+                [BitConverter]::ToInt32($bytes,420) -ne 67 -or [BitConverter]::ToInt32($bytes,424) -ne 42 -or [BitConverter]::ToInt32($bytes,428) -ne 81) {throw 'Unexpected GRW5 export'}
         } finally { $env:GRE_PRESET_CHECK=$old }
     }
     return
@@ -74,6 +75,9 @@ Invoke-GreTestWorkspace sdk {
                 "Blueprint pass $pass - two native graph tabs"
             }
             $compiled="$root/gamedata/scripts/gre_blueprints.script"
+            foreach ($key in 'ObjectGloss','ObjectDrops','ObjectRunoff') {
+                if (!(Select-String -LiteralPath $compiled -SimpleMatch "level.gamma_set_surface('$key'," -Quiet)) {throw "Missing compiled $key"}
+            }
             $hash=(Get-FileHash -LiteralPath $compiled).Hash
             $source=$files[0].FullName
             $graphData=Get-Content -LiteralPath $source -Raw|ConvertFrom-Json

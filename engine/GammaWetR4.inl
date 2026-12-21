@@ -15,36 +15,55 @@ float gammaFilm(float3 viewNormal, float exposure) {
 // still obey the rain shadow. Terrain owns its own film and ripple normals.
 static const char* rainResponse=R"wet(
 float gammaRainFilm(float wet, float rain, float visibility, float up, float distanceM,
-                    float rangeM, float gloss, bool terrain, bool foliage) {
+                    float rangeM, float gloss, bool terrain, bool foliage, float strength) {
     if (terrain || foliage) return 0;
     float visible = saturate(visibility) * smoothstep(1.0f,1.3f,distanceM);
     float reach = max(1.0f,rangeM);
     float attenuation = 1.0f - smoothstep(reach * 0.8f, reach, distanceM);
-    float film = saturate(wet) * visible * attenuation * saturate(up * 1.5f);
+    float film = saturate(strength) * saturate(wet) * visible * attenuation * saturate(up * 1.5f);
     return min(film * (0.15f + 0.05f * saturate(rain)), (1.0f - saturate(gloss)) * 1.25f);
 }
 )wet";
 static bool rain(const DWORD* bytes,UINT length,std::string& source){
     source.assign(reinterpret_cast<const char*>(bytes),length);
     if(!GammaScatterR4::includeOne(bytes,source,"rain_patch_normal.ps"))return false;
-    auto at=source.find("float RainInt = clamp(rain_params.x * ssfx_wetsurfaces_1.y");
-    if(at==std::string::npos || source.find("float Cover = shadow_rain(")==std::string::npos ||
-       source.find("bool is_terrain =")==std::string::npos)return false;
+    // The stock four jittered taps can span several metres at the default
+    // rain-map resolution. Use one hardware PCF lookup at the receiver instead.
+    // Remove the legacy half-texel translation in m_shadow for this path only.
+    auto at=source.find("float Cover = shadow_rain(");
+    if(at==std::string::npos)return false;
+    source.replace(at,strlen("float Cover = "),R"wet(
+    bool gammaProfile = gammaWetShape.x > 0.5f;
+    float Cover;
+    [branch] if (gammaProfile)
+        Cover = test(PS, -0.5f / float(SMAP_size)).x;
+    else Cover = )wet");
+    at=source.find("float RainInt = clamp(rain_params.x * ssfx_wetsurfaces_1.y");
+    if(at==std::string::npos || source.find("bool is_terrain =")==std::string::npos)return false;
     at=source.find(';',at);
     if(at==std::string::npos)return false;
     source.insert(at+1,R"wet(
-    bool gammaProfile = gammaWetShape.x > 0.5f;
     float objectFilm = gammaRainFilm(rain_params.y, RainInt, Cover, WorldN.y, p_len,
-        RainFallof.z, gbd.gloss, is_terrain, is_flora);
+        RainFallof.z, gbd.gloss, is_terrain, is_flora, gammaWetObjects.x);
     [branch] if (gammaProfile && (is_terrain || is_flora || RainInt <= 0 ||
-        Cover <= 0 || p_len >= RainFallof.z))
+        !any(gammaWetObjects.yz) || Cover <= 0 || p_len >= RainFallof.z))
         return float4(_N.xyz, objectFilm);
 )wet");
+    // Keep the original SSS projections and sampling. Scale the two
+    // contributions separately before they share shadow and HUD attenuation.
+    at=source.find("water += waterFallX.yxz * weights.x;");
+    if(at==std::string::npos)return false;
+    source.insert(at,R"wet(
+    if (gammaProfile) {
+        water *= gammaWetObjects.y;
+        weights.xz *= gammaWetObjects.z;
+    }
+    )wet");
     const char* output="return float4( _N.xyz, Gloss );";
     at=source.find(output);
     if(at==std::string::npos)return false;
     source.replace(at,strlen(output),"return float4(_N.xyz, gammaProfile ? objectFilm : Gloss);");
-    source.insert(0,std::string("uniform float4 gammaWetShape;\n")+rainResponse);
+    source.insert(0,std::string("uniform float4 gammaWetShape;\nuniform float4 gammaWetObjects;\n")+rainResponse);
     return true;
 }
 static bool terrain(const DWORD* bytes,UINT length,std::string& source,bool distant){

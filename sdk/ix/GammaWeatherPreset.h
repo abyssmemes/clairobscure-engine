@@ -129,12 +129,17 @@ struct Environment {
             apply(2);
             selected->profile.wetPreset();
             selected->profile.values[WeatherProfile::PuddleGloss]=58;
+            selected->profile.values[WeatherProfile::ObjectGloss]=67;
+            selected->profile.values[WeatherProfile::ObjectDrops]=42;
+            selected->profile.values[WeatherProfile::ObjectRunoff]=81;
             selected->profile.values[WeatherProfile::Mist]=173;
             if (!selected->write(sample,false)) return false;
         }
         apply(0);
         if (!selected->importFrom(sample) || selected->profile.values[WeatherProfile::Mist]!=173 ||
-            !selected->profile.values[WeatherProfile::WetMaterials] || selected->profile.values[WeatherProfile::PuddleGloss]!=58) return false;
+            !selected->profile.values[WeatherProfile::WetMaterials] || selected->profile.values[WeatherProfile::PuddleGloss]!=58 ||
+            selected->profile.values[WeatherProfile::ObjectGloss]!=67 || selected->profile.values[WeatherProfile::ObjectDrops]!=42 ||
+            selected->profile.values[WeatherProfile::ObjectRunoff]!=81) return false;
         const auto original=selected->profile;
         if (selected->importFrom(folder/"invalid.grw") ||
             memcmp(original.values,selected->profile.values,sizeof(original.values))) return false;

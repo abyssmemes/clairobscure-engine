@@ -270,10 +270,13 @@ if ($VerifyPlay -and $log) {
     if ($runs.Count -ne 2) {throw 'Expected two fresh AXR sessions'}
     if ($VerifyWeather) {
         $values=foreach ($run in $runs) {
-            $entry=Select-String -LiteralPath $run.FullName -Pattern 'Gamma weather: GRW4 mist (\d+) haze 80 rain 95 shafts 20 wetMaterials 1 gloss 58' -List
-            if (!$entry) {throw "Missing GRW4 in $run"}
+            $entry=Select-String -LiteralPath $run.FullName -Pattern 'Gamma weather: GRW5 mist (\d+) haze 80 rain 95 shafts 20 wetMaterials 1 gloss 58 objects 67 42 81' -List
+            if (!$entry) {throw "Missing GRW5 in $run"}
             if (!(Select-String -LiteralPath $run.FullName -SimpleMatch 'Gamma terrain: bound gloss 0.58 film 0.25 ripple 1.00 relief 1.00' -Quiet)) {
                 throw "Missing R4 terrain constants in $run"
+            }
+            if (!(Select-String -LiteralPath $run.FullName -SimpleMatch 'Gamma rain: bound gloss 0.67 drops 0.42 runoff 0.81' -Quiet)) {
+                throw "Missing R4 rain constants in $run"
             }
             $entry.Matches[0].Groups[1].Value
         }

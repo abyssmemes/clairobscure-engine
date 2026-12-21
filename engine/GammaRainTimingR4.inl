@@ -3,11 +3,43 @@
 #include <wrl/client.h>
 #include <unordered_map>
 extern ENGINE_API Fvector4 ps_gamma_wet_shape;
+extern ENGINE_API Fvector4 ps_gamma_wet_response;
+extern ENGINE_API Fvector4 ps_gamma_wet_objects;
 namespace GammaRainTiming {
     using Microsoft::WRL::ComPtr;
     static void dx(HRESULT hr){CHK_DX(hr);}
     #include "GammaGpuBudget.inl"
     extern const bool enabled=wcsstr(GetCommandLineW(),L"--gre-rain-timing")!=nullptr;
+    // Test-only readback before lighting. A dark floor alone cannot establish
+    // whether the rain shadow actually blocked the G-buffer gloss contribution.
+    static const bool inspectGloss=wcsstr(GetCommandLineW(),L"--gre-wet-shelter")!=nullptr;
+    static void sampleGloss(ID3D11Texture2D* color){
+        if(!color || ps_gamma_wet_shape.x<.5f)return;
+        static float priorFilm=-1,priorGloss=-1;
+        const float film=ps_gamma_wet_response.y, gloss=ps_gamma_wet_objects.x;
+        if(film==priorFilm && gloss==priorGloss)return;
+        D3D11_TEXTURE2D_DESC desc{};
+        color->GetDesc(&desc);
+        if(desc.Width!=1280 || desc.Height!=720 || desc.SampleDesc.Count!=1 ||
+            desc.Format!=DXGI_FORMAT_R8G8B8A8_UNORM)return;
+        desc.Width=240;desc.Height=160;
+        desc.Usage=D3D11_USAGE_STAGING;desc.BindFlags=desc.MiscFlags=0;
+        desc.CPUAccessFlags=D3D11_CPU_ACCESS_READ;
+        ComPtr<ID3D11Texture2D> crop;
+        if(FAILED(HW.pDevice->CreateTexture2D(&desc,nullptr,&crop)))return;
+        D3D11_BOX box{520,200,0,760,360,1};
+        HW.pContext->CopySubresourceRegion(crop.Get(),0,0,0,0,color,0,&box);
+        D3D11_MAPPED_SUBRESOURCE pixels{};
+        if(FAILED(HW.pContext->Map(crop.Get(),0,D3D11_MAP_READ,0,&pixels)))return;
+        unsigned sum=0;
+        for(unsigned y=0;y<desc.Height;++y){
+            auto row=static_cast<const unsigned char*>(pixels.pData)+y*pixels.RowPitch;
+            for(unsigned x=0;x<desc.Width;++x)sum+=row[x*4+3];
+        }
+        HW.pContext->Unmap(crop.Get(),0);
+        Msg("* GRE wet buffer film=%.2f object=%.2f gloss=%.4f",film,gloss,float(sum)/(desc.Width*desc.Height));
+        priorFilm=film;priorGloss=gloss;
+    }
     static GpuBudget timer;
     struct Tag {u32 frame; float rain,wet; int normals;};
     static Tag tags[8];

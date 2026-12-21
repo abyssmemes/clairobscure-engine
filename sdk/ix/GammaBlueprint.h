@@ -384,8 +384,15 @@ public:
             auto wet=insert("surface_WetMaterials",436,264);
             auto gloss=insert("surface_PuddleGloss",630,264);
             graph.nodes.at(gloss).value=76;
+            auto object=insert("surface_ObjectGloss",828,264);
+            auto drops=insert("surface_ObjectDrops",1024,264);
+            auto runoff=insert("surface_ObjectRunoff",1220,264);
+            graph.nodes.at(object).value=37;
+            graph.nodes.at(drops).value=21;
+            graph.nodes.at(runoff).value=64;
             if (!connect(advance*16+2,wet*16+1) || !connect(wet*16+2,gloss*16+1) ||
-                !connect(gloss*16+2,invoke*16+1) || !connect(sub*16+2,set*16+1) ||
+                !connect(gloss*16+2,object*16+1) || !connect(object*16+2,drops*16+1) ||
+                !connect(drops*16+2,runoff*16+1) || !connect(runoff*16+2,invoke*16+1) || !connect(sub*16+2,set*16+1) ||
                 !connect(amount*16+2,set*16+3) || !connect(set*16+2,wait*16+1) ||
                 !connect(wait*16+2,ret*16+1) || !connect(read*16+2,ret*16+3) ||
                 !connect(invoke*16+2,after*16+1)) return false;
@@ -395,7 +402,7 @@ public:
     bool verifyFile() const {
         BP::Graph disk;
         return BP::Graph::read(file,disk) && disk.encode()==graph.encode() &&
-            graph.nodes.size()==(file.stem()=="storm"?14:10) && graph.edges.size()==(file.stem()=="storm"?13:12) &&
+            graph.nodes.size()==(file.stem()=="storm"?17:10) && graph.edges.size()==(file.stem()=="storm"?16:12) &&
             tiles.size()==graph.nodes.size() && Links.size()==graph.edges.size() &&
             graph.nodes.at(5).y==(file.stem()=="storm"?385:96);
     }
