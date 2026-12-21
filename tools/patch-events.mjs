@@ -53,6 +53,74 @@ export function patchEvents(patch,put,read){
     [/#include "pch_script.h"/,s=>s+'\n#include "../../GammaEvents.h"'],
     [/void CAI_Stalker::Hit\(SHit\* pHDS\)\s*\{/,s=>s+'\n    if(!GammaEvents::beforeHit(this,*pHDS,true))return;']
   ]);
+  const uiHeader=[/#include "(?:stdafx|pch_script).h"/,s=>s+'\n#include "../GammaEvents.h"'];
+  // Play owns a relative mouse stream. Desktop coordinates point at the
+  // editor, not the view rendered by the embedded game.
+  patch('../xrGame/UICursor.cpp',[
+    [/#include "stdafx.h"/,s=>s+'\n#include "../xrEngine/GammaPlay.h"'],
+    [/m_b_use_win_cursor\s*=\s*\(screen_size_y/,s=>s.replace('= (','= !GammaPlayActive && (')],
+    [/vPos\s*=\s*pos;\s*POINT\s+p;/,s=>s.replace('POINT','if(GammaPlayActive)return;\n    POINT')]
+  ]);
+  // AXR defines the menu exports but omits both from its UI registrator.
+  // Register after CUIWindow and the CUIDialogWnd base class.
+  patch('../xrGame/ui_export_script.cpp',[
+    [/#include "ui\/UIOptionsManagerScript.h"/,s=>s+'\n#include "ui/UIActorMenu.h"\n#include "ui/UIPdaWnd.h"'],
+    [/CUIGameCustom::script_register\(L\);/,s=>s+'\n    CUIPdaWnd::script_register(L);\n    CUIActorMenu::script_register(L);']
+  ]);
+  patch('../xrGame/ui/UIOptionsManagerScript.cpp',[uiHeader,
+    [/CUIOptionsItem::GetOptionsManager\(\)->OptionsPostAccept\(\);/,
+      s=>s+'\n    GammaEvents::signal("on_option_change");']
+  ]);
+  patch('../xrGame/ui/UIActorMenu.cpp',[uiHeader,
+    [/if \( mode != m_currMenuMode \)\s*\{/,s=>s+`
+        const EMenuMode previous=m_currMenuMode;
+        const bool oldMonster=previous==mmDeadBodySearch && smart_cast<CBaseMonster*>(m_pPartnerInvOwner);`],
+    [/CurModeToScript\(\);/,s=>s+`
+        if(previous==mmTrade)GammaEvents::signal("ActorMenu_on_trade_closed");
+        if(previous==mmInventory || previous==mmTrade || previous==mmDeadBodySearch)
+            GammaEvents::menu(false,oldMonster);
+        if(mode==mmInventory || mode==mmTrade || mode==mmDeadBodySearch)
+            GammaEvents::menu(true,mode==mmDeadBodySearch && smart_cast<CBaseMonster*>(m_pPartnerInvOwner));
+        if(mode==mmTrade)GammaEvents::signal("ActorMenu_on_trade_started");`]
+  ]);
+  patch('../xrGame/ui/UIActorMenu_action.cpp',[uiHeader,
+    // Invoked only when dropping on a different, occupied cell. AXR already
+    // handles add-ons and artefact containers inside a bag before this point.
+    [/if \( old_owner==new_owner \|\| !old_owner \|\| !new_owner \)/,()=>`if(!old_owner||!new_owner)return false;
+    auto gammaDrop=[&](){
+        CUICellItem* cell=new_owner->GetCellItemUnderCursor();
+        auto* target=cell?static_cast<PIItem>(cell->m_pData):nullptr;
+        if(target&&CurrentIItem())
+            GammaEvents::drop(&CurrentIItem()->object(),&target->object(),GetListType(old_owner),GetListType(new_owner));
+    };
+    if(old_owner==new_owner)`],
+    [/return false;\s*\}\s*EDDListType t_new\s*=\s*GetListType\(new_owner\);/,s=>'gammaDrop();\n        '+s],
+    [/switch\(t_new\)\s*\{\s*case iTrashSlot:/,s=>'gammaDrop();\n    '+s]
+  ]);
+  patch('../xrGame/Entity.cpp',[eventHeader,
+    [/m_killer_id\s*=\s*whoID;/,s=>'if(!GammaEvents::beforeDeath(this,whoID))return;\n    '+s]
+  ]);
+  patch('../xrGame/UsableScriptObject.cpp',[eventHeader,
+    [/pThis->callback\(GameObject::eUseObject\)\(pThis->lua_game_object\(\),who_use->lua_game_object\(\)\);/,
+      s=>'GammaEvents::used(pThis,who_use);\n    '+s]
+  ]);
+  patch('../xrGame/ai/monsters/burer/burer.cpp',[
+    [/#include "stdafx.h"/,s=>s+'\n#include "../../../GammaEvents.h"'],
+    [/if \( do_weapon_drop \)/,()=>'if(do_weapon_drop && GammaEvents::disarm(this,active_weapon))']
+  ]);
+  patch('../xrGame/CustomZone.cpp',[eventHeader,
+    // A rejected visitor may come into range later. Evaluate again while
+    // idle, stopping after the first visitor allowed to wake the zone.
+    [/if\(info.zone_ignore == false\)/,()=>'if(!info.zone_ignore && !m_zone_flags.test(eZoneIsActive) &&\n                (m_eZoneState!=eZoneStateIdle || GammaEvents::anomaly(this,pObject)))']
+  ]);
+  patch('../xrGame/UIGameCustom.cpp',[eventHeader,
+    [/if \(!GameConstants::GetDosimeterSlotEnabled\(\)\)\s*HUD_SOUND_ITEM::PlaySound\(zone_type->detect_snds,/,
+      s=>s.replace('Enabled())','Enabled() && GammaEvents::detect(pZone))')]
+  ]);
+  patch('../xrGame/AnomalyDetector.cpp',[eventHeader,
+    [/HUD_SOUND_ITEM::PlaySound\(zone_type.detect_snds,[^\r\n]+;/,
+      s=>'if(GammaEvents::detect(pZone))'+s]
+  ]);
   patch('../xrGame/Level_input.cpp',[eventHeader,
     ...[['Press','on_before_key_press','on_key_press'],['Hold','on_before_key_hold','on_key_hold'],
         ['Release','','on_key_release']].map(([native,before,after])=>[

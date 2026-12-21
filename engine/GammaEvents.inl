@@ -1,5 +1,7 @@
 #include "GammaEvents.h"
 #include "Hit.h"
+#include "xrServer_Objects_ALife.h"
+#include "ai/monsters/BaseMonster/base_monster.h"
 #include "script_hit.h"
 #include "script_binder_object_wrapper.h"
 #include "WeaponMagazinedWGrenade.h"
@@ -37,6 +39,16 @@ static CScriptGameObject* scriptObject(CObject* object){
     return game?game->lua_game_object():nullptr;
 }
 static void push(lua_State* L,CObject* object){push(L,scriptObject(object));}
+static void push(lua_State* L,CSE_ALifeDynamicObject* entity){
+    luabind::object(L,entity).pushvalue();
+}
+// The preceding stack entry is the same bound object passed to the listener.
+struct BoundClassName {};
+static void push(lua_State* L,BoundClassName){
+    auto* rep=luabind::detail::is_class_object(L,-1);
+    if(rep)lua_pushstring(L,rep->crep()->name());
+    else lua_pushnil(L);
+}
 static void push(lua_State* L,const Fvector& direction){luabind::object(L,direction).pushvalue();}
 static void push(lua_State* L,const SHit* hit){
     CScriptHit snapshot;
@@ -104,6 +116,47 @@ static bool dispatch(const char* name,bool veto,Args... args){
     else allow=lua_toboolean(L,-1)!=0;
     lua_settop(L,top);
     return allow;
+}
+void removed(CSE_ALifeDynamicObject* entity){
+    dispatch("server_entity_on_unregister",false,entity,BoundClassName{});
+}
+bool beforeDeath(CGameObject* target,int initiator){
+    static bool notifying=false;
+    if(!g_actor||target!=g_actor)return true;
+    if(notifying)return false;
+    notifying=true;
+    const bool allowed=dispatch("actor_on_before_death",true,initiator);
+    notifying=false;
+    // A veto can prevent a requested kill or let a script restore health.
+    // Don't leave an already dead actor pending the same event forever.
+    return allowed||!g_actor->g_Alive();
+}
+bool anomaly(CGameObject* zone,CGameObject* visitor){
+    return dispatch("anomaly_on_before_activate",true,zone,visitor);
+}
+bool detect(CGameObject* zone){
+    return dispatch("actor_on_feeling_anomaly",true,zone);
+}
+bool disarm(CGameObject* burer,CGameObject* weapon){
+    return dispatch("burer_on_before_weapon_drop",true,burer,weapon);
+}
+void used(CGameObject* object,CGameObject* user){
+    if(user&&user==g_actor&&smart_cast<CBaseMonster*>(object))
+        dispatch("monster_on_actor_use_callback",false,object,user);
+}
+void zoomType(CWeapon* weapon,bool alternate){
+    if(g_actor&&weapon->H_Parent()==g_actor)
+        dispatch("actor_on_weapon_zoom_type_changed",false,weapon,int(!alternate),int(alternate));
+}
+void signal(const char* name){
+    dispatch(name,false);
+}
+void menu(bool visible,bool mutant){
+    dispatch(visible?"GUI_on_show":"GUI_on_hide",false,
+        mutant?"UIMutantLoot":"UIInventory",mutant?"ui_mutant_loot":"ui_inventory");
+}
+void drop(CGameObject* from,CGameObject* to,int source,int destination){
+    if(from&&to&&from!=to)dispatch("ActorMenu_on_item_drag_drop",false,from,to,source,destination);
 }
 void spawn(CObject* object){
     if(smart_cast<CGameObject*>(object))dispatch("game_object_on_net_spawn",false,object);

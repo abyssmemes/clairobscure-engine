@@ -1,0 +1,70 @@
+-- Private DLTX subscriber for save / reload and native menu tests.
+local s={loaded=0,saved=0,first=0,order="",menu="",options=0}
+_G.gre_state=s
+s.drops=0
+RegisterScriptCallback("ActorMenu_on_item_drag_drop",function(source,target,from,to)
+    assert(source:id()~=target:id() and from==EDDListType.iActorBag and to==EDDListType.iActorBag)
+    s.drops=s.drops+1
+    s.drag=source:section().." -> "..target:section()
+end)
+s.npcHits=0
+RegisterScriptCallback("npc_on_before_hit",function(obj,packet,bone,flags)
+    if obj:id()~=s.partner then return end
+    assert(packet.draftsman:id()==db.actor:id() and packet.type==hit.strike and flags.ret_value)
+    s.npcHits=s.npcHits+1
+    flags.ret_value=false
+end)
+s.removals=0
+s.deaths=0
+s.used=0
+s.emissions=0
+RegisterScriptCallback("server_entity_on_unregister",function(obj,kind)
+    if obj.id==s.removedId then
+        s.removals=s.removals+1
+        s.removedType=kind
+    end
+end)
+RegisterScriptCallback("actor_on_before_death",function(initiator,flags)
+    assert(initiator==db.actor:id() and flags.ret_value)
+    s.deaths=s.deaths+1
+    flags.ret_value=false
+end)
+RegisterScriptCallback("monster_on_actor_use_callback",function(obj,user)
+    assert(user:id()==db.actor:id() and obj:id()==s.dog)
+    s.used=s.used+1
+end)
+RegisterScriptCallback("actor_on_interaction",function(kind,obj,action)
+    if kind=="anomalies" and action=="emission_end" then s.emissions=s.emissions+1 end
+end)
+RegisterScriptCallback("save_state",function(data)
+    if not s.armed then return end
+    s.saved=s.saved+1
+    data.device_condition={[0]=0.5,[173]=0.25}
+    data.ssfx_saved_reload_time={wpn_pm_actor={1.25,false,"reload-time"}}
+    data.saved_lasers_id={[45]=true}
+    data.player_note=s.armed
+end)
+RegisterScriptCallback("load_state",function(data)
+    s.loaded=s.loaded+1
+    s.order=s.order.."L"
+    s.state=data
+end)
+RegisterScriptCallback("actor_on_first_update",function()
+    s.first=s.first+1
+    s.order=s.order.."F"
+end)
+RegisterScriptCallback("on_option_change",function()
+    s.options=s.options+1
+end)
+RegisterScriptCallback("GUI_on_show",function(name,path)
+    if name=="UIMutantLoot" and path=="ui_mutant_loot" then s.menu=s.menu.."M" return end
+    assert(name=="UIInventory" and path=="ui_inventory",tostring(name))
+    s.menu=s.menu.."S"
+end)
+RegisterScriptCallback("GUI_on_hide",function(name,path)
+    if name=="UIMutantLoot" and path=="ui_mutant_loot" then s.menu=s.menu.."X" return end
+    assert(name=="UIInventory" and path=="ui_inventory",tostring(name))
+    s.menu=s.menu.."H"
+end)
+RegisterScriptCallback("ActorMenu_on_trade_started",function() s.menu=s.menu.."T" end)
+RegisterScriptCallback("ActorMenu_on_trade_closed",function() s.menu=s.menu.."C" end)

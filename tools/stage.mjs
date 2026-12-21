@@ -292,6 +292,8 @@ patch('../xrGame/player_hud.cpp',[
     '\n    GammaHands::pose(trans,m_attached_items[0]?m_attached_items[0]->m_parent_hud_item:nullptr);']
 ]);
 patch('../xrGame/Weapon.cpp',[
+  [/!m_bAltZoomActive \? m_bAltZoomActive = true : m_bAltZoomActive = false;/,
+    s=>s+'\n    GammaEvents::zoomType(this,m_bAltZoomActive);'],
   [/bool CWeapon::Action\(u16 cmd, u32 flags\)\s*\{/,s=>'#include "GammaHands.h"\n#include "GammaEvents.h"\n'+s+
     '\n    if((flags&CMD_START)&&(cmd==kWPN_FIRE||cmd==kWPN_ZOOM)&&GammaHands::raiseForInput(this))return true;\n    if((flags&CMD_START)&&cmd==kWPN_FIRE&&!GammaEvents::beforeFire(this))return true;']
 ]);
@@ -407,7 +409,8 @@ for(const [file,seed] of [['alife_simulator_base.cpp',45402],['alife_spawn_regis
       '(strstr(Core.Params,"-gamma_replay_world")&&strstr(Core.Params,"-gamma_smoke")&&strstr(Core.Params,"-gamma_gate_resume")?'+seed+'u:'+s+')']
   ]);
 }
-patch('../xrGame/alife_simulator_base2.cpp',[
+patch('../xrGame/alife_simulator_base2.cpp',[eventHeader,
+  [/object->on_unregister\s*\(\);/,s=>'GammaEvents::removed(object);\n    '+s],
   [/#include "stdafx.h"/,s=>s+'\n#include "GammaRegistry.h"'],
   [/\bobjects\(\)\.add\s*\(object\);/,s=>s+'\n    if(strstr(Core.Params,"-gamma_yanov")||strstr(Core.Params,"-gamma_gre"))GammaRegistry::bind(object->ID);'],
   [/\bobjects\(\)\.remove\s*\(object->ID\);/,s=>s+'\n    if(strstr(Core.Params,"-gamma_yanov")||strstr(Core.Params,"-gamma_gre"))GammaRegistry::release(object->ID);']
@@ -428,7 +431,7 @@ patch('../xrGame/GamePersistent.cpp',[
     '    };'
   ].join('\n')]
 ]);
-patch('../xrGame/alife_storage_manager.cpp',[airHeader,
+patch('../xrGame/alife_storage_manager.cpp',[airHeader,eventHeader,
   // Correlate start-of-game saves with frame outliers during an editor probe.
   [/void CALifeStorageManager::save\s*\(LPCSTR save_name_no_check,\s*bool update_name\)\s*\{/,s=>s+
     '\n    const bool gammaMeasureSave = strstr(Core.Params,"-gamma_godot_check")!=nullptr;\n'+
@@ -450,10 +453,10 @@ patch('../xrGame/alife_storage_manager.cpp',[airHeader,
     '        ::Random.seed(45401); Msg("* Gamma replay: xr seed 45401");\n    }\n    '+s+
     '\n    const bool gammaGRE=strstr(Core.Params,"-gamma_gre")!=nullptr;\n    if(gammaGRE)GammaRegistry::newGame();\n    const bool gammaValid=(!gammaGRE&&!strstr(Core.Params,"-gamma_yanov"))||GammaRegistry::read(source,objects().objects(),time_manager().game_time());'],
   [/xr_strcpy\s*\(g_last_saved_game,\s*save_name\);\s*string_path\s+save;/,()=> 'string_path save;'],
-  [/g_ScriptVars\.save\s*\(stream\);/,s=>s+saveAir+'\n        if(((strstr(Core.Params,"-gamma_yanov")||strstr(Core.Params,"-gamma_gre"))&&!GammaRegistry::write(stream,time_manager().game_time()))||(strstr(Core.Params,"-gamma_yanov")&&!GammaSave::write(stream))){\n'+
+  [/g_ScriptVars\.save\s*\(stream\);/,s=>'GammaEvents::signal("save_state");\n        '+s+saveAir+'\n        if(((strstr(Core.Params,"-gamma_yanov")||strstr(Core.Params,"-gamma_gre"))&&!GammaRegistry::write(stream,time_manager().game_time()))||(strstr(Core.Params,"-gamma_yanov")&&!GammaSave::write(stream))){\n'+
     '            xr_strcpy(m_save_name,save);\n            return;\n        }\n        xr_strcpy(g_last_saved_game,save_name);'],
   [/registry\(\)\.load\s*\(source\);/,s=>s+'\n    if(gammaGRE)GammaRegistry::finishReferences();'],
-  [/g_ScriptVars\.load\s*\(source\);/,s=>s+loadAir+'\n    if(strstr(Core.Params,"-gamma_yanov"))GammaSave::read(source,gammaValid);']
+  [/g_ScriptVars\.load\s*\(source\);/,s=>s+'\n    GammaEvents::signal("load_state");'+loadAir+'\n    if(strstr(Core.Params,"-gamma_yanov"))GammaSave::read(source,gammaValid);']
 ]);
 // Keep the original return value, short circuit and order of all callbacks.
 patch('IGame_ObjectPool.cpp',[

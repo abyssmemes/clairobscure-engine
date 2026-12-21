@@ -1,6 +1,6 @@
 #requires -Version 7.0
-param([switch]$Surfaces,[switch]$Hands,[switch]$Events)
-if(([int]$Hands.IsPresent+[int]$Surfaces.IsPresent+[int]$Events.IsPresent) -gt 1){throw 'Select one test path'}
+param([switch]$Surfaces,[switch]$Hands,[switch]$Events,[switch]$State,[switch]$Disarm)
+if(([int]$Hands.IsPresent+[int]$Surfaces.IsPresent+[int]$Events.IsPresent+[int]$State.IsPresent+[int]$Disarm.IsPresent) -gt 1){throw 'Select one test path'}
 $ErrorActionPreference='Stop'
 $root=[IO.Path]::GetFullPath("$PSScriptRoot/..")
 $runtime="$root\.build\gre-source\bin\GammaXR"
@@ -23,20 +23,29 @@ Invoke-GreTestWorkspace sdk {
         Set-Content -LiteralPath "$config/compat.ltx" -Value "[base]`nstatus=old`n[child]:base" -Encoding ascii
         Set-Content -LiteralPath "$config/mod_compat_test.ltx" -Value "![base]`nstatus=active" -Encoding ascii
         Set-Content -LiteralPath "$config/mod_system_gre_test.ltx" -Value "![actor]`ngre_check=applied" -Encoding ascii
+        if($Disarm){
+            Add-Content -LiteralPath "$config/mod_system_gre_test.ltx" -Value "![burer_normal]`nweapon_drop_stamina_k=20" -Encoding ascii
+        }
         if($Events){
+            Add-Content -LiteralPath "$config/mod_system_gre_test.ltx" -Value "![wpn_pm_actor]`nenable_alternative_aim=true" -Encoding ascii
+        }
+        if($Events -or $State){
+            $name=if($Events){'events'}else{'state'}
             $scripts=[IO.Directory]::CreateDirectory("$scratch/gamedata/scripts").FullName
-            Copy-Item -LiteralPath "$root/tools/check-gamma-events.script" -Destination "$scripts/gre_test_events.script"
-            Set-Content -LiteralPath "$config/mod_script_gre_test.ltx" -Value "![common]`n>script=gre_test_events" -Encoding ascii
+            Copy-Item -LiteralPath "$root/tools/check-gamma-$name.script" -Destination "$scripts/gre_test_$name.script"
+            Set-Content -LiteralPath "$config/mod_script_gre_test.ltx" -Value "![common]`n>script=gre_test_$name" -Encoding ascii
         }
         $log="$logs/lua-compat.log"
         $options=@("$runtime\GammaXR.dll",'--gre-basic-r4')
         if($Surfaces){$options+='--surfaces'}
         if($Hands){$options+='--hands'}
         if($Events){$options+='--events'}
+        if($State){$options+='--state'}
+        if($Disarm){$options+='--disarm'}
         $probe=Start-Process -FilePath "$scratch/check-gamma-lua.exe" -WorkingDirectory $scratch -WindowStyle Hidden -PassThru -ArgumentList $options -RedirectStandardError $log
         if(!$probe.WaitForExit(150000)){$probe.Kill();$probe.WaitForExit();throw 'GRE Lua timed out'}
         Get-Content $log -Tail 12
-        if($Events){
+        if($Events -or $State -or $Disarm){
             $fails=Get-ChildItem "$scratch/mfs_userdata/logs" -File -Filter '*.log' | Select-String -SimpleMatch '! Gamma callback'
             if($fails){$fails.Line;throw 'Callback execution failed'}
         }

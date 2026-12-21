@@ -89,14 +89,19 @@ static int checkSurface(GammaR4::Session* session)
     return 0;
 }
 
-static int checkHands(GammaR4::Session* session)
+static auto runScript(GammaR4::Session* session,const char* scenario)
 {
-    auto run=[&](const char* code){
+    return [session,scenario](const char* code){
         GammaPlay::Reply reply{};
         const bool ok=GammaR4::direct(session,code,reply);
-        fprintf(stderr,"GRE hands %d %s\n",reply.status,reply.text);
+        fprintf(stderr,"GRE %s %d %s\n",scenario,reply.status,reply.text);
         return ok&&!reply.status;
     };
+}
+
+static int checkHands(GammaR4::Session* session)
+{
+    auto run=runScript(session,"hands");
     std::vector<unsigned char> pixels;
     auto frames=[&](int count){
         for(int i=0;i<count;++i){
@@ -155,17 +160,202 @@ static int checkHands(GammaR4::Session* session)
     return frames(2)?0:24;
 }
 
+static int checkDisarm(GammaR4::Session* session)
+{
+    auto run=runScript(session,"disarm");
+    auto advance=[&](int count){
+        for(int i=0;i<count;++i){
+            GammaR4::Tick tick{};
+            if(!GammaR4::step(session,1./60,tick))return false;
+        }
+        return true;
+    };
+    if(!advance(45)||!run(R"LUA(
+        local a=db.actor
+        a:activate_slot(a:item_in_slot(2) and 2 or 1)
+        return "equip"
+    )LUA"))return 61;
+    if(!advance(95)||!run(R"LUA(
+        local a=db.actor
+        local v=level.vertex_in_direction(a:level_vertex_id(),vector():set(0,0,-1),6)
+        local p=level.vertex_position(v)
+        local enemy=alife():create("burer_normal",p,v,a:game_vertex_id())
+        local s={id=enemy.id,gun=a:active_item():id(),calls=0}
+        _G.gre_disarm=s
+        RegisterScriptCallback("burer_on_before_weapon_drop",function(burer,gun,flags)
+            assert(burer:id()==s.id and gun:id()==s.gun and flags.ret_value)
+            s.calls=s.calls+1
+            flags.ret_value=false
+        end)
+        return "distance="..p:distance_to(a:position())
+    )LUA"))return 62;
+    if(!advance(12)||!run(R"LUA(
+        local b=level.object_by_id(gre_disarm.id)
+        assert(b and b:alive(),"burer offline")
+        b:set_force_anti_aim(true)
+        return b:section()
+    )LUA"))return 63;
+    if(!advance(185)||!run(R"LUA(
+        local s=gre_disarm
+        assert(s.calls>0,"no attempt")
+        assert(db.actor:active_item() and db.actor:active_item():id()==s.gun,"weapon dropped")
+        return "prevented="..s.calls
+    )LUA"))return 64;
+    return 0;
+}
+
+static int checkState(GammaR4::Session* session)
+{
+    auto run=runScript(session,"state");
+    auto advance=[&](int count){
+        const auto end=GetTickCount64()+65000;
+        while(count>0&&GetTickCount64()<end){
+            GammaR4::Tick tick{};
+            if(!GammaR4::step(session,1./60,tick))return false;
+            if(tick.ready&&!tick.loading)--count;
+        }
+        return !count;
+    };
+    if(!advance(45)||!run(R"LUA(
+        local s=gre_state
+        assert(s and s.first==1 and s.loaded==0,"unexpected first load")
+        local previous=s.options
+        COptionsManager():OptionsPostAccept()
+        assert(s.options==previous+1,"option notifications="..s.options)
+        local hud=get_hud()
+        hud:ShowActorMenu()
+        return "inventory open"
+    )LUA"))return 57;
+    // AXR actor_menu_16.xml, 1024x768 logical coordinates. Move through
+    // GRE's relative input queue, including button down, drag and release.
+    auto mouse=[&](int dx,int dy,bool held){
+        GammaPlay::Input input{};
+        input.dx=dx;
+        input.dy=dy;
+        input.buttons=held?1:0;
+        GammaR4::input(session,input);
+        return advance(3);
+    };
+    if(!advance(8)||!mouse(-1100,-900,false)||!mouse(678,139,false)||
+       !mouse(0,0,true)||!mouse(3,0,true)||!run(R"LUA(
+        local item=ActorMenu.get_actor_menu():get_drag_item()
+        assert(item,"no selected inventory cell")
+        return "dragging "..item:section()
+    )LUA"))return 58;
+    if(!mouse(96,0,true)||!mouse(0,0,false)||!run(R"LUA(
+        local s=gre_state
+        local hud=get_hud()
+        assert(s.drops==1,"drops="..s.drops)
+        hud:HideActorMenu()
+        hud:HideActorMenu()
+        assert(s.menu=="SH","inventory="..s.menu)
+        assert(not game.get_saves_lock_status(),"save locked")
+        s.armed="Zaton checkpoint"
+        get_stored_vars().native_sibling="native variable"
+        get_console():execute("save gre_0123456789abcdef_01_0")
+        return "inventory="..s.menu.." options="..s.options.." drag="..s.drag
+    )LUA"))return 41;
+    constexpr char slot[]="gre_0123456789abcdef_01_0";
+    wchar_t path[1024]{};
+    for(int i=0;i<480&&!GammaR4::checkpoint_path(session,slot,path,1024);++i)
+        if(!advance(1))return 42;
+    if(!GammaR4::checkpoint_path(session,slot,path,1024)||!run(R"LUA(
+        local s=gre_state
+        assert(s.saved==1,"save count="..s.saved)
+        -- Poison both live values so only an actual reload can pass.
+        s.armed="not saved"
+        local vars=get_stored_vars()
+        vars.native_sibling="not saved"
+        vars.gamma_events_v1=nil
+        return "save count="..s.saved
+    )LUA"))return 43;
+    if(!GammaR4::leave_world(session)||!GammaR4::start_world(session,slot)||!advance(45))return 44;
+    if(!run(R"LUA(
+        local s=gre_state
+        assert(s.loaded==1 and s.first==1 and s.order=="LF","order="..s.order)
+        assert(get_stored_vars().native_sibling=="native variable","native state lost")
+        local d=s.state
+        assert(d.player_note=="Zaton checkpoint","marker lost")
+        assert(d.device_condition[0]==0.5 and d.device_condition[173]==0.25,"numeric keys")
+        assert(d.saved_lasers_id[45]==true,"laser state")
+        local a=d.ssfx_saved_reload_time.wpn_pm_actor
+        assert(a[1]==1.25 and a[2]==false and a[3]=="reload-time","nested table")
+        local actor=db.actor
+        local npc=alife():create("sim_default_stalker_1",actor:position(),actor:level_vertex_id(),actor:game_vertex_id())
+        assert(npc,"missing NPC")
+        s.partner=npc.id
+        return "reload="..s.order.." marker="..d.player_note
+    )LUA"))return 45;
+    if(!advance(45)||!run(R"LUA(
+        local s=gre_state
+        local npc=level.object_by_id(s.partner)
+        assert(npc and npc:alive(),"trader is not online")
+        npc:start_trade(db.actor)
+        get_hud():HideActorMenu()
+        assert(s.menu=="STCH","trade="..s.menu)
+        local packet=hit()
+        packet.type=hit.strike
+        packet.draftsman=db.actor
+        packet.direction=vector():set(1,0,0)
+        packet.power=0.15
+        packet.impulse=0
+        packet:bone("bip01_spine")
+        s.health=npc.health
+        npc:hit(packet)
+        db.actor:kill(db.actor)
+        local actor=db.actor
+        local dog=alife():create("dog_normal",actor:position(),actor:level_vertex_id(),actor:game_vertex_id())
+        s.dog=dog.id
+        return "trade="..s.menu
+    )LUA"))return 46;
+    if(!advance(24)||!run(R"LUA(
+        local s=gre_state
+        assert(s.npcHits==1 and level.object_by_id(s.partner).health>=s.health-0.001,"npc hits="..s.npcHits)
+        assert(db.actor:alive() and s.deaths==1,"death veto="..s.deaths)
+        local dog=level.object_by_id(s.dog)
+        assert(dog,"missing dog")
+        dog:kill(db.actor)
+        return "kill veto="..s.deaths.." npc hit veto="..s.npcHits
+    )LUA"))return 47;
+    if(!advance(24)||!run(R"LUA(
+        local s=gre_state
+        local dog=level.object_by_id(s.dog)
+        assert(not dog:alive(),"dog alive")
+        dog:use(db.actor)
+        get_hud():HideActorMenu()
+        assert(s.used==1 and s.menu=="STCHMX","use="..s.used.." menu="..s.menu)
+        s.removedId=s.dog
+        alife():release(alife():object(s.dog),true)
+        return "use="..s.used.." menu="..s.menu
+    )LUA"))return 48;
+    if(!advance(20)||!run(R"LUA(
+        local s=gre_state
+        assert(s.removals==1 and type(s.removedType)=="string","unregister="..s.removals)
+        assert(not surge_manager.is_started() and s.emissions==0,"unexpected active surge")
+        surge_manager.get_surge_manager():start(true)
+        return "unregister="..s.removals.." class="..s.removedType
+    )LUA"))return 49;
+    if(!advance(25)||!run(R"LUA(
+        assert(surge_manager.is_started() and gre_state.emissions==0,"surge start")
+        surge_manager.stop_surge()
+        return "stopped active surge"
+    )LUA"))return 50;
+    if(!advance(35)||!run(R"LUA(
+        local count=gre_state.emissions
+        assert(not surge_manager.is_started() and count==1,"emission_end="..count)
+        return "emission_end="..count
+    )LUA"))return 51;
+    return 0;
+}
+
 static int checkEvents(GammaR4::Session* session)
 {
-    auto run=[&](const char* code){
-        GammaPlay::Reply reply{};
-        const bool ok=GammaR4::direct(session,code,reply);
-        fprintf(stderr,"GRE events %d %s\n",reply.status,reply.text);
-        return ok&&!reply.status;
-    };
-    auto advance=[&](int count,bool jump=false,bool fire=false,bool aim=false){
+    auto run=runScript(session,"events");
+    auto advance=[&](int count,bool jump=false,bool fire=false,bool aim=false,bool alternate=false,bool walk=false){
         GammaPlay::Input input{};
         input.keys[0x39]=jump;
+        input.keys[0x11]=walk;
+        input.keys[0x2e]=alternate; // kC, wpn_alt_aim
         input.buttons=fire?1:(aim?2:0);
         for(int i=0;i<count;++i){
             GammaR4::input(session,input);
@@ -226,11 +416,14 @@ static int checkEvents(GammaR4::Session* session)
         c.testingZoom=true
         return "shots="..c.shots
     )LUA"))return 33;
-    if(!advance(30,false,false,true)||!advance(30)||!run(R"LUA(
+    if(!advance(30,false,false,true)||!advance(2,false,false,true,true)||
+       !advance(10,false,false,true)||!advance(2,false,false,true,true)||
+       !advance(10,false,false,true)||!advance(30)||!run(R"LUA(
         local c=gre_events
         c.testingZoom=false
         assert(c.zoom=="inout","zoom="..c.zoom)
-        return "zoom="..c.zoom
+        assert(c.mode=="0110","alternate aim="..c.mode)
+        return "zoom="..c.zoom.." alternate="..c.mode
     )LUA"))return 37;
     if(!advance(5,true)||!advance(110)||!run(R"LUA(
         local c=gre_events
@@ -254,8 +447,76 @@ static int checkEvents(GammaR4::Session* session)
         local c=gre_events
         local msg="before="..c.before.." hits="..c.hits.." health="..db.actor.health
         assert(c.before==2 and c.hits==1 and db.actor.health<c.startHealth,msg)
+        c.testingHit=false
         return msg
     )LUA"))return 36;
+    if(!advance(85,false,false,false,false,true)||!advance(20)||!run(R"LUA(
+        local c,a=gre_events,db.actor
+        a:give_info_portion("ui_pda_contacts_hide")
+        c.slot=a:item_in_slot(2) and 2 or 1
+        c.gun=a:item_in_slot(c.slot):id()
+        a:move_to_ruck(a:item_in_slot(c.slot))
+        local p=a:position()
+        p.x=p.x+2
+        c.medkit=alife():create("medkit",p,a:level_vertex_id(),a:game_vertex_id()).id
+        return "steps="..c.steps
+    )LUA"))return 38;
+    if(!advance(60)||!run(R"LUA(
+        local c,a=gre_events,db.actor
+        assert(c.info==1 and c.ruck==1,"info="..c.info.." ruck="..c.ruck)
+        a:move_to_slot(level.object_by_id(c.gun),c.slot)
+        a:take_item(level.object_by_id(c.medkit))
+        return "info="..c.info.." ruck="..c.ruck
+    )LUA"))return 39;
+    if(!advance(40)||!run(R"LUA(
+        local c=gre_events
+        local msg="slot="..c.slotted.." pickup="..c.pickup.." take="..c.taken
+        assert(c.slotted==1 and c.pickup==1 and c.taken==0,msg)
+        db.actor:take_item(level.object_by_id(c.medkit))
+        return msg
+    )LUA"))return 40;
+    if(!advance(20)||!run(R"LUA(
+        local c=gre_events
+        assert(c.pickup==2 and c.taken==1,"pickup="..c.pickup.." taken="..c.taken)
+        db.actor:drop_item(level.object_by_id(c.medkit))
+        return "pickup allowed"
+    )LUA"))return 52;
+    if(!advance(25)||!run(R"LUA(
+        local c=gre_events
+        assert(c.dropped==1,"dropped="..c.dropped)
+        db.actor:take_item(level.object_by_id(c.medkit))
+        return "dropped="..c.dropped
+    )LUA"))return 53;
+    if(!advance(25)||!run(R"LUA(
+        local c=gre_events
+        assert(c.taken==2,"taken="..c.taken)
+        db.actor:eat(level.object_by_id(c.medkit))
+        return "taken="..c.taken
+    )LUA"))return 54;
+    if(!advance(40)||!run(R"LUA(
+        local c=gre_events
+        assert(c.used==1 and c.steps>0,"used="..c.used.." steps="..c.steps)
+        local distance=math.huge
+        local actor=db.actor
+        for id in pairs(c.zones) do
+            local zone=level.object_by_id(id)
+            if zone and zone:section()=="zone_mine_steam_weak" then
+                local d=actor:position():distance_to_sqr(zone:position())
+                if d<distance then c.zone=id distance=d end
+            end
+        end
+        assert(c.zone,"no anomalies")
+        local target=level.object_by_id(c.zone)
+        target:enable_anomaly()
+        actor:set_actor_position(target:position())
+        return "used="..c.used.." steps="..c.steps.." zone="..target:section()
+    )LUA"))return 55;
+    if(!advance(125)||!run(R"LUA(
+        local c=gre_events
+        local msg="anomaly wake="..c.wakes.." alert="..c.alerts
+        assert(c.wakes>0 and c.alerts>0,msg)
+        return msg
+    )LUA"))return 56;
     return 0;
 }
 
@@ -338,6 +599,8 @@ int wmain(int argc,wchar_t** argv)
         const bool ran=GammaR4::direct(session,check,result);
         fprintf(stderr,"GRE Lua direct=%d status=%d %s\n",int(ran),result.status,result.text);
         if(!ran||result.status)return 5;
+        if(argc>3&&!wcscmp(argv[3],L"--disarm"))return checkDisarm(session);
+        if(argc>3&&!wcscmp(argv[3],L"--state"))return checkState(session);
         if(argc>3&&!wcscmp(argv[3],L"--events"))return checkEvents(session);
         if(argc>3&&!wcscmp(argv[3],L"--hands"))return checkHands(session);
         return argc>3&&!wcscmp(argv[3],L"--surfaces") ? checkSurface(session) : 0;

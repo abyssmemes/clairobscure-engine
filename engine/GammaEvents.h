@@ -1,5 +1,6 @@
 #pragma once
 class CGameObject;
+class CSE_ALifeDynamicObject;
 class CObject;
 struct SHit;
 class CWeapon;
@@ -7,6 +8,16 @@ class CScriptBinderObjectWrapper;
 struct lua_State;
 
 namespace GammaEvents {
+void removed(CSE_ALifeDynamicObject* entity);
+bool beforeDeath(CGameObject* target,int initiator);
+bool anomaly(CGameObject* zone,CGameObject* visitor);
+bool detect(CGameObject* zone);
+bool disarm(CGameObject* burer,CGameObject* weapon);
+void used(CGameObject* object,CGameObject* user);
+void zoomType(CWeapon* weapon,bool alternate);
+void signal(const char* name);
+void menu(bool visible,bool mutant);
+void drop(CGameObject* from,CGameObject* to,int source,int destination);
 void spawn(CObject* object);
 bool pickup(unsigned who,CObject* object);
 bool beforeHit(CGameObject* target,const SHit& hit,bool npc);
