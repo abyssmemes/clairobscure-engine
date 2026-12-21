@@ -252,6 +252,13 @@ class Cook {
         require(bool(metadata),"Import report");
         const auto source=project/"source"/"gamedata";
         fs::create_directories(source);
+        // Retail CoP stores this texture under the level, outside the shared
+        // texture alias used by IX when it resolves a surface in a .object.
+        for (auto suffix:{".dds",".thm"}) {
+            const auto terrain="terrain/terrain_"+level+suffix;
+            if (file_size(db.get(),(relative+terrain).c_str()))
+                store(source/"textures"/terrain,read(relative+terrain));
+        }
         for (auto leaf:{"gamemtl.xr","shaders_xrlc.xr","shaders.xr"})
             if (fs::exists(data/leaf)) fs::rename(data/leaf,source/leaf);
         const auto compiled=project/"gamedata"/relative;

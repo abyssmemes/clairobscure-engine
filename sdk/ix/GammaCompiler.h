@@ -150,6 +150,7 @@ public:
         auto& flags=draft[index].m_Flags;
         const auto prior=library()[index].m_Flags.flags;
         flags.flags^=Shader_xrLC::flLIGHT_CastShadow;
+        Msg("GRE reload compiler=%u expected=%u",unsigned(prior),unsigned(flags.flags));
         CMemoryWriter bytes;
         const int edited=index;
         select((index+1)%draft.size());

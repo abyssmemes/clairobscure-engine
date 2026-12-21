@@ -4,7 +4,7 @@ param([string]$Project="$PSScriptRoot/../.build/gre-sdk",
       [string]$Resources="$PSScriptRoot/../.build/gre-cop/resources",
       [ValidatePattern('^[a-z0-9_-]{1,63}$')][string]$Initialize,
       [ValidatePattern('^[a-z][a-z0-9_-]{0,62}$')][string]$Import,
-      [switch]$Open,[switch]$LoadStart,[switch]$VerifyActor,[switch]$VerifyPlay,[switch]$VerifyBuild,
+      [switch]$Open,[switch]$LoadStart,[switch]$VerifyActor,[switch]$VerifyPlay,[switch]$VerifyBuild,[switch]$VerifySave,
       [ValidatePattern('^[\w.-]+(?:[\\/][\w.-]+)*\.object$')][string]$VerifyTabs, [switch]$Capture)
 $ErrorActionPreference='Stop'
 if ($Import) {
@@ -13,6 +13,9 @@ if ($Import) {
 }
 $projectDir=(Get-Item -LiteralPath $Project).FullName
 $ix=(Get-Item -LiteralPath "$PSScriptRoot/../.build/ix").FullName
+if ($VerifySave -and (!$VerifyTabs -or !$LoadStart -or $VerifyPlay -or $VerifyBuild -or
+    $projectDir -cne [IO.Path]::GetFullPath("$PSScriptRoot/../.build/gre-check-sdk/work/project") -or
+    $projectDir -cne $env:GRE_SAVE_CHECK)) {throw 'Save check requires an isolated, newly imported level'}
 if ($Open -and $VerifyTabs) {throw 'Choose either -Open or -VerifyTabs'}
 if ($VerifyActor -and !$VerifyTabs) {throw '-VerifyActor requires -VerifyTabs'}
 if ($Capture -and !$VerifyTabs) {throw '-Capture requires -VerifyTabs'}
@@ -87,18 +90,6 @@ $lines=foreach($line in Get-Content -LiteralPath "$ix/fs.ltx"){
         "$($Matches[1]) $path\|$($Matches[5])"
     }else{$line}
 }
-$archives=(Get-Item -LiteralPath $Resources).FullName
-$installation=Split-Path $archives
-if ($Import) {
-    if (Get-ChildItem -LiteralPath $projectDir -Force | Select-Object -First 1) {throw 'Import requires an empty project directory'}
-    if ($projectDir -match '[^\x20-\x7e]|[|;]') {throw 'Unsupported IX project path'}
-    Push-Location -LiteralPath $projectDir
-    try {
-        & "$runtime/GammaCook.exe" import $Import "$forge/xrf-cli.exe" $installation
-        if ($LASTEXITCODE) {throw "Native import failed ($LASTEXITCODE)"}
-    } finally { Pop-Location }
-    $Initialize=$Import
-}
 if ($Initialize) {
     $json=$metadata | ConvertTo-Json -Depth 5
     $output=[IO.File]::Open($marker,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write)
@@ -143,6 +134,7 @@ if($Capture){
     $captureFlag='-gamma-capture-tabs '
 }
 $frames=31
+if ($VerifySave) { $captureFlag+='-gamma-verify-save ' }
 if ($VerifyActor) {
     $captureFlag+='-gamma-verify-actor '
     $frames=40
@@ -200,8 +192,8 @@ if(!$log -or !(Select-String -LiteralPath $log.FullName -SimpleMatch "GRE docume
 if(Select-String -LiteralPath $log.FullName -Pattern "FATAL ERROR|Can't find model file|Can't find texture|^\[error\]" -Quiet){
     throw "Editor asset or runtime error. See $log"
 }
-if((Get-FileHash -LiteralPath $model.FullName).Hash -ne $hash){throw 'Source object changed during validation'}
-if ($LoadStart -and ((Get-FileHash -LiteralPath $part.FullName).Hash -ne $before -or
+if(((Get-FileHash -LiteralPath $model.FullName).Hash -ne $hash) -ne [bool]$VerifySave){throw 'Unexpected model write state'}
+if ($LoadStart -and (((Get-FileHash -LiteralPath $part.FullName).Hash -ne $before) -ne [bool]$VerifySave -or
     !(Select-String -LiteralPath $log.FullName -SimpleMatch "GRE level: static=$placements " -Quiet))) {throw 'Start level missing placements or source changed'}
 if($Capture -and !(Select-String -LiteralPath $log.FullName -SimpleMatch 'GRE capture result: 00000000' -Quiet)){ throw 'Cannot capture GRE frame' }
 if(!(Select-String -LiteralPath $log.FullName -SimpleMatch 'GRE compiler materials: entries=' -Quiet)){throw 'Compiler materials missing'}

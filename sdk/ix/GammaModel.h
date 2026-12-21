@@ -75,7 +75,9 @@ public:
     bool verifyEdit() override {
         if (!object.SurfaceCount() || properties.Empty()) return false;
         auto* surface=object.Surfaces().front();
-        surface->m_Flags.set(CSurface::sf2Sided,!surface->m_Flags.test(CSurface::sf2Sided));
+        const bool prior=surface->m_Flags.test(CSurface::sf2Sided);
+        surface->m_Flags.set(CSurface::sf2Sided,!prior);
+        Msg("GRE reload model=%d expected=%d",int(prior),int(!prior));
         properties.setModified(true);
         CMemoryWriter bytes;
         return encode(bytes) && dirty();

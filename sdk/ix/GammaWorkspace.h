@@ -222,6 +222,7 @@ public:
     }
     // Opt-in integration check. Exercise real tabs across successive ImGui frames.
     int verifyStep(unsigned frame, const char* object) {
+        const bool writing=strstr(Core.Params,"-gamma-verify-save")!=nullptr;
         static size_t originalViews;
         static int firstId;
         static Fvector modelEye, sceneEye;
@@ -260,6 +261,16 @@ public:
             string_path file;
             FS.update_path(file, "$objects$", object);
             if (!FS.exist(file)) return 31;
+            if (writing) {
+                std::error_code ec;
+                const auto dir=fs::current_path(ec);
+                const auto allowed=std::getenv("GRE_SAVE_CHECK");
+                if (ec || !allowed || dir!=fs::path(allowed) || fs::canonical(dir,ec)!=dir || ec ||
+                    dir.filename()!="project" || dir.parent_path().filename()!="work" ||
+                    dir.parent_path().parent_path().filename()!="gre-check-sdk" ||
+                    !Project::get().currentRegion() ||
+                    fs::canonical(file,ec)!=dir/"rawdata"/"objects"/object || ec) return 68;
+            }
             open(file);
             if (documents.size()!=1 || UI->Views.size()!=originalViews+1) return 32;
             firstId=documents.front().viewport->form().ViewportID;
@@ -310,15 +321,19 @@ public:
         }
         if (frame==27) {
             if (!promptShown || closing!=active) return 55;
-            closeChoice=Choice::Discard;
+            closeChoice=writing ? Choice::Save : Choice::Discard;
         }
         if (frame == 31) {
             if (active || UI->ViewID!=0 || UI->GetEState()!=esEditScene) return 39;
             if (!sceneEye.similar(EDevice->vCameraPosition)) return 49;
-            if (strstr(Core.Params,"-gamma-load-start") && !verifyPlacement(object)) return 52;
+            if (documents.size()!=3) return 69;
+            if (writing) for (auto& doc:documents) {
+                if (!doc.asset->dirty() || !doc.asset->save() || doc.asset->dirty()) return 70;
+            }
+            if (strstr(Core.Params,"-gamma-load-start") && !verifyPlacement(object,writing)) return 52;
             remove(documents.back().asset);
             remove(documents.back().asset);
-            if (documents.size()!=1 || !documents.front().asset->dirty()) return 58;
+            if (documents.size()!=1 || documents.front().asset->dirty()==writing) return 58;
             remove(documents.front().asset);
             if (UI->Views.size()!=originalViews || !documents.empty()) return 40;
             if (!strstr(Core.Params,"-gamma-verify-actor")) return checkPlay || checkBuild ? -1 : 0;
@@ -336,9 +351,9 @@ public:
         return -1;
     }
 
-    // Move an actual placement through IX, then restore it before the next frame.
+    // Disk writes are restricted to the dedicated import check above.
     // Use the complete level-object serializer, including the library reference.
-    static bool verifyPlacement(const char* path) {
+    static bool verifyPlacement(const char* path,bool writing) {
         xr_path ref(path);
         ref.replace_extension();
         const auto name=ref.xstring();
@@ -366,6 +381,14 @@ public:
             CInifile next("",false,false,false);
             one.SaveLTX(next,"placement");
             if (!read(next,two) || !item->GetPosition().similar(origin)) return false;
+            char guid[40];
+            generate_guid(item->GammaId,guid,sizeof(guid));
+            Msg("GRE reload placement=%s/%s/%.5f expected=%s/%s/%.5f",item->GetName(),
+                guid,origin.x,item->GetName(),guid,moved.x);
+            if (writing) {
+                item->NumSetPosition(moved);
+                ExecCommand(COMMAND_SAVE);
+            }
             Msg("GRE native placement: reference=%s passes=2",name.c_str());
             return true;
         }

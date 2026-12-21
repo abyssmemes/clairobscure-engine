@@ -141,6 +141,8 @@ public:
     bool verifyEdit() override {
         if (effect) draft.m_MaxParticles=effect->m_MaxParticles>1 ? effect->m_MaxParticles-1 : 2;
         else sequence.m_fTimeLimit+=0.25f;
+        if (effect) Msg("GRE reload effect=%d expected=%d",effect->m_MaxParticles,draft.m_MaxParticles);
+        else Msg("GRE reload group=%.5f expected=%.5f",group->m_fTimeLimit,sequence.m_fTimeLimit);
         replay();
         return dirty() && write(false);
     }
