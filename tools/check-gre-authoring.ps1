@@ -1,5 +1,5 @@
 #requires -Version 7.0
-param([string]$Exe,[switch]$EditorOnly)
+param([string]$Exe,[switch]$EditorOnly,[switch]$Capture)
 $ErrorActionPreference='Stop'
 $root=Split-Path $PSScriptRoot
 if(!$Exe){$Exe="$root/.build/gre-source/bin/godot.windows.editor.x86_64.exe"}
@@ -9,6 +9,7 @@ param($work,$logs)
 $src="$work/project"
 $dest="$work/release"
 $null=New-Item -ItemType Directory -Path "$src/addons/probe",$dest
+if($Capture){Copy-Item -LiteralPath "$root/sdk/branding" -Destination $src -Recurse}
 Copy-Item -LiteralPath "$root/sdk/addons/gamma_core" -Destination "$src/addons" -Recurse
 Copy-Item -LiteralPath "$PSScriptRoot/godot-mcp/r4-author-test.gd" -Destination "$src/addons/probe/plugin.gd"
 Copy-Item -LiteralPath "$PSScriptRoot/godot-mcp/r4-authored-game.gd" -Destination "$src/main.gd"
@@ -60,7 +61,8 @@ function Invoke-GreAuthorStep([string]$name,[string]$options,[string]$marker='',
     $log="$logs/$name.log"
     [IO.File]::WriteAllText($log,'')
     $p=Start-Process -FilePath $file -WorkingDirectory $cwd -WindowStyle Hidden -PassThru -ArgumentList "--audio-driver Dummy --log-file `"$log`" $options"
-    if(!$p.WaitForExit(90000)){$p.Kill($true);$p.WaitForExit();throw "$name timeout"}
+    $timeout=if($Capture -and $name -eq 'editor'){180000}else{90000}
+    if(!$p.WaitForExit($timeout)){$p.Kill($true);$p.WaitForExit();throw "$name timeout"}
     $output=[IO.File]::ReadAllText($log)
     if($p.ExitCode -or $output -match 'ERROR:' -or !$output.Contains($marker)){
         Get-ChildItem "$work/.userdata" -Recurse -Filter godot.log |ForEach-Object {Get-Content $_.FullName -Tail 15}
@@ -73,15 +75,20 @@ function Invoke-GreAuthorStep([string]$name,[string]$options,[string]$marker='',
 Invoke-GreAuthorStep import '--headless --import'
 $project=[IO.File]::ReadAllText("$src/project.godot")
 $project.Replace('plugin.cfg")','plugin.cfg", "res://addons/probe/plugin.cfg")') |Set-Content "$src/project.godot"
-if($EditorOnly){
-    Invoke-GreAuthorStep editor '--headless --editor --quit-after 220' 'AUTHOR saved'
-}else{
-    $old=$env:GRE_AUTHOR_F5
-    try{
+$oldF5,$oldCapture=$env:GRE_AUTHOR_F5,$env:GRE_LEVEL_CAPTURE
+try{
+    $options='--headless --editor'
+    if($Capture){
+        $options='--editor --resolution 1600x900'
+        $env:GRE_LEVEL_CAPTURE="$logs/level.png"
+    }
+    if($EditorOnly){
+        Invoke-GreAuthorStep editor "$options --quit-after 2400" 'AUTHOR saved'
+    }else{
         $env:GRE_AUTHOR_F5="$work/f5.log"
-        Invoke-GreAuthorStep editor '--headless --editor' 'AUTHOR F5 '
-    }finally{$env:GRE_AUTHOR_F5=$old}
-}
+        Invoke-GreAuthorStep editor $options 'AUTHOR F5 '
+    }
+}finally{$env:GRE_AUTHOR_F5,$env:GRE_LEVEL_CAPTURE=$oldF5,$oldCapture}
 if($EditorOnly){return}
 $project |Set-Content "$src/project.godot"
 $mount=[IO.File]::ReadAllText((Join-Path (Split-Path $Exe) 'GammaXR/local.txt')).Trim()

@@ -175,6 +175,8 @@ const Model = preload("res://addons/gamma_core/environment.gd")
 const Profile = preload("res://addons/gamma_core/environment_preset.gd")
 @export var scene_camera: Camera3D
 @export_global_file("*.ltx") var filesystem := ""
+## Archive level displayed by the editor's 3D view. Play mode follows xrGame's active level.
+@export var preview_level:StringName
 ## Auto runs simulation without a render device on headless hosts.
 ## Set before entering the scene tree. The mode lasts for the whole session.
 enum OutputMode { AUTO, SIMULATION_ONLY, RENDER }

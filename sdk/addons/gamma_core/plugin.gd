@@ -8,6 +8,9 @@ var inspector := preload("res://addons/gamma_core/inspector.gd").new()
 var gizmo := preload("res://addons/gamma_core/patrol_gizmo.gd").new()
 var add := Button.new()
 var r4_button := Button.new()
+var level_button := Button.new()
+var ground_button := Button.new()
+var level_preview:=preload("res://addons/gamma_core/level_preview.gd").new()
 var baker := preload("res://addons/gamma_core/terrain_baker.gd").new()
 var shading: RefCounted
 var sdk := false
@@ -44,6 +47,17 @@ func _enter_tree():
     r4_button.pressed.connect(add_r4_world)
     r4_button.visible=ClassDB.class_exists(&"GammaR4Runtime") and ClassDB.class_exists(&"GammaWorld3D")
     add_control_to_container(CONTAINER_SPATIAL_EDITOR_MENU,r4_button)
+    level_button.text="Локация R4"
+    level_button.flat=true
+    level_button.toggle_mode=true
+    level_button.toggled.connect(show_r4_level)
+    level_button.visible=ClassDB.class_has_method(&"GammaXRayLevel",&"open_visuals")
+    add_control_to_container(CONTAINER_SPATIAL_EDITOR_MENU,level_button)
+    ground_button.text="На поверхность"
+    ground_button.flat=true
+    ground_button.hide()
+    ground_button.pressed.connect(place_on_ground)
+    add_control_to_container(CONTAINER_SPATIAL_EDITOR_MENU,ground_button)
     if sdk and DisplayServer.get_name()!="headless":
         DisplayServer.set_native_icon(ProjectSettings.globalize_path("res://branding/gamma-ray.ico"))
     if DisplayServer.get_name()!="headless":
@@ -71,12 +85,21 @@ func _exit_tree():
     add.queue_free()
     remove_control_from_container(CONTAINER_SPATIAL_EDITOR_MENU,r4_button)
     r4_button.queue_free()
+    level_preview.close()
+    remove_control_from_container(CONTAINER_SPATIAL_EDITOR_MENU,level_button)
+    level_button.queue_free()
+    remove_control_from_container(CONTAINER_SPATIAL_EDITOR_MENU,ground_button)
+    ground_button.queue_free()
     remove_node_3d_gizmo_plugin(gizmo)
     remove_inspector_plugin(inspector)
 
 func _process(delta: float):
     if shading and DisplayServer.get_name()!="headless":
         shading.tick(EditorInterface.get_edited_scene_root(),shading.menu.get_parent().is_visible_in_tree())
+    if level_button.button_pressed:
+        var view:=EditorInterface.get_editor_viewport_3d(0)
+        if not level_preview.tick(EditorInterface.get_edited_scene_root(),view.get_camera_3d() if view else null):
+            level_button.button_pressed=false
     if baker.worker.is_started() and not baker.worker.is_alive():
         finish_bake()
     interval -= delta
@@ -86,6 +109,8 @@ func _process(delta: float):
     var root := EditorInterface.get_edited_scene_root()
     add.disabled = not root is Node3D
     r4_button.disabled=add.disabled
+    level_button.disabled=add.disabled
+    ground_button.visible=level_button.button_pressed and level_preview._collision_ready
     if sdk and DisplayServer.get_name()!="headless":
         var name_text := "Gamma Ray Editor"
         if root:
@@ -262,3 +287,16 @@ func add_r4_world():
     selection.clear()
     selection.add_node(world)
     EditorInterface.inspect_object(world)
+
+func show_r4_level(enabled:bool):
+    if not enabled:
+        level_preview.close()
+        return
+    var root:=EditorInterface.get_edited_scene_root()
+    var world:=_world_in(root,load("res://addons/gamma_core/r4_world.gd")) if root else null
+    if not world or not level_preview.open(world):
+        level_button.button_pressed=false
+        push_warning("R4 preview requires a game world, Preview Level and local archives")
+
+func place_on_ground():
+    level_preview.snap_to_ground(EditorInterface.get_selection().get_top_selected_nodes(),get_undo_redo())

@@ -24,5 +24,5 @@ func _export_begin(features: PackedStringArray, _debug: bool, _path: String, _fl
 
 func _export_file(path: String, _type: String, _features: PackedStringArray):
     if path.begins_with("res://addons/gamma_core/") and path.get_file() in [
-        "blueprint_factory.gd","inspector.gd","plugin.gd","player_export.gd","patrol_gizmo.gd","terrain_baker.gd","profile_panel.gd"]:
+        "blueprint_factory.gd","level_preview.gd","inspector.gd","plugin.gd","player_export.gd","patrol_gizmo.gd","terrain_baker.gd","profile_panel.gd"]:
         skip()

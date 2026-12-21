@@ -2,21 +2,55 @@
 #include "GammaXRayLevel.h"
 #include "core/object/ref_counted.h"
 #include <mutex>
+#ifdef TOOLS_ENABLED
+#include "GammaLevelPreview.h"
+#endif
 
 class GammaXRayLevel : public RefCounted {
     GDCLASS(GammaXRayLevel, RefCounted);
     GammaCore::Level *level = nullptr;
     PackedByteArray source;
     std::mutex guard;
+#ifdef TOOLS_ENABLED
+    GammaLevelPreview preview;
+#endif
 
 protected:
     static void _bind_methods() {
+#ifdef TOOLS_ENABLED
+        ClassDB::bind_method(D_METHOD("intersect_level","from","to"), &GammaXRayLevel::intersect_level);
+        ClassDB::bind_method(D_METHOD("open_visuals","level","geometry"), &GammaXRayLevel::open_visuals);
+        ClassDB::bind_method(D_METHOD("visual_window","eye","radius"), &GammaXRayLevel::visual_window);
+#endif
         ClassDB::bind_method(D_METHOD("open", "path"), &GammaXRayLevel::open);
         ClassDB::bind_method(D_METHOD("open_memory", "bytes"), &GammaXRayLevel::open_memory);
         ClassDB::bind_method(D_METHOD("window", "cell"), &GammaXRayLevel::window);
     }
 
 public:
+#ifdef TOOLS_ENABLED
+    Dictionary intersect_level(const Vector3 &from, const Vector3 &to) {
+        // The editor queries immutable archive collision without starting Jolt or xrGame.
+        std::lock_guard<std::mutex> lock(guard);
+        GammaCore::LevelContact hit;
+        Dictionary result;
+        if (trace(from,to,hit)) {
+            result["position"] = from.lerp(to,hit.fraction);
+            result["normal"] = Vector3(hit.normal[0],hit.normal[1],hit.normal[2]);
+            result["face"] = int64_t(hit.face);
+            result["flags"] = int64_t(hit.flags);
+        }
+        return result;
+    }
+    int open_visuals(const PackedByteArray &file, const PackedByteArray &geom) {
+        std::lock_guard<std::mutex> lock(guard);
+        return preview.open(file,geom);
+    }
+    Array visual_window(const Vector3 &eye, float radius) {
+        std::lock_guard<std::mutex> lock(guard);
+        return preview.view(eye,radius);
+    }
+#endif
     int open(const String &path) {
         std::lock_guard<std::mutex> lock(guard);
         if (level || path.is_empty()) return 0;

@@ -6,6 +6,7 @@ func _enter_tree():
 
 func check():
     for i in 16:await get_tree().process_frame
+    while EditorInterface.get_resource_filesystem().is_scanning():await get_tree().process_frame
     EditorInterface.open_scene_from_path("res://main.tscn")
     for i in 10:await get_tree().process_frame
     var root:=EditorInterface.get_edited_scene_root()
@@ -39,6 +40,66 @@ func check():
     game.set("take_input",false)
     game.set("capture_mouse",false)
     game.set("post_mode",1)
+    game.set("preview_level",&"zaton")
+    var plugin:=action.pressed.get_connections()[0].callable.get_object() as EditorPlugin
+    var toggle:Button=plugin.get("level_button")
+    var preview:RefCounted=plugin.get("level_preview")
+    toggle.button_pressed=true
+    var start_preview:=Time.get_ticks_msec()
+    print("AUTHOR mounted ",toggle.button_pressed," camera ",EditorInterface.get_editor_viewport_3d(0).get_camera_3d())
+    while toggle.button_pressed and preview._instances.is_empty() and Time.get_ticks_msec()-start_preview<45000:
+        await get_tree().process_frame
+    var surfaces:int=preview._instances.size()
+    var textured:=0
+    for mat in preview._materials.values():
+        if mat.albedo_texture:textured+=1
+    print("AUTHOR preview ",surfaces," textured ",textured," center ",preview._center)
+    if surfaces>0:
+        var view:=EditorInterface.get_editor_viewport_3d(0)
+        var first:Vector3=preview._center
+        # Frame the level spawn through the actual editor camera, then restore the project origin.
+        game.position=view.get_camera_3d().global_position-Vector3(256,36,-550)
+        start_preview=Time.get_ticks_msec()
+        while Time.get_ticks_msec()-start_preview<18000:
+            await get_tree().process_frame
+            if preview._center!=first and not preview._worker.is_started() and preview._pending.is_empty():break
+        var at:Vector3=preview._center
+        print("AUTHOR moved preview ",preview._instances.size()," center ",at)
+        if preview._instances.is_empty() or at.distance_to(Vector3(256,36,-550))>0.1 or preview._worker.is_started():
+            get_tree().quit(8)
+            return
+        var selection:=EditorInterface.get_selection()
+        selection.clear()
+        selection.add_node(prop)
+        var above:=Vector3(255.5,35.0,-548.65)
+        prop.position=above
+        await get_tree().process_frame
+        var ground:Button=plugin.get("ground_button")
+        ground.pressed.emit()
+        var placed:=prop.position
+        print("AUTHOR CFORM ",above," -> ",placed)
+        if placed.y>=above.y or not is_equal_approx(placed.x,above.x) or not is_equal_approx(placed.z,above.z) or not undo.undo() or not prop.position.is_equal_approx(above) or not undo.redo() or not prop.position.is_equal_approx(placed) or not undo.undo():
+            get_tree().quit(10)
+            return
+        selection.clear()
+        prop.position=Vector3.ZERO
+        if OS.has_environment("GRE_LEVEL_CAPTURE"):
+            # A hidden editor does not swap frames. Request this viewport explicitly.
+            var previous:=view.render_target_update_mode
+            for i in 3:
+                view.render_target_update_mode=SubViewport.UPDATE_ONCE
+                RenderingServer.force_draw(false)
+                await get_tree().process_frame
+            view.render_target_update_mode=previous
+            var frame:=view.get_texture().get_image()
+            if not frame or frame.save_png(OS.get_environment("GRE_LEVEL_CAPTURE"))!=OK:
+                get_tree().quit(9)
+                return
+        game.position=Vector3.ZERO
+    toggle.button_pressed=false
+    if surfaces<1 or textured<1 or not preview._instances.is_empty() or preview._worker.is_started():
+        get_tree().quit(7)
+        return
     game.get_node("Geometry").set("target_level",&"zaton")
     history.create_action("Light and object",UndoRedo.MERGE_DISABLE,root)
     history.add_do_property(prop,"position",Vector3(255.50,21.47,-548.65))
