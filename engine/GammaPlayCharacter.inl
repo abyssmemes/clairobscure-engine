@@ -38,15 +38,20 @@ struct Snapshot final:CPHSynchronize {
 };
 // Borrowed by xrGame input code through PHCapture(). The physics constraint
 // belongs to the GRE space, so the old capture factory never owns this object.
+static bool movableRig(CPhysicsShellHolder* object,u16 hit,int& bone);
 struct Grip final:IPHCapture {
     CPhysicsShellHolder* target=nullptr;
-    int id=-1;
+    int id=-1,bone=-1;
     bool Failed() override{return !target;}
-    void Release() override{target=nullptr;id=-1;}
+    void Release() override{target=nullptr;id=bone=-1;}
     void RemoveConnection(IPhysicsShellHolder* o) override{if(o==target)Release();}
-    bool take(CPhysicsShellHolder* o){
-        if(!o||target||o->getDestroy()||o->H_Parent()||o->character_physics_support())return false;
+    bool take(CPhysicsShellHolder* o,u16 hit){
+        if(!o||target||o->getDestroy()||o->H_Parent())return false;
         auto* shell=o->PPhysicsShell();
+        if(!shell&&movableRig(o,hit,bone)){
+            target=o;id=int(o->ID());return true;
+        }
+        if(o->character_physics_support())return false;
         if(!shell&&GammaDynamics::Direct::present(o)){
             target=o;id=int(o->ID());return true;
         }
@@ -257,17 +262,20 @@ static bool transfer(unsigned id,GammaPlay::Ownership mode,GammaPlay::Controller
         }else if(it!=actors.end()||!ch->get_body()||ch->IsFreezed()||!GammaPhysicsCanDetach())return false;
     }
     if(mode==GammaPlay::Grip){
-        if(id!=0||state->grabTarget< -1||state->grabTarget>=65535||state->grabTarget==0)return false;
+        if(id!=0||state->grabBone< -1||state->grabBone>=65535||state->grabTarget< -1||state->grabTarget>=65535||state->grabTarget==0)return false;
         auto& grip=it->second.grip;
         if(state->grabTarget<0)m->PHReleaseObject();
         else{
             auto* target=smart_cast<CPhysicsShellHolder*>(Level().Objects.net_Find(u16(state->grabTarget)));
             if(!target||grip.poll()>=0)return false;
-            m->PHCaptureObject(target,u16(0));
+            m->PHCaptureObject(target,u16(state->grabBone));
         }
-        return grip.poll()==state->grabTarget;
+        const int captured=grip.poll();
+        state->grabBone=grip.bone;
+        return captured==state->grabTarget;
     }
     state->grabTarget=start?-1:it->second.grip.poll();
+    state->grabBone=start?-1:it->second.grip.bone;
     if(mode==GammaPlay::Gravity){
         m->SetApplyGravity(!state->ignoreGravity);
         return true;
@@ -437,10 +445,10 @@ IPHCapture* GammaMotionGrip(CPHMovementControl* m){
     auto* loan=GammaMotion::managed(m);
     return loan&&loan->grip.poll()>=0?&loan->grip:nullptr;
 }
-bool GammaMotionGrab(CPHMovementControl* m,CPhysicsShellHolder* target){
+bool GammaMotionGrab(CPHMovementControl* m,CPhysicsShellHolder* target,u16 hit){
     auto* loan=GammaMotion::managed(m);
     if(!loan)return false;
-    if(loan->object->ID()==0)loan->grip.take(target);
+    if(loan->object->ID()==0)loan->grip.take(target,hit);
     return true;
 }
 bool GammaMotionHasFloor(const CPHMovementControl* m){
@@ -741,6 +749,32 @@ bool GammaUsesNavigation(CPhysicsShellHolder* object){
     return it!=GammaMotion::actors.end()&&it->second.object==object&&it->second.navigation;
 }
 #include "GammaPlaySkeleton.inl"
+bool GammaMotion::movableRig(CPhysicsShellHolder* object,u16 hit,int& bone){
+    auto* pose=GammaSkeleton::find(object);
+    if(!pose||pose->fixed||pose->pieces.empty())return false;
+    if(!pose->prop){
+        auto* npc=smart_cast<CEntityAlive*>(object);
+        if(!npc||npc->g_Alive())return false;
+    }
+    // Several visual bones may be welded to a single physical part.
+    if(hit==u16(-1)){bone=-1;return true;}
+    if(hit>=pose->skin.size())return false;
+    const auto part=pose->skin[hit].part;
+    if(part>=pose->bones.size())return false;
+    bone=int(pose->bones[part]);
+    return true;
+}
+bool GammaActorGrabRig(CPHMovementControl* movement,CPhysicsShellHolder* target,u16 hit){
+    auto* loan=GammaMotion::managed(movement);
+    if(!loan||loan->object->ID()!=0)return false;
+    if(loan->grip.poll()>=0){
+        movement->PHReleaseObject();
+        return true;
+    }
+    if(!target||!GammaSkeleton::find(target))return false;
+    movement->PHCaptureObject(target,hit);
+    return loan->grip.poll()>=0;
+}
 void GammaDetachMotion(CPhysicsShellHolder* o){GammaSkeleton::retire(o);GammaMotion::forget(o);}
 
 namespace GammaDynamics {

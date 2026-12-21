@@ -207,6 +207,15 @@ func adopt_rig(layer: int=4, mask: int=7) -> Node3D:
 func drive_character(velocity: Vector3, jump: bool=false, jump_speed: float=5.0) -> bool:
     return _binding_matches() and world.drive_character(_id,velocity,jump,jump_speed)
 
+func grab_rig(bone_id:int=-1) -> bool:
+    return _binding_matches() and world.grab_rig(_id,bone_id)
+
+func held_bone() -> int:
+    return world.held_bone() if _binding_matches() and world.held_body()==_id else -1
+
+func drop_body() -> bool:
+    return _binding_matches() and world.held_body()==_id and world.drop_body()
+
 func body_immersion(bone_id:int=-1) -> Dictionary:
     return world.body_immersion(_id,bone_id) if _binding_matches() else {}
 

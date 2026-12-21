@@ -56,11 +56,15 @@ signal collision_unavailable
 @export_range(0.5,4.0,0.05,"suffix:m") var grab_reach:=2.5
 @export_range(0.3,3.0,0.05,"suffix:m") var grab_hold_distance:=1.25
 @export_range(1.0,250.0,1.0,"suffix:kg") var grab_mass_limit:=40.0
+## Maximum combined mass of the moving parts of a free Jolt rig.
+@export_range(1.0,500.0,1.0,"suffix:kg") var grab_rig_mass_limit:=120.0
 @export_range(10.0,3000.0,10.0,"suffix:N") var grab_force_limit:=750.0
 signal body_grabbed(id:int, prop:RigidBody3D)
 signal body_dropped(id:int)
 var _held:RigidBody3D
 var _held_id:=-1
+var _held_bone:=-1
+var _held_mass:=0.0
 var _grip_created:=false
 var _grip_attached:=false
 ## Transfer only while the local collision window covers the actor or skeleton.
@@ -1236,10 +1240,20 @@ func inspect_body(id: int) -> Dictionary:
         info.angular_velocity=global_basis*info.angular_velocity
     return info
 
-## Grab a nearby single-body prop. The actual contact is checked at the next physics tick.
+## Request a nearby prop or free rig. Contact is checked on the next physics tick.
 func grab_body(id:int) -> bool:
     if not runtime or _resuming or not player_grab_enabled or id<=0 or id>=65535 or runtime.player_grip()!=-1:return false
     return runtime.set_player_grip(id)
+
+## Select a visual OGF bone. Welded children resolve to their physical parent.
+func grab_rig(id:int,bone_id:int=-1) -> bool:
+    if not runtime or _resuming or not player_grab_enabled or id<=0 or id>=65535 or runtime.player_grip()!=-1:return false
+    if bone_id< -1 or bone_id>=65535:return false
+    var data:=read_entity(id)
+    return data!=null and data.has_native_rig() and runtime.set_player_grip(id,bone_id)
+
+func held_bone() -> int:
+    return _held_bone if held_body()>=0 else -1
 
 func held_body() -> int:
     return _held_id if _grip_attached and is_instance_valid(_held) and not _held.is_queued_for_deletion() else -1
@@ -1257,12 +1271,56 @@ func _end_grip():
     var owned:=_grip_created and is_instance_valid(_held) and get_body(id)==_held
     _held=null
     _held_id=-1
+    _held_bone=-1
+    _held_mass=0.0
     _grip_created=false
     if owned:release_body(id)
     if notify:body_dropped.emit(id)
 
-func _start_grip(id:int,eye:Vector3) -> bool:
+func _start_rig_grip(id:int,eye:Vector3,direction:Vector3) -> bool:
+    var info:=inspect_motion(id,true)
+    if not info.get("native_ragdoll",false) and not info.get("native_prop",false):return false
+    if not info.fixed_bones.is_empty() or info.total_mass>grab_rig_mass_limit:return false
+    var requested:int=runtime.player_grip_bone()
+    var pick:=-1
+    var best:=INF
+    # Explicit picks use the physical parent of the OGF hit. With no bone
+    # specified, prefer the part nearest the player's forward ray.
+    for i in info.bones.size():
+        var bone:int=info.bones[i]
+        if requested>=0 and requested!=bone:continue
+        var at:Vector3=info.bone_poses[i].origin
+        var offset:=at-eye
+        if offset.length()>grab_reach or not _covers_body(at,.5):continue
+        var along:=offset.dot(direction)
+        var score:=(offset-direction*maxf(0,along)).length_squared()+offset.length_squared()*.01
+        if score<best:
+            pick=bone
+            best=score
+    if pick<0:return false
+    var holder:=get_motion(id)
+    if not holder:
+        if motion_policy!=3 or _managed_motion.size()>=motion_limit or not motion_layer or not static_layer:return false
+        if not _covers_body(info.position,3.0) or not _manage_motion(id,true):return false
+        # Admission emits signals. A graph may have dropped the item or
+        # closed the world. Never bind a replacement to this request.
+        if not runtime or _resuming or runtime.player_grip()!=id:return false
+        holder=get_motion(id)
+    if not holder or holder.is_queued_for_deletion():return false
+    var part:=rig_bone(id,pick)
+    if not part or part.freeze or part.is_queued_for_deletion():return false
+    _held=part
+    _held_id=id
+    _held_bone=pick
+    _held_mass=info.total_mass
+    _grip_created=false
+    return true
+
+func _start_grip(id:int,eye:Vector3,direction:Vector3) -> bool:
     var existing:=get_body(id)
+    if not existing:
+        var entity:=read_entity(id)
+        if entity and entity.has_native_rig():return _start_rig_grip(id,eye,direction)
     var point:Vector3
     var mass:float
     if existing:
@@ -1296,24 +1354,30 @@ func _sync_grip(delta:float):
     var player:=get_motion(0) as CharacterBody3D
     var eye:=eye_position()
     var direction:=look_direction()
-    if not is_finite(grab_reach) or not is_finite(grab_force_limit) or not is_finite(grab_hold_distance) or not is_finite(grab_mass_limit) or grab_force_limit<=0 or grab_hold_distance<=0:
+    if not is_finite(grab_rig_mass_limit) or not is_finite(grab_reach) or not is_finite(grab_force_limit) or not is_finite(grab_hold_distance) or not is_finite(grab_mass_limit) or grab_force_limit<=0 or grab_hold_distance<=0:
         drop_body()
         return
     if not player_grab_enabled or not player or not eye.is_finite() or direction.is_zero_approx() or eye.distance_to(player.global_position)>2.6:
         drop_body()
         return
     var fresh:=_held_id<0
-    if fresh and not _start_grip(wanted,eye):
-        drop_body()
+    if fresh and not _start_grip(wanted,eye,direction):
+        if runtime and not _resuming and runtime.player_grip()==wanted:drop_body()
         return
-    if not is_instance_valid(_held) or _held.is_queued_for_deletion() or get_body(wanted)!=_held or _held.freeze or _held.mass>grab_mass_limit:
+    var rig:=_held_bone>=0
+    var current:=rig_bone(wanted,_held_bone) if rig else get_body(wanted)
+    if not is_instance_valid(_held) or _held.is_queued_for_deletion() or current!=_held or _held.freeze or (_held_mass>grab_rig_mass_limit if rig else _held.mass>grab_mass_limit):
         drop_body()
         return
     var center:=_held.to_global(_held.center_of_mass)
     if center.distance_to(eye)>grab_reach+.5 or not _covers_body(center,.5):
         drop_body()
         return
-    var ray:=PhysicsRayQueryParameters3D.create(eye,center,static_layer|scene_body_mask,[player.get_rid(),_held.get_rid()])
+    var exclude:Array[RID]=[player.get_rid(),_held.get_rid()]
+    if rig:
+        for sibling in _held.get_parent().get_children(true):
+            if sibling is RigidBody3D and sibling!=_held and sibling.has_meta(&"bone_id"):exclude.append(sibling.get_rid())
+    var ray:=PhysicsRayQueryParameters3D.create(eye,center,static_layer|scene_body_mask|motion_layer,exclude)
     if not get_world_3d().direct_space_state.intersect_ray(ray).is_empty():
         drop_body()
         return
@@ -1322,7 +1386,10 @@ func _sync_grip(delta:float):
     var rate:=minf(14.0,.45/maxf(.001,delta))
     var acceleration:=(offset*rate*rate+(player.velocity-_held.linear_velocity)*(2.0*rate))/pow(1.0+delta*rate,2)
     _held.sleeping=false
-    _held.apply_central_force((acceleration*_held.mass).limit_length(grab_force_limit))
+    # A light wrist must be able to pull a heavier torso. Share a bounded
+    # fraction of the load without applying the full rig mass at one joint.
+    var effective_mass:=minf(_held_mass,_held.mass*2.0) if rig else _held.mass
+    _held.apply_central_force((acceleration*effective_mass).limit_length(grab_force_limit))
     if fresh:
         _grip_attached=true
         body_grabbed.emit(wanted,_held)

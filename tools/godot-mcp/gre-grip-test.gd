@@ -1,0 +1,132 @@
+extends Node
+
+var game:=GammaR4World.new()
+var scene:=GammaWorld3D.new()
+var observer:=Node3D.new()
+var target:=GammaR4Object.new()
+var events:=[]
+
+func _ready():
+    run.call_deferred()
+
+func run():
+    game.filesystem=OS.get_cmdline_user_args()[0]
+    game.take_input=false
+    game.motion_policy=1
+    game.scene_body_limit=0
+    observer.name="Observer"
+    observer.position=Vector3(256.24,20.01,-550.824)
+    scene.add_child(observer)
+    scene.observer_path=NodePath("Observer")
+    scene.add_child(game)
+    add_child(scene)
+    var ok:=await exercise()
+    print("GRIP ",ok," standalone ",not OS.has_feature("editor"))
+    game.shutdown()
+    scene.queue_free()
+    await get_tree().process_frame
+    get_tree().quit(0 if ok else 3)
+
+func exercise() -> bool:
+    var until:=Time.get_ticks_msec()+65000
+    while Time.get_ticks_msec()<until and not game.get_motion(0):await get_tree().physics_frame
+    if not game.get_motion(0):return false
+    var player:=GammaR4Object.new()
+    game.add_child(player)
+    for tick in 10:await get_tree().physics_frame
+    if not await preload("res://step-test.gd").check_grip(game,game.get_motion(0),player):return false
+    var mark:=GammaR4Spawn.new()
+    mark.auto_spawn=false
+    mark.section="sim_default_stalker_1"
+    mark.position=Vector3(253.8,20.01,-550.824)
+    game.add_child(mark)
+    mark.spawn()
+    var id:=-1
+    for tick in 150:
+        await get_tree().physics_frame
+        id=mark.spawned_id
+        if id>0 and game.read_entity(id):break
+    var data:=game.read_entity(id)
+    if id<=0 or not data or not data.alive() or game.grab_rig(id) or game.grab_body(id):return false
+    target.name="Target"
+    target.object_id=id
+    game.add_child(target)
+    mark.queue_free()
+    var command:=game.invoke_lua("local npc=level.object_by_id(%d) if npc and npc:alive() then npc:kill(npc) return 'sent' end"%id)
+    if command.get("text","")!="sent":return false
+    for tick in 60:
+        await get_tree().physics_frame
+        data=game.read_entity(id)
+        if data and not data.alive() and data.has_native_rig() and target.read_entity():break
+    if not data or data.alive() or not data.has_native_rig() or data.has_shell():return false
+    var info:=game.inspect_motion(id,true)
+    if not info.get("native_ragdoll",false) or info.bones.size()<3:return false
+    print("NPC ",id," parts ",info.bones.size()," mass ",info.total_mass," pos ",info.position," eye ",game.eye_position())
+    game.body_grabbed.connect(func(who:int,_bone:RigidBody3D):events.append(who))
+    game.body_dropped.connect(func(who:int):events.append(-who))
+    game.grab_reach=4.0
+    var rig:=game.adopt_rig(id,4,game.static_layer)
+    if not rig or target.grab_rig(65534):return false
+    var pick:int=info.bones[1]
+    game.grab_rig_mass_limit=1.0
+    if not target.grab_rig(pick):return false
+    for i in 2:await get_tree().physics_frame
+    if game.held_body()!=-1 or game.runtime.player_grip()!=-1 or not events.is_empty():return false
+    game.grab_rig_mass_limit=120
+    var bone:=target.rig_bone(pick)
+    var point:=game.eye_position()+game.look_direction()*game.grab_hold_distance
+    var before:=bone.global_position.distance_to(point)
+    if not target.grab_rig(pick) or target.grab_rig(pick):return false
+    for i in 24:
+        await get_tree().physics_frame
+        if game.held_body()!=id or target.held_bone()!=pick:
+            print("LOST ",i," bone ",pick," events ",events," held ",game.held_body()," grip ",game.runtime.player_grip())
+            return false
+    var after:=bone.global_position.distance_to(point)
+    print("DRAG ",pick," distance ",before," -> ",after," events ",events)
+    if after>=before-.05 or not target.drop_body() or events!=[id,-id]:return false
+    if game.held_bone()!=-1 or game.get_motion(id)!=rig:return false
+    if not target.release_motion() or not game.configure_motion(3,12,8,4,7):return false
+    var graph:=Node.new()
+    graph.set_script(load("res://grip-test.torch"))
+    game.add_child(graph)
+    graph.queue_free()
+    for i in 3:await get_tree().physics_frame
+    print("GRAPH ",game.held_body()," bone ",target.held_bone()," events ",events)
+    if game.held_body()!=id or target.held_bone()<0 or events!=[id,-id,id]:return false
+    await use_grip()
+    print("KEY RELEASE ",game.held_body()," events ",events)
+    if game.held_body()!=-1 or events!=[id,-id,id,-id]:return false
+    # Bring the physical torso onto the camera ray without changing joint frames.
+    # A new press has to resolve the real X-Ray HUD hit, with no graph request.
+    var chest:=target.rig_bone(pick)
+    var shift:=game.eye_position()+game.look_direction()*1.4-chest.to_global(chest.center_of_mass)
+    for node in game.get_motion(id).get_children(true):
+        if node is RigidBody3D:
+            node.global_position+=shift
+            node.linear_velocity=Vector3.ZERO
+            node.angular_velocity=Vector3.ZERO
+    for i in 5:await get_tree().physics_frame
+    await use_grip()
+    print("KEY GRAB ",game.held_body()," bone ",game.held_bone()," events ",events)
+    if game.held_body()!=id or game.held_bone()<0:return false
+    var remove:=game.invoke_lua("local sim=alife() local npc=sim:object(%d) if npc then sim:release(npc,true) return 'sent' end"%id)
+    if remove.get("text","")!="sent":return false
+    for i in 120:
+        await get_tree().physics_frame
+        if not game.read_entity(id) and not game.get_motion(id) and game.held_body()<0:break
+    for i in 3:await get_tree().physics_frame
+    print("REMOVED ",id," held ",game.held_body()," events ",events)
+    return not game.read_entity(id) and not game.get_motion(id) and game.held_body()==-1 and game.runtime.player_grip()==-1 and events==[id,-id,id,-id,id,-id]
+
+func use_grip():
+    game.set_player_input(true,false)
+    game._focused=true
+    for code in [KEY_SHIFT,KEY_F]:
+        var key:=InputEventKey.new()
+        key.physical_keycode=code
+        key.pressed=true
+        game._input(key)
+    for i in 5:await get_tree().physics_frame
+    game.set_player_input(false,false)
+    for tick in 2:await get_tree().physics_frame

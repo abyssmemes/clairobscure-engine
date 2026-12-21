@@ -302,6 +302,12 @@ patch('../xrGame/ui/UIInventoryItemParams.cpp',[
     '    for(auto*& icon : m_stArtefacts) xr_delete(icon);']
 ]);
 patch('../xrGame/ActorInput.cpp',[
+  [/if \(!GameConstants::GetMultiItemPickup\(\)\)\s*m_bPickupMode = true;/,s=>
+    'if(Level().IR_GetKeyState(DIK_LSHIFT)){\n'+
+    '        extern bool GammaActorGrabRig(CPHMovementControl*,CPhysicsShellHolder*,u16);\n'+
+    '        auto& hit=HUD().GetCurrentRayQuery();\n'+
+    '        if(GammaActorGrabRig(character_physics_support()->get_movement(),smart_cast<CPhysicsShellHolder*>(hit.O),u16(hit.element)))return;\n'+
+    '    }\n    '+s],
   [/#include "stdafx.h"/,s=>s+'\n#include "GammaRegistry.h"'],
   [/if \(!GameConstants::GetMultiItemPickup\(\)\)\s*m_bPickupMode = true;/,s=>
     'if(strstr(Core.Params,"-gamma_yanov")&&!m_pUsableObject&&!m_pPersonWeLookingAt&&!m_pInvBoxWeLookingAt&&\n'+
@@ -618,7 +624,7 @@ const motionHooks=[
     'bool GammaMotionOwns(const CPHMovementControl*);',
     'void GammaMotionRetire(CPHMovementControl*);',
     'IPHCapture* GammaMotionGrip(CPHMovementControl*);',
-    'bool GammaMotionGrab(CPHMovementControl*,CPhysicsShellHolder*);',
+    'bool GammaMotionGrab(CPHMovementControl*,CPhysicsShellHolder*,u16);',
     'bool GammaMotionHasFloor(const CPHMovementControl*);',
     'CPHSynchronize* GammaMotionSync(CPHMovementControl*);',
     'bool GammaMotionFloor(CPHMovementControl*,Fvector&);',
@@ -641,7 +647,7 @@ const motionHooks=[
   ...['CreateCharacter','DisableCharacter','Freeze','UnFreeze','PHCaptureObject','DestroyCharacter','DeleteCharacterObject'].flatMap(name=>
     (name=='PHCaptureObject'?['CPHCaptureBoneCallback','u16']:['']).map(arg=>[
       new RegExp('void\\s+CPHMovementControl::\\s*'+name+'\\s*\\([^\\{]*'+arg+'[^\\{]*\\{'),
-      s=>s+'\n    '+(['DestroyCharacter','DeleteCharacterObject'].includes(name)?'GammaMotionRetire(this);':name=='PHCaptureObject'?'if(GammaMotionGrab(this,object))return;':'if(GammaMotionOwns(this))return;')
+      s=>s+'\n    '+(['DestroyCharacter','DeleteCharacterObject'].includes(name)?'GammaMotionRetire(this);':name=='PHCaptureObject'?'if(GammaMotionGrab(this,object,'+(arg=='u16'?'element':'u16(-1)')+'))return;':'if(GammaMotionOwns(this))return;')
     ])),
   [/CPHSynchronize\*\s*CPHMovementControl::GetSyncItem\(\)\s*\{/,s=>s+'\n    if(auto* state=GammaMotionSync(this))return state;'],
   [/void\s+CPHMovementControl::GroundNormal\(Fvector & norm\)\s*\{/,s=>s+'\n    if(GammaMotionFloor(this,norm))return;'],

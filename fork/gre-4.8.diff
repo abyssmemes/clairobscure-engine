@@ -106,10 +106,10 @@ index 0000000..d22f945
 +    pass
 diff --git a/modules/gamma_ray/register_types.cpp b/modules/gamma_ray/register_types.cpp
 new file mode 100644
-index 0000000..894a0d7
+index 0000000..ba4f493
 --- /dev/null
 +++ b/modules/gamma_ray/register_types.cpp
-@@ -0,0 +1,1178 @@
+@@ -0,0 +1,1180 @@
 +#include "register_types.h"
 +#include "core/object/class_db.h"
 +#include "core/object/ref_counted.h"
@@ -326,7 +326,8 @@ index 0000000..894a0d7
 +        ClassDB::bind_method(D_METHOD("sweep_character","id","destination"),&GammaR4Runtime::sweep_character);
 +        ClassDB::bind_method(D_METHOD("set_player_stance","stance"),&GammaR4Runtime::set_player_stance);
 +        ClassDB::bind_method(D_METHOD("player_grip"),&GammaR4Runtime::player_grip);
-+        ClassDB::bind_method(D_METHOD("set_player_grip","target"),&GammaR4Runtime::set_player_grip);
++        ClassDB::bind_method(D_METHOD("player_grip_bone"),&GammaR4Runtime::player_grip_bone);
++        ClassDB::bind_method(D_METHOD("set_player_grip","target","bone"),&GammaR4Runtime::set_player_grip,DEFVAL(-1));
 +        ClassDB::bind_method(D_METHOD("set_character_gravity","id","enabled"),&GammaR4Runtime::set_character_gravity);
 +        ClassDB::bind_method(D_METHOD("character_gravity","id"),&GammaR4Runtime::character_gravity);
 +        ClassDB::bind_method(D_METHOD("floor_material","id"),&GammaR4Runtime::floor_material);
@@ -746,7 +747,8 @@ index 0000000..894a0d7
 +    Node3D *get_motion(int id) const{return locomotion.get(id);}
 +    Dictionary sweep_character(int id,Vector3 destination){return locomotion.sweep_character(id,destination);}
 +    int player_grip()const{return locomotion.player_grip();}
-+    bool set_player_grip(int target){return locomotion.set_player_grip(session,target);}
++    int player_grip_bone()const{return locomotion.player_grip_bone();}
++    bool set_player_grip(int target,int bone){return locomotion.set_player_grip(session,target,bone);}
 +    int character_gravity(int id)const{return locomotion.character_gravity(id);}
 +    bool set_character_gravity(int id,bool enabled){return locomotion.set_character_gravity(session,id,enabled);}
 +    int floor_material(int id)const{return locomotion.floor_material(id);}

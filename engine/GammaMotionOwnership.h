@@ -637,14 +637,17 @@ public:
             Array poses;
             PackedInt32Array sleeping;
             PackedVector3Array linear,angular;
+            double total_mass=0.0;
             for(unsigned i=0;i<r->count;++i){
                 const auto& d=r->parts[i];
+                total_mass+=d.mass;
                 bones.push_back(r->bones[i]);
                 poses.push_back(B::pose(d));
                 linear.push_back(B::read(d.linear));
                 angular.push_back(B::read(d.angular));
                 if(d.sleeping)sleeping.push_back(r->bones[i]);
             }
+            out["total_mass"]=total_mass;
             out["bone_poses"]=poses;
             out["bone_linear_velocities"]=linear;
             out["bone_angular_velocities"]=angular;
@@ -771,14 +774,20 @@ public:
         const auto* l=active.getptr(0);
         return l&&!l->rig?l->control.grabTarget:-1;
     }
-    bool set_player_grip(GammaR4::Session* session,int target){
-        if(!Thread::is_main_thread()||target< -1||target==0||target>=65535)return false;
+    int player_grip_bone() const{
+        const auto* l=active.getptr(0);
+        return l&&!l->rig&&l->control.grabTarget>=0?l->control.grabBone:-1;
+    }
+    bool set_player_grip(GammaR4::Session* session,int target,int bone=-1){
+        if(!Thread::is_main_thread()||target< -1||target==0||target>=65535||bone< -1||bone>=65535)return false;
         auto* l=active.getptr(0);
         if(!l||l->rig)return false;
         auto state=l->control;
         state.grabTarget=target;
+        state.grabBone=bone;
         if(!GammaR4::controller(session,0,GammaPlay::Grip,state))return false;
         l->control.grabTarget=target;
+        l->control.grabBone=state.grabBone;
         return true;
     }
     int character_gravity(int id) const{
