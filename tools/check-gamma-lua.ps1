@@ -1,6 +1,6 @@
 #requires -Version 7.0
-param([switch]$Surfaces,[switch]$Hands)
-if($Hands -and $Surfaces){throw 'Select one test path'}
+param([switch]$Surfaces,[switch]$Hands,[switch]$Events)
+if(([int]$Hands.IsPresent+[int]$Surfaces.IsPresent+[int]$Events.IsPresent) -gt 1){throw 'Select one test path'}
 $ErrorActionPreference='Stop'
 $root=[IO.Path]::GetFullPath("$PSScriptRoot/..")
 $runtime="$root\.build\gre-source\bin\GammaXR"
@@ -23,13 +23,23 @@ Invoke-GreTestWorkspace sdk {
         Set-Content -LiteralPath "$config/compat.ltx" -Value "[base]`nstatus=old`n[child]:base" -Encoding ascii
         Set-Content -LiteralPath "$config/mod_compat_test.ltx" -Value "![base]`nstatus=active" -Encoding ascii
         Set-Content -LiteralPath "$config/mod_system_gre_test.ltx" -Value "![actor]`ngre_check=applied" -Encoding ascii
+        if($Events){
+            $scripts=[IO.Directory]::CreateDirectory("$scratch/gamedata/scripts").FullName
+            Copy-Item -LiteralPath "$root/tools/check-gamma-events.script" -Destination "$scripts/gre_test_events.script"
+            Set-Content -LiteralPath "$config/mod_script_gre_test.ltx" -Value "![common]`n>script=gre_test_events" -Encoding ascii
+        }
         $log="$logs/lua-compat.log"
         $options=@("$runtime\GammaXR.dll",'--gre-basic-r4')
         if($Surfaces){$options+='--surfaces'}
         if($Hands){$options+='--hands'}
+        if($Events){$options+='--events'}
         $probe=Start-Process -FilePath "$scratch/check-gamma-lua.exe" -WorkingDirectory $scratch -WindowStyle Hidden -PassThru -ArgumentList $options -RedirectStandardError $log
         if(!$probe.WaitForExit(150000)){$probe.Kill();$probe.WaitForExit();throw 'GRE Lua timed out'}
-        Get-Content $log -Tail 6
+        Get-Content $log -Tail 12
+        if($Events){
+            $fails=Get-ChildItem "$scratch/mfs_userdata/logs" -File -Filter '*.log' | Select-String -SimpleMatch '! Gamma callback'
+            if($fails){$fails.Line;throw 'Callback execution failed'}
+        }
         if($probe.ExitCode -or !(Select-String -LiteralPath $log -SimpleMatch 'direct=1 status=0 zaton:')){
             Get-ChildItem "$scratch/mfs_userdata/logs" -File -Filter '*.log' -ErrorAction SilentlyContinue |ForEach-Object {Get-Content $_.FullName -Tail 14}
             throw "GRE Lua exited $($probe.ExitCode)"

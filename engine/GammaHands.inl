@@ -1,5 +1,6 @@
 // Included once in player_hud.cpp. R4 uses separate left/right hand rigs.
 #include "GammaHands.h"
+#include "GammaEvents.h"
 #include "script_game_object.h"
 namespace GammaHands {
 struct Slot {
@@ -111,10 +112,12 @@ bool lowered(){return active;}
 void lower(bool enabled){
     if(!Actor()||active==enabled)return;
     active=enabled;
-    if(enabled)if(auto* weapon=smart_cast<CWeapon*>(Actor()->inventory().ActiveItem())){
+    auto* weapon=smart_cast<CWeapon*>(Actor()->inventory().ActiveItem());
+    if(enabled&&weapon){
         weapon->FireEnd();
         if(weapon->IsZoomed())weapon->OnZoomOut();
     }
+    GammaEvents::actor(enabled?"actor_on_weapon_lower":"actor_on_weapon_raise",Actor(),weapon);
 }
 bool raiseForInput(CWeapon* weapon){
     if(!active||!Actor()||smart_cast<CWeapon*>(Actor()->inventory().ActiveItem())!=weapon)return false;

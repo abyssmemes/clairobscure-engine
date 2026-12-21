@@ -155,6 +155,110 @@ static int checkHands(GammaR4::Session* session)
     return frames(2)?0:24;
 }
 
+static int checkEvents(GammaR4::Session* session)
+{
+    auto run=[&](const char* code){
+        GammaPlay::Reply reply{};
+        const bool ok=GammaR4::direct(session,code,reply);
+        fprintf(stderr,"GRE events %d %s\n",reply.status,reply.text);
+        return ok&&!reply.status;
+    };
+    auto advance=[&](int count,bool jump=false,bool fire=false,bool aim=false){
+        GammaPlay::Input input{};
+        input.keys[0x39]=jump;
+        input.buttons=fire?1:(aim?2:0);
+        for(int i=0;i<count;++i){
+            GammaR4::input(session,input);
+            GammaR4::Tick tick{};
+            if(!GammaR4::step(session,1./60,tick))return false;
+        }
+        return true;
+    };
+    if(!advance(45)||!run(R"LUA(
+        local c=gre_events
+        assert(c,"event subscribers missing: "..tostring(ini_file("script.ltx"):r_string("common","script")))
+        assert(c.load==1 and c.first==1 and c.updates>0,"load="..c.load.." first="..c.first.." ticks="..c.updates)
+        local trace=""
+        local observer={gre_test=function(self,n) trace=trace.."O"..n end}
+        local function added() trace=trace.."B" end
+        local function remove()
+            trace=trace.."A"
+            UnregisterScriptCallback("gre_test",remove)
+            UnregisterScriptCallback("gre_test",observer)
+            RegisterScriptCallback("gre_test",added)
+        end
+        RegisterScriptCallback("gre_test",remove)
+        RegisterScriptCallback("gre_test",observer)
+        SendScriptCallback("gre_test",1)
+        RegisterScriptCallback("gre_test",observer)
+        RegisterScriptCallback("gre_test",observer)
+        SendScriptCallback("gre_test",2)
+        assert(trace=="ABO2","mutation: "..trace)
+        UnregisterScriptCallback("gre_test",observer)
+        UnregisterScriptCallback("gre_test",added)
+        c.arm(db.actor:item_in_slot(2) and 2 or 1)
+        return "load="..c.load.." first="..c.first.." ticks="..c.updates.." listeners="..trace
+    )LUA"))return 30;
+    if(!advance(95)||!run(R"LUA(
+        local c=gre_events
+        game.actor_lower_weapon(true)
+        game.actor_lower_weapon(true)
+        game.actor_lower_weapon(false)
+        game.actor_lower_weapon(false)
+        assert(c.cancelled==1,"cancelled="..c.cancelled)
+        assert(c.lower==1 and c.raise==1,"lower="..c.lower.." raise="..c.raise)
+        c.block=true
+        c.ammo=db.actor:active_item():get_ammo_in_magazine()
+        assert(c.ammo>0,"empty weapon")
+        return "cancelled="..c.cancelled.." lower="..c.lower.." raise="..c.raise.." ammo="..c.ammo
+    )LUA"))return 31;
+    if(!advance(4,false,true)||!advance(20)||!run(R"LUA(
+        local c=gre_events
+        assert(c.veto==1 and c.shots==0 and db.actor:active_item():get_ammo_in_magazine()==c.ammo,
+            "blocked press="..c.veto.." shots="..c.shots)
+        c.block=false
+        return "fire blocked"
+    )LUA"))return 32;
+    if(!advance(3,false,true)||!advance(45)||!run(R"LUA(
+        local c=gre_events
+        assert(c.shots==1 and c.veto==2 and db.actor:active_item():get_ammo_in_magazine()==c.ammo-1,
+            "allowed press="..c.veto.." shots="..c.shots)
+        c.testingZoom=true
+        return "shots="..c.shots
+    )LUA"))return 33;
+    if(!advance(30,false,false,true)||!advance(30)||!run(R"LUA(
+        local c=gre_events
+        c.testingZoom=false
+        assert(c.zoom=="inout","zoom="..c.zoom)
+        return "zoom="..c.zoom
+    )LUA"))return 37;
+    if(!advance(5,true)||!advance(110)||!run(R"LUA(
+        local c=gre_events
+        local msg="keys="..c.keys.."/"..c.hold.."/"..c.release.." jump="..c.jump.." land="..c.land
+        assert(c.keys==1 and c.hold>0 and c.release==1 and c.jump==1 and c.land==1,msg)
+        assert(c.load==1 and c.first==1,"repeated first tick")
+        assert(c.beforePress==c.keys and c.beforeHold==c.hold,"key order mismatch")
+        assert(c.spawns>0,"missing network spawns")
+        c.startHealth=db.actor.health
+        c.strike()
+        return msg.." spawns="..c.spawns
+    )LUA"))return 34;
+    if(!advance(15)||!run(R"LUA(
+        local c=gre_events
+        assert(c.before==1 and c.hits==0,"before="..c.before.." hits="..c.hits)
+        c.strike()
+        assert(db.actor.health>=c.startHealth-0.001,"health lost on blocked hit")
+        return "hit blocked health="..db.actor.health
+    )LUA"))return 35;
+    if(!advance(15)||!run(R"LUA(
+        local c=gre_events
+        local msg="before="..c.before.." hits="..c.hits.." health="..db.actor.health
+        assert(c.before==2 and c.hits==1 and db.actor.health<c.startHealth,msg)
+        return msg
+    )LUA"))return 36;
+    return 0;
+}
+
 int wmain(int argc,wchar_t** argv)
 {
     if(argc<2)return 2;
@@ -234,6 +338,7 @@ int wmain(int argc,wchar_t** argv)
         const bool ran=GammaR4::direct(session,check,result);
         fprintf(stderr,"GRE Lua direct=%d status=%d %s\n",int(ran),result.status,result.text);
         if(!ran||result.status)return 5;
+        if(argc>3&&!wcscmp(argv[3],L"--events"))return checkEvents(session);
         if(argc>3&&!wcscmp(argv[3],L"--hands"))return checkHands(session);
         return argc>3&&!wcscmp(argv[3],L"--surfaces") ? checkSurface(session) : 0;
     }

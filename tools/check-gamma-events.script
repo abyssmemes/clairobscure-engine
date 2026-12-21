@@ -1,0 +1,108 @@
+-- Loaded through script.ltx in the private test project.
+local counts = {cancelled=0,load=0,first=0,updates=0,lower=0,raise=0,jump=0,land=0,keys=0,release=0,hold=0,shots=0,veto=0}
+_G.gre_events = counts
+counts.spawns=0
+RegisterScriptCallback("game_object_on_net_spawn",function(obj)
+    assert(type(obj:id())=="number")
+    counts.spawns=counts.spawns+1
+end)
+counts.before=0
+counts.hits=0
+RegisterScriptCallback("actor_on_before_hit",function(packet,bone,flags)
+    if not counts.testingHit then return end
+    assert(packet.type==hit.strike and packet.draftsman:id()==db.actor:id() and packet.power>0)
+    assert(type(bone)=="number" and flags.ret_value)
+    counts.before=counts.before+1
+    if counts.before==1 then flags.ret_value=false end
+end)
+RegisterScriptCallback("actor_on_hit_callback",function(obj,amount,dir,who,bone)
+    if not counts.testingHit then return end
+    assert(obj:id()==db.actor:id() and who:id()==db.actor:id() and amount>0)
+    assert(type(dir.x)=="number" and type(bone)=="number")
+    counts.hits=counts.hits+1
+end)
+function counts.strike()
+    counts.testingHit=true
+    local packet=hit()
+    packet.draftsman=db.actor
+    packet.direction=vector():set(1,0,0)
+    packet.impulse=0
+    packet.type=hit.strike
+    packet.power=0.65
+    packet:bone("bip01_spine")
+    db.actor:hit(packet)
+end
+local function cancel_show(motion,item,owner)
+    assert(owner:id()==db.actor:id() and type(motion.anm_name)=="string")
+    if item:id()==counts.equip and motion.anm_name:find("anm_show",1,true) then
+        motion.anm_name="$cancel"
+        counts.cancelled=counts.cancelled+1
+        UnregisterScriptCallback("actor_on_hud_animation_play",cancel_show)
+    end
+end
+function counts.arm(slot)
+    counts.equip=db.actor:item_in_slot(slot):id()
+    RegisterScriptCallback("actor_on_hud_animation_play",cancel_show)
+    db.actor:activate_slot(slot)
+end
+RegisterScriptCallback("on_game_load",function(binder)
+    assert(binder.object:id()==db.actor:id())
+    counts.load=counts.load+1
+end)
+RegisterScriptCallback("actor_on_first_update",function(binder,dt)
+    assert(binder.object:id()==db.actor:id() and type(dt)=="number")
+    counts.first=counts.first+1
+end)
+RegisterScriptCallback("actor_on_update",function(binder,dt)
+    assert(binder.object:id()==db.actor:id() and dt>=0)
+    counts.updates=counts.updates+1
+end)
+RegisterScriptCallback("actor_on_jump",function() counts.jump=counts.jump+1 end)
+RegisterScriptCallback("actor_on_land",function(speed)
+    assert(type(speed)=="number")
+    counts.land=counts.land+1
+end)
+counts.beforePress=0
+counts.beforeHold=0
+for _,name in ipairs({"on_before_key_press","on_before_key_hold"}) do
+    RegisterScriptCallback(name,function(key,action,disabled,flags)
+        if key~=bind_to_dik(key_bindings.kJUMP) then return end
+        assert(action==key_bindings.kJUMP and not disabled and flags.ret_value)
+        if name=="on_before_key_press" then counts.beforePress=counts.beforePress+1
+        else counts.beforeHold=counts.beforeHold+1 end
+    end)
+end
+counts.zoom=""
+for _,suffix in ipairs({"in","out"}) do
+    RegisterScriptCallback("actor_on_weapon_zoom_"..suffix,function(weapon)
+        if not counts.testingZoom then return end
+        assert(weapon:id()==db.actor:active_item():id())
+        counts.zoom=counts.zoom..suffix
+    end)
+end
+RegisterScriptCallback("on_key_press",function(key)
+    if key==bind_to_dik(key_bindings.kJUMP) then counts.keys=counts.keys+1 end
+end)
+RegisterScriptCallback("on_key_release",function(key)
+    if key==bind_to_dik(key_bindings.kJUMP) then counts.release=counts.release+1 end
+end)
+RegisterScriptCallback("on_key_hold",function(key)
+    if key==bind_to_dik(key_bindings.kJUMP) then counts.hold=counts.hold+1 end
+end)
+RegisterScriptCallback("actor_on_weapon_lower",function(weapon)
+    assert(weapon:id()==db.actor:active_item():id())
+    counts.lower=counts.lower+1
+end)
+RegisterScriptCallback("actor_on_weapon_raise",function(weapon)
+    assert(weapon:id()==db.actor:active_item():id())
+    counts.raise=counts.raise+1
+end)
+RegisterScriptCallback("actor_on_weapon_before_fire",function(flags)
+    counts.veto=counts.veto+1
+    if counts.block then flags.ret_value=false end
+end)
+RegisterScriptCallback("actor_on_weapon_fired",function(owner,wpn,n,g,t,gt)
+    assert(owner:id()==db.actor:id() and wpn:id()==owner:active_item():id())
+    assert(n>=0 and g>=0 and t>=0 and gt>=0)
+    counts.shots=counts.shots+1
+end)

@@ -1,5 +1,6 @@
 // Hook the legacy compilation units through stage.mjs so every edit is
 // applied once to the pinned AXR sources, including in an incremental tree.
+import {eventHeader} from './patch-events.mjs';
 export const airHeader=[/#include "stdafx.h"/,s=>s+'\n#include "../xrEngine/GammaAirApi.h"'];
 export const airWorld=[
   [/IGame_Level::IGame_Level\s*\(\)/,s=>'#include "GammaAirHost.inl"\n'+s],
@@ -16,10 +17,13 @@ export const loadAir=
   '        GammaAirApi::loading(n?source.pointer():nullptr,n);\n    }';
 export function patchAir(patch,r4){
   patch('../xrGame/step_manager.cpp',[airHeader,
+    [/#include "stdafx.h"/,s=>s+'\n#include "GammaEvents.h"'],
+    [/if\(b_play && is_on_ground\(\) \)/,()=> 'if(b_play && is_on_ground() && (!smart_cast<CActor*>(m_object) || GammaEvents::step(m_object->material().last_material_idx(),m_step_info.params.step[i].power,b_hud_view)))'],
     [/event_on_step\(\);/,s=>'if(strstr(Core.Params,"-gamma_scatter")&&is_on_ground())\n'+
       '                GammaAirApi::contact(m_object->Position(),m_object->material().last_material_idx(),.07f*m_step_info.params.step[i].power);\n            '+s]
   ]);
-  patch('../xrGame/Actor_Movement.cpp',[airHeader,
+  patch('../xrGame/Actor_Movement.cpp',[airHeader,eventHeader,
+    [/this->callback\(GameObject::eOnActorJump\)\(this->lua_game_object\(\)\);/,s=>s+'\n            if(this==g_actor)GammaEvents::jump(false,0.f);'],
     [/if \(!\(mstate_real&mcFall\) && \(character_physics_support\(\)->get_movement\(\)->Environment\(\)==CPHMovementControl::peInAir\)\)/,s=>
       'extern bool GammaActorSwimming(CPHMovementControl*);\n'+
       '    const bool swimming=GammaActorSwimming(character_physics_support()->get_movement());\n'+
@@ -38,7 +42,8 @@ export function patchAir(patch,r4){
     [/#include "actor.h"/,s=>s+'\n#include "material_manager.h"'],
     [/this->callback\(GameObject::eOnActorLand\)/,s=>
       'if(strstr(Core.Params,"-gamma_scatter"))GammaAirApi::contact(Position(),material().last_material_idx(),\n'+
-      '                .045f*character_physics_support()->get_movement()->GetContactSpeed());\n            '+s]
+      '                .045f*character_physics_support()->get_movement()->GetContactSpeed());\n'+
+      '            if(this==g_actor)GammaEvents::jump(true,character_physics_support()->get_movement()->GetContactSpeed());\n            '+s]
   ]);
   patch('../xrGame/WeaponFire.cpp',[airHeader,
     [/for\(int i = 0; i < l_cartridge.param_s.buckShot; \+\+i\)/,s=>

@@ -4,6 +4,7 @@ import {existsSync, mkdirSync, readFileSync, writeFileSync, unlinkSync} from 'no
 import {fileURLToPath} from 'node:url';
 import {join} from 'node:path';
 import {horizonShaders,bridgeShaders,scatterR4Shaders,volumeR4Shaders,waterR4Shaders,surfaceR4Shaders,cloudsR4Shaders} from './horizon-shaders.mjs';
+import {patchEvents,ownerEvents,hudEvents,eventHeader} from './patch-events.mjs';
 import {patchAir,airHeader,airWorld,saveAir,loadAir} from './patch-air.mjs';
 import {patchPhysics} from './patch-physics.mjs';
 
@@ -279,6 +280,7 @@ patch('../xrGame/map_location.cpp',[
     '    return m_gamma_identity&&GammaRegistry::checkpointIdentity(m_objectID)==m_gamma_identity;\n'+
     '}\n\n'+s+'\n    if(m_gamma_identity&&GammaRegistry::identity(m_objectID)!=m_gamma_identity){m_owner_se_object=nullptr;return false;}']
 ]);
+patchEvents(patch,put,readFileSync);
 put('../xrGame/GammaLevelLua.inl',readFileSync('engine/GammaLevelLua.inl'));
 for(const file of ['GammaDetectorLua.inl','GammaNightVision.inl','GammaHands.h','GammaHands.inl'])put('../xrGame/'+file,readFileSync('engine/'+file));
 patch('../xrGame/player_hud.cpp',[
@@ -290,8 +292,8 @@ patch('../xrGame/player_hud.cpp',[
     '\n    GammaHands::pose(trans,m_attached_items[0]?m_attached_items[0]->m_parent_hud_item:nullptr);']
 ]);
 patch('../xrGame/Weapon.cpp',[
-  [/bool CWeapon::Action\(u16 cmd, u32 flags\)\s*\{/,s=>'#include "GammaHands.h"\n'+s+
-    '\n    if((flags&CMD_START)&&(cmd==kWPN_FIRE||cmd==kWPN_ZOOM)&&GammaHands::raiseForInput(this))return true;']
+  [/bool CWeapon::Action\(u16 cmd, u32 flags\)\s*\{/,s=>'#include "GammaHands.h"\n#include "GammaEvents.h"\n'+s+
+    '\n    if((flags&CMD_START)&&(cmd==kWPN_FIRE||cmd==kWPN_ZOOM)&&GammaHands::raiseForInput(this))return true;\n    if((flags&CMD_START)&&cmd==kWPN_FIRE&&!GammaEvents::beforeFire(this))return true;']
 ]);
 patch('../xrGame/CustomDetector.h',[
   [/void\s+HideDetector\s*\([^\n]+/,s=>s+'\n    void FinishHide(bool interrupt);']
@@ -334,7 +336,7 @@ patch('../xrGame/key_binding_registrator_script.cpp',[
     '\n        def("bind_to_dik", &GammaBinding),\n        def("bind_to_dik", &GammaPrimaryBinding),']
 ]);
 patch('../xrGame/level_script.cpp',[
-  [/void CLevel::script_register\(lua_State \*L\)/,s=>'#include "GammaHands.h"\n#include "GammaLevelLua.inl"\nextern ENGINE_API bool GammaSetSurface(const char*,int);\nextern ENGINE_API void GammaResetSurface();\nextern void GammaSetNightFactor(float);\n'+s],
+  [/void CLevel::script_register\(lua_State \*L\)/,s=>'#include "GammaEvents.inl"\n#include "GammaHands.h"\n#include "GammaLevelLua.inl"\nextern ENGINE_API bool GammaSetSurface(const char*,int);\nextern ENGINE_API void GammaResetSurface();\nextern void GammaSetNightFactor(float);\n'+s],
   [/def\("send_event_key_press",/,s=>
     'def("press_action", &GammaLevelLua::press),\n'+
     '        def("release_action", &GammaLevelLua::release),\n'+
@@ -464,13 +466,14 @@ patch('../xrGame/GameObject.cpp',[
   measureBlock('Restore',/net_Load\s*\(ireader\);/),
   [/return\s*\(CScriptBinder::net_Spawn\(DC\)\);/,s=>'{ '+partScope('Binder')+' GammaBindTrace::Binder gammaBinder;\n        '+s+'\n    }']
 ]);
-const spawnEdits=[
+const spawnEdits=[eventHeader,
   [/#include "pch_script.h"/,s=>s+'\n#include "../xrEngine/GammaFrameProfile.h"'],
   measureValue('Entity',/F_entity_Create\s*\(\*s_name\)/),
   measureBlock('Decode',/E->Spawn_Read\s*\(P\);\s*if \(E->s_flags.is\(M_SPAWN_UPDATE\)\)\s*E->UPDATE_Read\s*\(P\);/),
   measureValue('Create',/Objects.Create\s*\(\*E->s_name\)/),
   measureValue('Init',/O->net_Spawn\s*\(E\)/),
   measureBlock('Callback',/client_spawn_manager\(\).callback\(O\);/),
+  [/client_spawn_manager\(\).callback\(O\);/,s=>s+'\n        GammaEvents::spawn(O);'],
   measureBlock('Ownership',/cl_Process_Event\(E->ID_Parent, GE_OWNERSHIP_TAKE, GEN\);/)
 ];
 // Replayed client construction and flock direction use independent streams.
@@ -592,7 +595,7 @@ patch('../xrGame/ai_space.cpp',[
 ]);
 // With return_item=true the caller owns the temporary server descriptor.
 // This branch never sends a spawn packet or transfers it to a registry.
-patch('../xrGame/InventoryOwner.cpp',[
+patch('../xrGame/InventoryOwner.cpp',[...ownerEvents,
   [/bolt->m_can_save\s*=\s*false;/,s=>s+'\n        F_entity_Destroy(abstract);']
 ]);
 put('../xrGame/GammaReleaseDispatch.inl',readFileSync('engine/GammaReleaseDispatch.inl'));
@@ -600,6 +603,8 @@ patch('../xrGame/script_binder_object_script.cpp',[
   [/\];\s*\}/,()=>'];\n    extern void GammaRememberRelease(lua_State*);\n    GammaRememberRelease(L);\n}']
 ]);
 patch('../xrGame/script_binder_object_wrapper.cpp',[
+  [/#include "script_binder_object_wrapper.h"/,s=>s+'\n#include "GammaEvents.h"'],
+  [/luabind::call_member<void>\s*\(this,"update",time_delta\);/,s=>s+'\n    GammaEvents::update(*this,time_delta,gammaFirstUpdate);\n    gammaFirstUpdate=false;'],
   [/void CScriptBinderObjectWrapper::net_Relcase\s*\(CScriptGameObject \*object\)\s*\{\s*luabind::call_member<void>\s*\(this,"net_Relcase",object\);\s*\}/,
     ()=>'#include "GammaReleaseDispatch.inl"']
 ]);
@@ -689,7 +694,9 @@ patch('xr_object_list.cpp',[
     '\n            '+partScope('Release')],
   [/ZoneScopedN\("net_Destroy\/Destroy"\);/,s=>s+'\n            '+partScope('Dispose')]
 ]);
-patch('../xrGame/Actor.cpp',[
+patch('../xrGame/Actor.cpp',[eventHeader,
+  [/void\s+CActor::Hit\(SHit\* pHDS\)\s*\{/,s=>s+'\n    if(!GammaEvents::beforeHit(this,*pHDS,false))return;'],
+  [/void CActor::HitSignal\([^)]*\)\s*\{/,s=>s+'\n    GammaEvents::hit(this,perc,vLocalDir,who,element);'],
   [/CActor::~CActor\(\)\s*\{/,s=>'#include "GammaNightVision.inl"\n'+s+'\n    gammaClearNight(this);'],
   [/g_pGamePersistent->devices_shader_data.device_global_psy_influence = m_fDevicesPsyFactor;/,s=>s+
     '\n    if (gammaNightOwner==this) {\n        if (g_Alive() && IsFocused()) g_pGamePersistent->devices_shader_data.nightvision_lum_factor=gammaNightFactor;\n'+
@@ -1473,7 +1480,8 @@ patch('../xrCDB/xrCDB.cpp',[
   [/status = S_READY;\s*\}/,()=> 'status = S_READY;\n    GammaPages::adopt(this,tree,verts,tris);\n    GammaSpatial::attach(this);\n}'],
   [/tree->Load\(rstream\);\s*status = S_READY;/,s=>s+'\n    GammaSpatial::attach(this);']
 ]);
-patchPhysics((name,edits)=>patch(name,name.endsWith('/PHMovementControl.cpp')?[...edits,...motionHooks]:edits));
+patchPhysics((name,edits)=>patch(name,name.endsWith('/PHMovementControl.cpp')?[...edits,...motionHooks]:
+  name.endsWith('/HudItem.cpp')?[...edits,...hudEvents]:edits));
 for(const name of jobNames.keys())if(!namedFiles.has(name))patch(name,[]);
 for(const [query,args] of [['ray','r_start,r_dir,r_range'],['box','b_center,b_dim'],['frustum','F']]){
   patch('../xrCDB/xrCDB_'+query+'.cpp',[spatialHeader,
