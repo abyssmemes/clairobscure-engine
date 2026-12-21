@@ -3,18 +3,36 @@
 param([string]$Project="$PSScriptRoot/../.build/gre-sdk",
       [string]$Resources="$PSScriptRoot/../.build/gre-cop/resources",
       [ValidatePattern('^[a-z0-9_-]{1,63}$')][string]$Initialize,
-      [switch]$Open,[switch]$LoadStart,[switch]$VerifyActor,[switch]$VerifyPlay,
+      [ValidatePattern('^[a-z][a-z0-9_-]{0,62}$')][string]$Import,
+      [switch]$Open,[switch]$LoadStart,[switch]$VerifyActor,[switch]$VerifyPlay,[switch]$VerifyBuild,
       [ValidatePattern('^[\w.-]+(?:[\\/][\w.-]+)*\.object$')][string]$VerifyTabs, [switch]$Capture)
 $ErrorActionPreference='Stop'
+if ($Import) {
+    if ($Initialize -or $VerifyTabs) {throw '-Import initializes a new project and cannot verify an existing one'}
+    if (!(Test-Path -LiteralPath $Project)) { $null=New-Item -ItemType Directory -Path $Project }
+}
 $projectDir=(Get-Item -LiteralPath $Project).FullName
 $ix=(Get-Item -LiteralPath "$PSScriptRoot/../.build/ix").FullName
 if ($Open -and $VerifyTabs) {throw 'Choose either -Open or -VerifyTabs'}
 if ($VerifyActor -and !$VerifyTabs) {throw '-VerifyActor requires -VerifyTabs'}
 if ($Capture -and !$VerifyTabs) {throw '-Capture requires -VerifyTabs'}
-if ($VerifyPlay -and (!$VerifyTabs -or !$LoadStart)) {throw '-VerifyPlay requires -VerifyTabs and -LoadStart'}
+if (($VerifyBuild -or $VerifyPlay) -and (!$VerifyTabs -or !$LoadStart)) {throw 'Build and Play checks require -VerifyTabs and -LoadStart'}
 $runtime=[IO.Path]::GetFullPath("$PSScriptRoot/../.build/gre-source/bin/GammaXR")
+$forge=[IO.Path]::GetFullPath("$PSScriptRoot/../.build/xrf-tools/target/release")
 $base=(Get-Item -LiteralPath "$PSScriptRoot/../Advanced-X-Ray/Game/CallOfPripyat").FullName
 $marker=Join-Path $projectDir 'project.gamma.json'
+$archives=(Get-Item -LiteralPath $Resources).FullName
+$installation=Split-Path $archives
+if ($Import) {
+    if (Get-ChildItem -LiteralPath $projectDir -Force | Select-Object -First 1) {throw 'Import requires an empty project directory'}
+    if ($projectDir -match '[^\x20-\x7e]|[|;]') {throw 'Unsupported IX project path'}
+    Push-Location -LiteralPath $projectDir
+    try {
+        & "$runtime/GammaCook.exe" import $Import "$forge/xrf-cli.exe" $installation
+        if ($LASTEXITCODE) {throw "Native import failed ($LASTEXITCODE)"}
+    } finally { Pop-Location }
+    $Initialize=$Import
+}
 if ($Initialize) {
     if(Test-Path -LiteralPath $marker){throw "Project already exists at $marker"}
     $regions=@(Get-ChildItem -LiteralPath "$projectDir/rawdata/levels" -File -Filter '*.level' |
@@ -31,8 +49,6 @@ if ($Initialize) {
     }
 }
 $game=Join-Path $projectDir 'gamedata'
-$archives=(Get-Item -LiteralPath $Resources).FullName
-$installation=Split-Path $archives
 $levels=Join-Path $installation 'levels'
 $patches=Join-Path $installation 'patches'
 foreach($required in "$levels/levels.db0","$ix/gamedata/configs/system.ltx","$ix/gamedata/shaders/editor","$ix/gamedata/textures/ed","$projectDir/rawdata/objects","$projectDir/rawdata/levels",$game,"$archives/resources.db0","$archives/configs.db"){
@@ -58,6 +74,7 @@ $lines=foreach($line in Get-Content -LiteralPath "$ix/fs.ltx"){
         if($path.IndexOfAny([char[]]"|;") -ge 0 -or $path -match '[^\x20-\x7e]'){throw "Unsupported IX mount path $path"}
         if($Matches[2] -eq 'game_data'){
             if($archives -match '[^\x20-\x7e]|[|;]'){throw "Unsupported archive mount path $archives"}
+            '$gre_forge$ = false| false| '+$forge+'\|'
             '$gre_runtime$ = false| false| '+$runtime+'\'
             '$gre_editor_textures$ = true| false| '+$ix+'\gamedata\textures\'
             if(Test-Path -LiteralPath "$projectDir/source/gamedata/textures" -PathType Container){
@@ -69,6 +86,18 @@ $lines=foreach($line in Get-Content -LiteralPath "$ix/fs.ltx"){
         }
         "$($Matches[1]) $path\|$($Matches[5])"
     }else{$line}
+}
+$archives=(Get-Item -LiteralPath $Resources).FullName
+$installation=Split-Path $archives
+if ($Import) {
+    if (Get-ChildItem -LiteralPath $projectDir -Force | Select-Object -First 1) {throw 'Import requires an empty project directory'}
+    if ($projectDir -match '[^\x20-\x7e]|[|;]') {throw 'Unsupported IX project path'}
+    Push-Location -LiteralPath $projectDir
+    try {
+        & "$runtime/GammaCook.exe" import $Import "$forge/xrf-cli.exe" $installation
+        if ($LASTEXITCODE) {throw "Native import failed ($LASTEXITCODE)"}
+    } finally { Pop-Location }
+    $Initialize=$Import
 }
 if ($Initialize) {
     $json=$metadata | ConvertTo-Json -Depth 5
@@ -118,6 +147,7 @@ if ($VerifyActor) {
     $captureFlag+='-gamma-verify-actor '
     $frames=40
 }
+if ($VerifyBuild) { $captureFlag+='-gamma-verify-build ' }
 if ($VerifyPlay) { $captureFlag+='-gamma-verify-play ' }
 if ($LoadStart) {
     $captureFlag+='-gamma-load-start '
@@ -136,14 +166,21 @@ try {
     }
     if($p.ExitCode -ne 0){throw "Workspace check failed ($($p.ExitCode)). See GammaWorkspace.h"}
 }finally{$p.Dispose()}
-$log=Get-ChildItem -LiteralPath "$projectDir/logs" -Filter '*.log' -File |
+$log=Get-ChildItem -LiteralPath "$projectDir/logs" -Filter 'leveleditor*.log' -File |
     Where-Object LastWriteTime -ge $start | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+if ($VerifyBuild -and $log) {
+    $final=Select-String -LiteralPath $log.FullName -Pattern 'GRE documents: result=0 frame=(\d+)'
+    $build=Get-Item "$projectDir/logs/gre-cook.log"
+    if (!$final -or $build.LastWriteTime -lt $start -or !(Select-String -LiteralPath $build.FullName -SimpleMatch 'Verification of the level: passed' -Quiet)) {throw 'Forge verification failed'}
+    $frames=[int]$final.Matches[0].Groups[1].Value
+}
 if ($VerifyPlay -and $log) {
     $final=Select-String -LiteralPath $log.FullName -Pattern 'GRE documents: result=0 frame=(\d+)'
     if (!$final -or @(Select-String -LiteralPath $log.FullName -Pattern 'GRE Play stopped: exit=0 frames=').Count -ne 2) {throw 'Play restart test failed'}
     $frames=[int]$final.Matches[0].Groups[1].Value
-    foreach ($key in @('GRE Play frame: level=','GRE Play input: camera') + $(if($Capture){@('GRE Play capture: 00000000')}else{@()})) {
-        if (!$key) {continue}
+    $keys=@('GRE Play frame: level=','GRE Play input: camera')
+    if ($Capture) { $keys+='GRE Play capture: 00000000' }
+    foreach ($key in $keys) {
         if (@(Select-String -LiteralPath $log.FullName -SimpleMatch $key).Count -ne 2) {throw "Play check failed for $key"}
     }
     $runs=@(Get-ChildItem -LiteralPath "$projectDir/mfs_userdata/logs" -Filter 'xray_*.log' -File | Where-Object LastWriteTime -ge $start)

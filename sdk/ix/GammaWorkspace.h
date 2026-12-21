@@ -151,7 +151,7 @@ class Workspace {
     }
 
 public:
-    bool play() {
+    bool ready() const {
         if (playing() || UI->IsPlayInEditor() || Scene->locked() || active || closing ||
             LTools->IsCompilerRunning() || LTools->IsGameRunning()) return false;
         if (Scene->IsUnsaved()) { Msg("! GRE Play: unsaved level"); return false; }
@@ -159,6 +159,22 @@ public:
             Msg("! GRE Play: unsaved asset %s",doc.title.c_str());
             return false;
         }
+        return true;
+    }
+    bool compile(const char* mode) {
+        return ready() && LTools->GammaCompile(mode,Project::get().currentRegion());
+    }
+    void compileMenu() {
+        ImGui::BeginDisabled(playing() || LTools->IsCompilerRunning() || LTools->IsGameRunning() ||
+            Scene->IsUnsaved() || !Project::get().currentRegion());
+        if (ImGui::MenuItem("Build level")) compile("build");
+        if (ImGui::MenuItem("Build with lighting")) compile("light");
+        if (ImGui::MenuItem("Verify level")) compile("verify");
+        ImGui::EndDisabled();
+        ImGui::Separator();
+    }
+    bool play() {
+        if (!ready()) return false;
         const auto* region=Project::get().playRegion();
         return region && startGame(region);
     }
@@ -200,7 +216,7 @@ public:
         return false;
     }
     bool canQuit() {
-        if (closing) return false;
+        if (closing || LTools->GammaStatus==STILL_ACTIVE) return false;
         for (auto& doc : documents) if (!mayClose(doc)) return false;
         return Scene->IfModified();
     }
@@ -209,8 +225,18 @@ public:
         static size_t originalViews;
         static int firstId;
         static Fvector modelEye, sceneEye;
+        const bool checkBuild=strstr(Core.Params,"-gamma-verify-build")!=nullptr;
         const bool checkPlay=strstr(Core.Params,"-gamma-verify-play")!=nullptr;
         const unsigned last=strstr(Core.Params,"-gamma-verify-actor")?40:31;
+        if (checkBuild && frame>last) {
+            if (frame==last+1) {
+                if (!compile("verify") || play() || compile("verify")) return 66;
+                return -1;
+            }
+            if (LTools->IsCompilerRunning()) return -1;
+            if (LTools->GammaStatus!=0) return 67;
+            if (!checkPlay) return 0;
+        }
         if (checkPlay && frame>last) {
             static unsigned passes=0;
             if (passes==0 || passes==2) {
@@ -295,7 +321,7 @@ public:
             if (documents.size()!=1 || !documents.front().asset->dirty()) return 58;
             remove(documents.front().asset);
             if (UI->Views.size()!=originalViews || !documents.empty()) return 40;
-            if (!strstr(Core.Params,"-gamma-verify-actor")) return checkPlay ? -1 : 0;
+            if (!strstr(Core.Params,"-gamma-verify-actor")) return checkPlay || checkBuild ? -1 : 0;
             openVisual("actors\\stalker_neutral\\stalker_neutral_1");
             if (documents.size()!=1 || UI->Views.size()!=originalViews+1) return 59;
         }
@@ -305,7 +331,7 @@ public:
         }
         if (frame==40) {
             if (active || !documents.empty() || UI->Views.size()!=originalViews) return 61;
-            return checkPlay ? -1 : 0;
+            return checkPlay || checkBuild ? -1 : 0;
         }
         return -1;
     }

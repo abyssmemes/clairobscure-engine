@@ -129,6 +129,8 @@ hook('UI/UIMainMenuForm.cpp', [
   ['GammaSDK::menu();','$&\n\t\t\tif (ImGui::MenuItem("Compile materials")) GammaSDK::Workspace::get().openCompiler();']
   ,null,
   ['GammaSDK::menu();','$&\n\t\t\tif (ImGui::MenuItem("Game model...")) GammaSDK::Workspace::get().chooseVisual();']
+  ,null,
+  [/ImGui::BeginMenu\("Compile"\)\) \{/, '$&\n\t\t\tGammaSDK::Workspace::get().compileMenu();']
 ]);
 source('src/Editors/xrECore/Editor/EditObjectProps.cpp',[[/^\s*PHelper\(\).CreateCaption\(items, PrepareKey\(pref, "Face Count"\)[^\n]*/m,'']]);
 hook('Nodes/UIMacroView.cpp', [
@@ -202,6 +204,12 @@ hook('UI/UITopBarForm.cpp',[
   ['Scene->Play();','GammaSDK::Workspace::get().play();'],
   [/Icons\["play_in_editor_settings"\]->Load\(\);[\s\S]*?ImGui::EndPopup\(\);\s*\}/,''],
   [/ImGui::BeginDisabled\(LTools->IsCompilerRunning\(\) \|\| LTools->IsGameRunning\(\)\);\s*IMGUI_HINT_BUTTON\("PlayPC"[\s\S]*?ImGui::EndDisabled\(\);/,'']
+  ,null,
+  [/if \(Builder.Compile\(false,false\)\)\s*\{\s*LTools->RunXrLC\(\);\s*\}/,'GammaSDK::Workspace::get().compile("build");'],
+  ['if (LTools->IsCompilerRunning() || LTools->IsGameRunning())','if (LTools->GammaStatus==STILL_ACTIVE) { ImGui::BeginDisabled(); IMGUI_HINT_BUTTON("StartPIE", Icons["play_in_editor"], "Start Play in Editor", ImDrawFlags_RoundCornersAll, ClickPlayInEditor); ImGui::EndDisabled(); }\n\t\t\t\telse $&'],
+  ['"##ToolbarTable", 10,','"##ToolbarTable", 9,'],
+  ['ImGui::TableSetupColumn("Engine");',''],
+  [/if \(ImGui::TableNextColumn\(\)\)\s*\{\s*\}/,'']
 ]);
 hook('Editor/Utils/ContentView.h',[
   [/\s*xr_hash_map<xr_string, void\*> ParticlesCache;/,'']
@@ -336,6 +344,16 @@ $&`],
 hook('Editor/Scene/SceneRender.cpp',[
   ['#include "stdafx.h"','$&\n#include "../../../../../../../sdk/ix/GammaViewport.h"'],
   ['if (t_it->second){','if (t_it->second && GammaSDK::drawLayer(t_it->first)){']
+]);
+hook('Editor/UI_LevelTools.h',[
+  ['void RunXrLC();','bool GammaCompile(const char* mode,const char* region);\n\tDWORD GammaStatus=0;\n\t$&']
+]);
+hook('Editor/UI_LevelTools.cpp',[
+  ['void CLevelTool::RunXrLC()', '#include "../../../../../../sdk/ix/GammaCompile.h"\n$&'],
+  ['CloseHandle(m_CompilerProcess.hProcess);',
+   'if (GammaStatus==STILL_ACTIVE) { GammaStatus=ExitCode; Msg("GRE compile: exit=%u",unsigned(ExitCode)); }\n\t\t\t\t$&'],
+  ['Msg("! Cannot return exit code in compiler process', 'if (GammaStatus==STILL_ACTIVE) GammaStatus=ERROR_PROCESS_ABORTED;\n\t\t\t$&'],
+  ['TerminateProcess(m_CompilerProcess.hProcess, 1);','if (GammaStatus!=STILL_ACTIVE) $&']
 ]);
 for(const name of git('diff','HEAD','--name-only','-z').split('\0')){
   if(name && !hooks.has(name)) throw Error('Unexpected IX-Ray source changes: '+name);

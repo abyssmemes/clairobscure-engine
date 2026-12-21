@@ -93,11 +93,21 @@ public:
         }
         ImGui::EndMenu();
     }
+    const char* currentRegion() const {
+        if (LTools->m_LastFileName.empty()) return nullptr;
+        std::error_code ec;
+        for (const auto& id:regions) {
+            auto file=std::filesystem::path("rawdata/levels")/(id+".level");
+            if (std::filesystem::equivalent(file,LTools->m_LastFileName.c_str(),ec) && !ec) return id.c_str();
+        }
+        return nullptr;
+    }
     const char* playRegion() const {
         namespace fs=std::filesystem;
         std::error_code ec;
         auto scene=fs::path("rawdata/levels")/(start+".level");
-        if (LTools->m_LastFileName.empty() || !fs::equivalent(scene,LTools->m_LastFileName.c_str(),ec) || ec) {
+        const auto* id=currentRegion();
+        if (!id || start!=id) {
             Msg("! GRE Play: select the start level %s",start.c_str());
             return nullptr;
         }

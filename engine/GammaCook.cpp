@@ -1,0 +1,365 @@
+// Native worker for IX projects compiled with X-Ray Forge. Called with the
+// project as cwd. AXR, IX and the archive reader never share engine globals.
+#define NOMINMAX
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#include <bcrypt.h>
+#include <algorithm>
+#include <filesystem>
+#include <fstream>
+#include <iostream>
+#include <memory>
+#include <map>
+#include <io.h>
+#include <cstdio>
+#include <set>
+#include <string>
+#include <vector>
+#include <nlohmann/json.hpp>
+#include "GammaDatabase.h"
+#pragma comment(lib,"bcrypt.lib")
+
+namespace {
+namespace fs=std::filesystem;
+using Bytes=std::vector<unsigned char>;
+using Json=nlohmann::json;
+using namespace GammaCore;
+void require(bool ok,const std::string& what) {
+    if (!ok) throw std::runtime_error(what);
+}
+std::string digest(const Bytes& bytes) {
+    unsigned char sum[32];
+    require(BCryptHash(BCRYPT_SHA256_ALG_HANDLE,nullptr,0,const_cast<PUCHAR>(bytes.data()),
+        ULONG(bytes.size()),sum,sizeof(sum))==0,"SHA-256");
+    const char digits[]="0123456789abcdef";
+    std::string hex;
+    for (auto b:sum) {hex+=digits[b>>4];hex+=digits[b&15];}
+    return hex;
+}
+Bytes load(const fs::path& path,size_t limit=128u<<20) {
+    auto n=fs::file_size(path);
+    require(n && n<=limit,path.string());
+    Bytes bytes(size_t(n),0);
+    std::ifstream stream(path,std::ios::binary);
+    require(bool(stream.read((char*)bytes.data(),bytes.size())),path.string());
+    return bytes;
+}
+void store(const fs::path& file,const Bytes& bytes) {
+    fs::create_directories(file.parent_path());
+    require(!fs::exists(file),file.string());
+    std::ofstream out(file,std::ios::binary);
+    out.write((const char*)bytes.data(),bytes.size());
+    out.close();
+    require(bool(out),file.string());
+}
+void forge(const fs::path& exe,std::vector<fs::path> args) {
+    std::wstring line;
+    args.insert(args.begin(),{exe,"level"});
+    for (const auto& arg:args) {
+        const auto& value=arg.native();
+        require(!value.empty() && value.find(L'"')==std::wstring::npos && value.back()!=L'\\',"XRF argument");
+        if (!line.empty()) line+=L' ';
+        line+=L'"'+value+L'"';
+    }
+    STARTUPINFOW si{};
+    si.cb=sizeof(si);
+    si.dwFlags=STARTF_USESTDHANDLES;
+    si.hStdOutput=GetStdHandle(STD_OUTPUT_HANDLE);
+    si.hStdError=GetStdHandle(STD_ERROR_HANDLE);
+    si.hStdInput=GetStdHandle(STD_INPUT_HANDLE);
+    PROCESS_INFORMATION pi{};
+    require(CreateProcessW(exe.c_str(),line.data(),nullptr,nullptr,TRUE,CREATE_NO_WINDOW,
+        nullptr,nullptr,&si,&pi)!=FALSE,"Start X-Ray Forge");
+    CloseHandle(pi.hThread);
+    DWORD rc=1;
+    WaitForSingleObject(pi.hProcess,INFINITE);
+    GetExitCodeProcess(pi.hProcess,&rc);
+    CloseHandle(pi.hProcess);
+    require(!rc,"X-Ray Forge failed: "+std::to_string(rc));
+}
+struct Work {
+    fs::path dir;
+    Work() {
+        auto base=fs::current_path()/"temp";
+        fs::create_directories(base);
+        require(fs::equivalent(fs::canonical(base).parent_path(),fs::current_path()),"External scratch path");
+        dir=base/("cook-"+std::to_string(GetCurrentProcessId()));
+        require(fs::create_directory(dir),"Build transaction already exists");
+    }
+    Work(const Work&)=delete;
+    ~Work() {
+        std::error_code ec;
+        if (!fs::exists(dir/"previous",ec)) fs::remove_all(dir,ec);
+        if (ec) std::cerr<<"Cleanup: "<<ec.message()<<'\n';
+    }
+};
+class Cook {
+    const fs::path exe,root=fs::current_path(),src=root/"source"/"gamedata",game=root/"gamedata";
+    const std::string level;
+    const fs::path scene=root/"rawdata"/"levels"/(level+".level"),output=game/"levels"/level;
+    const fs::path archives;
+    std::unique_ptr<Database,decltype(&close_database)> db{nullptr,close_database};
+    Bytes read(const std::string& key) {
+        if (!db) db.reset(open_database(archives.c_str()));
+        require(bool(db),"Archive mount");
+        const auto n=file_size(db.get(),key.c_str());
+        require(n && n<=512u<<20,"Archive entry: "+key);
+        Bytes bytes(n);
+        require(read_file(db.get(),key.c_str(),bytes.data(),n),"Archive CRC: "+key);
+        return bytes;
+    }
+    static std::set<std::string> textures(const fs::path& file) {
+        std::ifstream stream(file,std::ios::binary);
+        const auto size=fs::file_size(file);
+        unsigned header[2];
+        while (stream.read((char*)header,8)) {
+            auto n=header[1];
+            require(uint64_t(stream.tellg())+n<=size,"Truncated build.prj");
+            if (header[0]!=7) {stream.seekg(n,std::ios::cur);continue;}
+            require(n && n%144==0 && n<=144*65536,"Texture table");
+            std::set<std::string> keys;
+            for (;n;n-=144) {
+                char row[144];
+                require(bool(stream.read(row,144)) && row[0] && memchr(row,0,128),"Texture record");
+                std::string key(row);
+                for (auto& c:key) {
+                    if (c=='\\') c='/';
+                    else if (c>='A' && c<='Z') c+='a'-'A';
+                }
+                require(key.find_first_of(":*?\"<>|")==std::string::npos && key[0]!='/' &&
+                    key.find("//")==std::string::npos && key.back()!='/',"Texture path");
+                for (auto& part:fs::path(key)) require(part!=".." && part!=".","Texture component");
+                if (key!="level_lods") keys.insert(key);
+            }
+            return keys;
+        }
+        throw std::runtime_error("Missing EB_Textures");
+    }
+    void inputs(const fs::path& out,const fs::path& deps,bool verify) {
+        unsigned resolved=0;
+        auto keys=textures(out/"build.prj");
+        for (const auto& key:keys) for (auto suffix:{".thm",".dds"}) {
+            const auto name=key+suffix;
+            const auto file="textures/"+name;
+            if (fs::is_regular_file(game/file) || fs::is_regular_file(src/file)) continue;
+            if (!db) db.reset(open_database(archives.c_str()));
+            require(bool(db),"Archive mount");
+            const auto local="levels/"+level+"/"+name;
+            const auto from=file_size(db.get(),local.c_str())?local:file;
+            if (!file_size(db.get(),from.c_str()) && !strcmp(suffix,".dds")) continue;
+            auto data=read(from);
+            if (!verify) store(deps/file,data);
+            ++resolved;
+        }
+        std::cout<<"GRE textures: "<<keys.size()<<" names, "<<resolved<<" from archives"<<std::endl;
+        const auto report=fs::path(scene.wstring()+L".xrf.json");
+        if (fs::exists(out/"build.details") || !fs::exists(report)) return;
+        Json doc=Json::parse(std::ifstream(report));
+        require(doc.at("level")==level,"Wrong decompilation report");
+        std::map<std::string,std::string> hashes;
+        for (const auto& item:doc.at("sources")) hashes.emplace(item.at("file").get<std::string>(),item.at("sha256").get<std::string>());
+        if (!hashes.count("level.details")) return;
+        for (std::string leaf:{"level.details","build_details.dds"}) {
+            auto data=read("levels/"+level+"/"+leaf);
+            require(digest(data)==hashes.at(leaf),"Ground cover provenance: "+leaf);
+            if (verify || fs::exists(out/leaf)) require(load(out/leaf)==data,"Ground cover mismatch: "+leaf);
+            else store(out/leaf,data);
+        }
+        std::cout<<"GRE verified read-only ground cover"<<std::endl;
+    }
+    // Changes in the editor or an external tool during a long AI/light pass
+    // invalidate the candidate. Include the previous output to catch other
+    // builds and avoid replacing a concurrently published level.
+    auto revision() const {
+        std::map<fs::path,std::pair<fs::file_time_type,uintmax_t>> files;
+        auto remember=[&](const fs::path& path) {
+            files.emplace(path,std::make_pair(fs::last_write_time(path),fs::file_size(path)));
+        };
+        remember(root/"project.gamma.json");
+        for (const auto& dir:{root/"rawdata",game,src}) {
+            if (!fs::exists(dir)) continue;
+            for (const auto& entry:fs::recursive_directory_iterator(dir)) {
+                require(!(GetFileAttributesW(entry.path().c_str())&FILE_ATTRIBUTE_REPARSE_POINT),
+                    "Linked project entry");
+                if (entry.is_regular_file()) remember(entry.path());
+            }
+        }
+        return files;
+    }
+    static void validateOutput(const fs::path& dir) {
+        static const std::set<std::string> generated={
+            "build_details.dds","build.aimap","build.cform","build.lights","build.prj","build.details",
+            "level","level_lods_nm.dds","level_lods.dds","level.ai","level.cform","level.details",
+            "level.env_mod","level.fog_vol","level.game","level.geom","level.geomx","level.hom","level.ltx",
+            "level.ps_static","level.snd_static","level.spawn","level.wallmarks","level.som"};
+        require(fs::canonical(dir)==dir,"Unexpected output location");
+        for (const auto& item:fs::recursive_directory_iterator(dir)) {
+            const auto& path=item.path();
+            require(!(GetFileAttributesW(path.c_str())&FILE_ATTRIBUTE_REPARSE_POINT),"Linked build entry");
+            auto name=path.filename().string();
+            if (item.is_directory() && path==dir/"terrain") continue;
+            if (item.is_regular_file() && path.parent_path()==dir && generated.count(name)) continue;
+            if (item.is_regular_file() && path.extension()==".dds" &&
+                ((path.parent_path()==dir && name.rfind("lmap#",0)==0) ||
+                 (path.parent_path()==dir/"terrain" && name.rfind("terrain_",0)==0))) continue;
+            throw std::runtime_error("Unmanaged file in output: "+path.string());
+        }
+    }
+    void importRegion(bool inspect) {
+        // Nothing outside this transaction is created until decompilation
+        // finishes. Only initialize a new project, never merge existing files.
+        if (!inspect) for (const auto& file:{"project.gamma.json","rawdata","gamedata","source"})
+            require(!fs::exists(root/file),"A fresh project is required");
+        Work stage;
+        const auto data=stage.dir/"input"/"gamedata";
+        const auto project=stage.dir/"project";
+        const auto relative="levels/"+level+"/";
+        auto take=[&](const std::string& key,bool required=false) {
+            if (required || file_size(db.get(),key.c_str())) store(data/key,read(key));
+        };
+        for (auto key:{"gamemtl.xr","shaders_xrlc.xr","spawns/all.spawn"}) take(key,true);
+        for (auto key:{"shaders.xr","game.graph","configs/game_levels.ltx","configs/game_maps_single.ltx"}) take(key);
+        for (auto name:{"level","level.geom","level.cform","level.ai"}) take(relative+name,true);
+        for (auto name:{"build.lights","level.geomx","level.ltx","level.game","level.spawn","level.details",
+            "level.env_mod","level.fog_vol","level.hom","level.som","level.ps_static","level.snd_env",
+            "level.snd_static","level.wallmarks","level_lods.dds","level_lods_nm.dds","build_details.dds",
+            "level.graph","level.gct"}) take(relative+name);
+        const auto dest=project/"rawdata"/"levels"/(level+".level");
+        fs::create_directories(dest.parent_path());
+        forge(exe,{"verify",data/relative});
+        forge(exe,{"decompile",data/relative,"--spawn","all","--dest",dest,"--textures",
+            project/"gamedata"/"textures","--jobs","50%"});
+        // Keep the import report useful after staging is released. Source
+        // names remain archive keys and retain XRF's original SHA-256.
+        const fs::path report(dest.wstring()+L".xrf.json");
+        Json doc=Json::parse(std::ifstream(report));
+        require(doc.at("level")==level,"Imported level name");
+        const auto normalize=[&](auto&& visit,Json& node)->void {
+            if (node.is_object() && node.contains("file") && node["file"].is_string()) {
+                const auto path=fs::u8path(node["file"].get<std::string>());
+                if (path.is_absolute()) {
+                    const auto key=path.lexically_relative(data).generic_u8string();
+                    require(!key.empty() && key.find("../")==std::string::npos,"Unmapped archive path");
+                    node["file"]=key;
+                }
+            }
+            if (node.is_object() || node.is_array()) for (auto& child:node) visit(visit,child);
+        };
+        normalize(normalize,doc);
+        std::ofstream metadata(report,std::ios::binary|std::ios::trunc);
+        metadata<<doc.dump(2)<<'\n';
+        metadata.close();
+        require(bool(metadata),"Import report");
+        const auto source=project/"source"/"gamedata";
+        fs::create_directories(source);
+        for (auto leaf:{"gamemtl.xr","shaders_xrlc.xr","shaders.xr"})
+            if (fs::exists(data/leaf)) fs::rename(data/leaf,source/leaf);
+        const auto compiled=project/"gamedata"/relative;
+        fs::create_directories(compiled);
+        fs::rename(data/relative/"level.ai",compiled/"level.ai");
+        for (const auto& path:{dest,fs::path(dest.wstring()+L".xrf.json"),
+            project/"rawdata"/relative/"scene_object.part",compiled/"level.ai"})
+            require(fs::is_regular_file(path) && fs::file_size(path)>0,"Missing imported file: "+path.string());
+        require(fs::is_directory(project/"rawdata"/"objects"),"No object library");
+        std::cout<<"GRE imported "<<level<<std::endl;
+        if (inspect) return;
+        const std::string dirs[]={"source","gamedata","rawdata"};
+        unsigned count=0;
+        try {
+            for (const auto& dir:dirs) {
+                fs::rename(project/dir,root/dir);
+                ++count;
+            }
+        } catch (...) {
+            while (count) {
+                const auto& dir=dirs[--count];
+                fs::rename(root/dir,project/dir);
+            }
+            throw;
+        }
+    }
+public:
+    Cook(const fs::path& tool,const fs::path& data,const std::string& id):exe(tool),level(id),archives(data) {
+        require(!level.empty() && level.size()<=63 && level.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789_-")==std::string::npos,"Region");
+        require(fs::exists(exe),"X-Ray Forge");
+    }
+    void run(const std::string& mode) {
+        if (mode=="import" || mode=="check-import") {
+            importRegion(mode=="check-import");
+            return;
+        }
+        auto project=Json::parse(std::ifstream("project.gamma.json"));
+        auto& list=project.at("regions");
+        require(project.at("version")==2 && std::count(list.begin(),list.end(),level)==1,"Project region");
+        require(fs::exists(scene),"Missing level");
+        require(fs::canonical(output)==fs::canonical(root)/"gamedata"/"levels"/level,"Linked output");
+        if (mode=="verify") {
+            inputs(output,{},true);
+            forge(exe,{"verify",output});
+            return;
+        }
+        require(mode=="build" || mode=="light" || mode=="check-build","Cook mode");
+        validateOutput(output);
+        const auto inputsBefore=revision();
+        Work stage;
+        const fs::path deps=stage.dir/"gamedata",out=deps/"levels"/level;
+        fs::create_directories(out);
+        for (auto leaf:{"gamemtl.xr","shaders_xrlc.xr"}) {
+            const auto file=fs::exists(game/leaf)?game/leaf:src/leaf;
+            if (fs::exists(file)) fs::create_hard_link(file,deps/leaf);
+            else store(deps/leaf,read(leaf));
+        }
+        forge(exe,{"build",scene,"--dest",out,"--textures",game/"textures","--game-materials",deps/"gamemtl.xr","--sdk-impostor-atlas"});
+        inputs(out,deps,false);
+        // XRF keeps the graph GUID only when node order and links still match.
+        const auto original=load(output/"level.ai");
+        require(original.size()>=56 && original[0]==10,"Invalid AI map");
+        store(out/"level.ai",original);
+        std::string steps="geometry";
+        if (mode=="light") steps+=",light";
+        if (fs::exists(out/"build.details")) steps+=",details";
+        steps+=",ai";
+        forge(exe,{"compile",out,"--steps",steps,"--gamedata",deps,"--textures",game/"textures",
+            "--textures",src/"textures","--jobs","50%","--force"});
+        forge(exe,{"verify",out});
+        auto result=load(out/"level.ai");
+        require(result.size()>=56 && std::equal(original.begin(),original.begin()+8,result.begin()) &&
+            std::equal(original.begin()+40,original.begin()+56,result.begin()+40),
+            "AI graph changed. Rebuild the graph and spawn before publishing");
+        validateOutput(out);
+        require(inputsBefore==revision(),"Project changed during compilation");
+        if (mode=="check-build") {
+            std::cout<<"GRE validated candidate "<<level<<std::endl;
+            return;
+        }
+        validateOutput(output);
+        const auto prior=stage.dir/"previous";
+        fs::rename(output,prior);
+        try { fs::rename(out,output); }
+        catch (...) { fs::rename(prior,output); throw; }
+        fs::remove_all(prior);
+        std::cout<<"GRE published "<<level<<std::endl;
+    }
+};
+}
+int wmain(int argc,wchar_t** argv) {
+    if (argc!=5 && argc!=6) return 2;
+    if (argc==6) {
+        if (wcscmp(argv[5],L"--editor")) return 2;
+        FILE* log=nullptr;
+        if (freopen_s(&log,"logs/gre-cook.log","w",stdout) || !log) return 3;
+        auto out=(HANDLE)_get_osfhandle(_fileno(log));
+        if (!SetHandleInformation(out,HANDLE_FLAG_INHERIT,HANDLE_FLAG_INHERIT)) return 3;
+        SetStdHandle(STD_OUTPUT_HANDLE,out);
+        SetStdHandle(STD_ERROR_HANDLE,out);
+        std::cerr.rdbuf(std::cout.rdbuf());
+    }
+    try {
+        Cook build(argv[3],argv[4],fs::path(argv[2]).string());
+        build.run(fs::path(argv[1]).string());
+        return 0;
+    } catch (const std::exception& e) {
+        std::cerr<<"GRE cook: "<<e.what()<<std::endl;
+        return 1;
+    }
+}
