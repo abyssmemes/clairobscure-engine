@@ -373,11 +373,11 @@ public:
             graph.edges.size()!=4) return false;
         if (second) {
             auto invoke=insert("call",1220,440);
-            auto sub=insert("function",48,608);
-            auto set=insert("set",240,608);
-            auto wait=insert("delay",436,608);
-            auto ret=insert("advance",630,608);
-            auto read=insert("get",630,778);
+            auto sub=insert("function",48,804);
+            auto set=insert("set",240,804);
+            auto wait=insert("delay",436,804);
+            auto ret=insert("advance",630,804);
+            auto read=insert("get",630,974);
             auto after=insert("advance",1416,440);
             graph.nodes.at(wait).value=1200;
             graph.nodes.at(after).value=5;
@@ -393,6 +393,15 @@ public:
             auto resolution=insert("surface_SSRResolution",630,440);
             auto blur=insert("surface_SSRBlur",828,440);
             auto temporal=insert("surface_SSRHistory",1024,440);
+            auto water=insert("surface_WaterOptics",436,616);
+            auto waves=insert("surface_WaterWaves",630,616);
+            auto refract=insert("surface_WaterRefraction",828,616);
+            auto turbidity=insert("surface_WaterTurbidity",1024,616);
+            auto reflect=insert("surface_WaterReflection",1220,616);
+            graph.nodes.at(waves).value=68;
+            graph.nodes.at(refract).value=55;
+            graph.nodes.at(turbidity).value=143;
+            graph.nodes.at(reflect).value=86;
             graph.nodes.at(strength).value=112;
             graph.nodes.at(resolution).value=50;
             graph.nodes.at(blur).value=0;
@@ -405,7 +414,9 @@ public:
                 !connect(drops*16+2,runoff*16+1) || !connect(runoff*16+2,ripple*16+1) ||
                 !connect(ripple*16+2,strength*16+1) || !connect(strength*16+2,resolution*16+1) ||
                 !connect(resolution*16+2,blur*16+1) || !connect(blur*16+2,temporal*16+1) ||
-                !connect(temporal*16+2,invoke*16+1) || !connect(sub*16+2,set*16+1) ||
+                !connect(temporal*16+2,water*16+1) || !connect(water*16+2,waves*16+1) ||
+                !connect(waves*16+2,refract*16+1) || !connect(refract*16+2,turbidity*16+1) ||
+                !connect(turbidity*16+2,reflect*16+1) || !connect(reflect*16+2,invoke*16+1) || !connect(sub*16+2,set*16+1) ||
                 !connect(amount*16+2,set*16+3) || !connect(set*16+2,wait*16+1) ||
                 !connect(wait*16+2,ret*16+1) || !connect(read*16+2,ret*16+3) ||
                 !connect(invoke*16+2,after*16+1)) return false;
@@ -415,7 +426,7 @@ public:
     bool verifyFile() const {
         BP::Graph disk;
         return BP::Graph::read(file,disk) && disk.encode()==graph.encode() &&
-            graph.nodes.size()==(file.stem()=="storm"?22:10) && graph.edges.size()==(file.stem()=="storm"?21:12) &&
+            graph.nodes.size()==(file.stem()=="storm"?27:10) && graph.edges.size()==(file.stem()=="storm"?26:12) &&
             tiles.size()==graph.nodes.size() && Links.size()==graph.edges.size() &&
             graph.nodes.at(5).y==(file.stem()=="storm"?385:96);
     }

@@ -86,12 +86,18 @@ static auto runScript(GammaR4::Session* session,const char* scenario)
 
 // Render two identical controls and a reversible surface change on Zaton.
 // Only count pixels whose response exceeds temporal noise in both directions.
-static int checkSurface(GammaR4::Session* session,bool reflections=false,bool compare=false)
+static int checkSurface(GammaR4::Session* session,bool reflections=false,bool compare=false,bool water=false)
 {
     WeatherProfile weather;
     weather.preset(0);
     weather.values[WeatherProfile::Wet]=100;
     weather.values[WeatherProfile::Rain]=0;
+    if(water){
+        weather.values[WeatherProfile::WaterOptics]=1;
+        weather.values[WeatherProfile::WaterTurbidity]=20;
+        weather.values[WeatherProfile::Speed]=55;
+        weather.values[WeatherProfile::Gusts]=0;
+    }
     if(reflections){
         weather.wetPreset();
         weather.values[WeatherProfile::GroundFilm]=100;
@@ -107,7 +113,7 @@ static int checkSurface(GammaR4::Session* session,bool reflections=false,bool co
     auto frames=[&](int count,int turn=0){
         for(int i=0;i<count;++i){
             GammaPlay::Input input{};
-            if(camera.dy>(reflections?-.25f:-.72f))input.dy=reflections?18:60;
+            if(camera.dy>(water?-.39f:reflections?-.25f:-.72f))input.dy=water?12:reflections?18:60;
             input.dx=turn;
             GammaR4::input(session,input);
             GammaR4::Tick tick{};
@@ -120,6 +126,88 @@ static int checkSurface(GammaR4::Session* session,bool reflections=false,bool co
         return !rgba.empty();
     };
     if(!frames(72))return 10;
+    // Optional final-colour review inside the isolated test directory.
+    auto capture=[&](const char* path){
+        if(!wcsstr(GetCommandLineW(),water?L"--inspect-water":L"--inspect-ssr"))return true;
+        BITMAPFILEHEADER header{};
+        BITMAPINFOHEADER info{};
+        header.bfType=0x4d42;
+        header.bfOffBits=sizeof(header)+sizeof(info);
+        header.bfSize=header.bfOffBits+DWORD(rgba.size());
+        info.biSize=sizeof(info);
+        info.biWidth=LONG(dims[0]);info.biHeight=-LONG(dims[1]);
+        info.biPlanes=1;info.biBitCount=32;
+        auto pixels=rgba;
+        for(size_t i=0;i<pixels.size();i+=4)std::swap(pixels[i],pixels[i+2]);
+        FILE* out=nullptr;
+        if(fopen_s(&out,path,"wbx"))return false;
+        const bool ok=fwrite(&header,sizeof(header),1,out)==1 && fwrite(&info,sizeof(info),1,out)==1 &&
+            fwrite(pixels.data(),1,pixels.size(),out)==pixels.size();
+        return fclose(out)==0 && ok;
+    };
+    if(water){
+        auto run=runScript(session,"water");
+        if(dims[0]!=1280||dims[1]!=720 || !run(R"(
+            db.actor:set_actor_position(vector():set(36,-7.06,130))
+            db.actor:set_actor_direction(0)
+            assert(not level.gamma_set_surface("WaterOptics",2))
+            for _,key in ipairs({"WaterWaves","WaterRefraction","WaterTurbidity","WaterReflection"}) do
+                assert(not level.gamma_set_surface(key,-1) and not level.gamma_set_surface(key,201))
+            end
+            return 1
+        )")||!frames(100))return 82;
+        const auto anchor=camera;
+        fprintf(stderr,"Water eye %.3f %.3f %.3f direction %.3f %.3f %.3f\n",
+            anchor.x,anchor.y,-anchor.z,anchor.dx,anchor.dy,-anchor.dz);
+        // A stale view-to-world matrix turned half the water into flat fog.
+        // Compare the two strips adjoining the screen centre on open water.
+        auto continuous=[&](){
+            double halves[2]{};
+            for(unsigned y=275;y<524;y++)for(unsigned x=544;x<736;x++){
+                const auto* p=rgba.data()+4*(y*dims[0]+x);
+                halves[x>=640]+=(p[0]+2*p[1]+p[2])/(4.*96*249);
+            }
+            fprintf(stderr,"R4 shore luma %.2f %.2f\n",halves[0],halves[1]);
+            return std::abs(halves[0]-halves[1])<25;
+        };
+        bool shoreOk=continuous();
+        if(!capture("shore.bmp")||
+           !run("assert(level.gamma_set_surface('WaterOptics',0)) return 1")||!frames(8)||!capture("base.bmp")||
+           !run("level.gamma_reset_surface() db.actor:set_actor_direction(0.28) return 1")||
+           !frames(75)||!capture("turn.bmp"))return 83;
+        bool turned=continuous();
+        if(!run("db.actor:set_actor_direction(0) return 1")||!frames(75))return 83;
+        unsigned failures=(!shoreOk||!turned);
+        for(auto key:{"WaterTurbidity","WaterRefraction","WaterWaves","WaterReflection"}){
+            std::vector<unsigned char> shots[4];
+            char code[200];
+            if(!strcmp(key,"WaterRefraction") &&
+               !run("assert(level.gamma_set_surface('WaterTurbidity',0)) assert(level.gamma_set_surface('WaterReflection',0)) return 1"))return 89;
+            for(int i=0;i<4;++i){
+                std::snprintf(code,sizeof code,"assert(level.gamma_set_surface('%s',%d)) return 1",key,i==2?200:0);
+                if(!run(code)||!frames(3))return 84;
+                if(std::abs(camera.x-anchor.x)+std::abs(camera.y-anchor.y)+std::abs(camera.z-anchor.z)>.025f ||
+                   std::abs(camera.dy-anchor.dy)+std::abs(camera.dx-anchor.dx)>.001f)return 85;
+                shots[i]=rgba;
+                if(i==2){
+                    std::snprintf(code,sizeof code,"%s.bmp",key);
+                    if(!capture(code))return 86;
+                }
+            }
+            unsigned stable=0,changed=0;
+            for(unsigned y=270;y<560;y++)for(unsigned x=310;x<930;x++){
+                auto luma=[&](int i){auto p=shots[i].data()+4*(y*dims[0]+x);return (p[0]+2*p[1]+p[2])/4;};
+                int a=luma(0),b=luma(1),c=luma(2),d=luma(3);
+                if(abs(a-b)>2||abs(b-d)>2)continue;
+                ++stable;
+                if(abs(b-c)>=5&&abs(d-c)>=5)++changed;
+            }
+            fprintf(stderr,"R4 %s reversible %u/%u\n",key,changed,stable);
+            if(stable<15000||changed<stable/100)++failures;
+            if(!run("level.gamma_reset_surface() return 1")||!frames(6))return 87;
+        }
+        return failures?88:0;
+    }
     if(reflections){
         if(dims[0]!=1280 || dims[1]!=720 || camera.dy>-.2f)return 70;
         auto control=[&](const char* code){
@@ -129,25 +217,6 @@ static int checkSurface(GammaR4::Session* session,bool reflections=false,bool co
             return false;
         };
         if(compare){
-            // Optional final-colour review inside the isolated test directory.
-            auto capture=[&](const char* path){
-                if(!wcsstr(GetCommandLineW(),L"--inspect-ssr"))return true;
-                BITMAPFILEHEADER header{};
-                BITMAPINFOHEADER info{};
-                header.bfType=0x4d42;
-                header.bfOffBits=sizeof(header)+sizeof(info);
-                header.bfSize=header.bfOffBits+DWORD(rgba.size());
-                info.biSize=sizeof(info);
-                info.biWidth=LONG(dims[0]);info.biHeight=-LONG(dims[1]);
-                info.biPlanes=1;info.biBitCount=32;
-                auto pixels=rgba;
-                for(size_t i=0;i<pixels.size();i+=4)std::swap(pixels[i],pixels[i+2]);
-                FILE* out=nullptr;
-                if(fopen_s(&out,path,"wbx"))return false;
-                const bool ok=fwrite(&header,sizeof(header),1,out)==1 && fwrite(&info,sizeof(info),1,out)==1 &&
-                    fwrite(pixels.data(),1,pixels.size(),out)==pixels.size();
-                return fclose(out)==0 && ok;
-            };
             if(!control("db.actor:set_actor_position(vector():set(-120,19.81,-348)) return 1") ||
                 !frames(90) || std::abs(camera.x+120)>.3f || std::abs(camera.z-348)>.3f)return 77;
             const auto eye=camera;
@@ -817,15 +886,18 @@ int wmain(int argc,wchar_t** argv)
     int packet[WeatherProfile::words+1]{};
     std::copy_n(p.values,WeatherProfile::Count,packet+1);
     const auto* bytes=reinterpret_cast<const unsigned char*>(packet);
-    const int lengths[]={WeatherProfile::SkyX,WeatherProfile::StartHour,WeatherProfile::WetMaterials,WeatherProfile::ObjectGloss,WeatherProfile::SSRStrength,WeatherProfile::Count};
+    const int lengths[]={WeatherProfile::SkyX,WeatherProfile::StartHour,WeatherProfile::WetMaterials,WeatherProfile::ObjectGloss,WeatherProfile::SSRStrength,WeatherProfile::WaterOptics,WeatherProfile::Count};
     packet[WeatherProfile::ObjectGloss+1]=35;
-    for(int version=0;version!=6;++version){
+    packet[WeatherProfile::WaterOptics+1]=1;
+    packet[WeatherProfile::WaterWaves+1]=43;
+    for(int version=0;version!=7;++version){
         packet[0]=0x31575247+(version<<24);
         const unsigned size=(1+lengths[version])*sizeof(int);
         WeatherProfile imported;
         if(!imported.decode(packet[0],packet+1,size-sizeof(int)) ||
             imported.values[WeatherProfile::WetMaterials] || imported.values[WeatherProfile::ObjectGloss]!=(version>=4?35:100) ||
-            imported.values[WeatherProfile::SSRHistory]!=(version==5?60:0) ||
+            imported.values[WeatherProfile::SSRHistory]!=(version>=5?60:0) ||
+            imported.values[WeatherProfile::WaterOptics]!=(version==6) || imported.values[WeatherProfile::WaterWaves]!=(version==6?43:100) ||
             imported.values[WeatherProfile::ObjectDrops]!=100 || imported.values[WeatherProfile::ObjectRunoff]!=100 ||
             !GammaR4::profile(session,bytes,size) || GammaR4::profile(session,bytes,size-1) ||
             GammaR4::profile(session,bytes,size+1))return 7;
@@ -886,6 +958,7 @@ int wmain(int argc,wchar_t** argv)
         const bool ran=GammaR4::direct(session,check,result);
         fprintf(stderr,"GRE Lua direct=%d status=%d %s\n",int(ran),result.status,result.text);
         if(!ran||result.status)return 5;
+        if(argc>3&&!wcscmp(argv[3],L"--gre-water"))return checkSurface(session,false,false,true);
         if(argc>3&&!wcscmp(argv[3],L"--disarm"))return checkDisarm(session);
         if(argc>3&&!wcscmp(argv[3],L"--state"))return checkState(session);
         if(argc>3&&!wcscmp(argv[3],L"--events"))return checkEvents(session);

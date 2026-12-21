@@ -66,7 +66,32 @@ static bool prepareDirect(const DWORD* input,std::string& wrapper){
     );
     return true;
 }
-static bool prepare(const DWORD* input,UINT length,std::string& result){
+// Expand the same AXR water wrappers for basic R4 and Horizon before the CRC.
+// Only the displacement is adjusted. Keep the level's UV and tangent basis.
+static bool waterVertex(const DWORD* input,UINT length,std::string& result){
+    std::string source(reinterpret_cast<const char*>(input),length);
+    if(!includeOne(input,source,"water.vs"))return false;
+    const std::string move="P = watermove(P);";
+    auto at=source.find(move);
+    if(at==std::string::npos||source.find(move,at+1)!=std::string::npos||
+       source.find("o.position_w = P.xyz;")>=at||source.find("gammaWaterProfile")!=std::string::npos)return false;
+    source.insert(at+move.size(),R"(
+        if(gammaWaterProfile.x>=0)
+            P.y=lerp(o.position_w.y,P.y,gammaWaterProfile.x*(.35+.65*saturate(wind_params.y*.2)));
+)");
+    // The regular water PS reads view depth even with soft edges disabled.
+    if(source.find("#define\tNEED_SOFT_WATER")==std::string::npos)return false;
+    const std::string soft="#ifdef\tUSE_SOFT_WATER";
+    for(int i=0;i<2;++i){
+        auto pos=source.find(soft);
+        if(pos==std::string::npos)return false;
+        source.replace(pos,soft.size(),"#if defined(USE_SOFT_WATER) || defined(NEED_SOFT_WATER)");
+    }
+    source.insert(0,"uniform float4 gammaWaterProfile, wind_params;\n");
+    result.swap(source);
+    return true;
+}
+static bool prepare(const DWORD* input,UINT length,std::string& result,bool horizon=true){
     std::string wrapper(reinterpret_cast<const char*>(input),length);
     if(wrapper.find("Texture2D\ts_clouds0")!=std::string::npos){
         const auto signature=wrapper.find("main(v2p I )");
@@ -130,7 +155,8 @@ static bool prepare(const DWORD* input,UINT length,std::string& result){
     std::string body(static_cast<const char*>(bytes),size);
     fs.Close(bytes);
     if(water){
-        if(!injectWater(body))return false;
+        if(!waterOptics(body,horizon))return false;
+        if(horizon&&!injectWater(body))return false;
     }else if(!inject(body))return false;
     wrapper.replace(at,strlen(marker),body);
     result.swap(wrapper);

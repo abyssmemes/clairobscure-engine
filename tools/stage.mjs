@@ -1297,6 +1297,11 @@ patch(r4+'r4.cpp',[
   [/HRESULT\s+CRender::shader_compile\s*\(/,s=>'#include "GammaScatterR4.inl"\n#include "GammaWetR4.inl"\n#include "GammaSsrR4.inl"\n'+s],
   [/u32 const file_crc = crc32\(pSrcData, SrcDataLen\);/,s=>
     'std::string gammaTerrain;\n'+
+    '    const bool gammaScatter=strstr(Core.Params,"-gamma_scatter")!=nullptr;\n'+
+    '    const bool gammaWater=strstr(name,"water") && (gammaScatter||strstr(Core.Params,"-gamma_gre")||strstr(Core.Params,"-gamma_weather"));\n'+
+    '    if(pTarget[0]==\'v\' && gammaWater && GammaScatterR4::waterVertex(pSrcData,SrcDataLen,gammaTerrain)){\n'+
+    '        pSrcData=reinterpret_cast<const DWORD*>(gammaTerrain.data());SrcDataLen=UINT(gammaTerrain.size());\n'+
+    '    }\n'+
     '    const bool gammaDistant=strstr(name,"deffer_impl_flat") && !strstr(name,"deffer_impl_flat_d");\n'+
     '    if(pTarget[0]==\'p\' && (strstr(name,"deffer_terrain_high")||gammaDistant) && (strstr(Core.Params,"-gamma_gre")||strstr(Core.Params,"-gamma_weather"))){\n'+
     '        if(GammaWetR4::terrain(pSrcData,SrcDataLen,gammaTerrain,gammaDistant)){\n'+
@@ -1324,8 +1329,8 @@ patch(r4+'r4.cpp',[
     '    }\n'+
     '    std::string gammaSource;\n'+
     '    const DWORD* gammaOriginal=pSrcData;const UINT gammaLength=SrcDataLen;\n'+
-    '    if(pTarget[0]==\'p\' && (strstr(name,"combine_1")||strstr(name,"water")||strstr(name,"accum_")||strstr(name,"clouds")||strstr(name,"effects_rain")) && strstr(Core.Params,"-gamma_scatter") &&\n'+
-    '       GammaScatterR4::prepare(pSrcData,SrcDataLen,gammaSource)){\n'+
+    '    if(pTarget[0]==\'p\' && (gammaWater || (gammaScatter && (strstr(name,"combine_1")||strstr(name,"accum_")||strstr(name,"clouds")||strstr(name,"effects_rain")))) &&\n'+
+    '       GammaScatterR4::prepare(pSrcData,SrcDataLen,gammaSource,gammaScatter)){\n'+
     '        pSrcData=reinterpret_cast<const DWORD*>(gammaSource.data());SrcDataLen=UINT(gammaSource.size());\n'+
     '    }\n    '+s.replace("u32 const","u32")],
   [/&pErrorBuf\s*\);\s*(?=if \(SUCCEEDED\(_result\)\))/,s=>s+

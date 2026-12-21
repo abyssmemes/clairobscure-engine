@@ -61,15 +61,16 @@ inline void drawWeatherProperties(){
         group("Local atmosphere",P::BeamX,P::StartHour);
         group("Day cycle and fronts",P::StartHour,P::LampX);
         group("Local lights",P::LampX,P::WetMaterials);
-        if(ImGui::CollapsingHeader("Wet materials")){
+        auto surfaceGroup=[&](const char* title,const char* toggle,int first,int end){
+            if(!ImGui::CollapsingHeader(title))return;
             auto& values=draft.profile.values;
-            if(ImGui::Button("Wet surfaces preset")){
+            if(first==P::WetMaterials && ImGui::Button("Wet surfaces preset")){
                 draft.profile.wetPreset();
                 draft.enabled=true;
             }
-            bool use=values[P::WetMaterials]!=0;
-            if(ImGui::Checkbox("Override surface settings",&use)){
-                values[P::WetMaterials]=use;
+            bool use=values[first]!=0;
+            if(ImGui::Checkbox(toggle,&use)){
+                values[first]=use;
                 draft.enabled=true;
             }
             ImGui::BeginDisabled(!use);
@@ -79,10 +80,12 @@ inline void drawWeatherProperties(){
 #undef WET_FIELD
             };
             static_assert(std::size(labels)==P::Count-P::WetMaterials);
-            for(int i=P::PuddleScale;i<P::Count;++i)
+            for(int i=first+1;i<end;++i)
                 if(ImGui::SliderInt(labels[i-P::WetMaterials],&values[i],P::schema[i][0],P::schema[i][1],"%d%%",ImGuiSliderFlags_AlwaysClamp))draft.enabled=true;
             ImGui::EndDisabled();
-        }
+        };
+        surfaceGroup("Wet materials","Override surface settings",P::WetMaterials,P::WaterOptics);
+        surfaceGroup("Water","Override water optics",P::WaterOptics,P::Count);
         ImGui::EndDisabled();
     }
     if (active && !draft.invalid && (before.second!=draft.enabled ||

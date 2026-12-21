@@ -20,6 +20,59 @@ inline const std::string& shader(){
     }();
     return source;
 }
+inline bool waterOptics(std::string& body,bool horizon){
+    if(body.find("gammaWaterProfile")!=std::string::npos)return false;
+    auto replace=[&](const std::string& token,const char* code){
+        const auto at=body.find(token);
+        if(at==std::string::npos||body.find(token,at+1)!=std::string::npos)return false;
+        body.replace(at,token.size(),code);
+        return true;
+    };
+    // Same wind response as watermove. Rain perturbs even a still surface.
+    if(!replace("basenormal += float3(Ripples, 0) * is_raining;",R"(
+    bool gammaOptical=gammaWaterProfile.x>=0;
+    if(gammaOptical)
+        basenormal.xy*=gammaWaterProfile.x*(.35+.65*saturate(wind_params.y*.2));
+    basenormal += float3(Ripples, 0) * is_raining;
+)")||!replace("float Refraction_Discard = Pv.z < SSFX_get_depth(PosTc + N_Scr, 0);",R"(
+    // Fade toward the undistorted view at contacts and the screen boundary.
+    // Validate the displaced pixel itself, including on an oblique shoreline.
+    float2 gammaSlope=I.hpos.xy*pos_decompression_params.zw-pos_decompression_params.xy;
+    float3 gammaUp=m_inv_V[1].xyz;
+    if(gammaOptical){
+        float2 border=min(PosTc,1-PosTc);
+        N_Scr*=gammaWaterProfile.y*smoothstep(0,.55,_P.z-Pv.z);
+        N_Scr*=saturate(min(border.x,border.y)*24);
+        N_Scr=clamp(N_Scr,.5*screen_res.zw-PosTc,1-.5*screen_res.zw-PosTc);
+    }
+    float gammaSampleZ=SSFX_get_depth(PosTc+N_Scr,0);
+    float Refraction_Discard=Pv.z<gammaSampleZ;
+    if(gammaOptical){
+        float2 sampleSlope=gammaSlope+N_Scr*screen_res.xy*pos_decompression_params.zw;
+        float bottomY=dot(gammaUp,float3(sampleSlope,1))*gammaSampleZ;
+        Refraction_Discard*=step(bottomY,w_s.y);
+    }
+)")||!replace("float3 _P2 = SSFX_get_position(PosTc + Refraction_UV, 0);",R"(
+    float3 _P2=float3(0,0,Refraction_Discard?gammaSampleZ:_P.z);
+    if(gammaOptical)gammaSlope+=Refraction_UV*screen_res.xy*pos_decompression_params.zw;
+)")||!replace("_P2.z * ( I.hpos.xy * pos_decompression_params.zw - pos_decompression_params.xy )","_P2.z * gammaSlope")||
+       !replace("float waterFog = exp(waterDepth) - 1.0f;",R"(
+    float waterFog = exp(waterDepth) - 1.0f;
+    if(gammaOptical){
+        // Use the submerged path length for absorption. Vertical depth still
+        // controls the alpha at the shore. Invalid sky depth has no visible bed.
+        if(_P2.z<=0)waterDepth=G_SSR_WATER_FOG_MAXDEPTH;
+        waterFog=_P2.z>0 ? exp(min(10,length(_P2-Pv)*gammaWaterProfile.z))-1 : G_SSR_WATER_FOG_MAXDEPTH+1;
+    }
+)")||!replace("-G_SSR_WATER_TURBIDITY, waterFog",
+              "-G_SSR_WATER_TURBIDITY*(gammaOptical?gammaWaterProfile.z:1), waterFog")||
+       !replace("fresnel_amount * G_SSR_WATER_REFLECTION);",
+              "saturate(fresnel_amount * G_SSR_WATER_REFLECTION * (gammaOptical?gammaWaterProfile.w:1)));"))return false;
+    // Height fog ends at the surface. The submerged path already has its own extinction.
+    if(!replace("compute_height_fog(_P.xyz)","compute_height_fog(Pv)"))return false;
+    body.insert(0,horizon?"uniform float4 gammaWaterProfile;\n":"uniform float4 gammaWaterProfile, wind_params;\n");
+    return true;
+}
 inline bool injectWater(std::string& text){
     const std::string rain="basenormal += float3(Ripples, 0) * is_raining;";
     const std::string spec="acc += spec * water_shadows;";

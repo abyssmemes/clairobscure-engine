@@ -97,7 +97,7 @@ static void fieldTest(ID3D11Device* dev,ID3D11DeviceContext* ctx){
 static std::string bodyForInclude,shaderPath;
 struct includer {
     HRESULT Open(D3D_INCLUDE_TYPE,LPCSTR name,LPCVOID,LPCVOID* bytes,UINT* size){
-        if(!strncmp(name,"accum_",6)||!strcmp(name,"rain_patch_normal.ps")){
+        if(!strncmp(name,"accum_",6)||!strcmp(name,"water.vs")||!strcmp(name,"water.ps")||!strcmp(name,"rain_patch_normal.ps")){
             std::ifstream file(shaderPath+name,std::ios::binary);
             if(!file)return E_FAIL;
             bodyForInclude.assign(std::istreambuf_iterator<char>(file),{});
@@ -107,9 +107,9 @@ struct includer {
     void Close(LPCVOID){}
 };
 #include "../engine/GammaScatterR4.inl"
-static ComPtr<ID3DBlob> compile(const std::string& source,const char* file,const char* target,bool msaa=false,bool enhanced=false){
+static ComPtr<ID3DBlob> compile(const std::string& source,const char* file,const char* target,bool msaa=false,bool enhanced=false,bool softWater=false){
     ComPtr<ID3DBlob> code,error;
-    const D3D_SHADER_MACRO macros[]={{"SM_5","1"},{"GBUFFER_OPTIMIZATION","1"},
+    const D3D_SHADER_MACRO macros[]={{"SM_5","1"},{softWater?"USE_SOFT_WATER":"GAMMA_NO_SOFT_WATER","1"},{"GBUFFER_OPTIMIZATION","1"},
         {"SSFX_RAIN_QUALITY","2"},{"SUN_QUALITY","2"},{"SMAP_size","2048"},{"G_SSR_QUALITY","2"},{"SSAO_QUALITY","1"},{"MSAA_SAMPLES","4"},{"ISAMPLE","0"},{enhanced?"ENCHANTED_SHADERS_ENABLED":"GAMMA_LEGACY","1"},{msaa?"USE_MSAA":nullptr,"1"},{nullptr,nullptr}};
     auto hr=D3DCompile(source.data(),source.size(),file,macros,D3D_COMPILE_STANDARD_FILE_INCLUDE,"main",target,
         D3DCOMPILE_OPTIMIZATION_LEVEL3|D3DCOMPILE_PACK_MATRIX_ROW_MAJOR,0,&code,&error);
@@ -121,6 +121,7 @@ static ComPtr<ID3DBlob> compile(const std::string& source,const char* file,const
 }
 #include "../engine/GammaSsrR4.inl"
 #include "check-terrain-r4.inl"
+#include "check-water-r4.inl"
 static void skyPixel(ID3D11Device* d,ID3D11DeviceContext* c,ID3DBlob* code,ID3D11PixelShader* ps,bool enhanced){
     ComPtr<ID3D11ShaderReflection> reflection;
     assert(SUCCEEDED(D3DReflect(code->GetBufferPointer(),code->GetBufferSize(),IID_PPV_ARGS(&reflection))));
@@ -257,20 +258,30 @@ int main(int argc,char** argv){
     }
     if(requested("water")){
         std::string path=argv[1];path.resize(path.find_last_of("/\\")+1);
-        std::ifstream water(path+"water.ps",std::ios::binary);
-        bodyForInclude.assign(std::istreambuf_iterator<char>(water),{});
+        shaderPath=path;
         for(auto name:{"water_regular","water_soft","water_ryaska","water_studen","water_underground"}){
             std::ifstream wrapper(path+name+".ps",std::ios::binary);
             std::string original(std::istreambuf_iterator<char>(wrapper),{});
-            assert(prepare((const DWORD*)original.data(),UINT(original.size()),expanded));
-            assert(!injectWater(expanded));
-            for(bool msaa:{false,true}){
-                auto code=compile(expanded,argv[1],"ps_5_0",msaa);
-                ComPtr<ID3D11PixelShader> waterPS;
-                assert(SUCCEEDED(dev->CreatePixelShader(code->GetBufferPointer(),code->GetBufferSize(),nullptr,&waterPS)));
+            std::ifstream vs(path+name+".vs",std::ios::binary);
+            std::string vertex(std::istreambuf_iterator<char>(vs),{});
+            assert(waterVertex((const DWORD*)vertex.data(),UINT(vertex.size()),expanded));
+            for(bool soft:{false,true}){
+                auto position=compile(expanded,argv[1],"vs_5_0",false,false,soft);
+                ComPtr<ID3D11VertexShader> waterVS;
+                assert(SUCCEEDED(dev->CreateVertexShader(position->GetBufferPointer(),position->GetBufferSize(),nullptr,&waterVS)));
+            }
+            for(bool horizon:{false,true}){
+                assert(prepare((const DWORD*)original.data(),UINT(original.size()),expanded,horizon));
+                assert(!waterOptics(expanded,horizon));
+                assert((expanded.find("gammaRainSlopes")!=std::string::npos)==horizon);
+                for(bool msaa:{false,true}){
+                    auto code=compile(expanded,argv[1],"ps_5_0",msaa,false,true);
+                    ComPtr<ID3D11PixelShader> waterPS;
+                    assert(SUCCEEDED(dev->CreatePixelShader(code->GetBufferPointer(),code->GetBufferSize(),nullptr,&waterPS)));
+                }
             }
         }
-        puts("R4: five water wrappers with and without MSAA OK");
+        puts("R4: five water vertex shaders with and without soft edges, basic and Horizon pixels with and without MSAA OK");
     }
     auto kernel=compile(shader()+R"(
 RWStructuredBuffer<float> results:register(u0);
@@ -466,6 +477,19 @@ void main(uint id:SV_DispatchThreadID){
     assert(wet>20);
     printf("Water: peak %.3f, rain %.3f, nearby rings %u/512, dry and distant clear\n",values[0],values[3],wet);
     ctx->Unmap(read.Get(),0);
+    if(requested("water-reference")){
+        auto paired=compile(waterReference(argv[argc-2],argv[argc-1]),"WaterComparison","cs_5_0");
+        cs.Reset();
+        assert(SUCCEEDED(dev->CreateComputeShader(paired->GetBufferPointer(),paired->GetBufferSize(),nullptr,&cs)));
+        ctx->CSSetShader(cs.Get(),nullptr,0);
+        ctx->CSSetUnorderedAccessViews(0,1,uav.GetAddressOf(),nullptr);
+        ctx->Dispatch(1,1,1);
+        ctx->CSSetUnorderedAccessViews(0,1,&none,nullptr);
+        ctx->CopyResource(read.Get(),output.Get());
+        assert(SUCCEEDED(ctx->Map(read.Get(),0,D3D11_MAP_READ,0,&map)));
+        verifyWaterReference((const float*)map.pData);
+        ctx->Unmap(read.Get(),0);
+    }
     printf("2048 GPU tests, lit %u, maximum absolute error %.7f\n",lit,worst);
     return worst<.001&&lit==1519?0:1;
 }

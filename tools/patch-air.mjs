@@ -69,6 +69,30 @@ export function patchAir(patch,r4){
     [/_max\s*\(range\*0\.1f,EPS_L\);/,s=>
       '(!flags.bActive&&(flags.type==POINT||flags.type==OMNIPART))?EPS_L:'+s]
   ]);
+  patch('../Layers/xrRender/r__dsgraph_build.cpp',[
+    // The static water PS has already refracted the submerged pixels. A second
+    // distortion of the composed image would also bend above-water geometry.
+    [/ShaderElement\*\s+sh_d\s+= &\*pVisual->shader->E\[4\];\s*if \(RImplementation\.o\.distortion && sh_d && sh_d->flags\.bDistort && pmask\[sh_d->flags\.iPriority\/2\]\) \{(?=\s*mapSorted_Node\* N\s*= mapDistort\.insert_anyway\(distSQ\);)/,
+     s=>'ShaderElement* sh = RImplementation.rimp_select_sh_static(pVisual,distSQ);\n    '+s+`
+#ifdef USE_DX11
+        extern ENGINE_API Fvector4 ps_gamma_water;
+        const auto integrated=[&](){
+            if(ps_gamma_water.x<0 || !sh || !sh->flags.isWater || sh->passes.empty() || sh_d->passes.size()!=1)return false;
+            const auto& water=sh->passes[0]->ps;
+            const auto& distortion=sh_d->passes[0]->ps;
+            return water && water->constants.get("gammaWaterProfile") && distortion &&
+                !strcmp(distortion->cName.c_str(),"waterd");
+        };
+        const bool singlePass=integrated();
+        if(singlePass){
+            static bool logged=false;
+            if(!logged){Msg("* Gamma water: skipped duplicate waterd distortion");logged=true;}
+        }
+        if(!singlePass)
+#endif
+        {`],
+    [/\/\/ Select shader\s+ShaderElement\*\s+sh\s*=\s*RImplementation\.rimp_select_sh_static\(pVisual,distSQ\);/,()=>'}']
+  ]);
   patch('../Layers/xrRender/Blender_Recorder_StandartBinding.cpp',[
     [/class cl_wind_params : public R_constant_setup/,s=>`
 #ifdef USE_DX11
@@ -82,7 +106,7 @@ static struct GammaOpticsBinder : public R_constant_setup {
 } gammaOptics;
 #endif
 `+s],
-    [/r_Constant\("wind_params", &binder_wind_params\);/,s=>s+'\n#ifdef USE_DX11\n    r_Constant("gammaWeatherOptics", &gammaOptics);\n    r_Constant("gammaWetShape", &binder_gamma_wet_shape);\n    r_Constant("gammaWetResponse", &binder_gamma_wet_response);\n    r_Constant("gammaWetObjects", &binder_gamma_wet_objects);\n#endif']
+    [/r_Constant\("wind_params", &binder_wind_params\);/,s=>s+'\n#ifdef USE_DX11\n    r_Constant("m_v2w", &binder_m_v2w);\n    r_Constant("gammaWeatherOptics", &gammaOptics);\n    r_Constant("gammaWaterProfile", &binder_gamma_water);\n    r_Constant("gammaWetShape", &binder_gamma_wet_shape);\n    r_Constant("gammaWetResponse", &binder_gamma_wet_response);\n    r_Constant("gammaWetObjects", &binder_gamma_wet_objects);\n#endif']
   ]);
   patch(r4+'xrRender_R4.vcxproj',[
     [/[\s\S]+/,s=>s.replaceAll('d3dx11.lib;','')],
