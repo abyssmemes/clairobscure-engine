@@ -4,6 +4,22 @@ param()
 $ErrorActionPreference='Stop'
 . "$PSScriptRoot/gre-test-workspace.ps1"
 
+function Get-GreSectionHash([string]$Path,[uint32]$Section) {
+    $inputFile=[IO.BinaryReader]::new([IO.File]::OpenRead($Path))
+    try {
+        while ($inputFile.BaseStream.Position -lt $inputFile.BaseStream.Length) {
+            $type=$inputFile.ReadUInt32()
+            $size=$inputFile.ReadUInt32()
+            if ($size -gt $inputFile.BaseStream.Length-$inputFile.BaseStream.Position) { throw "Invalid chunk in $Path" }
+            if ($type -eq $Section) {
+                return [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($inputFile.ReadBytes($size)))
+            }
+            $inputFile.BaseStream.Position+=$size
+        }
+        throw "Missing section $Section in $Path"
+    } finally { $inputFile.Dispose() }
+}
+
 # Import into a private directory. Never send the save test to an existing project.
 Invoke-GreTestWorkspace sdk {
     param($scratch,$logs)
@@ -28,9 +44,11 @@ Invoke-GreTestWorkspace sdk {
                 }
                 if ($write) { $expect[$key]=$next }
             }
-            foreach ($key in 'model','compiler','effect','group','placement') {
+            foreach ($key in 'model','compiler','effect','group','placement','friction') {
                 if (!$found.ContainsKey($key)) { throw "Missing $key in pass save=$write" }
             }
+            if ((Get-GreSectionHash "$root/gamedata/gamemtl.xr" 0x1003) -cne
+                (Get-GreSectionHash "$root/source/gamedata/gamemtl.xr" 0x1003)) { throw 'Material pair data changed' }
             $found
         }
         foreach ($file in 'particles.xr','shaders_xrlc.xr') {

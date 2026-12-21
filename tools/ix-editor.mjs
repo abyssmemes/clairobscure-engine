@@ -131,6 +131,8 @@ hook('UI/UIMainMenuForm.cpp', [
   ['GammaSDK::menu();','$&\n\t\t\tif (ImGui::MenuItem("Game model...")) GammaSDK::Workspace::get().chooseVisual();']
   ,null,
   [/ImGui::BeginMenu\("Compile"\)\) \{/, '$&\n\t\t\tGammaSDK::Workspace::get().compileMenu();']
+  ,null,
+  ['GammaSDK::menu();','$&\n\t\t\tif (ImGui::MenuItem("Game materials")) GammaSDK::Workspace::get().openMaterials();']
 ]);
 source('src/Editors/xrECore/Editor/EditObjectProps.cpp',[[/^\s*PHelper\(\).CreateCaption\(items, PrepareKey\(pref, "Face Count"\)[^\n]*/m,'']]);
 hook('Nodes/UIMacroView.cpp', [
@@ -275,6 +277,10 @@ core('device.cpp',[
   ['if (frame==37 || frame==13','const bool play=capturePlay; capturePlay=false;\n        if (play || (frame==37 && strstr(Core.Params,"-gamma-verify-actor")) || frame==13'],
   ['D3DXSaveSurfaceToFileA(frame==37','D3DXSaveSurfaceToFileA(play ? "screenshots\\\\GRE-play.png" : frame==37'],
   ['Msg(frame==37 ? "GRE actor','Msg(play ? "GRE Play capture: %08x" : frame==37 ? "GRE actor']
+  ,null,
+  ['if (play || (frame==37','if (frame==8 || play || (frame==37'],
+  ['D3DXSaveSurfaceToFileA(play ?','D3DXSaveSurfaceToFileA(frame==8 ? "screenshots\\\\GRE-game-materials.png" : play ?'],
+  ['Msg(play ? "GRE Play capture','Msg(frame==8 ? "GRE game materials capture: %08x" : play ? "GRE Play capture']
 ]);
 source('src/Editors/xrEUI/XrUIManager.cpp',[
   ['io.ConfigFlags |= ImGuiConfigFlags_ViewportsEnable;','io.ConfigFlags &= ~ImGuiConfigFlags_ViewportsEnable;'],null,

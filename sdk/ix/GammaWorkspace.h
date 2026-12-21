@@ -3,6 +3,7 @@
 #include "GammaModel.h"
 #include "GammaProject.h"
 #include "GammaCompiler.h"
+#include "GammaGameMaterials.h"
 #include "GammaActor.h"
 #include "GammaParticles.h"
 #include "Viewports/ViewportParticle.h"
@@ -194,6 +195,17 @@ public:
         asset->tools();
         if (asset->compilerShader()) {
             ImGui::SameLine();
+            if (ImGui::Button("Game materials")) ImGui::OpenPopup("##surface-game");
+            if (ImGui::BeginPopup("##surface-game")) {
+                for (auto* surface:static_cast<Model*>(asset)->surfaces()) {
+                    ImGui::PushID(surface);
+                    const char* name=surface->_GameMtlName();
+                    if (ImGui::MenuItem(surface->_Name(),name)) openMaterials(name);
+                    ImGui::PopID();
+                }
+                ImGui::EndPopup();
+            }
+            ImGui::SameLine();
             if (ImGui::Button("Compile materials")) ImGui::OpenPopup("##surface-compiler");
             if (ImGui::BeginPopup("##surface-compiler")) {
                 for (auto* surface:static_cast<Model*>(asset)->surfaces()) {
@@ -277,6 +289,19 @@ public:
             open(file);
             if (documents.size()!=1 || UI->Views.size()!=originalViews+1) return 33;
         }
+        if (frame==5) {
+            if (active!=documents.front().asset || !active->compilerShader()) return 71;
+            auto& surfaces=static_cast<Model*>(active)->surfaces();
+            if (surfaces.empty()) return 72;
+            const auto* material=surfaces.front()->_GameMtlName();
+            openMaterials(material);
+            openMaterials(material);
+            if (documents.size()!=2 || UI->Views.size()!=originalViews+1) return 73;
+        }
+        if (frame==8) {
+            if (active!=documents.back().asset || !active->verifyEdit()) return 74;
+            pending=documents.front().asset;
+        }
         if (frame == 10) {
             if (!active || UI->ViewID!=firstId || UI->GetEState()!=esEditCustom) return 34;
             modelEye=UI->CurrentView().m_Camera.GetPosition();
@@ -284,14 +309,14 @@ public:
             if (!active || !active->verifyEdit()) return 41;
             openCompiler(active->compilerShader());
             openCompiler(active->compilerShader());
-            if (documents.size()!=2 || UI->Views.size()!=originalViews+1) return 56;
+            if (documents.size()!=3 || UI->Views.size()!=originalViews+1) return 56;
         }
         if (frame==13) {
             if (active!=documents.back().asset || viewFor(active) || !active->verifyEdit()) return 57;
             auto& lib=RImplementation.PSLibrary;
             if (lib.FirstPED()==lib.LastPED()) return 35;
             open((xr_string(*(*lib.FirstPED())->m_Name)+".pe").c_str());
-            if (documents.size()!=3 || UI->Views.size()!=originalViews+2) return 36;
+            if (documents.size()!=4 || UI->Views.size()!=originalViews+2) return 36;
         }
         if (frame == 17) {
             if (active!=documents.back().asset || UI->ViewID==firstId) return 37;
@@ -299,7 +324,7 @@ public:
             auto& lib=RImplementation.PSLibrary;
             if (lib.FirstPGD()==lib.LastPGD()) return 44;
             open((xr_string(*(*lib.FirstPGD())->m_Name)+".pg").c_str());
-            if (documents.size()!=4 || UI->Views.size()!=originalViews+3) return 45;
+            if (documents.size()!=5 || UI->Views.size()!=originalViews+3) return 45;
         }
         if (frame == 21) {
             if (active!=documents.back().asset || !active->verifyEdit()) return 46;
@@ -326,13 +351,12 @@ public:
         if (frame == 31) {
             if (active || UI->ViewID!=0 || UI->GetEState()!=esEditScene) return 39;
             if (!sceneEye.similar(EDevice->vCameraPosition)) return 49;
-            if (documents.size()!=3) return 69;
+            if (documents.size()!=4) return 69;
             if (writing) for (auto& doc:documents) {
                 if (!doc.asset->dirty() || !doc.asset->save() || doc.asset->dirty()) return 70;
             }
             if (strstr(Core.Params,"-gamma-load-start") && !verifyPlacement(object,writing)) return 52;
-            remove(documents.back().asset);
-            remove(documents.back().asset);
+            while (documents.size()>1) remove(documents.back().asset);
             if (documents.size()!=1 || documents.front().asset->dirty()==writing) return 58;
             remove(documents.front().asset);
             if (UI->Views.size()!=originalViews || !documents.empty()) return 40;
@@ -460,22 +484,29 @@ public:
         active->draw();
         prompt();
     }
-    void openCompiler(const char* shader=nullptr) {
+    template<class Editor>
+    void openLibrary(const char* key,const char* title,const char* name) {
         if (UI->IsPlayInEditor()) return;
-        for (auto& doc:documents) if (doc.key=="shaders_xrlc.xr") {
-            static_cast<CompilerMaterials*>(doc.asset)->focus(shader);
+        for (auto& doc:documents) if (doc.key==key) {
+            static_cast<Editor*>(doc.asset)->focus(name);
             pending=doc.asset;
             return;
         }
-        auto* editor=new CompilerMaterials();
+        auto* editor=new Editor();
         if (!editor->initialize()) {
-            Msg("! GRE: cannot load compiler materials");
+            Msg("! GRE: cannot load %s",key);
             xr_delete(editor);
             return;
         }
-        editor->focus(shader);
-        documents.push_back({"shaders_xrlc.xr","Compile materials###gre-compiler",nullptr,editor});
+        editor->focus(name);
+        documents.push_back({key,title,nullptr,editor});
         pending=editor;
+    }
+    void openMaterials(const char* name=nullptr) {
+        openLibrary<GameMaterials>(GAMEMTL_FILENAME,"Game materials###gre-game",name);
+    }
+    void openCompiler(const char* name=nullptr) {
+        openLibrary<CompilerMaterials>("shaders_xrlc.xr","Compile materials###gre-compiler",name);
     }
     void open(const xr_path& path) {
         if (UI->IsPlayInEditor()) return;
