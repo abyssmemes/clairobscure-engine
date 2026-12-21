@@ -8,6 +8,37 @@ namespace GammaSDK {
 // different instances of a group, including after reordering the template.
 namespace Prefab {
 constexpr u32 slotsChunk=0xf90a;
+// Free bits of IX CCustomObject::m_CO_Flags. Saved alongside the transform
+// in both LTX and binary undo records. Whole-member Unique takes priority.
+constexpr u32 keepPosition=1u<<20, keepRotation=1u<<21, keepScale=1u<<22;
+constexpr u32 transformMask=keepPosition|keepRotation|keepScale;
+inline void properties(PropItemVec& items,const char* pref,CCustomObject& object) {
+    if (object.m_CO_Flags.test(CCustomObject::flObjectInGroupUnique)) return;
+    const xr_string prefix=xr_string("Overrides\\")+object.GetName()+"\\";
+    auto keep=[&](const char* label,u32 bit) {
+        auto* check=PHelper().CreateFlag32(items,PrepareKey(pref,(prefix+label).c_str()),&object.m_CO_Flags,bit);
+        check->OnChangeEvent.bind(&object,&CCustomObject::OnChangeIngroupUnique);
+        return object.m_CO_Flags.test(bit);
+    };
+    if (keep("Keep position",keepPosition)) {
+        object.EPosition=object.GetPosition();
+        auto* value=PHelper().CreateVector(items,PrepareKey(pref,(prefix+"Position").c_str()),
+            &object.EPosition,-10000,10000,0.01f,2);
+        value->OnChangeEvent.bind(&object,&CCustomObject::OnNumChangePosition);
+    }
+    if (keep("Keep rotation",keepRotation)) {
+        object.ERotation=object.GetRotation();
+        auto* value=PHelper().CreateAngle3(items,PrepareKey(pref,(prefix+"Rotation").c_str()),
+            &object.ERotation,-10000,10000,0.1f,1);
+        value->OnChangeEvent.bind(&object,&CCustomObject::OnNumChangeRotation);
+    }
+    if (keep("Keep scale",keepScale)) {
+        object.EScale=object.GetScale();
+        auto* value=PHelper().CreateVector(items,PrepareKey(pref,(prefix+"Scale").c_str()),
+            &object.EScale,0.01f,10000,0.01f,2);
+        value->OnChangeEvent.bind(&object,&CCustomObject::OnNumChangeScale);
+    }
+}
 using Key=std::pair<u64,u64>;
 inline Key key(const xrGUID& id) { return {id.g[0],id.g[1]}; }
 
@@ -67,7 +98,7 @@ void write(Items& items,CInifile& ini,const char* section) {
     }
 }
 
-// IX retains a whole child via "Unique". Do not silently retarget that
+// IX retains a whole child via "Unique". Do not silently retarget an
 // override by array index, or discard it when the template loses a slot.
 template<class Items>
 bool synchronize(Items& previous,Items& incoming) {
@@ -78,7 +109,7 @@ bool synchronize(Items& previous,Items& incoming) {
     for (auto& item:previous) {
         const auto id=key(item.gammaSlot);
         if (id!=Key{} && !slots.emplace(id,&item).second) return false;
-        if (item.pObject->m_CO_Flags.test(unique)) {
+        if (item.pObject->m_CO_Flags.is_any(unique|transformMask)) {
             if (id==Key{}) return false;
             overrides.insert(id);
         }
@@ -92,7 +123,7 @@ bool synchronize(Items& previous,Items& incoming) {
     }
     if (!overrides.empty()) return false;
     for (auto& item:incoming) {
-        item.pObject->m_CO_Flags.set(unique,false);
+        item.pObject->m_CO_Flags.set(unique|transformMask,false);
         const auto prior=slots.find(key(item.gammaSlot));
         if (prior==slots.end()) continue;
         auto& old=*prior->second;
@@ -101,6 +132,12 @@ bool synchronize(Items& previous,Items& incoming) {
         } else {
             item.pObject->SetName(old.pObject->GetName());
             item.pObject->GammaId=old.pObject->GammaId;
+            const auto keep=old.pObject->m_CO_Flags.get() & transformMask;
+            item.pObject->m_CO_Flags.set(keep,true);
+            if (keep&keepPosition) item.pObject->SetPosition(old.pObject->GetPosition());
+            if (keep&keepRotation) item.pObject->SetRotation(old.pObject->GetRotation());
+            if (keep&keepScale) item.pObject->SetScale(old.pObject->GetScale());
+            if (keep) item.pObject->UpdateTransform(true);
         }
     }
     return true;

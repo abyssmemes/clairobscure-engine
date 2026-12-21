@@ -1,5 +1,6 @@
 #pragma once
 #include <algorithm>
+#include "GammaPrefab.h"
 #include <map>
 #include <unordered_map>
 #include <vector>
@@ -108,6 +109,27 @@ public:
             local.x+=0.25f;
             updated.x+=0.5f;
             unique->SetScale(local);
+            Fvector customB=initialB;
+            customB.y+=0.34f;
+            l.back()->m_CO_Flags.set(Prefab::keepScale,true);
+            l.back()->SetScale(customB);
+            left.SetRefName(source.RefName());
+            right.SetRefName(source.RefName());
+            CInifile ini("",false,false,false);
+            left.SaveLTX(ini,"object_0");
+            CMemoryWriter bytes,snapshot;
+            ini.save_as(bytes,false);
+            right.SaveStream(snapshot);
+            left.Clear1();
+            right.Clear1();
+            IReader ltx(bytes.pointer(),bytes.size()),stream(snapshot.pointer(),snapshot.size());
+            CInifile disk(&ltx);
+            if (!left.LoadLTX(disk,"object_0") || !right.LoadStream(stream) ||
+                left.GetObjects(l)!=2 || right.GetObjects(r)!=2 ||
+                l.front()->GammaId!=la || l.back()->GammaId!=lb ||
+                r.front()->GammaId!=ra || r.back()->GammaId!=rb ||
+                !l.back()->m_CO_Flags.test(Prefab::keepScale)) return false;
+            unique=l.front();
             source.UngroupObjects();
             members.reverse();
             source.GroupObjects(members);
@@ -120,7 +142,8 @@ public:
                 l.back()!=unique || l.back()->GammaId!=la || l.front()->GammaId!=lb ||
                 r.back()->GammaId!=ra || r.front()->GammaId!=rb ||
                 !l.back()->GetScale().similar(local) || !r.back()->GetScale().similar(updated) ||
-                !l.front()->GetScale().similar(initialB) || !r.front()->GetScale().similar(initialB)) return false;
+                !l.front()->GetScale().similar(customB) || !r.front()->GetScale().similar(initialB) ||
+                !l.front()->GetPosition().similar(r.front()->GetPosition(),0.001f)) return false;
             source.UngroupObjects();
             members.pop_back();
             source.GroupObjects(members);
@@ -133,7 +156,7 @@ public:
         const bool ok=check();
         left.Clear1();
         right.Clear1();
-        Msg("GRE template update: reordered, unique override, removal = %d, scene objects %d -> %d",
+        Msg("GRE template update: LTX, stream, reordered, scale, unique override, removal = %d, scene objects %d -> %d",
             int(ok),int(count),int(Scene->ObjCount()));
         return ok && Scene->ObjCount()==count;
     }

@@ -85,6 +85,10 @@ hook('Editor/Entry/Group/GroupObject.cpp', [
   [/VERIFY\(m_ObjectsInGroup.size\(\)\);/g,'if (m_ObjectsInGroup.empty()) return false;'],
   [/\t\tObjectsInGroup\s+ObjectsInGroupBk = m_ObjectsInGroup;[\s\S]+?ClearInternal\s*\(ObjectsInGroupBk\);\s*\n\s*\}else/, '\t\tbres=GammaApplyTemplate(*R);\n\t\tFS.r_close(R);\n\t}else'],
   ['void CGroupObject::FillProp', '#include "../../../../../../../../sdk/ix/GammaGroupApply.inl"\n\n$&'],
+  null,
+  [/V->OnChangeEvent.bind\s*\(this,&CCustomObject::OnChangeIngroupUnique\);/,'$&\n\t\tGammaSDK::Prefab::properties(items,pref,*it->pObject);'],
+  ['object->m_CO_Flags.set\t(flObjectInGroupUnique, false);','object->m_CO_Flags.set(flObjectInGroupUnique|GammaSDK::Prefab::transformMask,false);'],
+  [/it->pObject->OnDetach\s*\(\);/,'{ it->pObject->m_CO_Flags.set(GammaSDK::Prefab::transformMask,false); $& }'],
 ]);
 hook('Editor/Entry/Group/GroupObject.h', [
   ['CCustomObject*	pObject;', '$&\n        xrGUID gammaSlot{};'],
