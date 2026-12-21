@@ -142,6 +142,27 @@ unsigned seal_shared(World* w){
     w->sealed=true;
     return next;
 }
+// The editor owns all pixel storage. SceneImage is borrowed for the duration
+// of one synchronous step. GPU copies from older frames have separate fences.
+bool replace_albedo(World* w,unsigned revision,bool skin,unsigned surface,
+                    const unsigned char* rgba,unsigned bytes,unsigned width,unsigned height){
+    if(!w||w->queue||!revision||w->submission.revision!=revision||!w->sealed||
+       !width||!height||width>4096||height>4096||!rgba||bytes!=width*height*4||
+       surface>=(skin?w->skins.size():w->images.size()))return false;
+    auto& image=skin?w->skins[surface].pixels:w->images[surface];
+    auto& dst=w->imagesView[skin?w->images.size()+surface:surface];
+    const auto remaining=w->bytes-unsigned(image.size()-128);
+    if(bytes>256u*1024*1024-remaining)return false;
+    unsigned dimensions[2]={height,width};
+    if(image.size()==128+bytes&&!memcmp(image.data()+12,dimensions,8)&&
+       !memcmp(image.data()+128,rgba,bytes))return true;
+    try{image.resize(128+bytes);}catch(...){return false;}
+    memcpy(image.data()+12,dimensions,8);
+    memcpy(image.data()+128,rgba,bytes);
+    w->bytes=remaining+bytes;
+    dst={image.data(),unsigned(image.size()),++w->submission.materialGeneration};
+    return true;
+}
 const F::Scene* shared_scene(World* w){return w&&w->submission.revision?&w->submission:nullptr;}
 void close(World* w){
     if(!w)return;

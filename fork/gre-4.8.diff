@@ -106,10 +106,10 @@ index 0000000..d22f945
 +    pass
 diff --git a/modules/gamma_ray/register_types.cpp b/modules/gamma_ray/register_types.cpp
 new file mode 100644
-index 0000000..c896f5f
+index 0000000..7bc2ecc
 --- /dev/null
 +++ b/modules/gamma_ray/register_types.cpp
-@@ -0,0 +1,1191 @@
+@@ -0,0 +1,1198 @@
 +#include "register_types.h"
 +#include "core/object/class_db.h"
 +#include "core/object/ref_counted.h"
@@ -309,6 +309,7 @@ index 0000000..c896f5f
 +        ClassDB::bind_method(D_METHOD("track_geometry","node"),&GammaR4Runtime::track_geometry);
 +        ClassDB::bind_method(D_METHOD("begin_level_geometry","level"),&GammaR4Runtime::begin_level_geometry);
 +        ClassDB::bind_method(D_METHOD("commit_level_geometry"),&GammaR4Runtime::commit_level_geometry);
++        ClassDB::bind_method(D_METHOD("replace_level_albedo","revision","skinned","surface","rgba","size"),&GammaR4Runtime::replace_level_albedo);
 +        ClassDB::bind_method(D_METHOD("end_level_geometry"),&GammaR4Runtime::end_level_geometry);
 +        ClassDB::bind_method(D_METHOD("add_geometry","vertices","rgba","size","kind"),&GammaR4Runtime::add_geometry);
 +        ClassDB::bind_method(D_METHOD("draw_geometry","camera","fov","size","sun","light","ambient","haze","fog","wetness","seconds","distance","peak","rays","focus","aperture"),&GammaR4Runtime::draw_geometry);
@@ -399,6 +400,12 @@ index 0000000..c896f5f
 +    unsigned commit_level_geometry(){
 +        if(!session||levelRoot.is_null()||!geometry_thread())return 0;
 +        return GammaNative12::seal_shared(geometry);
++    }
++    bool replace_level_albedo(int64_t revision,bool skinned,int surface,const PackedByteArray& rgba,Vector2i size){
++        if(!session||!geometry||levelRoot.is_null()||!geometry_thread()||revision<=0||revision>UINT32_MAX||
++           surface<0||size.x<=0||size.y<=0||rgba.size()>67108864)return false;
++        return GammaNative12::replace_albedo(geometry,unsigned(revision),skinned,unsigned(surface),
++                rgba.ptr(),unsigned(rgba.size()),unsigned(size.x),unsigned(size.y));
 +    }
 +    void end_level_geometry(){
 +        if(!Thread::is_main_thread()||levelRoot.is_null())return;

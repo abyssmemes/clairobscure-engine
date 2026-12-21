@@ -63,11 +63,29 @@ static func check_dispatch(world:GammaR4World, direct:bool,initial:bool=true) ->
     if last.tick-first.tick!=16 or last.frame-first.frame!=16:return false
     return (native==16 and raster==0) if direct else (native==0 and raster>=16)
 
-static func check(world:GammaR4World, check_depth:=false) -> bool:
+static func check(world:GammaR4World, check_depth:=false, authored:GammaR4Geometry3D=null) -> bool:
     if not await check_dispatch(world,true):return false
+    var post_mode:=world.post_mode
+    var initial:PackedInt32Array=world.runtime.horizon_options(PackedInt32Array())
+    if initial.size()!=33:return false
+    world.use_environment_post(false)
+    var confirmed:=false
+    for n in 120:
+        world.request_horizon_state()
+        await world.get_tree().physics_frame
+        var status:PackedInt32Array=world.runtime.horizon_options(PackedInt32Array())
+        if status.size()==33 and status[1]>initial[1] and status[2]==0 and status[6]==3:
+            confirmed=true
+            break
+    if not confirmed or not await check_dispatch(world,true,false):return false
+    print("POST OFF native with geometry")
+    world.post_mode=post_mode
+    world.request_horizon_state()
     var before:=await frame_id(world)
     if before<1:return false
-    var layer:=GammaR4Geometry3D.new()
+    var layer:=authored if authored else GammaR4Geometry3D.new()
+    var rules:=layer.get_node_or_null("GammaMaterialsRules")
+    if authored and (not rules or not rules.has_method("apply_albedo")):return false
     layer.game_world=world
     layer.auto_start=false
     var box:=MeshInstance3D.new()
@@ -79,7 +97,7 @@ static func check(world:GammaR4World, check_depth:=false) -> bool:
     world.add_child(box)
     box.global_position=world.eye_position()+world.look_direction()*2.3
     layer.source=box
-    world.add_child(layer)
+    if not authored:world.add_child(layer)
     layer.failed.connect(func(reason):print("ATTACH FAILED ",reason))
     if not layer.rebuild():return false
     var start:=Time.get_ticks_msec()
@@ -115,22 +133,30 @@ static func check(world:GammaR4World, check_depth:=false) -> bool:
         print("LOST GEOMETRY ",layer.is_active()," ",box.layers," revision ",world._geometry_revision)
         return false
     box.global_position=world.eye_position()+world.look_direction()*2.3
-    # Replace faster than the three frame slots can be retired as a group.
+    # Edit faster than the three frame slots can be retired as a group.
+    var revision:=world._geometry_revision
+    if not revision or layer.refresh_material(box,1):return false
+    if world.runtime.replace_level_albedo(revision+1,false,0,PackedByteArray([1,2,3,4]),Vector2i.ONE):return false
+    material.transparency=BaseMaterial3D.TRANSPARENCY_ALPHA
+    if layer.refresh_material(box):return false
+    material.transparency=BaseMaterial3D.TRANSPARENCY_DISABLED
+    var tex:=Image.create(16,32,false,Image.FORMAT_RGBA8)
+    tex.fill(Color.WHITE)
+    material.albedo_texture=ImageTexture.create_from_image(tex)
     for i in 7:
         material.albedo_color=Color.GREEN if i%2==0 else Color.BLUE
-        if not layer.rebuild():return false
-        for j in 90:
-            await world.get_tree().process_frame
-            if layer.is_active():break
-        if not layer.is_active() or box.layers!=0:
-            print("REPLACEMENT MISSED ",i," active ",layer.is_active()," layers ",box.layers," revision ",world._geometry_revision)
-            return false
+        if authored:
+            if not rules.call("apply_albedo",box,0):return false
+        elif not layer.refresh_material(box):return false
+        await world.get_tree().physics_frame
+        if world._geometry_revision!=revision or not layer.is_active() or box.layers!=0:return false
+    print("LIVE MATERIAL rigid revision ",revision," graph ",authored!=null)
     var replaced:=await sample(world,"shared-replaced")
     print("REPLACEMENT SAMPLE ",replaced)
     if replaced.g<replaced.r+0.10:return false
     layer.stop()
     var restored:bool=box.layers==5 and not layer.is_active() and world.runtime.active()
-    layer.queue_free()
+    if not authored:layer.queue_free()
     box.queue_free()
     var after:=await frame_id(world)
     print("SHARED REPLACEMENT ",replaced," frames ",before," -> ",after)
@@ -190,13 +216,18 @@ static func check_skinned_submission(world:GammaR4World) -> bool:
     fixed.mesh=BoxMesh.new()
     fixed.position=Vector3.UP*5.0
     rig.add_child(fixed)
+    if not layer.rebuild():return false
+    for j in 90:
+        await world.get_tree().process_frame
+        if layer.is_active():break
+    var revision:=world._geometry_revision
+    if not revision or not layer.is_active():return false
     for i in 5:
         material.albedo_color=Color.GREEN if i%2==0 else Color.BLUE
-        if not layer.rebuild():return false
-        for j in 90:
-            await world.get_tree().process_frame
-            if layer.is_active():break
-        if not layer.is_active() or fixed.layers!=0 or skin.layers!=0:return false
+        if not layer.refresh_material(skin):return false
+        await world.get_tree().physics_frame
+        if world._geometry_revision!=revision or not layer.is_active() or fixed.layers!=0 or skin.layers!=0:return false
+    print("LIVE MATERIAL skin revision ",revision)
     var replaced:=await sample(world,"skin-replaced")
     rig.global_position=eye-forward*8.0
     var behind:=await sample(world,"skin-behind")

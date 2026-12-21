@@ -172,7 +172,8 @@ func _ready():
     print("EXPORTED GUIDE ",carriage.position," progress ",world.load_fraction())
     ok=ok and absf(carriage.position.x-.3)<.02 and world.load_fraction()==1.0
     if native_mode and ok:
-        ok=await preload("res://shared-frame-test.gd").check(world)
+        var layer:=stage.get_node("Geometry") as GammaR4Geometry3D
+        ok=layer!=null and await preload("res://shared-frame-test.gd").check(world,false,layer)
     if ok:
         var slots:=world.motion_limit
         var target:=follower.tracked_id()
@@ -216,7 +217,25 @@ func _ready():
         for n in 240:
             if supply.spawned_id>0 and world._placement_replies.is_empty() and not squad.is_busy():break
             await get_tree().process_frame
+        # check_region_limits moves the observer 20 m away twice. Each move
+        # must park the same player and restore a Jolt body before the next.
+        var changes:=[]
+        var checkpoint_cycle:int=world.last_step.load_cycle
+        var actor_id:=world.persistent_id(0)
+        var parked:=func(id:int):
+            if id!=0 or not world.is_player_motion_pending():return
+            var distance:=shared.get_observer().global_position.distance_to(world.eye_position())
+            changes.append("park" if not world.get_motion(0) and distance>world.motion_radius+2 and world.persistent_id(0)==actor_id else "invalid")
+        var acquired:=func(id:int,body:Node3D):
+            if id!=0 or world.last_step.load_cycle!=checkpoint_cycle:return
+            changes.append("resume" if body is CharacterBody3D and not world.is_player_motion_pending() and world.persistent_id(0)==actor_id else "invalid")
+        world.motion_left.connect(parked)
+        world.motion_entered.connect(acquired)
         ok=await preload("res://step-test.gd").checkpoint_menu(world,saved,supply)
+        world.motion_left.disconnect(parked)
+        world.motion_entered.disconnect(acquired)
+        print("EXPORTED PLAYER WINDOW ",changes)
+        ok=ok and changes==["park","resume","park","resume"]
         print("EXPORTED MENU RESTORE ",ok)
     var ending_actor := world.get_motion(0) as CharacterBody3D
     var shutdown_count := []

@@ -3,6 +3,7 @@ extends RefCounted
 
 # Use Orchestrator's built-in templates to keep creation from the inspector
 # and the native Attach Script dialog on the same graph format.
+const Geometry = preload("res://addons/gamma_core/r4_geometry.gd")
 const Climate = preload("res://addons/gamma_core/environment_node.gd")
 const R4 = preload("res://addons/gamma_core/r4_world.gd")
 const Spawn = preload("res://addons/gamma_core/r4_spawn.gd")
@@ -71,7 +72,9 @@ static func create(host: Node, title: String, path: String, history: EditorUndoR
     if not lang:
         return null
     var content := ""
-    if title=="Gamma Streaming":
+    if title=="Gamma Materials":
+        content=FileAccess.get_file_as_string("res://addons/gamma_core/materials.torch.txt")
+    elif title=="Gamma Streaming":
         content=FileAccess.get_file_as_string("res://addons/gamma_core/streaming.torch.txt")
     else:
         for t in lang.get_blueprint_templates("Node"):
@@ -82,6 +85,8 @@ static func create(host: Node, title: String, path: String, history: EditorUndoR
         return null
     var names := {}
     match title:
+        "Gamma Materials":
+            if host.get_script()!=Geometry:return null
         "Gamma Streaming":
             if not host is GammaWorld3D:return null
         "Gamma Outpost","Gamma Atmosphere":

@@ -47,7 +47,7 @@ struct Rigid { unsigned mesh; Vec bounds,model[4]; };
 // Main-thread GRE submission. CPU streams live in GRE and are only read
 // when the revision or the underlying D3D12 device changes.
 struct ScenePart {const Vertex* vertices;unsigned count,texture,kind;};
-struct SceneImage {const unsigned char* data;unsigned bytes;};
+struct SceneImage {const unsigned char* data;unsigned bytes;unsigned long long generation=0;};
 // The host owns the bind mesh, current palette and world-space bounds.
 // Texture indices are relative to the scene, never to the game's library.
 struct SceneSkin { SkinDraw draw; Vec bounds; unsigned texture; };
@@ -58,6 +58,8 @@ struct Scene {
     const Rigid* poses;
     const SceneSkin* skins;
     unsigned skinCount;
+    // Image edits leave geometry, poses and acceleration structure handles intact.
+    unsigned long long materialGeneration=0;
 };
 struct View {
     Params camera;

@@ -49,6 +49,9 @@ var _runtime: Object
 var _owner_world:GammaR4World
 var _shared:=false
 var _revision:=0
+var _surface_slots:Dictionary={}
+var _rigid_images:=0
+var _skin_images:=0
 var _in_frame:=false
 var _surface: MeshInstance3D
 var _originals: Array[MeshInstance3D] = []
@@ -165,6 +168,9 @@ func stop():
     _level_body=null
     if was_running:_restore_layers()
     _originals.clear()
+    _surface_slots.clear()
+    _rigid_images=0
+    _skin_images=0
     _frame.clear()
     if _shared:
         if is_instance_valid(_owner_world):
@@ -271,13 +277,10 @@ func rebuild() -> bool:
         add_child(_level_body,false,Node.INTERNAL_MODE_BACK)
     return draw()
 
-func _upload(item: MeshInstance3D, index: int) -> bool:
-    var mesh := item.mesh
-    if mesh is ArrayMesh and mesh.surface_get_primitive_type(index)!=Mesh.PRIMITIVE_TRIANGLES:
-        return false
+func _albedo(item: MeshInstance3D, index: int) -> Dictionary:
     var mat := item.get_active_material(index)
     if mat and not mat is BaseMaterial3D:
-        return false
+        return {}
     var albedo := mat as BaseMaterial3D
     var kind := 0
     var image: Image
@@ -287,9 +290,9 @@ func _upload(item: MeshInstance3D, index: int) -> bool:
         if albedo.albedo_texture:
             image = albedo.albedo_texture.get_image()
             if not image or image.is_empty() or image.get_width()>4096 or image.get_height()>4096:
-                return false
+                return {}
             if image.is_compressed() and image.decompress()!=OK:
-                return false
+                return {}
             image.clear_mipmaps()
             image.convert(Image.FORMAT_RGBA8)
         if albedo.transparency!=BaseMaterial3D.TRANSPARENCY_DISABLED:
@@ -299,6 +302,38 @@ func _upload(item: MeshInstance3D, index: int) -> bool:
         image.fill(tint)
     elif tint!=Color.WHITE:
         image = Image.create_from_data(image.get_width(),image.get_height(),false,Image.FORMAT_RGBA8,_multiply(image.get_data(),tint))
+    return {"image":image,"kind":kind}
+
+## Send a changed BaseMaterial3D colour or texture to the shared R4 scene.
+## The same mesh and alpha mode must still be attached at this surface index.
+func refresh_material(item: MeshInstance3D, surface: int=0) -> bool:
+    if not _shared or not _revision or not is_instance_valid(item) or not item.mesh:
+        return false
+    var entries:Array=_surface_slots.get(item.get_instance_id(),[])
+    if surface<0 or surface>=entries.size() or surface>=item.mesh.get_surface_count():return false
+    var link:Dictionary=entries[surface]
+    if item.mesh.get_instance_id()!=link.mesh or is_instance_valid(item.skin)!=link.skin:return false
+    var data:=_albedo(item,surface)
+    if data.is_empty() or data.kind!=link.kind:return false
+    var image:Image=data.image
+    return _runtime.replace_level_albedo(_revision,link.skin,link.slot,image.get_data(),image.get_size())
+
+func _upload(item: MeshInstance3D, index: int) -> bool:
+    var mesh := item.mesh
+    if mesh is ArrayMesh and mesh.surface_get_primitive_type(index)!=Mesh.PRIMITIVE_TRIANGLES:
+        return false
+    var data:=_albedo(item,index)
+    if data.is_empty():return false
+    var image:Image=data.image
+    var kind:int=data.kind
+    if _shared:
+        var skinned:=is_instance_valid(item.skin)
+        var id:=item.get_instance_id()
+        if not _surface_slots.has(id):_surface_slots[id]=[]
+        _surface_slots[id].append({"mesh":mesh.get_instance_id(),"skin":skinned,
+            "slot":_skin_images if skinned else _rigid_images,"kind":kind})
+        if skinned:_skin_images+=1
+        else:_rigid_images+=1
     var arrays := mesh.surface_get_arrays(index)
     if arrays.size()!=Mesh.ARRAY_MAX or arrays[Mesh.ARRAY_VERTEX]==null or arrays[Mesh.ARRAY_NORMAL]==null:
         return false

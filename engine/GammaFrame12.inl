@@ -78,6 +78,7 @@ struct FrameDriver final:GammaLightR4::Device12 {
         // last submitted frame referencing this scene passes its fence.
         std::vector<SkinMesh> skins;
         unsigned revision=0,bank=0;
+        UINT64 materialGeneration=0;
         size_t firstVB=0,firstIB=0;
         std::vector<Resource> geometry,images;
     };
@@ -1124,29 +1125,59 @@ void FrameDriver::updateSubmission(const Scene* next,Output& out){
     // The caller checked this slot's fence. Other slots own copies of the
     // resources they reference, including immutable descriptor ranges.
     out.submitted.reset();
+    if(!activeSet&&!next)return;
+    auto freeBank=[&](){
+        unsigned busy=0,bank=0;
+        for(const auto& frame:frames)if(frame.submitted)busy|=1u<<frame.submitted->bank;
+        while(busy&(1u<<bank))++bank;
+        if(bank>=3)throw E_FAIL;
+        return bank;
+    };
     if(activeSet&&next&&next->revision==activeSet->revision){
+        if(next->materialGeneration!=activeSet->materialGeneration){
+            if(!next->images||next->imageCount!=activeSet->images.size()||
+               next->skinCount!=activeSet->skins.size()||next->materialGeneration<activeSet->materialGeneration)throw E_INVALIDARG;
+            // Only replace descriptors in a bank whose last draw has retired.
+            // Every unchanged texture and all VB/IB resources stay on the GPU.
+            auto set=std::make_shared<SceneBuffers>(*activeSet);
+            set->bank=freeBank();
+            const unsigned first=sceneStart()+bankSize*set->bank;
+            for(unsigned i=0;i<next->imageCount;++i){
+                const auto& img=next->images[i];
+                auto& mat=library[baseMaterials+i];
+                if(img.generation>activeSet->materialGeneration){
+                    mat.slot=0;
+                    if(!img.data)throw E_INVALIDARG;
+                    dds(mat,img.data,img.bytes,&set->images[i],first+i);
+                    if(!mat.slot)throw E_FAIL;
+                }else{
+                    mat.slot=first+i;
+                    device->CreateShaderResourceView(set->images[i].Get(),nullptr,descriptor(mat.slot));
+                }
+            }
+            for(unsigned i=0;i<next->skinCount;++i)
+                set->skins[i].slot=library[baseMaterials+next->skins[i].texture].slot;
+            set->materialGeneration=next->materialGeneration;
+            activeSet=std::move(set);
+            valid=false; // Discard temporal colour, keep the rigid acceleration cache.
+        }
         out.submitted=activeSet;
         return;
     }
-    if(!activeSet&&!next)return;
     if(activeSet){
         vertexViews.resize(activeSet->firstVB);vbs.resize(activeSet->firstVB);
         indexViews.resize(activeSet->firstIB);ibs.resize(activeSet->firstIB);
         activeSet.reset();
     }
     valid=false;
-    unsigned busy=0;
-    for(auto& frame:frames){
-        // A new mesh may have the same transform and index as its predecessor.
-        frame.rigidScene.reset();
-        if(frame.submitted)busy|=1u<<frame.submitted->bank;
-    }
+    // A new mesh may have the same transform and index as its predecessor.
+    for(auto& frame:frames)frame.rigidScene.reset();
     if(!next)return;
     if(next->imageCount>bankSize)throw E_INVALIDARG;
     const auto& source=*next;
     auto set=std::make_shared<SceneBuffers>();
-    while(busy&(1u<<set->bank))++set->bank;
-    if(set->bank>=3)throw E_FAIL;
+    set->bank=freeBank();
+    set->materialGeneration=source.materialGeneration;
     set->revision=source.revision;
     set->firstVB=vbs.size();set->firstIB=ibs.size();
     set->images.resize(source.imageCount);

@@ -658,7 +658,7 @@ func _display_peak() -> int:
     var window := get_window()
     if _hdr_window!=window:
         _restore_output()
-    if not display_hdr or not native_level or post_mode==2 or not window or RenderingServer.get_current_rendering_driver_name()!="d3d12":
+    if not display_hdr or not native_level or not window or RenderingServer.get_current_rendering_driver_name()!="d3d12":
         _restore_output()
         return 0
     if not _hdr_window:
@@ -2420,7 +2420,9 @@ func _post_key() -> PackedInt32Array:
     if _last_peak!=peak:
         _last_peak = peak
         display_output.emit(peak>0,maxf(1.0,peak/16.0))
-    if native_level and post_mode!=2:
+    # Turning off post effects must not change the world renderer, reset
+    # streaming, or switch an HDR window back to SDR.
+    if native_level:
         output |= peak<<22
         quality |= (int(not native_characters)<<4) | (int(not native_hands)<<5) | (character_distance<<6) | (int(not trace_characters)<<15)
         mask |= 512

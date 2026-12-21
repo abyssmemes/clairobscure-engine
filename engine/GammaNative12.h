@@ -31,6 +31,8 @@ int add_skin(World*,const GammaFrame12::SkinVertex*,unsigned,const unsigned shor
 bool pose_skin(World*,unsigned,const float* model,const float* palette,unsigned bones,const float* bounds);
 World* begin_shared();
 unsigned seal_shared(World*);
+bool replace_albedo(World*,unsigned revision,bool skin,unsigned surface,
+                    const unsigned char* rgba,unsigned bytes,unsigned width,unsigned height);
 const GammaFrame12::Scene* shared_scene(World*);
 bool pose(World*,unsigned handle,const float* axes,bool visible);
 bool frame(World*,const Camera&,Image&);

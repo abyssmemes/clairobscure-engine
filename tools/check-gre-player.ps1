@@ -224,8 +224,16 @@ if($cycles.Count -ne 7 -or $cycles[0] -notmatch 'new game frame=' -or $cycles[1]
     !(Select-String -LiteralPath "$logDir/run.log" -SimpleMatch 'EXPORTED WORLD CYCLE true')){
     throw "Incomplete menu cycle $cycles"
 }
-if(@($physics -match 'acquired direct spawn id=0 legacy_body=0').Count -ne 4 -or
-   @($physics -match 'shutdown legacy_body=0').Count -ne 4 -or ($physics -match 'returning control|shutdown legacy_body=1')){
+# During the second world the region test moves the observer out and back
+# twice. The player test also checks the matching pending/active transitions.
+$expected=foreach($count in 1,3,1,1){
+    'reserved direct spawn id=0'
+    for($i=0;$i -lt $count;$i++){'acquired direct spawn id=0 legacy_body=0'}
+    'shutdown legacy_body=0'
+}
+$actual=$physics -replace '^.*GRE player: ', ''
+if(($actual -join '|') -cne ($expected -join '|') -or
+   !(Select-String -LiteralPath "$logDir/run.log" -SimpleMatch 'EXPORTED PLAYER WINDOW ["park", "resume", "park", "resume"]')){
     throw 'Unexpected player ownership at startup or shutdown'
 }
 Get-Content "$logDir/run.log" -Tail 4
