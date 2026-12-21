@@ -1,5 +1,6 @@
-// Optional GRW5 adapter. Called after the native weather mixer, before the
+// Optional GRW6 adapter. Called after the native weather mixer, before the
 // rain and render callbacks. No Godot dependency or per-frame file access.
+ENGINE_API Fvector4 ps_gamma_ssr = {1.f,1.f,.25f,0.f};
 ENGINE_API Fvector4 ps_gamma_wet_shape = {0.f,1.f,1.f,0.f};
 ENGINE_API Fvector4 ps_gamma_wet_objects = {1.f,1.f,1.f,0.f};
 ENGINE_API Fvector4 ps_gamma_wet_response = {0.f,0.f,1.f,1.f};
@@ -28,6 +29,7 @@ struct Surface {
         };
         auto f=[&](int i){return .01f*float(get(i));};
         if(!get(W::WetMaterials)){ps_gamma_wet_shape.x=0.f;return;}
+        ps_gamma_ssr.set(f(W::SSRStrength),f(W::SSRResolution),f(W::SSRBlur),f(W::SSRHistory));
         ps_gamma_wet_shape.set(1.f,f(W::PuddleScale),f(W::PuddleSize),f(W::PuddleEdge));
         ps_gamma_wet_objects.set(f(W::ObjectGloss),f(W::ObjectDrops),f(W::ObjectRunoff),0.f);
         ps_gamma_wet_response.set(f(W::PuddleGloss),f(W::GroundFilm),f(W::PuddleRipples),f(W::TerrainRelief));
@@ -93,7 +95,7 @@ struct Adapter : WeatherProfile {
         surface.publish(this);
         if(!logged){
             if(seedWetness)wetness=f(Wet);
-            Msg("* Gamma weather: GRW5 mist %d haze %d rain %d shafts %d wetMaterials %d gloss %d objects %d %d %d",values[Mist],values[Haze],values[Rain],values[Shafts],values[WetMaterials],values[PuddleGloss],values[ObjectGloss],values[ObjectDrops],values[ObjectRunoff]);
+            Msg("* Gamma weather: GRW6 mist %d haze %d rain %d shafts %d wetMaterials %d gloss %d objects %d %d %d",values[Mist],values[Haze],values[Rain],values[Shafts],values[WetMaterials],values[PuddleGloss],values[ObjectGloss],values[ObjectDrops],values[ObjectRunoff]);
             logged=true;
         }
     }

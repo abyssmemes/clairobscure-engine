@@ -372,13 +372,13 @@ public:
         if (!history.command(false) || graph.edges.size()!=3 || !history.command(true) ||
             graph.edges.size()!=4) return false;
         if (second) {
-            auto invoke=insert("call",630,96);
-            auto sub=insert("function",48,520);
-            auto set=insert("set",240,520);
-            auto wait=insert("delay",436,520);
-            auto ret=insert("advance",630,520);
-            auto read=insert("get",630,696);
-            auto after=insert("advance",828,96);
+            auto invoke=insert("call",1220,440);
+            auto sub=insert("function",48,608);
+            auto set=insert("set",240,608);
+            auto wait=insert("delay",436,608);
+            auto ret=insert("advance",630,608);
+            auto read=insert("get",630,778);
+            auto after=insert("advance",1416,440);
             graph.nodes.at(wait).value=1200;
             graph.nodes.at(after).value=5;
             auto wet=insert("surface_WetMaterials",436,264);
@@ -389,13 +389,23 @@ public:
             auto runoff=insert("surface_ObjectRunoff",1220,264);
             auto ripple=insert("surface_PuddleRipples",1416,264);
             graph.nodes.at(ripple).value=132;
+            auto strength=insert("surface_SSRStrength",436,440);
+            auto resolution=insert("surface_SSRResolution",630,440);
+            auto blur=insert("surface_SSRBlur",828,440);
+            auto temporal=insert("surface_SSRHistory",1024,440);
+            graph.nodes.at(strength).value=112;
+            graph.nodes.at(resolution).value=50;
+            graph.nodes.at(blur).value=0;
+            graph.nodes.at(temporal).value=73;
             graph.nodes.at(object).value=37;
             graph.nodes.at(drops).value=21;
             graph.nodes.at(runoff).value=64;
             if (!connect(advance*16+2,wet*16+1) || !connect(wet*16+2,gloss*16+1) ||
                 !connect(gloss*16+2,object*16+1) || !connect(object*16+2,drops*16+1) ||
                 !connect(drops*16+2,runoff*16+1) || !connect(runoff*16+2,ripple*16+1) ||
-                !connect(ripple*16+2,invoke*16+1) || !connect(sub*16+2,set*16+1) ||
+                !connect(ripple*16+2,strength*16+1) || !connect(strength*16+2,resolution*16+1) ||
+                !connect(resolution*16+2,blur*16+1) || !connect(blur*16+2,temporal*16+1) ||
+                !connect(temporal*16+2,invoke*16+1) || !connect(sub*16+2,set*16+1) ||
                 !connect(amount*16+2,set*16+3) || !connect(set*16+2,wait*16+1) ||
                 !connect(wait*16+2,ret*16+1) || !connect(read*16+2,ret*16+3) ||
                 !connect(invoke*16+2,after*16+1)) return false;
@@ -405,7 +415,7 @@ public:
     bool verifyFile() const {
         BP::Graph disk;
         return BP::Graph::read(file,disk) && disk.encode()==graph.encode() &&
-            graph.nodes.size()==(file.stem()=="storm"?18:10) && graph.edges.size()==(file.stem()=="storm"?17:12) &&
+            graph.nodes.size()==(file.stem()=="storm"?22:10) && graph.edges.size()==(file.stem()=="storm"?21:12) &&
             tiles.size()==graph.nodes.size() && Links.size()==graph.edges.size() &&
             graph.nodes.at(5).y==(file.stem()=="storm"?385:96);
     }

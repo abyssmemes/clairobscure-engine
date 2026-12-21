@@ -97,6 +97,9 @@ static struct GammaOpticsBinder : public R_constant_setup {
     [/CRenderTarget\s*\(\);(?=\s*~CRenderTarget)/,s=>[
       'private:',
       '    bool gammaReady=false,gammaBuilding=false;',
+      '    bool gammaSsrDepth=false;',
+      '    u32 gammaSsrFrame=0;',
+      '    Fvector4 gammaSsrLast={};',
       '    shared_str gammaMaps[2],gammaRead[2];',
       '    unsigned gammaRamp[2][256]={};',
       '    bool gammaValid[2]={};',
@@ -170,7 +173,85 @@ static struct GammaOpticsBinder : public R_constant_setup {
         m=>m+'\n    GammaVolumeR4::SkyBinding gammaSky;');
     }]
   ]);
+  patch(r4+'blender_blur.cpp',[
+    [/C\.r_dx10Texture\("ssr_image", r2_RT_ssfx\); \/\/ Prev Frame/,s=>s+'\n        C.r_dx10Texture("s_prev_pos", r2_RT_ssfx_prevPos);']
+  ]);
+  patch('../Layers/xrRender/rendertarget_phase_blur.cpp',[
+    [/void CRenderTarget::phase_ssfx_ssr\(\)/,s=>'namespace GammaRainTiming {extern const bool inspectSsr;void sampleSsr(ID3D11Texture2D*,ID3D11Texture2D*,float,float);}\n'+s],
+    [/void CRenderTarget::phase_ssfx_ssr\(\)\s*\{[\s\S]*?(?=void CRenderTarget::phase_ssfx_volumetric_blur)/,s=>{
+      const replace=(re,value)=>{
+        if(s.match(new RegExp(re.source,'g'))?.length!==1)throw Error('Unexpected SSR phase '+re);
+        s=s.replace(re,()=>value);
+      };
+      replace(/float ScaleFactor = [^;]+;/,String.raw`extern ENGINE_API Fvector4 ps_gamma_ssr;
+    extern ENGINE_API Fvector4 ps_gamma_wet_shape;
+    auto& table=s_ssfx_ssr->E[0]->passes[0]->constants;
+    const bool adapted=table && table->get("gammaSSR");
+    const bool profile=adapted && ps_gamma_wet_shape.x>.5f;
+    const bool primary=RImplementation.currentViewPort==MAIN_VIEWPORT;
+    Fvector4 setup=ps_ssfx_ssr;
+    gammaSsrDepth=false;
+    if(profile){
+        setup.set(1.f/ps_gamma_ssr.y,ps_gamma_ssr.z,0.f,ps_ssfx_ssr.w);
+        bool consecutive=gammaSsrFrame+1==Device.dwFrame && gammaSsrLast.y==ps_gamma_ssr.y;
+        bool same=consecutive && gammaSsrLast.x==ps_gamma_ssr.x && gammaSsrLast.w==ps_gamma_ssr.w;
+        gammaSsrDepth=primary && ps_gamma_ssr.w>0.f && ps_gamma_ssr.x>0.f;
+        if(gammaSsrDepth && same)setup.z=ps_gamma_ssr.w;
+        if(primary && (!same || gammaSsrLast.z!=ps_gamma_ssr.z))
+            Msg("* Gamma SSR: strength %.2f scale %.2f blur %.2f history %.2f",ps_gamma_ssr.x,ps_gamma_ssr.y,ps_gamma_ssr.z,ps_gamma_ssr.w);
+        if(primary){
+            gammaSsrFrame=Device.dwFrame;
+            gammaSsrLast=ps_gamma_ssr;
+        }
+        if(ps_gamma_ssr.x<=0.f)return;
+    }else if(primary){
+        gammaSsrLast.set(0,0,0,0);
+    }
+    float ScaleFactor=std::min(std::max(setup.x,1.f),2.f);`);
+      replace(/Fvector4 s = ps_ssfx_ssr;/,'');
+      replace(/RCache\.set_Element\(s_ssfx_ssr->E\[0\]\);/,String.raw`RCache.set_Element(s_ssfx_ssr->E[0]);
+    if(adapted)RCache.set_c("gammaSSR",profile?1.f:0.f,ps_gamma_ssr.x,0.f,0.f);
+    if(profile && primary)m_previous.set(Matrix_previous);`);
+      replace(/HW\.pContext->CopyResource\(rt_ssfx->[^;]+;/,String.raw`if(GammaRainTiming::inspectSsr && primary && profile){
+        u_setrt(rt_ssfx_temp,0,0,HW.pBaseZB);
+        if(ScaleFactor>1.f)HW.pContext->RSSetViewports(1,&VP_Scaled);
+        RCache.set_c("ssr_setup",setup.x,setup.y,0.f,setup.w);
+        RCache.Render(D3DPT_TRIANGLELIST,Offset,0,4,0,2);
+        GammaRainTiming::sampleSsr(rt_ssfx_temp2->pSurface,rt_ssfx_temp->pSurface,ScaleFactor,setup.z);
+        u_setrt(rt_ssfx_temp2,0,0,HW.pBaseZB);
+        if(ScaleFactor>1.f)HW.pContext->RSSetViewports(1,&VP_Scaled);
+        RCache.set_c("ssr_setup",setup);
+    }
+    if(!profile || gammaSsrDepth){
+        D3D11_BOX box={0,0,0,UINT(ceilf(scale_X)),UINT(ceilf(scale_Y)),1};
+        HW.pContext->CopySubresourceRegion(rt_ssfx->pSurface,0,0,0,0,rt_ssfx_temp2->pSurface,0,&box);
+    }`);
+      replace(/if \(ps_ssfx_ssr\.y > 0\)/,'if (setup.y > 0)');
+      replace(/else\s*\{\s*\/\/ NO BLUR/,'else if(!profile)\n    {\n        // NO BLUR');
+      if(s.match(/"ssr_setup", ps_ssfx_ssr/g)?.length!==4)throw Error('Unexpected SSR constants');
+      return s.replaceAll('"ssr_setup", ps_ssfx_ssr','"ssr_setup", setup');
+    }]
+  ]);
   patch(r4+'r4_rendertarget_phase_combine.cpp',[
+    // surface_get adds a COM reference. These targets already own pSurface.
+    [/HW\.pContext->CopyResource\(rt_Generic_temp->pTexture->surface_get\(\), rt_Generic_0->pTexture->surface_get\(\)\);/,()=> 'HW.pContext->CopyResource(rt_Generic_temp->pSurface, rt_Generic_0->pSurface);'],
+    [/HW\.pContext->CopyResource\(rt_Generic_temp->pTexture->surface_get\(\), rt_Generic_0_r->pTexture->surface_get\(\)\);/,()=> 'HW.pContext->CopyResource(rt_Generic_temp->pSurface, rt_Generic_0_r->pSurface);'],
+    [/#include "..\/..\/xrEngine\/environment.h"/,s=>s+'\nnamespace GammaRainTiming {extern const bool timeSsr;void startSsr(bool,bool);void endSsr();}'],
+    [/if \(RImplementation\.o\.ssfx_ssr\)\s*\{\s*phase_ssfx_ssr\(\);/,()=>String.raw`const bool sharedDepth=ssfx_PrevPos_Requiered;
+   if (RImplementation.o.ssfx_ssr)
+   {
+       extern ENGINE_API Fvector4 ps_gamma_wet_shape;
+       const bool timing=GammaRainTiming::timeSsr && RImplementation.currentViewPort==MAIN_VIEWPORT && ps_gamma_wet_shape.x>.5f;
+       if(timing)GammaRainTiming::startSsr(false,false);
+       phase_ssfx_ssr();
+       if(timing)GammaRainTiming::endSsr();
+       ssfx_PrevPos_Requiered |= gammaSsrDepth;`],
+    [/HW\.pContext->CopyResource\(rt_ssfx_prevPos->pTexture->surface_get\(\), rt_Position->pTexture->surface_get\(\)\);/,()=> String.raw`{
+           const bool measureCopy=GammaRainTiming::timeSsr && RImplementation.currentViewPort==MAIN_VIEWPORT && gammaSsrDepth;
+           if(measureCopy)GammaRainTiming::startSsr(true,sharedDepth);
+           HW.pContext->CopyResource(rt_ssfx_prevPos->pSurface, rt_Position->pSurface);
+           if(measureCopy)GammaRainTiming::endSsr();
+       }`],
     [/if \(RImplementation\.m_bMakeAsyncSS\)\s*\{/,s=>s+'\n        if(!GammaEnsureTargets())return;'],
     [/hr = HW\.m_pSwapChain->GetBuffer\([^;]+;\s*HW\.pContext->CopyResource\( t_ss_async, pBuffer \);/,()=> 'extern HRESULT GammaBackBuffer(ID3D11Texture2D**);\n        hr=GammaBackBuffer(&pBuffer);\n        if(SUCCEEDED(hr)){HW.pContext->CopyResource(t_ss_async,pBuffer);pBuffer->Release();}'],
     [/#include "..\/..\/xrEngine\/environment.h"/,s=>s+'\n#include "GammaAirBindR4.inl"\n#include "GammaPostHostR4.inl"\nvoid GammaReleasePost(){GammaPostR4::release();GammaLightR4::release();}'],

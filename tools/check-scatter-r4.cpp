@@ -119,6 +119,7 @@ static ComPtr<ID3DBlob> compile(const std::string& source,const char* file,const
     }
     return code;
 }
+#include "../engine/GammaSsrR4.inl"
 #include "check-terrain-r4.inl"
 static void skyPixel(ID3D11Device* d,ID3D11DeviceContext* c,ID3DBlob* code,ID3D11PixelShader* ps,bool enhanced){
     ComPtr<ID3D11ShaderReflection> reflection;
@@ -385,7 +386,7 @@ void main(uint id:SV_DispatchThreadID){
     const char surfaceSource[]=
 #include "GammaSurfaceR4.inc"
     ;
-    auto materialKernel=compile(std::string(surfaceSource)+GammaWetR4::rainResponse+R"(
+    auto materialKernel=compile(std::string(surfaceSource)+GammaWetR4::rainResponse+GammaSsrR4::history+R"(
 RWStructuredBuffer<float> results:register(u0);
 [numthreads(8,1,1)]
 void main(uint id:SV_DispatchThreadID){
@@ -395,6 +396,8 @@ void main(uint id:SV_DispatchThreadID){
         id==4?0:1,id==3?1:0,id==5?0:1,id==2?.05:0).x;
     results[8+id]=gammaRainFilm(id==6?0:1,id==7?0:1,id==1?0:1,id==2?-1:1,
         id==3?300:5,250,.5f,id==4,id==5,1);
+    results[24+id]=gammaHistoryWeight(10,id==1?9:id==2?12:10,.20f,
+        id==3?.01f:id==4?0:.20f,float2(id==5?.13f:id==6?.06f:.01f,0),id==7?0:.65f);
     results[16+id]=gammaRainFilm(1,1,1,1,id==0?0.5f:5,250,id==1?.98f:.5f,false,false,id==2?.4f:id==3?0:1);
 }
 )","Direct","cs_5_0");
@@ -413,6 +416,10 @@ void main(uint id:SV_DispatchThreadID){
     for(int i=9;i<=14;++i)assert(values[i]==0);
     assert(values[16]==0 && std::abs(values[17]-.025f)<.0001f);
     assert(std::abs(values[18]-.08f)<.0001f && values[19]==0);
+    assert(std::abs(values[24]-.65f)<.0001f);
+    for(int i=25;i<=29;++i)assert(values[i]==0);
+    assert(values[30]>0 && values[30]<values[24] && values[31]==0);
+    printf("SSR stable %.3f moving %.3f rejected depth, edge, fast pan and off\n",values[24],values[30]);
     printf("Rain gloss exposed %.3f sheltered %.3f drying %.3f\n",values[8],values[9],values[15]);
     printf("GGX dry %.4f wet %.4f roughened %.4f foliage %.4f\n",values[0],values[1],values[2],values[3]);
     ctx->Unmap(read.Get(),0);

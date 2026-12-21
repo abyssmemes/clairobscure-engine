@@ -32,8 +32,10 @@ if ($Weather) {
             [IO.File]::WriteAllText("$scratch/invalid.grw",'GRW3')
             & "$PSScriptRoot/editor-project.ps1" -VerifyTabs 'levels\zaton\zaton_tree_9.object' -VerifyPlay -VerifyWeather -LoadStart -Capture
             $bytes=[IO.File]::ReadAllBytes("$scratch/storm.grw")
-            if ($bytes.Length -ne 432 -or [BitConverter]::ToInt32($bytes,0) -ne 0x35575247 -or [BitConverter]::ToInt32($bytes,404) -ne 58 -or [BitConverter]::ToInt32($bytes,412) -ne 84 -or [BitConverter]::ToInt32($bytes,56) -ne 173 -or
-                [BitConverter]::ToInt32($bytes,420) -ne 67 -or [BitConverter]::ToInt32($bytes,424) -ne 42 -or [BitConverter]::ToInt32($bytes,428) -ne 81) {throw 'Unexpected GRW5 export'}
+            if ($bytes.Length -ne 448 -or [BitConverter]::ToInt32($bytes,0) -ne 0x36575247 -or [BitConverter]::ToInt32($bytes,404) -ne 58 -or [BitConverter]::ToInt32($bytes,412) -ne 84 -or [BitConverter]::ToInt32($bytes,56) -ne 173 -or
+                [BitConverter]::ToInt32($bytes,420) -ne 67 -or [BitConverter]::ToInt32($bytes,424) -ne 42 -or [BitConverter]::ToInt32($bytes,428) -ne 81 -or
+                [BitConverter]::ToInt32($bytes,432) -ne 85 -or [BitConverter]::ToInt32($bytes,436) -ne 75 -or
+                [BitConverter]::ToInt32($bytes,440) -ne 17 -or [BitConverter]::ToInt32($bytes,444) -ne 62) {throw 'Unexpected GRW6 export'}
         } finally { $env:GRE_PRESET_CHECK=$old }
     }
     return
@@ -75,7 +77,7 @@ Invoke-GreTestWorkspace sdk {
                 "Blueprint pass $pass - two native graph tabs"
             }
             $compiled="$root/gamedata/scripts/gre_blueprints.script"
-            foreach ($key in 'PuddleRipples','ObjectGloss','ObjectDrops','ObjectRunoff') {
+            foreach ($key in 'SSRStrength','SSRResolution','SSRBlur','SSRHistory','PuddleRipples','ObjectGloss','ObjectDrops','ObjectRunoff') {
                 if (!(Select-String -LiteralPath $compiled -SimpleMatch "level.gamma_set_surface('$key'," -Quiet)) {throw "Missing compiled $key"}
             }
             $hash=(Get-FileHash -LiteralPath $compiled).Hash

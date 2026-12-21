@@ -1294,7 +1294,7 @@ patch(r4+'r4.cpp',[
     return s.replace(pattern,'if (b_loaded && !GammaLevelResidency::deferred() && ((dm_current_size');
   }],
   [/void\s+CRender::add_Visual\s*\(IRenderVisual\* V, bool ignore_opt\)\s*\{/,s=>'namespace GammaFrame12 {bool captureVisual(IRenderVisual*,const Fmatrix*,BOOL,BOOL);}\n'+s+'\n    if(GammaFrame12::captureVisual(V,val_pTransform,val_bHUD,val_bInvisible))return;\n    '],
-  [/HRESULT\s+CRender::shader_compile\s*\(/,s=>'#include "GammaScatterR4.inl"\n#include "GammaWetR4.inl"\n'+s],
+  [/HRESULT\s+CRender::shader_compile\s*\(/,s=>'#include "GammaScatterR4.inl"\n#include "GammaWetR4.inl"\n#include "GammaSsrR4.inl"\n'+s],
   [/u32 const file_crc = crc32\(pSrcData, SrcDataLen\);/,s=>
     'std::string gammaTerrain;\n'+
     '    const bool gammaDistant=strstr(name,"deffer_impl_flat") && !strstr(name,"deffer_impl_flat_d");\n'+
@@ -1302,6 +1302,11 @@ patch(r4+'r4.cpp',[
     '        if(GammaWetR4::terrain(pSrcData,SrcDataLen,gammaTerrain,gammaDistant)){\n'+
     '            pSrcData=reinterpret_cast<const DWORD*>(gammaTerrain.data());SrcDataLen=UINT(gammaTerrain.size());\n'+
     '        }else Msg("! Gamma terrain: unsupported shader %s",name);\n'+
+    '    }\n'+
+    '    if(pTarget[0]==\'p\' && !strncmp(name,"ssfx_ssr",8) && (name[8]!=\'_\' || !strncmp(name+8,"_blur",5) || !strncmp(name+8,"_combine",8)) && (strstr(Core.Params,"-gamma_gre")||strstr(Core.Params,"-gamma_weather"))){\n'+
+    '        if(name[8]==\'_\' ? GammaSsrR4::edges(pSrcData,SrcDataLen,gammaTerrain,name[9]==\'b\') : GammaSsrR4::adapt(pSrcData,SrcDataLen,gammaTerrain)){\n'+
+    '            pSrcData=reinterpret_cast<const DWORD*>(gammaTerrain.data());SrcDataLen=UINT(gammaTerrain.size());\n'+
+    '        }else Msg("! Gamma SSR: unsupported shader %s",name);\n'+
     '    }\n'+
     '    if(pTarget[0]==\'p\' && strstr(name,"rain_patch_normal_") && (strstr(Core.Params,"-gamma_gre")||strstr(Core.Params,"-gamma_weather"))){\n'+
     '        if(GammaWetR4::rain(pSrcData,SrcDataLen,gammaTerrain)){\n'+
@@ -1384,7 +1389,7 @@ patch('../Layers/xrRenderDX10/dx10Texture.cpp',[
 put(r4+'GammaPortals.inl',readFileSync('engine/GammaPortals.inl'));
 put(r4+'GammaBridge.inc',bridgeShaders());
 put(r4+'GammaScatterR4.inc',scatterR4Shaders());
-for(const name of ['GammaScattering.h','GammaScatterR4.h','GammaScatterR4.inl','GammaWetR4.inl','GammaRainTimingR4.inl','GammaGpuBudget.inl'])
+for(const name of ['GammaScattering.h','GammaScatterR4.h','GammaScatterR4.inl','GammaWetR4.inl','GammaSsrR4.inl','GammaRainTimingR4.inl','GammaGpuBudget.inl'])
   put(r4+name,readFileSync('engine/'+name));
 for(const file of ['GammaAirApi.h','GammaAirRuntime.h','GammaAirHost.inl','GammaAirConfig.cpp','GammaLightsR4.h','GammaLightsR4.inl'])
   put(file,readFileSync('engine/'+file));

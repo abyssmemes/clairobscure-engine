@@ -1,6 +1,6 @@
 #requires -Version 7.0
-param([switch]$Puddles,[switch]$Shelter,[switch]$RainTiming,[switch]$Surfaces,[switch]$Hands,[switch]$Events,[switch]$State,[switch]$Disarm)
-if(([int]$Puddles.IsPresent+[int]$Shelter.IsPresent+[int]$RainTiming.IsPresent+[int]$Hands.IsPresent+[int]$Surfaces.IsPresent+[int]$Events.IsPresent+[int]$State.IsPresent+[int]$Disarm.IsPresent) -gt 1){throw 'Select one test path'}
+param([switch]$SsrTiming,[switch]$Reflections,[switch]$Puddles,[switch]$Shelter,[switch]$RainTiming,[switch]$Surfaces,[switch]$Hands,[switch]$Events,[switch]$State,[switch]$Disarm)
+if(([int]$SsrTiming.IsPresent+[int]$Reflections.IsPresent+[int]$Puddles.IsPresent+[int]$Shelter.IsPresent+[int]$RainTiming.IsPresent+[int]$Hands.IsPresent+[int]$Surfaces.IsPresent+[int]$Events.IsPresent+[int]$State.IsPresent+[int]$Disarm.IsPresent) -gt 1){throw 'Select one test path'}
 $ErrorActionPreference='Stop'
 $root=[IO.Path]::GetFullPath("$PSScriptRoot/..")
 $runtime="$root\.build\gre-source\bin\GammaXR"
@@ -17,7 +17,7 @@ Invoke-GreTestWorkspace sdk {
         if($LASTEXITCODE){throw 'GRE Lua check build failed'}
         Copy-Item -LiteralPath "$root/.build/gre-sdk/gre.play.ltx" -Destination $scratch
         [void][IO.Directory]::CreateDirectory("$scratch/mfs_userdata")
-        $mode=if($RainTiming){'2560x1440'}else{'1280x720'}
+        $mode=if($RainTiming -or $SsrTiming){'2560x1440'}else{'1280x720'}
         @('renderer renderer_r4','rs_fullscreen off',"vid_mode $mode",'rs_v_sync off','keypress_on_start 0','default_controls') |
             Set-Content -LiteralPath "$scratch/mfs_userdata/gamma-gre.ltx" -Encoding ascii
         $config=[IO.Directory]::CreateDirectory("$scratch/gamedata/configs").FullName
@@ -38,6 +38,8 @@ Invoke-GreTestWorkspace sdk {
         }
         $log="$logs/lua-compat.log"
         $options=@("$runtime\GammaXR.dll",'--gre-basic-r4')
+        if($SsrTiming){$options+='--gre-ssr-timing'}
+        if($Reflections){$options+='--gre-ssr-pairs'}
         if($Puddles){$options+='--gre-puddles'}
         if($Shelter){$options+='--gre-wet-shelter'}
         if($RainTiming){$options+='--gre-rain-timing'}
@@ -66,6 +68,31 @@ Invoke-GreTestWorkspace sdk {
         if($probe.ExitCode -or !(Select-String -LiteralPath $log -SimpleMatch 'direct=1 status=0 zaton:')){
             Get-ChildItem "$scratch/mfs_userdata/logs" -File -Filter '*.log' -ErrorAction SilentlyContinue |ForEach-Object {Get-Content $_.FullName -Tail 14}
             throw "GRE Lua exited $($probe.ExitCode)"
+        }
+        if($Reflections){
+            $passes=Get-ChildItem "$scratch/mfs_userdata/logs" -File -Filter '*.log' | Select-String 'Gamma SSR:'
+            $passes.Line
+            $pairs=@(Get-ChildItem "$scratch/mfs_userdata/logs" -File -Filter '*.log' | Select-String 'GRE SSR pair' | ForEach-Object {
+                if($_.Line -notmatch 'frame=(\d+) scale=([\d.]+) weight=([\d.]+) covered=(\d+) changed=(\d+) invalid=(\d+)'){throw $_.Line}
+                if([int]$Matches[6] -or ($Matches[3] -eq '0.00' -and [int]$Matches[5])){throw "Unexpected SSR history: $($_.Line)"}
+                [pscustomobject]@{Frame=[int]$Matches[1];Scale=$Matches[2];Weight=$Matches[3];Covered=[int]$Matches[4];Changed=[int]$Matches[5]}
+            })
+            $pairs | Group-Object Scale,Weight | ForEach-Object {
+                $count=($_.Group.Changed | Measure-Object -Sum).Sum
+                $total=($_.Group.Covered | Measure-Object -Sum).Sum
+                "SSR pair $($_.Name) frames $($_.Count) changed $count/$total"
+            }
+            foreach($scale in '1.00','0.50'){
+                $run=@($pairs | Where-Object Scale -eq $scale)
+                if(!$run.Count -or $run[0].Weight -ne '0.00' -or
+                   @($run | Where-Object { $_.Weight -eq '0.60' -and $_.Changed -gt 0 }).Count -lt 3){
+                    throw "Missing history reset or accumulation at SSR scale $scale"
+                }
+            }
+            if(@($run | Where-Object Weight -eq '0.00').Count -lt 5 -or $run[-1].Weight -ne '0.00'){throw 'Expected SSR history off during return'}
+            foreach($preset in '1.00 scale 1.00 blur 0.25 history 0.60','1.00 scale 0.50 blur 0.00 history 0.60','1.00 scale 0.50 blur 0.00 history 0.00'){
+                if(!($passes.Line | Select-String -SimpleMatch "Gamma SSR: strength $preset" -Quiet)){throw "Expected SSR $preset"}
+            }
         }
         if($Puddles){
             $phases=@('0.00/0.00','1.00/0.00','1.00/1.00','1.00/2.00','1.00/0.00','0.00/0.00')
@@ -125,6 +152,30 @@ Invoke-GreTestWorkspace sdk {
                         if([math]::Abs($delta) -gt 1){throw "Rain leaks through the roof ($mode)"}
                     }elseif($delta -lt 10){throw "$site has no wet response ($mode)"}
                 }
+            }
+        }
+        if($SsrTiming){
+            $samples=@{}
+            Get-ChildItem "$scratch/mfs_userdata/logs" -File -Filter '*.log' | Select-String 'GRE SSR frame=' | ForEach-Object {
+                if($_.Line -notmatch 'scale=([\d.]+) blur=([\d.]+) history=([\d.]+) depth=(\d) shared=(\d) ms=([\d.]+)'){throw $_.Line}
+                $key="$($Matches[1])/$($Matches[2])/$($Matches[3])"
+                if([int]$Matches[4]){
+                    if($Matches[3] -eq '0.00'){throw 'Unexpected depth request'}
+                    $key="depth $($Matches[5])"
+                }
+                if(!$samples.ContainsKey($key)){$samples[$key]=[Collections.Generic.List[double]]::new()}
+                $samples[$key].Add([double]$Matches[6])
+            }
+            $required='1.00/0.25/0.00','1.00/0.25/0.60','0.75/0.25/0.60','0.50/0.25/0.60','0.50/0.00/0.60','0.50/0.00/0.00'
+            $depth=@($samples.Keys | Where-Object { $_ -like 'depth *' })
+            if(!$depth.Count){throw 'Missing SSR depth timestamps'}
+            foreach($key in $required+$depth){
+                if($key -notlike 'depth *' -and $samples[$key].Count -gt 96){throw "SSR timestamps outside test window for $key"}
+                $ms=@($samples[$key] | Select-Object -Skip 24 | Sort-Object)
+                $count=$ms.Count
+                if($count -lt 32){throw "Not enough GPU timestamps for SSR $key ($count)"}
+                $median=($ms[[math]::Floor(.5*($count-1))]+$ms[[math]::Floor(.5*$count)])/2
+                "R4 SSR $key $count GPU samples median $median ms p95 $($ms[[math]::Ceiling(.95*$count)-1]) ms"
             }
         }
         if($RainTiming){

@@ -36,6 +36,19 @@ static void terrainTest(ID3D11Device* d,ID3D11DeviceContext* ctx,char** referenc
         ComPtr<ID3D11PixelShader> rain;
         assert(SUCCEEDED(d->CreatePixelShader(code->GetBufferPointer(),code->GetBufferSize(),nullptr,&rain)));
     }
+    for(auto name:{"ssfx_ssr.ps","ssfx_ssr_blur.ps","ssfx_ssr_combine.ps"}){
+        std::string file=shaderPath+name;
+        std::ifstream input(file,std::ios::binary);
+        std::string original(std::istreambuf_iterator<char>(input),{}),source;
+        auto* bytes=reinterpret_cast<const DWORD*>(original.data());
+        if(!strcmp(name,"ssfx_ssr.ps"))assert(GammaSsrR4::adapt(bytes,UINT(original.size()),source));
+        else assert(GammaSsrR4::edges(bytes,UINT(original.size()),source,strstr(name,"blur")!=nullptr));
+        for(bool msaa:{false,true}){
+            auto code=compile(source,file.c_str(),"ps_5_0",msaa);
+            ComPtr<ID3D11PixelShader> ps;
+            assert(SUCCEEDED(d->CreatePixelShader(code->GetBufferPointer(),code->GetBufferSize(),nullptr,&ps)));
+        }
+    }
     constexpr unsigned width=128;
     using Pixel=std::array<float,4>;
     using Row=std::array<Pixel,width>;

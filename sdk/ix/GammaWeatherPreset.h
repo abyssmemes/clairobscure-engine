@@ -133,6 +133,10 @@ struct Environment {
             selected->profile.values[WeatherProfile::ObjectGloss]=67;
             selected->profile.values[WeatherProfile::ObjectDrops]=42;
             selected->profile.values[WeatherProfile::ObjectRunoff]=81;
+            selected->profile.values[WeatherProfile::SSRStrength]=85;
+            selected->profile.values[WeatherProfile::SSRResolution]=75;
+            selected->profile.values[WeatherProfile::SSRBlur]=17;
+            selected->profile.values[WeatherProfile::SSRHistory]=62;
             selected->profile.values[WeatherProfile::Mist]=173;
             if (!selected->write(sample,false)) return false;
         }
@@ -141,7 +145,9 @@ struct Environment {
             !selected->profile.values[WeatherProfile::WetMaterials] || selected->profile.values[WeatherProfile::PuddleGloss]!=58 ||
             selected->profile.values[WeatherProfile::PuddleRipples]!=84 ||
             selected->profile.values[WeatherProfile::ObjectGloss]!=67 || selected->profile.values[WeatherProfile::ObjectDrops]!=42 ||
-            selected->profile.values[WeatherProfile::ObjectRunoff]!=81) return false;
+            selected->profile.values[WeatherProfile::ObjectRunoff]!=81 ||
+            selected->profile.values[WeatherProfile::SSRStrength]!=85 || selected->profile.values[WeatherProfile::SSRResolution]!=75 ||
+            selected->profile.values[WeatherProfile::SSRBlur]!=17 || selected->profile.values[WeatherProfile::SSRHistory]!=62) return false;
         const auto original=selected->profile;
         if (selected->importFrom(folder/"invalid.grw") ||
             memcmp(original.values,selected->profile.values,sizeof(original.values))) return false;

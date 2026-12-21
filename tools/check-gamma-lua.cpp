@@ -10,7 +10,7 @@
 #include "../engine/GammaWeatherProfile.inl"
 #include "../engine/GammaR4Session.h"
 
-static int checkRainTiming(GammaR4::Session* session)
+static int checkRainTiming(GammaR4::Session* session,bool ssr=false)
 {
     WeatherProfile weather;
     weather.preset(0);
@@ -23,8 +23,18 @@ static int checkRainTiming(GammaR4::Session* session)
     const Case cases[]={{0,0,96,true,false,false},{100,50,96,true,false,false},
         {100,25,96,false,false,false},{0,75,96,true,false,false},
         {0,90,180,true,true,false},{0,35,240,true,true,true}};
+    const int scales[]={100,100,75,50,50,50};
+    const int weights[]={0,60,60,60,60,0};
     int phase=0;
     for(auto test:cases){
+        if(ssr){
+            test={0,100,96,false,false,false};
+            weather.values[WeatherProfile::GroundFilm]=100;
+            weather.values[WeatherProfile::PuddleRipples]=0;
+            weather.values[WeatherProfile::SSRResolution]=scales[phase];
+            weather.values[WeatherProfile::SSRHistory]=weights[phase];
+            weather.values[WeatherProfile::SSRBlur]=phase<4?25:0;
+        }
         // At QHD the normal cutoff can be beyond the visible geometry.
         // Use the supported low LOD setting only for the last walking segment.
         if(test.low){
@@ -58,6 +68,7 @@ static int checkRainTiming(GammaR4::Session* session)
             std::abs(camera.dy-start.dy)>.01f))return 24;
         ++phase;
     }
+    if(ssr)return 0;
     const float travel=std::hypot(camera.x-start.x,camera.z-start.z);
     fprintf(stderr,"R4 travel %.3f m\n",travel);
     return travel>15.f ? 0 : 22;
@@ -65,22 +76,29 @@ static int checkRainTiming(GammaR4::Session* session)
 
 // Render two identical controls and a reversible surface change on Zaton.
 // Only count pixels whose response exceeds temporal noise in both directions.
-static int checkSurface(GammaR4::Session* session)
+static int checkSurface(GammaR4::Session* session,bool reflections=false)
 {
     WeatherProfile weather;
     weather.preset(0);
     weather.values[WeatherProfile::Wet]=100;
     weather.values[WeatherProfile::Rain]=0;
+    if(reflections){
+        weather.wetPreset();
+        weather.values[WeatherProfile::GroundFilm]=100;
+        weather.values[WeatherProfile::PuddleRipples]=0;
+        weather.values[WeatherProfile::SSRStrength]=0;
+    }
     int packet[WeatherProfile::words]={WeatherProfile::magic};
     std::copy_n(weather.values,WeatherProfile::Count,packet+1);
     if(!GammaR4::profile(session,reinterpret_cast<const unsigned char*>(packet),sizeof(packet)))return 9;
     unsigned dims[3]{};
     GammaPlay::Camera camera{};
     std::vector<unsigned char> rgba;
-    auto frames=[&](int count){
+    auto frames=[&](int count,int turn=0){
         for(int i=0;i<count;++i){
             GammaPlay::Input input{};
-            if(camera.dy>-.72f)input.dy=60;
+            if(camera.dy>(reflections?-.25f:-.72f))input.dy=reflections?18:60;
+            input.dx=turn;
             GammaR4::input(session,input);
             GammaR4::Tick tick{};
             if(!GammaR4::step(session,1./60,tick))return false;
@@ -92,6 +110,42 @@ static int checkSurface(GammaR4::Session* session)
         return !rgba.empty();
     };
     if(!frames(72))return 10;
+    if(reflections){
+        if(dims[0]!=1280 || dims[1]!=720 || camera.dy>-.2f)return 70;
+        auto control=[&](const char* code){
+            GammaPlay::Reply reply{};
+            return GammaR4::direct(session,code,reply)&&!reply.status;
+        };
+        for(int scale:{100,50}){
+            if(!control(scale==100?
+                "assert(level.gamma_set_surface('SSRResolution',100)) assert(level.gamma_set_surface('SSRBlur',25)) return 1":
+                "assert(level.gamma_set_surface('SSRResolution',50)) assert(level.gamma_set_surface('SSRBlur',0)) return 1"))return 71;
+            std::vector<unsigned char> shots[4];
+            for(int i=0;i<4;++i){
+                if(!control(i==2?"assert(level.gamma_set_surface('SSRStrength',100)) return 1":
+                    "assert(level.gamma_set_surface('SSRStrength',0)) return 1") || !frames(12))return 72;
+                shots[i]=rgba;
+            }
+            unsigned stable=0,changed=0;
+            for(unsigned y=380;y<640;y++)for(unsigned x=160;x<1120;x++){
+                auto luma=[&](int i){auto p=shots[i].data()+4*(y*dims[0]+x);return (p[0]+2*p[1]+p[2])/4;};
+                int a=luma(0),b=luma(1),c=luma(2),d=luma(3);
+                if(abs(a-b)>2||abs(b-d)>2)continue;
+                ++stable;
+                if(abs(b-c)>=5&&abs(d-c)>=5)++changed;
+            }
+            fprintf(stderr,"R4 SSR scale %d pitch %.3f reversible %u/%u\n",scale,camera.dy,changed,stable);
+            if(stable<120000||changed<stable/100)return 73;
+        }
+        if(!control("assert(level.gamma_set_surface('SSRStrength',100)) return 1"))return 74;
+        const auto before=camera;
+        if(!frames(36,4))return 75;
+        float travel=std::hypot(before.dx-camera.dx,before.dz-camera.dz);
+        fprintf(stderr,"R4 SSR moving camera displacement %.4f\n",travel);
+        if(travel<.02f || !control("assert(level.gamma_set_surface('SSRHistory',0)) return 1") ||
+            !frames(10,-4))return 76;
+        return 0;
+    }
     std::vector<unsigned char> shots[4];
     for(int i=0;i<4;++i){
         GammaPlay::Reply reply{};
@@ -205,7 +259,8 @@ static int checkShelter(GammaR4::Session* session,bool pools)
                 for _,name in ipairs({"GroundFilm","ObjectGloss","PuddleRipples","PuddleSize"}) do
                     assert(level.gamma_set_surface(name,0))
                 end
-                assert(level.gamma_set_surface("PuddleGloss",100))
+                assert(not level.gamma_set_surface("SSRHistory",91) and not level.gamma_set_surface("SSRResolution",49))
+            assert(level.gamma_set_surface("PuddleGloss",100))
                 return level.rain_wetness()
             )")||!frames(10))return 35;
             for(const auto* command:{
@@ -692,14 +747,15 @@ int wmain(int argc,wchar_t** argv)
     int packet[WeatherProfile::words+1]{};
     std::copy_n(p.values,WeatherProfile::Count,packet+1);
     const auto* bytes=reinterpret_cast<const unsigned char*>(packet);
-    const int lengths[]={WeatherProfile::SkyX,WeatherProfile::StartHour,WeatherProfile::WetMaterials,WeatherProfile::ObjectGloss,WeatherProfile::Count};
+    const int lengths[]={WeatherProfile::SkyX,WeatherProfile::StartHour,WeatherProfile::WetMaterials,WeatherProfile::ObjectGloss,WeatherProfile::SSRStrength,WeatherProfile::Count};
     packet[WeatherProfile::ObjectGloss+1]=35;
-    for(int version=0;version!=5;++version){
+    for(int version=0;version!=6;++version){
         packet[0]=0x31575247+(version<<24);
         const unsigned size=(1+lengths[version])*sizeof(int);
         WeatherProfile imported;
         if(!imported.decode(packet[0],packet+1,size-sizeof(int)) ||
-            imported.values[WeatherProfile::WetMaterials] || imported.values[WeatherProfile::ObjectGloss]!=(version==4?35:100) ||
+            imported.values[WeatherProfile::WetMaterials] || imported.values[WeatherProfile::ObjectGloss]!=(version>=4?35:100) ||
+            imported.values[WeatherProfile::SSRHistory]!=(version==5?60:0) ||
             imported.values[WeatherProfile::ObjectDrops]!=100 || imported.values[WeatherProfile::ObjectRunoff]!=100 ||
             !GammaR4::profile(session,bytes,size) || GammaR4::profile(session,bytes,size-1) ||
             GammaR4::profile(session,bytes,size+1))return 7;
@@ -764,8 +820,10 @@ int wmain(int argc,wchar_t** argv)
         if(argc>3&&!wcscmp(argv[3],L"--state"))return checkState(session);
         if(argc>3&&!wcscmp(argv[3],L"--events"))return checkEvents(session);
         if(argc>3&&!wcscmp(argv[3],L"--gre-wet-shelter"))return checkShelter(session,false);
+        if(argc>3&&!wcscmp(argv[3],L"--gre-ssr-pairs"))return checkSurface(session,true);
         if(argc>3&&!wcscmp(argv[3],L"--gre-puddles"))return checkShelter(session,true);
         if(argc>3&&!wcscmp(argv[3],L"--hands"))return checkHands(session);
+        if(argc>3&&!wcscmp(argv[3],L"--gre-ssr-timing"))return checkRainTiming(session,true);
         if(argc>3&&!wcscmp(argv[3],L"--gre-rain-timing"))return checkRainTiming(session);
         return argc>3&&!wcscmp(argv[3],L"--surfaces") ? checkSurface(session) : 0;
     }

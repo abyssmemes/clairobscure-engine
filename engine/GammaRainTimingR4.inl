@@ -2,6 +2,7 @@
 // The Horizon timer polls completed slots without flushing or waiting for the GPU.
 #include <wrl/client.h>
 #include <unordered_map>
+extern ENGINE_API Fvector4 ps_gamma_ssr;
 extern ENGINE_API Fvector4 ps_gamma_wet_shape;
 extern ENGINE_API Fvector4 ps_gamma_wet_response;
 extern ENGINE_API Fvector4 ps_gamma_wet_objects;
@@ -14,9 +15,10 @@ namespace GammaRainTiming {
     // whether the rain shadow actually blocked the G-buffer gloss contribution.
     static const bool inspectGloss=wcsstr(GetCommandLineW(),L"--gre-wet-shelter")!=nullptr;
     static const bool inspectPools=wcsstr(GetCommandLineW(),L"--gre-puddles")!=nullptr;
+    extern const bool inspectSsr=wcsstr(GetCommandLineW(),L"--gre-ssr-pairs")!=nullptr;
     constexpr unsigned cropW=240,cropH=160;
     template<class Read>
-    static bool readCrop(ID3D11Texture2D* color,DXGI_FORMAT format,Read read){
+    static bool readCrop(ID3D11Texture2D* color,DXGI_FORMAT format,Read read,UINT x=520,UINT y0=200){
         if(!color)return false;
         D3D11_TEXTURE2D_DESC desc{};
         color->GetDesc(&desc);
@@ -27,7 +29,7 @@ namespace GammaRainTiming {
         desc.CPUAccessFlags=D3D11_CPU_ACCESS_READ;
         ComPtr<ID3D11Texture2D> crop;
         if(FAILED(HW.pDevice->CreateTexture2D(&desc,nullptr,&crop)))return false;
-        D3D11_BOX box{520,200,0,760,360,1};
+        D3D11_BOX box{x,y0,0,x+cropW,y0+cropH,1};
         HW.pContext->CopySubresourceRegion(crop.Get(),0,0,0,0,color,0,&box);
         D3D11_MAPPED_SUBRESOURCE pixels{};
         if(FAILED(HW.pContext->Map(crop.Get(),0,D3D11_MAP_READ,0,&pixels)))return false;
@@ -35,6 +37,27 @@ namespace GammaRainTiming {
             read(static_cast<const unsigned char*>(pixels.pData)+y*pixels.RowPitch,y);
         HW.pContext->Unmap(crop.Get(),0);
         return true;
+    }
+    // Compare two draws of one frame before filtering. Only the history weight
+    // changes. The second draw uses the scratch buffer reserved for blur.
+    void sampleSsr(ID3D11Texture2D* blended,ID3D11Texture2D* raw,float divisor,float weight){
+        const UINT x=UINT(640/divisor)-cropW/2,y=UINT(520/divisor)-cropH/2;
+        static std::vector<unsigned char> current(cropW*cropH*4);
+        if(!readCrop(blended,DXGI_FORMAT_R8G8B8A8_UNORM,[&](const unsigned char* row,unsigned i){
+            memcpy(current.data()+cropW*4*i,row,cropW*4);
+        },x,y))return;
+        unsigned covered=0,different=0,invalid=0;
+        if(!readCrop(raw,DXGI_FORMAT_R8G8B8A8_UNORM,[&](const unsigned char* row,unsigned i){
+            auto p=current.data()+cropW*4*i;
+            for(unsigned j=0;j<cropW;++j,p+=4,row+=4){
+                if(p[3]!=row[3])++invalid;
+                if(!row[3])continue;
+                ++covered;
+                if(memcmp(p,row,3))++different;
+            }
+        },x,y))return;
+        Msg("* GRE SSR pair frame=%u scale=%.2f weight=%.2f covered=%u changed=%u invalid=%u",
+            Device.dwFrame,1.f/divisor,weight,covered,different,invalid);
     }
     static void sampleGloss(ID3D11Texture2D* color){
         if(ps_gamma_wet_shape.x<.5f)return;
@@ -77,6 +100,21 @@ namespace GammaRainTiming {
             ps_gamma_wet_shape.z,ps_gamma_wet_response.z,count,changed,invalid);
     }
     static GpuBudget timer;
+    extern const bool timeSsr=wcsstr(GetCommandLineW(),L"--gre-ssr-timing")!=nullptr;
+    // Rain and SSR timing modes are mutually exclusive. Each timestamp
+    // retains the settings active at submission, even across profile changes.
+    struct SsrTag {u32 frame; Fvector4 settings; bool depth,shared;};
+    static SsrTag ssrTags[std::size(timer.ring)];
+    void startSsr(bool depth,bool shared){
+        auto& tag=ssrTags[timer.slot];
+        const auto count=timer.samples;
+        timer.begin(HW.pDevice,HW.pContext,true);
+        if(count!=timer.samples)
+            Msg("* GRE SSR frame=%u scale=%.2f blur=%.2f history=%.2f depth=%d shared=%d ms=%.6f",
+                tag.frame,tag.settings.y,tag.settings.z,tag.settings.w,int(tag.depth),int(tag.shared),timer.lastMs);
+        if(timer.recording)tag={Device.dwFrame,ps_gamma_ssr,depth,shared};
+    }
+    void endSsr(){timer.finish(HW.pContext);}
     struct Tag {u32 frame; float rain,wet; int normals;};
     static Tag tags[8];
     static_assert(std::size(tags)==std::size(timer.ring));
@@ -86,7 +124,8 @@ namespace GammaRainTiming {
         return state;
     }
     void release(){
-        if(enabled){timer=GpuBudget{};ground().clear();}
+        if(enabled||timeSsr)timer=GpuBudget{};
+        if(enabled)ground().clear();
     }
     // Track only a real terrain pair selected on consecutive frames. Changes
     // caused by moving the range slider or camera cuts don't count as walking.

@@ -270,10 +270,13 @@ if ($VerifyPlay -and $log) {
     if ($runs.Count -ne 2) {throw 'Expected two fresh AXR sessions'}
     if ($VerifyWeather) {
         $values=foreach ($run in $runs) {
-            $entry=Select-String -LiteralPath $run.FullName -Pattern 'Gamma weather: GRW5 mist (\d+) haze 80 rain 95 shafts 20 wetMaterials 1 gloss 58 objects 67 42 81' -List
-            if (!$entry) {throw "Missing GRW5 in $run"}
+            $entry=Select-String -LiteralPath $run.FullName -Pattern 'Gamma weather: GRW6 mist (\d+) haze 80 rain 95 shafts 20 wetMaterials 1 gloss 58 objects 67 42 81' -List
+            if (!$entry) {throw "Missing GRW6 in $run"}
             if (!(Select-String -LiteralPath $run.FullName -SimpleMatch 'Gamma terrain: bound gloss 0.58 film 0.25 ripple 0.84 relief 1.00' -Quiet)) {
                 throw "Missing R4 terrain constants in $run"
+            }
+            if (!(Select-String -LiteralPath $run.FullName -SimpleMatch 'Gamma SSR: strength 0.85 scale 0.75 blur 0.17 history 0.62' -Quiet)) {
+                throw 'SSR preset did not reach the R4 reflection pass'
             }
             if (!(Select-String -LiteralPath $run.FullName -SimpleMatch 'Gamma rain: bound gloss 0.67 drops 0.42 runoff 0.81' -Quiet)) {
                 throw "Missing R4 rain constants in $run"
@@ -307,6 +310,9 @@ if ($VerifyGraph -and $LoadStart) {
     $surfaceRuns=@(Get-ChildItem -LiteralPath "$projectDir/mfs_userdata/logs" -Filter 'xray_*.log' -File | Where-Object LastWriteTime -ge $start)
     if (!$surfaceRuns.Count -or !(Select-String -LiteralPath $surfaceRuns.FullName -SimpleMatch 'Gamma terrain: bound gloss 0.76 film 0.25 ripple 1.32' -Quiet)) {
         throw 'Blueprint did not change R4 surface constants'
+    }
+    if (!(Select-String -LiteralPath $surfaceRuns.FullName -SimpleMatch 'Gamma SSR: strength 1.12 scale 0.50 blur 0.00 history 0.73' -Quiet)) {
+        throw 'Blueprint did not change R4 reflection constants'
     }
     $pauses.Line
     $time.Line
