@@ -1,6 +1,6 @@
 # План реализации и приёмки
 
-[Интеграция Godot 4.8 и Gamma-Ray](godot-integration.md) задаёт текущую очерёдность работ над SDK, MCP, визуальной логикой и A-Life.
+[Дорожная карта Gamma Ray Engine и Gamma Ray Editor](godot-integration.md) описывает редактор на базе Godot, игровое ядро на базе X-Ray и порядок их интеграции для Windows x64.
 
 [Обзор](../ENGINE-SDK.md) · [Архитектура](runtime.md) · [SDK](sdk.md) · [Результаты этапа 0](stage0.md) · [Этап 1 и проверка Crossing](stage1.md) · [Этап 2 и проверка моста](stage2.md)
 
