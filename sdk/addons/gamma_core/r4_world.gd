@@ -147,6 +147,9 @@ var _cursor:=0
 ## Freeze the static shapes under this node into the matching X-Ray level at startup.
 @export var shared_static_root: Node3D
 @export var shared_level := ""
+## Bake static meshes into the level collision at startup, streamed through CFORM to Jolt.
+## Leave meshes with an existing physics body out of this list.
+@export var shared_meshes:Array[MeshInstance3D]=[]
 var _collision: GammaXRayCollision
 var _world_root: GammaWorld3D
 signal world_restored(slot: int)
@@ -324,6 +327,47 @@ const SCANS = {
     KEY_F10:68,KEY_F11:87,KEY_F12:88,KEY_UP:200,KEY_LEFT:203,KEY_RIGHT:205,KEY_DOWN:208
 }
 
+func _append_static(vertices:PackedVector3Array,transform_to_level:Transform3D,triangles:PackedVector3Array) -> bool:
+    if vertices.is_empty() or vertices.size()%3 or not transform_to_level.is_finite():return false
+    # Reflect Z for X-Ray and preserve winding through mirrored mesh instances.
+    var mirror:=transform_to_level.basis.determinant()<0
+    var before:=triangles.size()
+    for i in range(0,vertices.size(),3):
+        var a:=transform_to_level*vertices[i]
+        var b:=transform_to_level*vertices[i+(2 if mirror else 1)]
+        var c:=transform_to_level*vertices[i+(1 if mirror else 2)]
+        if (b-a).cross(c-a).length_squared()<1.e-12:continue
+        if triangles.size()>=65536*3:return false
+        triangles.append(a)
+        triangles.append(b)
+        triangles.append(c)
+    return triangles.size()>before
+
+func _mesh_eligible(item:MeshInstance3D) -> bool:
+    if not is_instance_valid(item) or not item.mesh or not is_ancestor_of(item):return false
+    if not item.skeleton.is_empty() and item.get_node_or_null(item.skeleton) is Skeleton3D:return false
+    var branch:Node=item
+    while branch!=self:
+        if branch is CollisionObject3D:return false
+        branch=branch.get_parent()
+    return item.find_children("*","CollisionObject3D",true,false).is_empty()
+
+## Called by a child graph before the world's immutable static collision is built.
+func register_static_mesh(item:MeshInstance3D,level:String) -> bool:
+    if runtime or is_node_ready() or Engine.is_editor_hint() or not _mesh_eligible(item) or shared_meshes.has(item):return false
+    if not level.is_valid_ascii_identifier() or level.length()>63 or (not shared_level.is_empty() and shared_level!=level):return false
+    shared_level=level
+    shared_meshes.append(item)
+    return true
+
+func _append_meshes(triangles:PackedVector3Array) -> bool:
+    var seen:={}
+    for item in shared_meshes:
+        if not _mesh_eligible(item) or not item.is_inside_tree() or seen.has(item):return false
+        seen[item]=true
+        if not _append_static(item.mesh.get_faces(),global_transform.affine_inverse()*item.global_transform,triangles):return false
+    return true
+
 func _gather_shared(node: Node, triangles: PackedVector3Array) -> bool:
     if node is CollisionShape3D and node.get_parent() is StaticBody3D and not node.disabled:
         var transform_to_level: Transform3D = global_transform.affine_inverse()*node.global_transform
@@ -336,15 +380,7 @@ func _gather_shared(node: Node, triangles: PackedVector3Array) -> bool:
             vertices=node.shape.get_faces()
         else:
             return false
-        if vertices.is_empty() or vertices.size()%3 or triangles.size()+vertices.size()>65536*3:
-            return false
-        # Godot uses clockwise front faces. Reflection in Z changes winding
-        # once more when X-Ray reads the points. Account for mirrored nodes.
-        var mirror := transform_to_level.basis.determinant()<0
-        for i in range(0,vertices.size(),3):
-            triangles.append(transform_to_level * vertices[i])
-            triangles.append(transform_to_level * vertices[i+(2 if mirror else 1)])
-            triangles.append(transform_to_level * vertices[i+(1 if mirror else 2)])
+        if not _append_static(vertices,transform_to_level,triangles):return false
     for child in node.get_children():
         if not _gather_shared(child,triangles):
             return false
@@ -396,13 +432,18 @@ func _ready():
     runtime = ClassDB.instantiate("GammaR4Runtime")
     var path := ProjectSettings.globalize_path(filesystem)
     var error: int
-    if shared_static_root:
+    if shared_static_root or not shared_meshes.is_empty():
         var triangles:=PackedVector3Array()
-        if shared_level.is_empty() or not shared_static_root.is_inside_tree() or not _gather_shared(shared_static_root,triangles) or triangles.is_empty():
+        if shared_level.is_empty() or (shared_static_root and (not shared_static_root.is_inside_tree() or not _gather_shared(shared_static_root,triangles) or triangles.is_empty())):
             push_error("Invalid shared level or static geometry")
             runtime=null
             return
-        error=runtime.start_shared(path,shared_level,triangles)
+        var owned:=triangles.size()
+        if not _append_meshes(triangles):
+            push_error("Invalid, duplicated or already simulated static mesh")
+            runtime=null
+            return
+        error=runtime.start_shared(path,shared_level,triangles,(triangles.size()-owned)/3)
     else:
         error=runtime.start(path)
     if error:

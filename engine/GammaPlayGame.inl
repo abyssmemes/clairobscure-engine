@@ -455,7 +455,8 @@ static void GammaPlayCollision(CLevel& level){
     c.box_query(model,centre,extent);
     auto solid=[host](const CDB::RESULT& triangle){
         const auto id=unsigned(triangle.id);
-        if(host->firstAuthored && id>=host->firstAuthored && id-host->firstAuthored<host->authoredCount)return false;
+        if(host->firstAuthored && id>=host->firstAuthored && id-host->firstAuthored<host->authoredCount)
+            return (host->authored[id-host->firstAuthored].flags & GammaPlay::streamAuthored)!=0;
         return GammaSolidMaterial(triangle.material);
     };
     unsigned count=0;

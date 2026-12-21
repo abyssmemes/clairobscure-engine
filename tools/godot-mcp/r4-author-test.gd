@@ -147,6 +147,23 @@ func check():
         get_tree().quit(7)
         return
     game.get_node("Geometry").set("target_level",&"zaton")
+    var platform:=MeshInstance3D.new()
+    platform.name="Platform"
+    platform.mesh=BoxMesh.new()
+    platform.position=Vector3(256.24,27.0,-550.82)
+    game.get_node("Objects").add_child(platform)
+    platform.owner=root
+    game.set("static_layer",8)
+    game.set("shared_level","zaton")
+    var collision:Array[MeshInstance3D]=[platform]
+    var empty:Array[MeshInstance3D]=[]
+    history.create_action("Static mesh collision",UndoRedo.MERGE_DISABLE,game)
+    history.add_do_property(game,"shared_meshes",collision)
+    history.add_undo_property(game,"shared_meshes",empty)
+    history.commit_action()
+    if not undo.undo() or not game.get("shared_meshes").is_empty() or not undo.redo():
+        get_tree().quit(19)
+        return
     history.create_action("Light and object",UndoRedo.MERGE_DISABLE,root)
     history.add_do_property(prop,"position",Vector3(255.50,21.47,-548.65))
     history.add_do_property(sun,"light_color",Color(1,.4,.25))
@@ -172,6 +189,7 @@ func check():
     var geometry:=instance.get_node("Geometry")
     var ok:bool=restored.get_child_count()==1 and instance.get("sun_source")==instance.get_node("Sun") and geometry.get("game_world")==instance and geometry.get("source")==instance.get_node("Objects")
     ok=ok and instance.get_node("Objects/Prop").position==prop.position and instance.get_node("Sun").light_color.is_equal_approx(sun.light_color)
+    ok=ok and instance.get("shared_meshes")==[instance.get_node("Objects/Platform")]
     var saved:=instance.get_node("Surface") as GammaR4Visual3D
     ok=ok and saved and saved.edit()==game.get_node("Surface").edit() and saved.source_stamp>0
     restored.free()

@@ -10,6 +10,9 @@ constexpr unsigned spawnCapacity=64;
 // A streamed 48 m CFORM window may include several floors of a building.
 constexpr unsigned maxFaces=262144;
 constexpr unsigned maxAuthoredFaces=65536;
+// Input only. Explicit StaticBody3D shapes already have a Jolt owner.
+// Mesh-only faces join the streamed CFORM and have no second scene body.
+constexpr unsigned streamAuthored=1;
 struct CollisionFace {float xyz[9];unsigned flags;};
 struct Window {int x,y,z;unsigned epoch;};
 struct Object { unsigned long long identity; unsigned id; float x,y,z; char section[64]; float fractureReach; };

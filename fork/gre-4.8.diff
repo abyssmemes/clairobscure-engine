@@ -106,10 +106,10 @@ index 0000000..d22f945
 +    pass
 diff --git a/modules/gamma_ray/register_types.cpp b/modules/gamma_ray/register_types.cpp
 new file mode 100644
-index 0000000..afba98b
+index 0000000..0089d32
 --- /dev/null
 +++ b/modules/gamma_ray/register_types.cpp
-@@ -0,0 +1,1243 @@
+@@ -0,0 +1,1244 @@
 +#include "register_types.h"
 +#include "core/object/class_db.h"
 +#include "core/object/ref_counted.h"
@@ -247,7 +247,7 @@ index 0000000..afba98b
 +protected:
 +    static void _bind_methods() {
 +        ClassDB::bind_method(D_METHOD("start","filesystem"), &GammaR4Runtime::start);
-+        ClassDB::bind_method(D_METHOD("start_shared","filesystem","level","triangles"), &GammaR4Runtime::start_shared);
++        ClassDB::bind_method(D_METHOD("start_shared","filesystem","level","triangles","streamed_faces"), &GammaR4Runtime::start_shared,DEFVAL(0));
 +        ClassDB::bind_method(D_METHOD("active"), &GammaR4Runtime::active);
 +        ClassDB::bind_method(D_METHOD("set_simulation_only","enabled"), &GammaR4Runtime::set_simulation_only);
 +        ClassDB::bind_method(D_METHOD("is_simulation_only"), &GammaR4Runtime::is_simulation_only);
@@ -495,8 +495,9 @@ index 0000000..afba98b
 +        return result;
 +    }
 +    int start(const String &fs) { return start_shared(fs,String(),PackedVector3Array()); }
-+    int start_shared(const String &fs,const String &level,const PackedVector3Array &triangles) {
-+        if (triangles.size()%3 || triangles.size()>3*int(GammaPlay::maxFaces) ||
++    int start_shared(const String &fs,const String &level,const PackedVector3Array &triangles,int streamed_faces=0) {
++        if (streamed_faces<0 || streamed_faces>triangles.size()/3 ||
++            triangles.size()%3 || triangles.size()>3*int(GammaPlay::maxAuthoredFaces) ||
 +            level.is_empty()!=triangles.is_empty() || level.length()>=64) return -2;
 +        for(int i=0;i<level.length();++i){
 +            const auto c=level[i];
@@ -506,7 +507,7 @@ index 0000000..afba98b
 +        faces.resize(triangles.size()/3);
 +        for(int i=0;i<faces.size();++i){
 +            auto &face=faces.write[i];
-+            face.flags=0;
++            face.flags=i>=faces.size()-streamed_faces ? GammaPlay::streamAuthored : 0;
 +            const Vector3 *p=triangles.ptr()+3*i;
 +            for(int j=0;j<3;++j){
 +                if(!p[j].is_finite()||p[j].length_squared()>1.e10)return -3;
