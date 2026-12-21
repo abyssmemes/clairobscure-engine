@@ -17,6 +17,7 @@
 #include <vector>
 #include <nlohmann/json.hpp>
 #include "GammaDatabase.h"
+#include "GammaObjectId.h"
 #include "GammaXRayLevel.h"
 #include <cmath>
 #pragma comment(lib,"bcrypt.lib")
@@ -231,6 +232,9 @@ class Cook {
         forge(exe,{"verify",data/relative});
         forge(exe,{"decompile",data/relative,"--spawn","all","--dest",dest,"--textures",
             project/"gamedata"/"textures","--jobs","50%"});
+        for (const auto& file:fs::recursive_directory_iterator(project/"rawdata"/"objects"))
+            if (file.path().extension()==".object")
+                require(GammaObjectId::stampImport(file.path()),"Cannot assign model identity: "+file.path().string());
         // Keep the import report useful after staging is released. Source
         // names remain archive keys and retain XRF's original SHA-256.
         const fs::path report(dest.wstring()+L".xrf.json");

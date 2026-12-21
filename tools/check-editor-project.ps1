@@ -84,11 +84,30 @@ Invoke-GreTestWorkspace sdk {
             if ($Prefab) {
                 $opts.VerifyPrefab=@('create','update','reopen')[$pass]
                 if ($pass -eq 1) {
+                    foreach ($suffix in '.object','.object.xrf.json') {
+                        Rename-Item -LiteralPath "$root/rawdata/objects/levels/zaton/zaton_tree_0$suffix" -NewName "swamp_tree$suffix" -ErrorAction Stop
+                    }
                     Rename-Item -LiteralPath "$root/rawdata/groups/grove.group" -NewName 'bank.group' -ErrorAction Stop
                 }
             }
             $result=& $editor @opts -VerifySave:$write
             if ($Prefab) {
+                $part=Get-Content "$root/rawdata/levels/zaton/scene_object.part" -Raw
+                if ([regex]::Matches($part,'(?m)^\s*reference_name\s*=\s*levels\\zaton\\wet_tree\s*$').Count -ne 2) {throw 'Move during edit lost references'}
+                $links=[regex]::Matches($part,'(?im)^\s*gamma_resource\s*=\s*([0-9a-f-]{36})\s*$')
+                if ($links.Count -ne 3695) {throw "Only $($links.Count) model IDs persisted"}
+                $refs=foreach ($block in $part -split '(?m)^\[object_\d+\]') {
+                    if ($block -match '(?m)^\s*reference_name\s*=\s*levels\\zaton\\(swamp_tree|zaton_tree_0|zaton_tree_9)\s*$') {
+                        $model=$Matches[1]
+                        if ($model -ne 'zaton_tree_9' -and (($model -eq 'swamp_tree') -ne ($pass -gt 0))) {throw "Stale reference $model"}
+                        if ($block -notmatch '(?m)^\s*gamma_resource\s*=\s*([0-9a-f-]{36})\s*$') {throw 'Missing resource identity'}
+                        "$($model -eq 'zaton_tree_9') $($Matches[1])"
+                    }
+                }
+                if (@($refs -like 'False *').Count -ne 6 -or @($refs|Sort-Object -Unique).Count -ne 2) {throw 'Unexpected tree identities'}
+                $snapshot=($refs|Sort-Object) -join '|'
+                if (!$pass) { $models=$snapshot } elseif ($models -cne $snapshot) {throw 'Model IDs changed'}
+                "Resource pass $pass - $($links.Count) placements, six renamed links and edited model"
                 $ids=@(Select-String -LiteralPath $result.Log -Pattern '^GRE group file (\S+ (?:[0-9a-f-]{36} ){4})scale ' |
                     ForEach-Object {$_.Matches[0].Groups[1].Value})
                 if ($pass -eq 1 -and !(Select-String -LiteralPath $result.Log -SimpleMatch 'GRE reimport: updated 2 of 2 group instances' -Quiet)) {

@@ -62,6 +62,9 @@ inline bool checkPrefabFiles(bool writing) {
         if (!instance->RefCompare(ref) || instance->GammaSource!=id ||
             instance->GetObjects(children)!=2) return false;
         auto* child=children.front();
+        const auto expectedRef=first?"levels\\zaton\\zaton_tree_0":"levels\\zaton\\swamp_tree";
+        for (auto* member:children)
+            if (!member->RefName() || _stricmp(member->RefName(),expectedRef)) return false;
         auto expected=scale;
         if (i==0) {
             expected.x+=0.25f;
@@ -77,6 +80,16 @@ inline bool checkPrefabFiles(bool writing) {
             generate_guid(child->GammaId,one,sizeof(one)),generate_guid(children.back()->GammaId,two,sizeof(two)),
             child->GetScale().x,child->GetScale().y);
         if (!child->GetScale().similar(expected,0.001f)) return false;
+    }
+    if (first) {
+        const auto dir=fs::current_path()/"rawdata"/"objects"/"levels"/"zaton";
+        std::error_code ec;
+        for (const auto* suffix:{".object.xrf.json",".object"}) {
+            fs::rename(dir/(std::string("zaton_tree_1")+suffix),dir/(std::string("wet_tree")+suffix),ec);
+            if (ec) return false;
+        }
+        if (!reimport.waitForPublication(dir/"wet_tree.object")) return false;
+        reimport.drain(true,[](const fs::path&,fs::file_time_type){});
     }
     if (writing) {
         groups->SetChanged(true);

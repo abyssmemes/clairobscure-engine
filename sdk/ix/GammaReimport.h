@@ -1,5 +1,6 @@
 #pragma once
 #include "GammaGroupResource.h"
+#include "GammaObjectCatalog.h"
 #include <fswatcher/filewatch.hpp>
 #include <condition_variable>
 
@@ -16,10 +17,12 @@ class Reimport {
 
     std::unique_ptr<Watch> startAt(const fs::path& root) {
         return std::make_unique<Watch>(root.wstring(),[this,root](const std::wstring& relative,filewatch::Event event){
-            if (event==filewatch::Event::removed || event==filewatch::Event::renamed_old) return;
+            if (event==filewatch::Event::removed || event==filewatch::Event::renamed_old) {
+                if (_wcsicmp(fs::path(relative).extension().c_str(),L".object")) return;
+            }
             auto path=(root/relative).lexically_normal();
             const auto ext=path.extension().wstring();
-            if (_wcsicmp(ext.c_str(),L".group") && _wcsicmp(ext.c_str(),L".grw") && !TextDocument::accepts(path)) return;
+            if (_wcsicmp(ext.c_str(),L".group") && _wcsicmp(ext.c_str(),L".grw") && _wcsicmp(ext.c_str(),L".object") && !TextDocument::accepts(path)) return;
             std::lock_guard<std::mutex> guard(mutex);
             pending[path]=GetTickCount64()+180;
             notified.notify_one();
@@ -90,6 +93,7 @@ public:
         std::map<Prefab::Key,std::pair<fs::file_time_type,fs::path>> groups;
         for (const auto& path:ready) {
             std::error_code ec;
+            if (!_wcsicmp(path.extension().c_str(),L".object")) { Models::invalidate(); continue; }
             auto file=fs::canonical(path,ec);
             if (ec || _wcsicmp(path.c_str(),file.c_str()) || !fs::is_regular_file(file,ec)) continue;
             auto time=fs::last_write_time(file,ec);

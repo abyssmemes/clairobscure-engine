@@ -1,6 +1,7 @@
 #pragma once
 #include "../xrECore/Editor/Library.h"
 #include "GammaAsset.h"
+#include "GammaObjectCatalog.h"
 
 namespace GammaSDK {
 // Own the property tree, not a second mesh. Both renderer and inspector use
@@ -13,6 +14,9 @@ class Model final : public Asset {
 
     bool encode(CMemoryWriter& bytes) {
         bytes.open_chunk(EOBJ_CHUNK_OBJECT_BODY);
+        GUID id;
+        if (!GammaObjectId::identify(file,id)) return false;
+        bytes.w_chunk(GammaObjectId::chunk,&id,sizeof(id));
         object.Save(bytes);
         bytes.close_chunk();
         // IX clears its flag when serialized. Keep this document dirty until
@@ -59,6 +63,7 @@ public:
         loaded=std::filesystem::last_write_time(file,ec);
         properties.setModified(false);
         object.bOnModified=false;
+        Models::invalidate();
         Lib.ReloadObject(object.GetName());
         UI->RedrawScene();
         return true;

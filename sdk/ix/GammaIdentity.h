@@ -17,15 +17,17 @@ struct Instantiate {
 constexpr u32 placementChunk = 0xF909;
 static_assert(sizeof(xrGUID) == sizeof(UUID));
 
-inline bool readId(xrGUID& id, CInifile& ini, const char* section) {
-    if (instanceDepth || !ini.line_exist(section, "gamma_id")) return true;
-    const char* text = ini.r_string(section, "gamma_id");
+inline bool parseId(xrGUID& id, const char* text) {
     UUID parsed{};
     if (!text || std::strlen(text) != 36 ||
         UuidFromStringA(reinterpret_cast<RPC_CSTR>(const_cast<char*>(text)), &parsed) != RPC_S_OK)
         return false;
     std::memcpy(&id, &parsed, sizeof(id));
     return id.g[0] || id.g[1];
+}
+
+inline bool readId(xrGUID& id, CInifile& ini, const char* section) {
+    return instanceDepth || !ini.line_exist(section, "gamma_id") || parseId(id,ini.r_string(section,"gamma_id"));
 }
 
 inline bool readId(xrGUID& id, IReader& input) {

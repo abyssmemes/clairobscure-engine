@@ -139,9 +139,25 @@ hook('Editor/Entry/Group/GroupObject.h', [
   null,
   ['xrGUID GammaSource{};', '$&\n    std::filesystem::file_time_type GammaRevision{};'],
 ]);
+hook('Editor/Entry/StaticObject/SceneObject.h', [
+  ['m_ReferenceName;', '$&\n    xrGUID GammaResource{};'],
+]);
+hook('Editor/Entry/StaticObject/SceneObject.cpp', [
+  ['#include "stdafx.h"','$&\n#include "../../../../../../../../sdk/ix/GammaObjectCatalog.h"'],
+  ['Lib.CreateEditObject(*m_ReferenceName) : 0;', '$&\n    GammaResource={};\n    if (m_pReference) if (auto id=GammaSDK::Models::lookup(m_ReferenceName.c_str())) GammaResource=*id;'],
+]);
 hook('Editor/Entry/StaticObject/SceneObjectIO.cpp', [
   [/CCustomObject::LoadLTX\s*\(ini, sect_name\);/,'if (!CCustomObject::LoadLTX(ini, sect_name)) return false;'],
   ['CCustomObject::LoadStream(F);','if (!CCustomObject::LoadStream(F)) return false;'],
+  null,
+  ['#include "stdafx.h"','$&\n#include "../../../../../../../../sdk/ix/GammaObjectCatalog.h"'],
+  ['if (!SetReference(ref_name.c_str()))','if (!GammaSDK::Models::read(ini,sect_name,ref_name)) return false;\n        $&'],
+  ['if (!SetReference(buf))','if (!GammaSDK::Models::read(F,buf)) return false;\n        $&'],
+  ['"reference_name", m_ReferenceName.c_str());','$&\n    GammaSDK::Models::write(m_ReferenceName.c_str(),ini,sect_name);'],
+  [/F\.w_stringZ\s*\(m_ReferenceName\);\s*F\.close_chunk\s*\(\);/,'$&\n    GammaSDK::Models::write(m_ReferenceName.c_str(),F);'],
+  null,
+  [/ini.w_string\s*\(sect_name, "reference_name", m_ReferenceName\.c_str\(\)\);\s*GammaSDK::Models::write\(m_ReferenceName\.c_str\(\),ini,sect_name\);/,'GammaSDK::Models::write(GammaResource,m_ReferenceName.c_str(),ini,sect_name);'],
+  [/F\.w_stringZ\s*\(m_ReferenceName\);\s*F\.close_chunk\s*\(\);\s*GammaSDK::Models::write\(m_ReferenceName\.c_str\(\),F\);/,'GammaSDK::Models::write(GammaResource,m_ReferenceName.c_str(),F);'],
 ]);
 hook('LevelEditor.cpp', [
   ['ECORE_API extern bool bIsLevelEditor;', '#include "../../../../../sdk/ix/GammaIdentityCheck.h"\n$&'],
