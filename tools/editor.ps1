@@ -1,10 +1,13 @@
 #requires -Version 7.0
 [CmdletBinding()]
 param([ValidateRange(1,8)][int]$Jobs=2, [switch]$ConfigureOnly,
+      [switch]$WithRuntime,[switch]$Rebuild,
       [ValidateSet('LevelEditor','xrLevelBuilder','Both')][string]$Target='LevelEditor')
 $ErrorActionPreference='Stop'
 Push-Location (Split-Path $PSScriptRoot)
 try {
+    if ($ConfigureOnly -and ($Rebuild -or $WithRuntime)) { throw 'ConfigureOnly does not compile or link' }
+    if ($WithRuntime -and $Target -eq 'xrLevelBuilder') { throw 'WithRuntime requires the editor target' }
     $rev='70897f6a88a0ae4a399f030aa0018f6b99bd3145'
     $src='.build/ix'
     $out='.build/ix-out'
@@ -56,9 +59,15 @@ try {
     & $cm @configure -S $src -B $out -G 'Visual Studio 17 2022' -A x64 -DIXRAY_EDITORS=ON -DIXRAY_UTILS=ON -DIXRAY_PROFILER=OFF -DIXRAY_USE_R1=OFF -DIXRAY_USE_R2=OFF *> .build/ix-config.log
     if($LASTEXITCODE){throw 'IX-Ray configuration failed. See .build/ix-config.log'}
     if(!$ConfigureOnly){
-        & $cm --build $out --target @targets --config RelWithDebInfo -- /m:1 /nr:false "/p:CL_MPCount=$Jobs" /v:minimal *> .build/ix-build.log
+        if ($WithRuntime) {
+            & "$PSScriptRoot/build.ps1" -SkipProbe -Jobs $Jobs -Rebuild:$Rebuild
+            & "$PSScriptRoot/link-gre-xray.ps1"
+        }
+        $clean=@(if ($Rebuild) { '--clean-first' })
+        & $cm --build $out @clean --target @targets --config RelWithDebInfo -- /m:1 /nr:false "/p:CL_MPCount=$Jobs" /v:minimal *> .build/ix-build.log
         if($LASTEXITCODE){throw 'IX-Ray build failed. See .build/ix-build.log'}
         if ($targets -contains 'LevelEditor') { & "$PSScriptRoot/build-editor-host.ps1" }
+        if ($WithRuntime) { & "$PSScriptRoot/check-editor-deps.ps1" }
         foreach($name in $targets){
             $product=if($name -eq 'LevelEditor'){'GammaRayEditor'}else{$name}
             Get-Item "$out/bin/RelWithDebInfo/$product.exe"

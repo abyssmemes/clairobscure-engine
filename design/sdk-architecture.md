@@ -120,6 +120,12 @@ flowchart TD
 
 Повторить поиск по фиксированной версии можно через `git grep -ilE 'godot|orchestrator|gdextension|\.tscn|\bJolt\b' 6f2ac77 -- engine tools sdk godot fork`. Затем проверить включения, список модулей сборки, аргументы запуска и поставку. Поиск по строкам не устанавливает транзитивные зависимости бинарных файлов. Признак завершения этапа 1 — чистая сборка редактора и игровой запуск без Godot и его шаблонов, включая повторный Play. Отдельно проверять старые незакоммиченные эксперименты, которые не попадут в git grep по коммиту.
 
+### Проверка независимости от прежней оболочки
+
+[Сборка Windows x64](../tools/editor.ps1) с флагом `-WithRuntime` вызывает MSBuild для AXR, [компоновку GammaXR](../tools/link-gre-xray.ps1), CMake для одной цели LevelEditor и сборку двух фоновых программ. Флаг `-Rebuild` запускает предварительную очистку выходов выбранных целей. Готовый xrf-cli, исходники и ресурсы проекта сохраняются. Каталог .build/gre-source/bin/GammaXR остался путём размещения игровых DLL. Запуск использует gre.play.ltx и рабочий каталог проекта. Вызов project.godot, расширений или редактора Godot в эту цепочку не входит.
+
+[Проверка PE](../tools/check-editor-deps.ps1) раздельно читает таблицы импорта редактора, игрового ядра и Forge. Имя xrGame.dll в двух каталогах имеет разный смысл. В GRE это редакторская библиотека IX, в Play загружается игровая AXR. `-VerifyNative` ограничивает PATH дочернего процесса системными каталогами Windows, сверяет пути DLL в редакторе и процессах Play, затем сопоставляет PID с журналом GRE. Проверка нужна из-за динамической загрузки библиотек. Отдельная проверка установки на чистой системе относится к этапу поставки.
+
 ## 5. Нативный Play и единственный владелец шага
 
 **Факт.** В [CMake Level Editor](https://github.com/ixray-team/ixray-1.6-stcop/blob/70897f6a88a0ae4a399f030aa0018f6b99bd3145/src/Editors/LevelEditor/CMakeLists.txt) подключены xrEngineCore, xrScripts, xrSE_Factory и зависимость сборки xrGame. [EScene::Play](https://github.com/ixray-team/ixray-1.6-stcop/blob/70897f6a88a0ae4a399f030aa0018f6b99bd3145/src/Editors/LevelEditor/Editor/Scene/scene.cpp#L748-L789) выполняет BuildSpawn, захватывает ввод, создаёт CLSID_EDITOR_LEVEL и вызывает net_Start и LoadEditor. Остановка обрабатывается в цикле сцены. В игровом ядре Gamma Ray другая точка входа — [GammaPlayRun](../engine/GammaPlayEngine.inl). Подстановка DLL по совпадению имён не доказывает совместимость фабрик и глобальных объектов.

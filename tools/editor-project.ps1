@@ -4,7 +4,7 @@ param([string]$Project="$PSScriptRoot/../.build/gre-sdk",
       [string]$Resources="$PSScriptRoot/../.build/gre-cop/resources",
       [ValidatePattern('^[a-z0-9_-]{1,63}$')][string]$Initialize,
       [ValidatePattern('^[a-z][a-z0-9_-]{0,62}$')][string]$Import,
-      [switch]$Open,[switch]$LoadStart,[switch]$VerifyActor,[switch]$VerifyPlay,[switch]$VerifyBuild,[switch]$VerifySave,
+      [switch]$Open,[switch]$LoadStart,[switch]$VerifyActor,[switch]$VerifyPlay,[switch]$VerifyBuild,[switch]$VerifySave,[switch]$VerifyNative,
       [ValidatePattern('^[\w.-]+(?:[\\/][\w.-]+)*\.object$')][string]$VerifyTabs, [switch]$Capture)
 $ErrorActionPreference='Stop'
 if ($Import) {
@@ -16,6 +16,7 @@ $ix=(Get-Item -LiteralPath "$PSScriptRoot/../.build/ix").FullName
 if ($VerifySave -and (!$VerifyTabs -or !$LoadStart -or $VerifyPlay -or $VerifyBuild -or
     $projectDir -cne [IO.Path]::GetFullPath("$PSScriptRoot/../.build/gre-check-sdk/work/project") -or
     $projectDir -cne $env:GRE_SAVE_CHECK)) {throw 'Save check requires an isolated, newly imported level'}
+if ($VerifyNative -and !$VerifyPlay) {throw '-VerifyNative requires -VerifyPlay'}
 if ($Open -and $VerifyTabs) {throw 'Choose either -Open or -VerifyTabs'}
 if ($VerifyActor -and !$VerifyTabs) {throw '-VerifyActor requires -VerifyTabs'}
 if ($Capture -and !$VerifyTabs) {throw '-Capture requires -VerifyTabs'}
@@ -150,14 +151,54 @@ if ($LoadStart) {
     $placements=(Select-String -LiteralPath $part.FullName -Pattern '^\s*objects_count\s*=\s*(\d+)' -List).Matches[0].Groups[1].Value
 }
 $start=Get-Date
-$p=Start-Process -FilePath $exe.FullName -WorkingDirectory $projectDir -ArgumentList "-fsltx gre.generated.ltx ${captureFlag}-gamma-verify-tabs $VerifyTabs" -WindowStyle Hidden -PassThru
+$systemPath=$env:PATH
 try {
-    if(!$p.WaitForExit($(if($VerifyPlay){155000}elseif($LoadStart){90000}else{30000}))){
-        $p.Kill()
+    if ($VerifyNative) {
+        $env:PATH="$env:SystemRoot\System32;$env:SystemRoot"
+        $seen=@{}
+        $unexpected=[Collections.Generic.HashSet[string]]::new()
+    }
+    $p=Start-Process -FilePath $exe.FullName -WorkingDirectory $projectDir -ArgumentList "-fsltx gre.generated.ltx ${captureFlag}-gamma-verify-tabs $VerifyTabs" -WindowStyle Hidden -PassThru
+} finally { $env:PATH=$systemPath }
+try {
+    $editorId=$p.Id
+    $limit=if($VerifyPlay){155000}elseif($LoadStart){90000}else{30000}
+    if ($VerifyNative) {
+        $clock=[Diagnostics.Stopwatch]::StartNew()
+        while ($clock.ElapsedMilliseconds -lt $limit -and !$p.WaitForExit(400)) {
+            # Only inspect this test's hidden editor and its own Play workers.
+            $children=Get-Process -Name GammaPlayHost -ErrorAction SilentlyContinue
+            foreach ($proc in @($p)+@($children)) {
+                if (!$proc) {continue}
+                try {
+                    $proc.Refresh()
+                    if ($proc.Id -ne $p.Id -and $proc.Parent.Id -ne $p.Id) {continue}
+                    $modules=$proc.Modules
+                    foreach ($module in $modules) {
+                        $name=$module.ModuleName
+                        if ($name -match 'godot|gdextension|orchestrator') { $null=$unexpected.Add($name) }
+                        if ($name -notin 'xrECore.dll','GammaXR.dll','xrGame.dll','xrRender_R4.dll') {continue}
+                        $expected=if ($proc.Id -eq $p.Id) {$exe.DirectoryName} else {$runtime}
+                        if ($module.FileName -ne (Join-Path $expected $name)) { $null=$unexpected.Add($module.FileName) }
+                        $seen["$($proc.Id)/$name"]=$true
+                    }
+                } catch {
+                    if (!$proc.HasExited) {throw}
+                } finally {
+                    if ($proc.Id -ne $p.Id) { $proc.Dispose() }
+                }
+            }
+        }
+        $limit=[Math]::Max(0,$limit-[int]$clock.ElapsedMilliseconds)
+    }
+    if(!$p.WaitForExit($limit)){
         throw "Timeout during editor check. See $projectDir/logs"
     }
     if($p.ExitCode -ne 0){throw "Workspace check failed ($($p.ExitCode)). See GammaWorkspace.h"}
-}finally{$p.Dispose()}
+}finally{
+    if (!$p.HasExited) { $p.Kill($true) }
+    $p.Dispose()
+}
 $log=Get-ChildItem -LiteralPath "$projectDir/logs" -Filter 'leveleditor*.log' -File |
     Where-Object LastWriteTime -ge $start | Sort-Object LastWriteTime -Descending | Select-Object -First 1
 if ($VerifyBuild -and $log) {
@@ -170,6 +211,18 @@ if ($VerifyPlay -and $log) {
     $final=Select-String -LiteralPath $log.FullName -Pattern 'GRE documents: result=0 frame=(\d+)'
     if (!$final -or @(Select-String -LiteralPath $log.FullName -Pattern 'GRE Play stopped: exit=0 frames=').Count -ne 2) {throw 'Play restart test failed'}
     $frames=[int]$final.Matches[0].Groups[1].Value
+    if ($VerifyNative) {
+        if ($unexpected.Count) {throw "Unexpected modules $($unexpected -join ', ')"}
+        $hosts=@(Select-String -LiteralPath $log.FullName -Pattern 'GRE Play started: pid=(\d+)' |
+            ForEach-Object { $_.Matches[0].Groups[1].Value } | Sort-Object -Unique)
+        if ($hosts.Count -ne 2 -or !$seen["$editorId/xrECore.dll"]) {throw 'Missing native editor or Play workers'}
+        foreach ($worker in $hosts) {
+            foreach ($name in 'GammaXR.dll','xrGame.dll','xrRender_R4.dll') {
+                if (!$seen["$worker/$name"]) {throw "Worker $worker did not load $name"}
+            }
+        }
+        Write-Verbose "Native modules on system PATH only - $($seen.Keys -join ', ')"
+    }
     $keys=@('GRE Play frame: level=','GRE Play input: camera')
     if ($Capture) { $keys+='GRE Play capture: 00000000' }
     foreach ($key in $keys) {

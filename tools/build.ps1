@@ -6,6 +6,7 @@ param(
     [Parameter(ParameterSetName='Renderer')][switch]$RendererOnly,
     [Parameter(ParameterSetName='GameObjects')][switch]$GameObjectsOnly,
     [Parameter(ParameterSetName='Gre')][ValidateSet('xrEngine','xrGame','xrRender_R4','xrCore')][string]$GreModule,
+    [Parameter(ParameterSetName='All')][switch]$Rebuild,
     [switch]$SkipProbe
 )
 $ErrorActionPreference='Stop'
@@ -97,6 +98,11 @@ try {
         compilerProcesses=$Jobs
     }
     $versions | ConvertTo-Json | Set-Content .build/environment.json
+    if ($Rebuild) {
+        $clean=($target.Split(';') | ForEach-Object { $_+':Clean' }) -join ';'
+        & $ms .build/axr/SourcesAXR/engine.sln "/t:$clean" /m:1 /nr:false /p:Configuration=Release /p:Platform=x64 /nologo /clp:ErrorsOnly
+        if($LASTEXITCODE){throw "AXR clean exited with $LASTEXITCODE"}
+    }
     Write-Host "Building $target x64 with MSVC $toolset. See .build/axr.log"
     & $ms .build/axr/SourcesAXR/engine.sln "/t:$target" /m:2 /nr:false /p:Configuration=Release /p:Platform=x64 "/p:CL_MPCount=$Jobs" /nologo /clp:ErrorsOnly /fl '/flp:logfile=.build/axr.log;verbosity=normal;encoding=UTF-8'
     if($LASTEXITCODE){throw "MSBuild exited with $LASTEXITCODE"}
