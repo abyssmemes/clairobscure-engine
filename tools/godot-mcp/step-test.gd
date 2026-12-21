@@ -1393,6 +1393,7 @@ static func prepare_regions(world:GammaR4World) -> Dictionary:
     shared.lookahead=0.0
     shared.observer_path=shared.get_path_to(focus)
     focus.global_position=start
+    if not check_stream_groups(shared):return {}
     if not await check_region_limits(shared,focus):return {}
     if not await check_resident_unload(world):return {}
     var a:=GammaRegion3D.new()
@@ -1467,12 +1468,43 @@ static func verify_regions(state:Dictionary) -> bool:
     if one.get_node("Point6199").position!=Vector3(4,5,6) or a.has_deferred_page() or a.is_page_loading():return false
     print("REGIONS RESTORED resident ",pos," unloaded ",one.position," sleeping ",one.sleeping)
     if not await stress_region_turns(state):return false
+    if not await check_aborted_turn(state):return false
     state.shared.observer_path=state.old
     state.shared.lookahead=state.ahead
     state.focus.queue_free()
     a.queue_free()
     b.queue_free()
     return true
+
+static func check_stream_groups(shared:GammaWorld3D) -> bool:
+    var tree:=shared.get_tree()
+    var group:=&"gre_region_order"
+    var parent:=Node.new()
+    var first:=Node.new()
+    var second:=Node.new()
+    parent.add_child(first)
+    parent.add_child(second)
+    first.add_to_group(group,true)
+    second.add_to_group(group,true)
+    shared.add_child(parent)
+    var last:=Node.new()
+    shared.add_child(last)
+    last.add_to_group(group)
+    first.add_to_group(group)
+    var original:=tree.get_nodes_in_group(group)
+    var ok:=original==[first,second,last]
+    first.remove_from_group(group)
+    ok=ok and tree.get_nodes_in_group(group)==[second,last]
+    first.add_to_group(group)
+    parent.move_child(second,0)
+    ok=ok and tree.get_nodes_in_group(group)==[second,first,last]
+    shared.remove_child(parent)
+    ok=ok and tree.get_nodes_in_group(group)==[last]
+    shared.add_child(parent)
+    ok=ok and tree.get_nodes_in_group(group)==[last,second,first] and original==[first,second,last]
+    parent.free()
+    last.free()
+    return ok and not tree.has_group(group)
 
 static func check_region_limits(shared:GammaWorld3D,focus:Node3D) -> bool:
     var path:="user://gre_limits.tscn"
@@ -1563,6 +1595,40 @@ static func check_region_limits(shared:GammaWorld3D,focus:Node3D) -> bool:
     await shared.get_tree().physics_frame
     return true
 
+static func check_aborted_turn(state:Dictionary) -> bool:
+    var shared:GammaWorld3D=state.shared
+    var tree:=shared.get_tree()
+    var a:GammaRegion3D=state.a
+    var b:GammaRegion3D=state.b
+    var old_budget:=shared.streaming_budget_ms
+    var captured:=[]
+    a.unloaded.connect(func():
+        if a.is_page_encoding():captured.append(a.snapshot_region()),CONNECT_ONE_SHOT)
+    shared.streaming_budget_ms=.001
+    state.focus.global_position=b.global_position
+    for tick in 90:
+        await tree.physics_frame
+        if b.is_preparing():break
+    if not b.is_preparing() or b.get_content() or shared.get_entity(b.region_id):return false
+    if captured.size()!=1 or captured[0].objects[NodePath("Point6199")].transform.origin!=Vector3(4,5,6):return false
+    var saved:=b.snapshot_region()
+    var point:=NodePath("Point6199")
+    if saved.objects[point].transform.origin!=Vector3(1,2,3):return false
+    state.focus.global_position=a.global_position
+    if not await wait_region_pair(a,b) or b.is_stream_pending():return false
+    if a.get_content().get_node(point).position!=Vector3(4,5,6):return false
+    state.focus.global_position=b.global_position
+    for tick in 90:
+        await tree.physics_frame
+        if b.is_preparing():break
+    if not b.is_preparing():return false
+    saved.objects[point].transform=Transform3D(Basis.IDENTITY,Vector3(9,8,7))
+    if not b.restore_region(saved) or b.is_preparing():return false
+    shared.streaming_budget_ms=old_budget
+    if not await wait_region_pair(b,a):return false
+    print("REGION CANCEL snapshot during encode, reversal and staged restore ",b.get_content().get_node(point).position)
+    return b.get_content().get_node(point).position==Vector3(9,8,7)
+
 static func stress_region_turns(state:Dictionary) -> bool:
     var shared:GammaWorld3D=state.shared
     var tree:=shared.get_tree()
@@ -1570,6 +1636,8 @@ static func stress_region_turns(state:Dictionary) -> bool:
     var begin:=Time.get_ticks_usec()
     var before:=shared.get_streaming_stats()
     var reads:=0
+    var writes:=0
+    var costs:Dictionary={}
     var samples:=PackedInt64Array()
     for turn in 16:
         var near_area:GammaRegion3D=state.b if turn%2==0 else state.a
@@ -1577,12 +1645,21 @@ static func stress_region_turns(state:Dictionary) -> bool:
         var outgoing:=far_area.get_content().get_instance_id()
         state.focus.global_position=near_area.global_position
         var reading:=false
+        var encoding:=false
         for frame in 90:
             await tree.physics_frame
             samples.append(shared.get_streaming_stats().last_us)
             reading=reading or near_area.is_page_loading()
+            encoding=encoding or far_area.is_page_encoding()
             if near_area.get_content() and not far_area.get_content():break
         if reading:reads+=1
+        if encoding:writes+=1
+        var phases:=near_area.get_streaming_costs()
+        var retired:=far_area.get_streaming_costs()
+        for phase in ["capture_us","detach_us","worker_encode_us"]:
+            phases[phase]=retired[phase]
+        for phase in phases:
+            costs[phase]=int(costs.get(phase,0))+int(phases[phase])
         if not near_area.get_content() or far_area.get_content():return false
         await tree.physics_frame
         var body:=near_area.get_content() as RigidBody3D
@@ -1595,9 +1672,11 @@ static func stress_region_turns(state:Dictionary) -> bool:
         if not body.position.is_equal_approx(Vector3(-.4,.1,.2) if turn%2==0 else Vector3(.13,.15,-.22)):return false
     var stats:=shared.get_streaming_stats()
     samples.sort()
-    print("REGION TURNS 16 persistent ",count," wall ms ",(Time.get_ticks_usec()-begin)/1000," worker reads ",reads,
+    for phase in costs:costs[phase]=roundi(float(costs[phase])/16.0)
+    print("REGION COSTS mean ",costs)
+    print("REGION TURNS 16 persistent ",count," wall ms ",(Time.get_ticks_usec()-begin)/1000," worker reads ",reads," writes ",writes,
         " scheduler us p95 ",samples[ceili(samples.size()*.95)-1]," max ",samples[-1]," over budget ",stats.overruns-before.overruns)
-    return reads==16 and stats.installs-before.installs==16 and stats.retirements-before.retirements==16
+    return reads==16 and writes==16 and stats.installs-before.installs==16 and stats.retirements-before.retirements==16
 
 static func check_resident_unload(world:GammaR4World) -> bool:
     var shared:=world._world_root

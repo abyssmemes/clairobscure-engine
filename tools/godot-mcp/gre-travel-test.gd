@@ -281,8 +281,19 @@ func stream_again() -> bool:
         await get_tree().physics_frame
         if not region.get_content() and not is_instance_valid(lamp):break
     if region.get_content() or is_instance_valid(lamp) or is_instance_valid(drawer) or world._markers.size()!=2:return false
+    # Force a multi-tick return. Detached markers must not register with
+    # A-Life, claim a Jolt body or resubmit either spawn before publication.
+    var original:=shared.streaming_budget_ms
+    shared.streaming_budget_ms=.001
     away=false
+    for tick in 90:
+        await get_tree().physics_frame
+        if region.is_preparing():break
+    if not region.is_preparing() or region.get_content() or shared.get_entity(region.region_id):return false
+    if world._markers.size()!=2 or placements.size()!=3 or loads.size()!=count:return false
+    print("STAGED SHELTER markers ",world._markers.size()," placements ",placements.size())
     if not await rigs_ready():return false
+    shared.streaming_budget_ms=original
     var restored_joint:=drawer.joint_state(0)
     print("LOCAL STREAM loads ",loads.size()," retired ",retirements," twist ",restored_joint.get("twist_lower")," light ",lamp.lamp_state())
     if loads.size()!=count+1 or placements.size()!=3 or world._markers.size()!=4:return false

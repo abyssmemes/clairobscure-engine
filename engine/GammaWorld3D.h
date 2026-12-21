@@ -461,7 +461,109 @@ class GammaRegion3D : public Node3D {
     double radius=64,retention=16;
     bool failed=false;
     ObjectID live;
-    Dictionary state,initial;
+    struct Costs {
+        uint64_t create=0,defaults=0,restore=0,attach=0,sync=0,capture=0,encode=0,detach=0;
+    } costs;
+    Dictionary state;
+    // Only the main thread touches Nodes. A page contains value types and
+    // relative paths, so its dictionary conversion can run off the game loop.
+    struct RegionPoses {
+        struct Motion {
+            Vector3 linear,angular;
+            bool sleeping=false,has_linear=true,has_angular=true,has_sleep=true;
+        };
+        struct Pose {
+            NodePath key;
+            Transform3D transform;
+            int motion=-1;
+        };
+        LocalVector<Pose> poses;
+        LocalVector<Motion> motions;
+        Dictionary spawns;
+
+        void capture(Node *node,const Vector<StringName> &names={}){
+            if(node->is_in_group(SNAME("gamma_persistent"))){
+                if(auto *n=Object::cast_to<Node3D>(node)){
+                    Pose p{names.is_empty()?NodePath("."):NodePath(names,false),n->get_transform()};
+                    if(auto *b=Object::cast_to<RigidBody3D>(n)){
+                        p.motion=int(motions.size());
+                        motions.push_back(Motion{b->get_linear_velocity(),b->get_angular_velocity(),b->is_sleeping()});
+                    }
+                    poses.push_back(std::move(p));
+                }
+            }
+            const int count=node->get_child_count(false);
+            for(int i=0;i<count;++i){
+                Node *child=node->get_child(i,false);
+                Vector<StringName> child_names=names;
+                child_names.push_back(child->get_name());
+                capture(child,child_names);
+            }
+        }
+        Dictionary objects() const{
+            Dictionary result;
+            for(const auto &p:poses){
+                Dictionary entry;
+                entry["transform"]=p.transform;
+                if(p.motion>=0){
+                    const auto &m=motions[p.motion];
+                    if(m.has_linear)entry["linear"]=m.linear;
+                    if(m.has_angular)entry["angular"]=m.angular;
+                    if(m.has_sleep)entry["sleeping"]=m.sleeping;
+                }
+                result[p.key]=entry;
+            }
+            for(const Variant &relative:spawns.keys()){
+                Dictionary entry=result.get(relative,Dictionary());
+                entry["spawn"]=spawns[relative];
+                result[relative]=entry;
+            }
+            return result;
+        }
+        void decode(const Dictionary &objects){
+            poses.reserve(objects.size());
+            for(const Variant &relative:objects.keys()){
+                const Dictionary entry=objects[relative];
+                if(entry.has("spawn"))spawns[relative]=Dictionary(entry["spawn"]).duplicate();
+                if(!entry.has("transform"))continue;
+                Pose p{relative,entry["transform"]};
+                Motion m;
+                m.has_linear=entry.has("linear");
+                m.has_angular=entry.has("angular");
+                m.has_sleep=entry.has("sleeping");
+                if(m.has_linear||m.has_angular||m.has_sleep){
+                    if(m.has_linear)m.linear=entry["linear"];
+                    if(m.has_angular)m.angular=entry["angular"];
+                    if(m.has_sleep)m.sleeping=entry["sleeping"];
+                    p.motion=int(motions.size());
+                    motions.push_back(m);
+                }
+                poses.push_back(std::move(p));
+            }
+        }
+        void apply_one(Node *root,const Pose &p,bool entered,LocalVector<uint32_t> *sync,uint32_t index) const{
+            auto *n=Object::cast_to<Node3D>(root->get_node_or_null(p.key));
+            if(!n||!n->is_in_group(SNAME("gamma_persistent")))return;
+            const bool changed=!entered&&n->get_transform()!=p.transform;
+            if(changed)n->set_transform(p.transform);
+            if(sync&&(changed||p.motion>=0))sync->push_back(index);
+            if(n->is_inside_tree()){
+                n->force_update_transform();
+                n->reset_physics_interpolation();
+            }
+            if(p.motion>=0){
+                if(auto *b=Object::cast_to<RigidBody3D>(n)){
+                    const auto &m=motions[p.motion];
+                    if(m.has_linear)b->set_linear_velocity(m.linear);
+                    if(m.has_angular)b->set_angular_velocity(m.angular);
+                    if(m.has_sleep)b->set_sleeping(m.sleeping);
+                }
+            }
+        }
+        void apply(Node *root,LocalVector<uint32_t> *sync=nullptr) const{
+            for(uint32_t i=0;i<poses.size();++i)apply_one(root,poses[i],false,sync,i);
+        }
+    } initial;
     // Keys are relative to the packed scene root, never to the generated
     // instance name. Keep only encoded keys once the region goes cold.
     Dictionary spawn_bindings;
@@ -531,20 +633,75 @@ class GammaRegion3D : public Node3D {
         }
     };
     Dictionary disk;
+    struct PageWrite {
+        RegionPoses captured;
+        PackedByteArray encoded;
+        Dictionary overflow;
+        uint64_t elapsed=0;
+        static void run(void *ptr){
+            auto &job=*static_cast<PageWrite*>(ptr);
+            auto *clock=OS::get_singleton();
+            const auto start=clock->get_ticks_usec();
+            {
+                Dictionary objects=job.captured.objects();
+                job.encoded=pack(objects);
+                if(job.encoded.is_empty())job.overflow=objects;
+                job.captured=RegionPoses{};
+            }
+            job.elapsed=clock->get_ticks_usec()-start;
+        }
+    } write_job;
+    WorkerThreadPool::TaskID write_task=WorkerThreadPool::INVALID_TASK_ID;
+    bool finish_write(bool wait){
+        if(!is_page_encoding())return true;
+        auto *pool=WorkerThreadPool::get_singleton();
+        if(!wait&&!pool->is_task_completed(write_task))return false;
+        if(pool->wait_for_task_completion(write_task)!=OK)return false;
+        write_task=WorkerThreadPool::INVALID_TASK_ID;
+        costs.encode=write_job.elapsed;
+        frozen=write_job.encoded;
+        state=write_job.overflow;
+        write_job=PageWrite{};
+        return true;
+    }
+    void encode_page(){
+        costs.encode=0;
+        write_task=WorkerThreadPool::get_singleton()->add_native_task(&PageWrite::run,&write_job,false,"Gamma region encode");
+        if(!is_page_encoding()){
+            // Submission failure must not discard a detached region.
+            state=write_job.captured.objects();
+            write_job=PageWrite{};
+        }
+    }
     struct PageRead {
         DiskPage source;
         PackedByteArray encoded;
-        Dictionary objects;
+        RegionPoses poses;
         bool ok=false;
         static void run(void *ptr){
             auto &job=*static_cast<PageRead*>(ptr);
             const PackedByteArray bytes=job.encoded.is_empty()?job.source.read():job.encoded;
-            job.ok=unpack(bytes,job.objects)&&valid_objects(job.objects);
+            Dictionary objects;
+            job.ok=unpack(bytes,objects)&&valid_objects(objects);
+            if(job.ok)job.poses.decode(objects);
         }
     } read_job;
     WorkerThreadPool::TaskID read_task=WorkerThreadPool::INVALID_TASK_ID;
     bool page_ready=false;
+    struct Preparation {
+        ObjectID root;
+        RegionPoses defaults;
+        LocalVector<uint32_t> sync;
+        bool captured=false,restored=false;
+    } stage;
+    void cancel_preparation(){
+        if(!is_preparing())return;
+        auto *root=Object::cast_to<Node>(ObjectDB::get_instance(stage.root));
+        stage=Preparation{};
+        if(root&&!root->get_parent()&&!root->is_queued_for_deletion())root->queue_free();
+    }
     void drop_read(){
+        cancel_preparation();
         if(read_task!=WorkerThreadPool::INVALID_TASK_ID){
             WorkerThreadPool::get_singleton()->wait_for_task_completion(read_task);
             read_task=WorkerThreadPool::INVALID_TASK_ID;
@@ -575,76 +732,49 @@ class GammaRegion3D : public Node3D {
     GammaWorld3D *owner_world() const {
         return GammaWorld3D::find_world(get_parent());
     }
-    void save_nodes(Node *node,Node *root) {
-        if (node->is_in_group("gamma_persistent")) {
-            if(auto *n=Object::cast_to<Node3D>(node)){
-                Dictionary entry;
-                entry["transform"]=n->get_transform();
-                if(auto *b=Object::cast_to<RigidBody3D>(n)){
-                    entry["linear"]=b->get_linear_velocity();entry["angular"]=b->get_angular_velocity();
-                    entry["sleeping"]=b->is_sleeping();
-                }
-                state[root->get_path_to(n)]=entry;
-            }
-        }
-        for(int i=0;i<node->get_child_count(false);++i)save_nodes(node->get_child(i,false),root);
-        if(node==root){
-            const Array paths=spawn_bindings.keys();
-            for(int i=0;i<paths.size();++i){
-                Dictionary entry=state.get(paths[i],Dictionary());
-                entry["spawn"]=spawn_bindings[paths[i]];
-                state[paths[i]]=entry;
-            }
-        }
+    Dictionary save_nodes(Node *root) const{
+        RegionPoses current;
+        current.capture(root);
+        current.spawns=spawn_bindings.duplicate(true);
+        return current.objects();
     }
-    void apply_state(Node *root,bool entered=false) {
-        const Array paths=state.keys();
-        for(int i=0;i<paths.size();++i){
-            const NodePath k=paths[i];
-            Dictionary entry=state[k];
-            if(!entered&&entry.has("spawn"))spawn_bindings[k]=Dictionary(entry["spawn"]).duplicate();
-            if(!entry.has("transform"))continue;
-            auto *n=Object::cast_to<Node3D>(root->get_node_or_null(k));
-            if(!n||!n->is_in_group("gamma_persistent"))continue;
-            if(!entered)n->set_transform(entry["transform"]);
-            // _ready sees the restored local pose. Once the tree is attached,
-            // flush queued transform changes before restoring sleep. Otherwise
-            // the delayed Jolt transform update wakes a stationary body.
-            if(n->is_inside_tree()){
-                n->force_update_transform();
-                n->reset_physics_interpolation();
-            }
-            if(auto *b=Object::cast_to<RigidBody3D>(n)){
-                if(entry.has("linear"))b->set_linear_velocity(entry["linear"]);
-                if(entry.has("angular"))b->set_angular_velocity(entry["angular"]);
-                if(entry.has("sleeping"))b->set_sleeping(entry["sleeping"]);
-            }
-        }
+    void apply_state(Node *root,const Dictionary &objects){
+        RegionPoses restored;
+        restored.decode(objects);
+        spawn_bindings=restored.spawns;
+        restored.apply(root);
     }
     friend class GammaWorld3D;
     bool pending_stream() const{
-        return !loading.is_empty()||ready.is_valid()||is_page_loading()||page_ready;
+        return !loading.is_empty()||ready.is_valid()||is_page_encoding()||is_page_loading()||page_ready;
     }
-    void advance(GammaWorld3D *world,bool wanted,bool allow_install){
+    void advance(GammaWorld3D *world,bool wanted,bool allow_install,uint64_t deadline,bool &full){
         Node3D *root=get_content();
         if(root){
             if(wanted){
                 if(!world->get_entity(key))world->track_entity(key,root);
             }else{
-                state.clear();save_nodes(root,root);
-                frozen=pack(state);
-                if(!frozen.is_empty())state=Dictionary();
-                spawn_bindings.clear();content_holds.clear();
-                live=ObjectID();initial.clear();
+                auto *clock=OS::get_singleton();
+                const auto start=clock->get_ticks_usec();
+                write_job.captured.poses.reserve(initial.poses.size());
+                write_job.captured.capture(root);
+                write_job.captured.spawns=spawn_bindings;
+                spawn_bindings=Dictionary();content_holds.clear();
+                live=ObjectID();initial=RegionPoses{};
+                encode_page();
+                const auto encoded=clock->get_ticks_usec();
+                costs.capture=encoded-start;
                 const ObjectID outgoing=root->get_instance_id();
                 remove_child(root);
                 // Exit callbacks may hand the node to another parent.
                 auto *detached=Object::cast_to<Node>(ObjectDB::get_instance(outgoing));
                 if(detached&&!detached->get_parent())detached->queue_free();
+                costs.detach=clock->get_ticks_usec()-encoded;
                 emit_signal("unloaded");
             }
             return;
         }
+        if(!finish_write(false))return;
         const bool data_ready=poll_page(wanted);
         if(failed)return;
         if(!loading.is_empty()){
@@ -654,44 +784,86 @@ class GammaRegion3D : public Node3D {
             loading.clear();
             if(ready.is_null()){fail();return;}
         }
-        if(!wanted){ready.unref();return;}
+        if(!wanted){if(is_preparing())drop_read();ready.unref();return;}
         if(ready.is_null()){
             if(ResourceLoader::load_threaded_request(path,"PackedScene")!=OK){fail();return;}
             loading=path;return;
         }
         if(world->get_entity(key)){fail();return;}
-        if(!data_ready||!allow_install||!world->reserve_activation())return;
-        Node *created=ready->instantiate();
+        if(!data_ready||!allow_install)return;
+        auto *clock=OS::get_singleton();
+        auto exhausted=[&](){
+            if(deadline&&clock->get_ticks_usec()>=deadline){full=true;return true;}
+            return false;
+        };
+        if(!is_preparing()){
+            const auto start=clock->get_ticks_usec();
+            Node *created=ready->instantiate();
+            root=Object::cast_to<Node3D>(created);
+            if(!root){if(created)memdelete(created);fail();return;}
+            stage.root=root->get_instance_id();
+            costs.create=clock->get_ticks_usec()-start;
+            if(exhausted())return;
+        }else{
+            root=Object::cast_to<Node3D>(ObjectDB::get_instance(stage.root));
+            if(!root||root->get_parent()||root->is_queued_for_deletion()){fail();return;}
+        }
+        // The saved page remains the authority until publication. A snapshot
+        // or a change of direction must never expose partially restored nodes.
+        if(!stage.captured){
+            const auto start=clock->get_ticks_usec();
+            if(!page_ready&&!state.is_empty())read_job.poses.decode(state);
+            stage.defaults.poses.reserve(read_job.poses.poses.size());
+            stage.defaults.capture(root);
+            stage.captured=true;
+            costs.defaults=clock->get_ticks_usec()-start;
+            if(exhausted())return;
+        }
+        if(!stage.restored){
+            const auto start=clock->get_ticks_usec();
+            read_job.poses.apply(root,&stage.sync);
+            stage.restored=true;
+            costs.restore=clock->get_ticks_usec()-start;
+            if(exhausted())return;
+        }
+        if(!world->reserve_activation())return;
+        const auto restored=clock->get_ticks_usec();
+        RegionPoses pending=std::move(read_job.poses);
+        spawn_bindings=pending.spawns;
+        initial=std::move(stage.defaults);
+        LocalVector<uint32_t> sync=std::move(stage.sync);
+        live=stage.root;
+        stage=Preparation{};
         ready.unref();
-        root=Object::cast_to<Node3D>(created);
-        if(!root){if(created)memdelete(created);fail();return;}
-        // The first visit may follow loading an older save in which the
-        // region had never been opened. Preserve defaults only while resident.
-        Dictionary pending=page_ready?read_job.objects:state;
         drop_read();
-        state=Dictionary();
-        save_nodes(root,root);
-        initial=state;
-        state=pending;
-        apply_state(root);
-        live=root->get_instance_id();
         add_child(root,false,Node::INTERNAL_MODE_BACK);
-        apply_state(root,true);
+        const auto attached=clock->get_ticks_usec();
+        costs.attach=attached-restored;
+        // _ready saw the local pose. Flush only changed transforms and
+        // motion records before restoring Jolt sleep after attachment.
+        for(uint32_t i:sync)pending.apply_one(root,pending.poses[i],true,nullptr,i);
         if(!world->track_entity(key,root)){
             live=ObjectID();remove_child(root);root->queue_free();
             spawn_bindings.clear();content_holds.clear();fail();return;
         }
         frozen.clear();disk.clear();
         state=Dictionary();
+        costs.sync=clock->get_ticks_usec()-attached;
         emit_signal("loaded",root);
     }
-    void fail(){failed=true;ready.unref();emit_signal("load_failed",path);}
+    void fail(){
+        failed=true;
+        cancel_preparation();
+        ready.unref();
+        emit_signal("load_failed",path);
+    }
 protected:
     void _notification(int what){
         if(what==NOTIFICATION_ENTER_TREE){
             if(auto *world=owner_world())world->add_region(get_instance_id());
         }
         if(what==NOTIFICATION_EXIT_TREE){
+            finish_write(true);
             drop_read();
             if(auto *world=owner_world())world->remove_region(get_instance_id());
             if(!loading.is_empty()){ResourceLoader::load_threaded_get(loading);loading.clear();}
@@ -711,9 +883,12 @@ protected:
         ClassDB::bind_method(D_METHOD("get_retention"),&GammaRegion3D::get_retention);
         ClassDB::bind_method(D_METHOD("is_stream_pending"),&GammaRegion3D::pending_stream);
         ClassDB::bind_method(D_METHOD("get_content"),&GammaRegion3D::get_content);
+        ClassDB::bind_method(D_METHOD("get_streaming_costs"),&GammaRegion3D::get_streaming_costs);
         ClassDB::bind_method(D_METHOD("retry"),&GammaRegion3D::retry);
         ClassDB::bind_method(D_METHOD("has_deferred_page"),&GammaRegion3D::has_deferred_page);
         ClassDB::bind_method(D_METHOD("is_page_loading"),&GammaRegion3D::is_page_loading);
+        ClassDB::bind_method(D_METHOD("is_page_encoding"),&GammaRegion3D::is_page_encoding);
+        ClassDB::bind_method(D_METHOD("is_preparing"),&GammaRegion3D::is_preparing);
         ClassDB::bind_method(D_METHOD("snapshot_region"),&GammaRegion3D::snapshot_region);
         ClassDB::bind_method(D_METHOD("hold_content","owner","enabled"),&GammaRegion3D::hold_content);
         ClassDB::bind_method(D_METHOD("is_content_held"),&GammaRegion3D::is_content_held);
@@ -730,11 +905,20 @@ protected:
         ADD_SIGNAL(MethodInfo("load_failed",PropertyInfo(Variant::STRING,"path")));
     }
 public:
+    Dictionary get_streaming_costs() const{
+        Dictionary d;
+        d["instantiate_us"]=costs.create;d["defaults_us"]=costs.defaults;
+        d["restore_us"]=costs.restore;d["attach_us"]=costs.attach;d["sync_us"]=costs.sync;
+        d["capture_us"]=costs.capture;d["worker_encode_us"]=costs.encode;d["detach_us"]=costs.detach;
+        return d;
+    }
     StringName get_region_id() const{return key;}
     void set_region_id(const StringName &id){
         if(!get_content()&&key!=id){reset_region();key=id;failed=false;}
     }
     bool has_deferred_page() const{return !disk.is_empty();}
+    bool is_preparing() const{return stage.root.is_valid();}
+    bool is_page_encoding() const{return write_task!=WorkerThreadPool::INVALID_TASK_ID;}
     bool is_page_loading() const{return read_task!=WorkerThreadPool::INVALID_TASK_ID;}
     String get_scene_path() const{return path;}
     void set_scene_path(const String &value){
@@ -776,8 +960,12 @@ public:
         return Dictionary(spawn_bindings.get(root->get_path_to(marker),Dictionary())).duplicate();
     }
     Dictionary snapshot_region(){
-        if(auto *root=get_content()){state.clear();save_nodes(root,root);}
+        if(!finish_write(true))return {};
         Dictionary value;
+        if(auto *root=get_content()){
+            value["region"]=key;value["path"]=path;value["objects"]=save_nodes(root);
+            return value;
+        }
         Dictionary objects;
         if(!disk.is_empty()){
             DiskPage page;
@@ -789,6 +977,7 @@ public:
         return value;
     }
     Dictionary snapshot_page(bool defer=false){
+        if(!finish_write(true))return {};
         Dictionary value;
         value["region"]=key;value["path"]=path;
         if(!disk.is_empty()){
@@ -801,7 +990,7 @@ public:
             return value;
         }
         if(!frozen.is_empty()){value["objects"]=frozen;return value;}
-        if(auto *root=get_content()){state.clear();save_nodes(root,root);}
+        if(auto *root=get_content())state=save_nodes(root);
         if(!valid_objects(state))return Dictionary();
         PackedByteArray bytes=pack(state);
         if(bytes.is_empty())return Dictionary();
@@ -853,11 +1042,11 @@ public:
     void apply_deferred(const Dictionary &record,const Dictionary &staged){
         reset_region();
         if(auto *root=get_content()){
-            state=staged;apply_state(root);state=Dictionary();
+            apply_state(root,staged);
         }else disk=Dictionary(record["page"]).duplicate();
     }
     void commit_page(const Dictionary &before,const Dictionary &record){
-        if(get_content()||!matches_page(record)||is_page_loading()||page_ready)return;
+        if(get_content()||!matches_page(record)||is_page_encoding()||is_page_loading()||page_ready)return;
         // A save may finish after a region has loaded, changed and unloaded.
         // Only evict bytes still owned by the exact captured snapshot.
         if(!frozen.is_empty()&&before.get("objects",Variant()).get_type()==Variant::PACKED_BYTE_ARRAY){
@@ -868,11 +1057,9 @@ public:
         frozen.clear();
     }
     void reset_region(){
+        finish_write(true);
         drop_read();disk.clear();failed=false;spawn_bindings.clear();
-        if(auto *root=get_content()){
-            state=initial;
-            apply_state(root);
-        }
+        if(auto *root=get_content())initial.apply(root);
         state=Dictionary();
         frozen.clear();
     }
@@ -881,7 +1068,7 @@ public:
         reset_region();
         if(auto *root=get_content()){
             if(!unpack(data,state))return false;
-            apply_state(root);
+            apply_state(root,state);
             state=Dictionary();
         }else frozen=data;
         return true;
@@ -891,9 +1078,7 @@ public:
         reset_region();
         Dictionary next=value["objects"];
         if(auto *root=get_content()){
-            state=next;
-            apply_state(root);
-            state=Dictionary();
+            apply_state(root,next);
         }else{
             frozen=pack(next);
             if(frozen.is_empty())state=next.duplicate(true);
@@ -1015,7 +1200,7 @@ inline void GammaWorld3D::stream_regions(){
             --retire;
         }
         if(wanted&&!busy&&!r->get_content()&&pending>=load_limit)continue;
-        r->advance(this,wanted,!full);
+        r->advance(this,wanted,!full&&remaining>0,limit?start+limit:0,full);
         r=Object::cast_to<GammaRegion3D>(ObjectDB::get_instance(job.id));
         if(r&&full&&wanted&&remaining>0&&r->ready.is_valid())deferred=true;
         pending+=int(r&&r->pending_stream())-int(busy);

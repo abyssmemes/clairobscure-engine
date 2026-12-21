@@ -1784,6 +1784,39 @@ index 17bec2a..98cf3b0 100644
  
  protected:
  	void _notification(int p_what);
+diff --git a/scene/main/scene_tree.cpp b/scene/main/scene_tree.cpp
+index b755ff4..eedc616 100644
+--- a/scene/main/scene_tree.cpp
++++ b/scene/main/scene_tree.cpp
+@@ -180,7 +180,11 @@ SceneTreeGroup *SceneTree::add_to_group(const StringName &p_group, Node *p_node)
+ 		E = group_map.insert(p_group, SceneTreeGroup());
+ 	}
+ 
+-	ERR_FAIL_COND_V_MSG(E->value.nodes.has(p_node), &E->value, "Already in group: " + p_group + ".");
++	// Node clears this membership on exit. During entry it is either
++	// unbound (packed group) or not inserted yet (add_to_group).
++	// Scanning the growing group here makes region activation quadratic.
++	const Node::GroupData *membership = p_node->data.grouped.getptr(p_group);
++	ERR_FAIL_COND_V_MSG(membership && membership->group, &E->value, "Already in group: " + p_group + ".");
+ 	E->value.nodes.push_back(p_node);
+ 	E->value.changed = true;
+ 	return &E->value;
+@@ -192,7 +196,14 @@ void SceneTree::remove_from_group(const StringName &p_group, Node *p_node) {
+ 	HashMap<StringName, SceneTreeGroup>::Iterator E = group_map.find(p_group);
+ 	ERR_FAIL_COND(!E);
+ 
+-	E->value.nodes.erase(p_node);
++	// Subtrees exit in reverse order. Keep the ordered erase for nodes
++	// interleaved with other regions or reordered by a script.
++	Vector<Node *> &nodes = E->value.nodes;
++	if (!nodes.is_empty() && nodes[nodes.size() - 1] == p_node) {
++		nodes.remove_at(nodes.size() - 1);
++	} else {
++		nodes.erase(p_node);
++	}
+ 	if (E->value.nodes.is_empty()) {
+ 		group_map.remove(E);
+ 	}
 diff --git a/version.py b/version.py
 index da7927e..c398b88 100644
 --- a/version.py
