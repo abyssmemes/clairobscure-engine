@@ -276,7 +276,55 @@ patch('../xrGame/map_location.cpp',[
     '    return m_gamma_identity&&GammaRegistry::checkpointIdentity(m_objectID)==m_gamma_identity;\n'+
     '}\n\n'+s+'\n    if(m_gamma_identity&&GammaRegistry::identity(m_objectID)!=m_gamma_identity){m_owner_se_object=nullptr;return false;}']
 ]);
+put('../xrGame/GammaLevelLua.inl',readFileSync('engine/GammaLevelLua.inl'));
+for(const file of ['GammaDetectorLua.inl','GammaNightVision.inl'])put('../xrGame/'+file,readFileSync('engine/'+file));
+patch('../xrGame/CustomDetector.h',[
+  [/void\s+HideDetector\s*\([^\n]+/,s=>s+'\n    void FinishHide(bool interrupt);']
+]);
+patch('../xrGame/CustomDetector.cpp',[
+  [/SwitchState\s*\(eHidden\);\s*TurnDetectorInternal\s*\(false\);\s*g_player_hud->detach_item\s*\(this\);\s*if \(m_hideCallback\)\s*\{[^}]+\}/,()=>'FinishHide(false);'],
+  [/void CCustomDetector::OnAnimationEnd/,s=>
+    'void CCustomDetector::FinishHide(bool interrupt)\n{\n'+
+    '    if (interrupt) {\n        m_bNeedActivation=false;\n'+
+    '        if (IsHidden()) return;\n        StopCurrentAnimWithoutCallback();\n        SetPending(FALSE);\n    }\n'+
+    '    SwitchState(eHidden);\n    TurnDetectorInternal(false);\n    g_player_hud->detach_item(this);\n'+
+    '    auto notify=std::move(m_hideCallback);\n    ClearHideCallback();\n    if (notify) notify();\n}\n\n'+s]
+]);
+patch('../xrGame/script_game_object_script2.cpp',[
+  [/#include "script_game_object.h"/,s=>s+'\n#include "GammaDetectorLua.inl"'],
+  [/\.def\("active_detector",[^\n]+/,s=>s+
+    '\n        .def("show_detector", &GammaDetectorLua::show)'+
+    '\n        .def("hide_detector", &GammaDetectorLua::hide)'+
+    '\n        .def("force_hide_detector", &GammaDetectorLua::forceHide)']
+]);
+patch('../xrGame/CameraFirstEye.h',[
+  [/void\s+LookAtPoint\s*\([^\n]+/,s=>s+'\n    void StopLookAtPoint() { lookat_active = false; }']
+]);
+patch('../xrGame/script_game_object_script3.cpp',[
+  [/#include "script_game_object.h"/,s=>s+'\n#include "Actor.h"\n#include "CameraFirstEye.h"\n'+
+    'static void GammaStopLook(CScriptGameObject* object) {\n'+
+    '    auto* actor = smart_cast<CActor*>(&object->object());\n'+
+    '    if (actor) if (auto* eye = smart_cast<CCameraFirstEye*>(actor->cam_FirstEye())) eye->StopLookAtPoint();\n}'],
+  [/\.def\("actor_look_at_point",[^\n]+/,s=>s+'\n        .def("actor_stop_look_at_point", &GammaStopLook)']
+]);
+patch('../xrGame/key_binding_registrator_script.cpp',[
+  [/int dik_to_bind\(int dik\)/,s=>
+    'static int GammaBinding(int action, int index) {\n'+
+    '    if (action<0 || action>=bindings_count || index< -1 || index>1) return 0;\n'+
+    '    return get_action_dik(static_cast<EGameActions>(action),index);\n}\n'+
+    'static int GammaPrimaryBinding(int action) { return GammaBinding(action,-1); }\n'+s],
+  [/def\("dik_to_bind",\s*&dik_to_bind\),/,s=>s+
+    '\n        def("bind_to_dik", &GammaBinding),\n        def("bind_to_dik", &GammaPrimaryBinding),']
+]);
 patch('../xrGame/level_script.cpp',[
+  [/void CLevel::script_register\(lua_State \*L\)/,s=>'#include "GammaLevelLua.inl"\nextern void GammaSetNightFactor(float);\n'+s],
+  [/def\("send_event_key_press",/,s=>
+    'def("press_action", &GammaLevelLua::press),\n'+
+    '        def("release_action", &GammaLevelLua::release),\n'+
+    '        def("actor_moving_state", &GammaLevelLua::movement),\n'+
+    '        def("get_env_rads", &GammaLevelLua::radiation),\n'+
+    '        def("iterate_nearest", &GammaLevelLua::nearest),\n        '+s],
+  [/def\("play_hud_motion",/,s=>'def("set_nv_lumfactor", &GammaSetNightFactor),\n        def("play_hud_motion", &GammaLevelLua::motion),\n        '+s],
   [/void CLevel::script_register\(lua_State \*L\)/,s=>'#include "GammaRegistryLua.inl"\n'+s],
   [/def\("get_saves_lock_status",\s*get_saves_lock_status\)\s*\];/,s=>s+'\n    if(strstr(Core.Params,"-gamma_yanov"))GammaRegistry::exportScripts(L);else if(strstr(Core.Params,"-gamma_gre"))GammaRegistry::exportIdentity(L);']
 ]);
@@ -535,6 +583,12 @@ patch('../xrGame/alife_update_manager.cpp',[airHeader,
   [/#include "stdafx.h"/,s=>s+'\n#include "../xrEngine/GammaSave.h"\n#include "GammaRegistry.h"'],
   [/new_game\s*\(game_name\);/,s=>'GammaAirApi::loading(nullptr,0);\n        if(strstr(Core.Params,"-gamma_yanov"))GammaSave::newGame();if(strstr(Core.Params,"-gamma_yanov")||strstr(Core.Params,"-gamma_gre"))GammaRegistry::newGame();\n        '+s]
 ]);
+for(const file of ['GammaLtx.h','GammaDltx.inl'])put('../xrCore/'+file,readFileSync('engine/'+file));
+patch('../xrCore/Xr_ini.cpp',[
+  [/#include "\.\.\/Layers\/xrAPI\/xrGameManager.h"/,s=>s+'\n#ifndef _EDITOR\n#include "GammaDltx.inl"\n#endif'],
+  [/Load\s*\(R, path\s*#ifndef _EDITOR/,s=>
+    '#ifndef _EDITOR\n            if(!ReadOnly || !GammaReadLayers(*this,*R,allow_include_func))\n#endif\n            '+s]
+]);
 patch('../xrCore/LocatorAPI.cpp',[
   [/if \(!check_for_file\(path,_fname,fname,desc\)\)\s*return\s*\(0\);/,s=>s+[
     '',
@@ -609,6 +663,10 @@ patch('xr_object_list.cpp',[
   [/ZoneScopedN\("net_Destroy\/Destroy"\);/,s=>s+'\n            '+partScope('Dispose')]
 ]);
 patch('../xrGame/Actor.cpp',[
+  [/CActor::~CActor\(\)\s*\{/,s=>'#include "GammaNightVision.inl"\n'+s+'\n    gammaClearNight(this);'],
+  [/g_pGamePersistent->devices_shader_data.device_global_psy_influence = m_fDevicesPsyFactor;/,s=>s+
+    '\n    if (gammaNightOwner==this) {\n        if (g_Alive() && IsFocused()) g_pGamePersistent->devices_shader_data.nightvision_lum_factor=gammaNightFactor;\n'+
+    '        else gammaClearNight(this);\n    }'],
   [/void CActor::reinit\s*\(\)\s*\{\s*character_physics_support\(\)->get_movement\(\)->CreateCharacter\s*\(\);/,s=>
     s.replace('character_physics_support()', 'extern bool GammaSpawnPlayer(CActor*,CPHMovementControl*);\n    if(!GammaSpawnPlayer(this,character_physics_support()->get_movement()))\n        character_physics_support()')]
 ]);

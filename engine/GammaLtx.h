@@ -1,6 +1,7 @@
 #pragma once
 #include <algorithm>
 #include <string>
+#include <functional>
 #include <unordered_map>
 #include <vector>
 
@@ -61,6 +62,63 @@ struct Settings {
     }
 };
 
+// A layer is collected before resolving any parents. A later edit to a
+// parent must reach all children unless the child supplies its own value.
+struct Source { Text path; size_t line=0; };
+struct Edit { Text key,value; Source source; };
+struct Definition {
+    Source base;
+    bool create=false,deleted=false;
+    std::vector<Text> parents,changes;
+    std::vector<Edit> fields,overrides;
+    unsigned state=0;
+};
+using Origins=std::unordered_map<Text,std::unordered_map<Text,Source>>;
+using Expand=std::function<bool(const Text&,std::vector<Text>&)>;
+struct Layers {
+    Expand expand;
+    std::unordered_map<Text,Definition> defs;
+    std::vector<Text> order;
+    Origins origins;
+    std::vector<Text> skipped;
+};
+inline std::vector<Text> list(const Text& text) {
+    std::vector<Text> parts;
+    bool quoted=false;
+    size_t start=0;
+    for(size_t i=0;i<=text.size();++i){
+        if(i<text.size()&&text[i]=='"')quoted=!quoted;
+        if(i!=text.size()&&(quoted||text[i]!=','))continue;
+        auto part=trim(text.substr(start,i-start));
+        if(!part.empty())parts.push_back(part);
+        start=i+1;
+    }
+    return parts;
+}
+// Only siblings participate. mod_system_extra_a.ltx belongs to system_extra.ltx
+// when present, never to both system.ltx and system_extra.ltx.
+inline std::vector<Text> companions(Text entry,const std::vector<Text>& siblings) {
+    entry=lower(entry);
+    if(entry.size()<=4||entry.substr(entry.size()-4)!=".ltx")return {};
+    const Text stem=entry.substr(0,entry.size()-4),prefix="mod_"+stem+"_";
+    std::vector<Text> mods;
+    std::unordered_map<Text,bool> roots;
+    for(auto name:siblings){
+        name=lower(name);
+        if(name.find_first_of("/\\:")!=Text::npos||name.size()<=4||name.substr(name.size()-4)!=".ltx")continue;
+        roots.emplace(name.substr(0,name.size()-4),true);
+        if(name.size()>prefix.size()+4&&name.compare(0,prefix.size(),prefix)==0)mods.push_back(name);
+    }
+    mods.erase(std::remove_if(mods.begin(),mods.end(),[&](const Text& mod){
+        for(auto i=mod.find('_',prefix.size());i!=Text::npos;i=mod.find('_',i+1))
+            if(roots.count(mod.substr(4,i-4)))return true;
+        return false;
+    }),mods.end());
+    std::sort(mods.begin(),mods.end());
+    mods.erase(std::unique(mods.begin(),mods.end()),mods.end());
+    return mods;
+}
+
 template<class Reader> struct Parser {
     Reader& read;
     Settings result;
@@ -77,6 +135,65 @@ template<class Reader> struct Parser {
         target.set(key,value);
         return true;
     }
+    Layers* layers=nullptr;
+    bool evaluate(const Text& name,unsigned depth) {
+        auto& def=layers->defs.at(name);
+        if(def.state==2)return true;
+        if(def.state==1||depth>96)
+            return fail("cyclic or deep inheritance "+name,def.base.path,def.base.line);
+        def.state=1;
+        auto& section=result.sections[name];
+        auto& sources=layers->origins[name];
+        for(auto& change:def.changes){
+            if(change.front()=='!'){
+                def.parents.erase(std::remove(def.parents.begin(),def.parents.end(),change.substr(1)),def.parents.end());
+            }else def.parents.push_back(change);
+        }
+        for(const auto& parent:def.parents){
+            auto it=layers->defs.find(parent);
+            if(it==layers->defs.end()||(!it->second.create&&it->second.base.path.empty()))
+                return fail("missing parent "+parent+" for "+name,def.base.path,def.base.line);
+            if(!evaluate(parent,depth+1))return false;
+            auto& src=result.sections.at(parent);
+            for(const auto& key:src.order){
+                if(!put(section,key,src.values.at(key)))return fail("inheritance limit",def.base.path,def.base.line);
+                sources[key]=layers->origins.at(parent).at(key);
+            }
+        }
+        std::vector<const Edit*> lists;
+        std::unordered_map<Text,const Edit*> local;
+        std::vector<Text> keys;
+        for(auto* edits:{&def.fields,&def.overrides})for(auto& edit:*edits){
+            const auto op=edit.key.front();
+            if(op=='>'||op=='<'){lists.push_back(&edit);continue;}
+            auto key=op=='!'?trim(edit.key.substr(1)):edit.key;
+            if(!local.count(key))keys.push_back(key);
+            local[key]=&edit;
+        }
+        // Removing a local value exposes the inherited value, if any.
+        for(auto& key:keys){
+            const auto& edit=*local.at(key);
+            if(edit.key.front()=='!')continue;
+            if(!put(section,key,edit.value))return fail("item limit",edit.source.path,edit.source.line);
+            sources[key]=edit.source;
+        }
+        for(auto* edit:lists){
+            auto key=trim(edit->key.substr(1));
+            auto it=section.values.find(key);
+            if(it==section.values.end()||it->second.empty())continue;
+            auto items=list(it->second);
+            for(auto& value:list(edit->value)){
+                if(edit->key.front()=='>')items.push_back(value);
+                else items.erase(std::remove(items.begin(),items.end(),value),items.end());
+            }
+            Text joined;
+            for(auto& item:items){if(!joined.empty())joined+=',';joined+=item;}
+            if(!put(section,key,joined))return fail("list limit",edit->source.path,edit->source.line);
+            sources[key]=edit->source;
+        }
+        def.state=2;
+        return true;
+    }
     bool parse(const Text& path) {
         auto name=lower(path);
         if(path.empty()||stack.size()>=48||result.files.size()>=4096||
@@ -91,6 +208,7 @@ template<class Reader> struct Parser {
         auto slash=path.find_last_of('/');
         const auto dir=slash==Text::npos?Text():path.substr(0,slash);
         Text current,logical;
+        bool overrideSection=false;
         bool quoted=false;
         size_t line=0,pos=raw.compare(0,3,"\xef\xbb\xbf")==0?3:0;
         while(pos<raw.size()){
@@ -116,7 +234,36 @@ template<class Reader> struct Parser {
                 if(file.size()<3||file.front()!='"'||file.back()!='"')return fail("bad include",path,line);
                 auto key=resolve(dir,file.substr(1,file.size()-2));
                 if(key.empty())return fail("bad include path",path,line);
-                if(!parse(key))return false;
+                if(layers&&key.find_first_of("*?")!=Text::npos){
+                    std::vector<Text> matches;
+                    if(!layers->expand||!layers->expand(key,matches))return fail("invalid mask "+key,path,line);
+                    std::sort(matches.begin(),matches.end());
+                    for(auto& match:matches)if(!parse(resolve("",match)))return false;
+                }else if(!parse(key))return false;
+                continue;
+            }
+            if(layers&&(text.front()=='['||text.compare(0,2,"![")==0||
+               text.compare(0,2,"@[")==0||text.compare(0,3,"!![")==0)){
+                auto start=text.find('['),close=text.find(']');
+                if(close==Text::npos)return fail("bad section",path,line);
+                current=lower(trim(text.substr(start+1,close-start-1)));
+                if(current.empty()||current.size()>512||layers->defs.size()>=100000)
+                    return fail("invalid section",path,line);
+                auto found=layers->defs.emplace(current,Definition{});
+                auto& def=found.first->second;
+                if(found.second)layers->order.push_back(current);
+                if(start==2){def.deleted=true;current.clear();continue;}
+                overrideSection=start==1;
+                if(!overrideSection){
+                    if(!def.base.path.empty())
+                        return fail("duplicate "+current+" first in "+def.base.path+"("+std::to_string(def.base.line)+")",path,line);
+                    def.base={path,line};
+                }else if(text.front()=='@')def.create=true;
+                auto parents=trim(text.substr(close+1));
+                if(!parents.empty()&&parents.front()==':'){
+                    auto& dest=overrideSection?def.changes:def.parents;
+                    for(auto& item:list(parents.substr(1)))dest.push_back(lower(item));
+                }
                 continue;
             }
             if(text.front()=='['){
@@ -153,12 +300,48 @@ template<class Reader> struct Parser {
                     if(literal||(c!=' '&&c!='\t'&&c!='\r'&&c!='\n'))value+=c;
                 }
             }
+            if(layers){
+                if(++assigns>1500000)return fail("edit limit",path,line);
+                auto& def=layers->defs.at(current);
+                (overrideSection?def.overrides:def.fields).push_back({key,value,{path,line}});
+                continue;
+            }
             if(!put(result.sections[current],key,value))return fail("item limit",path,line);
         }
         stack.pop_back();
         return !quoted||fail("unterminated string",path,line);
     }
 };
+// The caller supplies sorted, mounted sibling patches. No partial output
+// (including provenance) escapes a failed parse or failed inheritance graph.
+template<class Reader> bool loadLayers(Settings& settings,const Text& entry,const std::vector<Text>& patches,
+                                      Reader reader,Text& error,Origins* origins=nullptr,std::vector<Text>* skipped=nullptr,
+                                      Expand expand={}) {
+    Layers layers;
+    layers.expand=std::move(expand);
+    Parser<Reader> parser{reader};
+    parser.layers=&layers;
+    if(!parser.parse(resolve("",entry))){error=parser.error;return false;}
+    for(auto& patch:patches)if(!parser.parse(resolve("",patch))){error=parser.error;return false;}
+    for(auto& name:layers.order){
+        auto& def=layers.defs.at(name);
+        if(!def.create&&def.base.path.empty()){
+            if(!def.deleted)layers.skipped.push_back(name);
+            continue;
+        }
+        if(!parser.evaluate(name,0)){error=parser.error;return false;}
+        if(!def.deleted)parser.result.names.push_back(name);
+    }
+    for(auto& name:layers.order)if(layers.defs.at(name).deleted){
+        parser.result.sections.erase(name);
+        layers.origins.erase(name);
+    }
+    settings=std::move(parser.result);
+    if(origins)*origins=std::move(layers.origins);
+    if(skipped)*skipped=std::move(layers.skipped);
+    error.clear();
+    return true;
+}
 template<class Reader> bool load(Settings& settings,const Text& entry,Reader reader,Text& error) {
     Parser<Reader> parser{reader};
     if(!parser.parse(resolve("",entry))||parser.result.names.empty()){
