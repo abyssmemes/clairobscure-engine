@@ -1,7 +1,7 @@
 #requires -Version 7.0
-param([switch]$Water,[switch]$HorizonWater,[scriptblock]$InspectWater,[string]$SsrReference,[scriptblock]$InspectSsr,[switch]$SsrTiming,[switch]$Reflections,[switch]$Puddles,[switch]$Shelter,[switch]$RainTiming,[switch]$Surfaces,[switch]$Hands,[switch]$Events,[switch]$State,[switch]$Disarm)
+param([switch]$Details,[switch]$Water,[switch]$HorizonWater,[scriptblock]$InspectWater,[string]$SsrReference,[scriptblock]$InspectSsr,[switch]$SsrTiming,[switch]$Reflections,[switch]$Puddles,[switch]$Shelter,[switch]$RainTiming,[switch]$Surfaces,[switch]$Hands,[switch]$Events,[switch]$State,[switch]$Disarm)
 if($HorizonWater){$Water=$true}
-if(([int]$Water.IsPresent+[int][bool]$SsrReference+[int]$SsrTiming.IsPresent+[int]$Reflections.IsPresent+[int]$Puddles.IsPresent+[int]$Shelter.IsPresent+[int]$RainTiming.IsPresent+[int]$Hands.IsPresent+[int]$Surfaces.IsPresent+[int]$Events.IsPresent+[int]$State.IsPresent+[int]$Disarm.IsPresent) -gt 1){throw 'Select one test path'}
+if(([int]$Details.IsPresent+[int]$Water.IsPresent+[int][bool]$SsrReference+[int]$SsrTiming.IsPresent+[int]$Reflections.IsPresent+[int]$Puddles.IsPresent+[int]$Shelter.IsPresent+[int]$RainTiming.IsPresent+[int]$Hands.IsPresent+[int]$Surfaces.IsPresent+[int]$Events.IsPresent+[int]$State.IsPresent+[int]$Disarm.IsPresent) -gt 1){throw 'Select one test path'}
 $ErrorActionPreference='Stop'
 $root=[IO.Path]::GetFullPath("$PSScriptRoot/..")
 $runtime="$root\.build\gre-source\bin\GammaXR"
@@ -39,6 +39,7 @@ Invoke-GreTestWorkspace sdk {
         }
         $log="$logs/lua-compat.log"
         $options=@("$runtime\GammaXR.dll",'--gre-basic-r4')
+        if($Details){$options+='--gre-details'}
         if($Water){
             if($HorizonWater){$options[1]='--gre-horizon-r4'}
             $options+='--gre-water'
@@ -71,6 +72,14 @@ Invoke-GreTestWorkspace sdk {
                 Get-ChildItem "$scratch/mfs_userdata/logs" -File -Filter '*.log' -ErrorAction SilentlyContinue | ForEach-Object {Get-Content $_.FullName -Tail 48}
                 throw "GRE Lua $reason"
             }
+        }
+        if($Details){
+            Get-Content $log | Select-String 'Details eye|reversible' | ForEach-Object {$_.Line}
+            $bindings=@(Get-ChildItem "$scratch/mfs_userdata/logs" -File -Filter '*.log' |
+                Select-String 'Gamma details:|error X|Gamma shader incompatible' | ForEach-Object {$_.Line})
+            $bindings
+            if(!$probe.ExitCode -and (!($bindings -match 'Gamma details: bound range 24 color 1\.00 normal 1\.00 gloss 1\.00') -or
+               ($bindings -match 'error X|Gamma shader incompatible|unsupported shader'))){throw 'Detail binding or shader compilation failure'}
         }
         if($Water){
             Get-Content $log | Select-String 'Water eye|reversible|shore luma'|ForEach-Object {$_.Line}

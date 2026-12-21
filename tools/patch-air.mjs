@@ -106,7 +106,7 @@ static struct GammaOpticsBinder : public R_constant_setup {
 } gammaOptics;
 #endif
 `+s],
-    [/r_Constant\("wind_params", &binder_wind_params\);/,s=>s+'\n#ifdef USE_DX11\n    r_Constant("m_v2w", &binder_m_v2w);\n    r_Constant("gammaWeatherOptics", &gammaOptics);\n    r_Constant("gammaWaterProfile", &binder_gamma_water);\n    r_Constant("gammaWetShape", &binder_gamma_wet_shape);\n    r_Constant("gammaWetResponse", &binder_gamma_wet_response);\n    r_Constant("gammaWetObjects", &binder_gamma_wet_objects);\n#endif']
+    [/r_Constant\("wind_params", &binder_wind_params\);/,s=>s+'\n#ifdef USE_DX11\n    r_Constant("m_v2w", &binder_m_v2w);\n    r_Constant("gammaWeatherOptics", &gammaOptics);\n    r_Constant("gammaDetailProfile", &binder_gamma_detail);\n    r_Constant("gammaWaterProfile", &binder_gamma_water);\n    r_Constant("gammaWetShape", &binder_gamma_wet_shape);\n    r_Constant("gammaWetResponse", &binder_gamma_wet_response);\n    r_Constant("gammaWetObjects", &binder_gamma_wet_objects);\n#endif']
   ]);
   patch(r4+'xrRender_R4.vcxproj',[
     [/[\s\S]+/,s=>s.replaceAll('d3dx11.lib;','')],

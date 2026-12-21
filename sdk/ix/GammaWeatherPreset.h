@@ -132,6 +132,11 @@ struct Environment {
             selected->profile.values[WeatherProfile::WaterRefraction]=72;
             selected->profile.values[WeatherProfile::WaterTurbidity]=132;
             selected->profile.values[WeatherProfile::WaterReflection]=94;
+            selected->profile.values[WeatherProfile::DetailTextures]=1;
+            selected->profile.values[WeatherProfile::DetailRange]=17;
+            selected->profile.values[WeatherProfile::DetailColor]=84;
+            selected->profile.values[WeatherProfile::DetailNormal]=65;
+            selected->profile.values[WeatherProfile::DetailGloss]=39;
             selected->profile.wetPreset();
             selected->profile.values[WeatherProfile::PuddleGloss]=58;
             selected->profile.values[WeatherProfile::PuddleRipples]=84;
@@ -155,7 +160,12 @@ struct Environment {
             selected->profile.values[WeatherProfile::SSRBlur]!=17 || selected->profile.values[WeatherProfile::SSRHistory]!=62 ||
             !selected->profile.values[WeatherProfile::WaterOptics] || selected->profile.values[WeatherProfile::WaterWaves]!=125 ||
             selected->profile.values[WeatherProfile::WaterRefraction]!=72 || selected->profile.values[WeatherProfile::WaterTurbidity]!=132 ||
-            selected->profile.values[WeatherProfile::WaterReflection]!=94) return false;
+            selected->profile.values[WeatherProfile::WaterReflection]!=94 ||
+            selected->profile.values[WeatherProfile::DetailTextures]!=1 ||
+            selected->profile.values[WeatherProfile::DetailRange]!=17 ||
+            selected->profile.values[WeatherProfile::DetailColor]!=84 ||
+            selected->profile.values[WeatherProfile::DetailNormal]!=65 ||
+            selected->profile.values[WeatherProfile::DetailGloss]!=39) return false;
         const auto original=selected->profile;
         if (selected->importFrom(folder/"invalid.grw") ||
             memcmp(original.values,selected->profile.values,sizeof(original.values))) return false;

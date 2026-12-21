@@ -45,8 +45,8 @@ inline const std::vector<Op> catalog={
     {"Objects","alive","Is alive",{{1,"Object",Type::Object,false},{2,"Alive",Type::Flag,true}}},
     {"Objects","near","Enter radius",{enter,next,{3,"Object",Type::Object,false}},"Radius (m)",8,1,500,""},
 #define WET_FIELD(name,label) \
-    {WeatherProfile::name>=WeatherProfile::WaterOptics?"Water":"Ground","surface_" #name,label,{enter,next,{3,"Value",Type::Number,false}}, \
-        WeatherProfile::schema[WeatherProfile::name][1]==1?"Enabled":"Percent", \
+    {WeatherProfile::name>=WeatherProfile::DetailTextures?"Details":WeatherProfile::name>=WeatherProfile::WaterOptics?"Water":"Ground","surface_" #name,label,{enter,next,{3,"Value",Type::Number,false}}, \
+        WeatherProfile::schema[WeatherProfile::name][1]==1?"Enabled":WeatherProfile::name==WeatherProfile::DetailRange?"Meters":"Percent", \
         WeatherProfile::schema[WeatherProfile::name][1]==1?1:WeatherProfile::schema[WeatherProfile::name][2], \
         WeatherProfile::schema[WeatherProfile::name][0],WeatherProfile::schema[WeatherProfile::name][1]},
 #include "../../engine/GammaWetFields.inc"

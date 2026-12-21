@@ -97,7 +97,7 @@ static void fieldTest(ID3D11Device* dev,ID3D11DeviceContext* ctx){
 static std::string bodyForInclude,shaderPath;
 struct includer {
     HRESULT Open(D3D_INCLUDE_TYPE,LPCSTR name,LPCVOID,LPCVOID* bytes,UINT* size){
-        if(!strncmp(name,"accum_",6)||!strcmp(name,"water.vs")||!strcmp(name,"water.ps")||!strcmp(name,"rain_patch_normal.ps")){
+        if(!strncmp(name,"deffer_base_",12)||!strcmp(name,"sload.h")||!strncmp(name,"accum_",6)||!strcmp(name,"water.vs")||!strcmp(name,"water.ps")||!strcmp(name,"rain_patch_normal.ps")){
             std::ifstream file(shaderPath+name,std::ios::binary);
             if(!file)return E_FAIL;
             bodyForInclude.assign(std::istreambuf_iterator<char>(file),{});
@@ -120,6 +120,8 @@ static ComPtr<ID3DBlob> compile(const std::string& source,const char* file,const
     return code;
 }
 #include "../engine/GammaSsrR4.inl"
+#include "../engine/GammaDetailR4.inl"
+#include <filesystem>
 #include "check-terrain-r4.inl"
 #include "check-water-r4.inl"
 static void skyPixel(ID3D11Device* d,ID3D11DeviceContext* c,ID3DBlob* code,ID3D11PixelShader* ps,bool enhanced){
@@ -194,6 +196,29 @@ int main(int argc,char** argv){
     bodyForInclude=body;
     ComPtr<ID3D11Device> dev;ComPtr<ID3D11DeviceContext> ctx;
     assert(SUCCEEDED(D3D11CreateDevice(nullptr,D3D_DRIVER_TYPE_HARDWARE,nullptr,0,nullptr,0,D3D11_SDK_VERSION,&dev,nullptr,&ctx)));
+    if(requested("details")){
+        assert(argc==3||argc==6);
+        unsigned variants=0;
+        for(const auto& entry:std::filesystem::directory_iterator(shaderPath)){
+            const auto path=entry.path().string(),name=entry.path().filename().string();
+            if(name.find("deffer_base_")!=0 || name.find("_d")==std::string::npos || entry.path().extension()!=".ps")continue;
+            std::ifstream in(path,std::ios::binary);
+            std::string original(std::istreambuf_iterator<char>(in),{}),source;
+            assert(GammaDetailR4::adapt(original.data(),original.size(),source));
+            std::string duplicate;
+            assert(!GammaDetailR4::adapt(source.data(),source.size(),duplicate));
+            for(bool msaa:{false,true}){
+                auto code=compile(source,path.c_str(),"ps_5_0",msaa);
+                ComPtr<ID3D11PixelShader> ps;
+                assert(SUCCEEDED(dev->CreatePixelShader(code->GetBufferPointer(),code->GetBufferSize(),nullptr,&ps)));
+                ++variants;
+            }
+        }
+        assert(variants==78);
+        fprintf(stderr,"R4 details %u pixel variants\n",variants);
+        terrainTest(dev.Get(),ctx.Get(),argc==6?argv+3:nullptr,true);
+        return 0;
+    }
     if(requested("terrain")){assert(argc==3||argc==7);terrainTest(dev.Get(),ctx.Get(),argc==7?argv+3:nullptr);return 0;}
     skyTest(dev.Get(),ctx.Get());
     fieldTest(dev.Get(),ctx.Get());

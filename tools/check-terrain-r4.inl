@@ -26,8 +26,8 @@ static std::string poolReference(char** paths){
 
 // Render both AXR pixel shaders on the adapter. Each column advances by one
 // metre. Compare both MRTs where the two materials must be interchangeable.
-static void terrainTest(ID3D11Device* d,ID3D11DeviceContext* ctx,char** reference){
-    for(bool msaa:{false,true}){
+static void terrainTest(ID3D11Device* d,ID3D11DeviceContext* ctx,char** reference,bool details=false){
+    if(!details)for(bool msaa:{false,true}){
         const std::string file=shaderPath+(msaa?"rain_patch_normal_msaa.ps":"rain_patch_normal_nomsaa.ps");
         std::ifstream input(file,std::ios::binary);
         std::string original(std::istreambuf_iterator<char>(input),{}),source;
@@ -36,7 +36,7 @@ static void terrainTest(ID3D11Device* d,ID3D11DeviceContext* ctx,char** referenc
         ComPtr<ID3D11PixelShader> rain;
         assert(SUCCEEDED(d->CreatePixelShader(code->GetBufferPointer(),code->GetBufferSize(),nullptr,&rain)));
     }
-    for(auto name:{"ssfx_ssr.ps","ssfx_ssr_blur.ps","ssfx_ssr_combine.ps"}){
+    if(!details)for(auto name:{"ssfx_ssr.ps","ssfx_ssr_blur.ps","ssfx_ssr_combine.ps"}){
         std::string file=shaderPath+name;
         std::ifstream input(file,std::ios::binary);
         std::string original(std::istreambuf_iterator<char>(input),{}),source;
@@ -86,14 +86,34 @@ static void terrainTest(ID3D11Device* d,ID3D11DeviceContext* ctx,char** referenc
     assert(SUCCEEDED(d->CreateSamplerState(&sd,&sampler)));
     struct Pool {float size=0,gloss=0,film=.4f,ripple=0,rain=0,time=0;bool overhead=false,splash=false;};
     enum class Source { Profile, Disabled, Stock, Gamma };
+    // Same G-buffer, camera and textures for stock, profile and audited SSS.
+    Pixel detailProfile{24,1,1,1};
+    auto micro=tex({.35f,.18f,.6f,.85f}),offset=tex({.5f,.5f,.5f,0});
     auto draw=[&](bool distant,bool enabled,float wet,bool covered,float range,Pool pool=Pool{},Source mode=Source::Profile){
-        const std::string file=shaderPath+(distant?"deffer_impl_flat.ps":"deffer_terrain_high_flat_d.ps");
+        const std::string file=shaderPath+(details?"deffer_base_bump.ps":distant?"deffer_impl_flat.ps":"deffer_terrain_high_flat_d.ps");
         std::ifstream input(file,std::ios::binary);
         std::string original(std::istreambuf_iterator<char>(input),{}),source;
-        if(mode==Source::Gamma)source=poolReference(reference);
+        if(details){
+            source="#define USE_TDETAIL\n#define USE_TDETAIL_BUMP\n"+original;
+            if(mode==Source::Gamma){
+                std::ifstream sload(reference[0],std::ios::binary);
+                assert(sload);
+                const std::string include="#include \"sload.h\"";
+                std::ifstream features(reference[1]),es(reference[2]);
+                std::string checks(std::istreambuf_iterator<char>(features),{}),defs(std::istreambuf_iterator<char>(es),{});
+                assert(checks.find("#include \"check_screenspace_ES.h\"")!=std::string::npos);
+                assert(GammaDetailR4::compact(defs)=="#defineSSFX_ENHANCED_SHADERS");
+                std::string header(std::istreambuf_iterator<char>(sload),{});
+                const std::string check="#include \"check_screenspace.h\"";
+                header.replace(header.find(check),check.size(),defs);
+                source.replace(source.find(include),include.size(),header);
+            }else if(mode==Source::Profile){
+                assert(GammaDetailR4::adapt(source.data(),source.size(),source));
+            }
+        }else if(mode==Source::Gamma)source=poolReference(reference);
         else if(mode==Source::Stock)source=original;
         else assert(GammaWetR4::terrain((const DWORD*)original.data(),UINT(original.size()),source,distant));
-        if(mode!=Source::Profile)source="#define SSFX_PUDDLES\n"+source;
+        if(!details && mode!=Source::Profile)source="#define SSFX_PUDDLES\n"+source;
         if(enabled && !covered && wet>0 && range==100){
             // Compile with AXR's own puddle switch as well as the profile-only path.
             auto msaa=compile("#define SSFX_PUDDLES\n"+source,file.c_str(),"ps_5_0",true);
@@ -117,6 +137,8 @@ static void terrainTest(ID3D11Device* d,ID3D11DeviceContext* ctx,char** referenc
                 foundMask|=name=="s_puddles_mask";
                 auto srv=name=="s_rainsplash" && pool.splash?drop:name=="s_puddles_mask"?(covered?mask:open):name=="s_mask"?mask:
                     name=="s_dn_r"||(name=="s_puddles_normal"&&range==100)?(name=="s_dn_r"&&pool.splash?matte:bump):name=="s_base"||name=="s_dt_r"?base:open;
+                if(details)srv=name=="s_detailBumpX"?offset:name=="s_detailBump"||name=="s_detail"?micro:
+                    name=="s_base"?base:name=="s_bump"?bump:open;
                 ctx->PSSetShaderResources(binding.BindPoint,1,srv.GetAddressOf());
             }
             if(binding.Type!=D3D_SIT_CBUFFER)continue;
@@ -129,6 +151,7 @@ static void terrainTest(ID3D11Device* d,ID3D11DeviceContext* ctx,char** referenc
                 assert(v.Size>=4*values.size());
                 std::copy(values.begin(),values.end(),data.begin()+v.StartOffset/4);
             };
+            if(details)set("gammaDetailProfile",{detailProfile[0],detailProfile[1],detailProfile[2],detailProfile[3]});
             set("gammaWetShape",{enabled?1.f:0.f,1,pool.size,.5f});
             set("gammaWetResponse",{pool.gloss,pool.film,pool.ripple,1});
             set("rain_params",{pool.rain,wet,0,0});
@@ -146,7 +169,7 @@ static void terrainTest(ID3D11Device* d,ID3D11DeviceContext* ctx,char** referenc
             assert(SUCCEEDED(d->CreateBuffer(&b,&initial,&buffer)));
             ctx->PSSetConstantBuffers(binding.BindPoint,1,buffer.GetAddressOf());
         }
-        assert(foundMask);
+        assert(details||foundMask);
         const std::string vertex=std::string(distant?"":"#define USE_TDETAIL\n")+R"(
             #include "common.h"
             #ifdef USE_TDETAIL
@@ -189,6 +212,44 @@ static void terrainTest(ID3D11Device* d,ID3D11DeviceContext* ctx,char** referenc
         }
         return results;
     };
+    if(details){
+        auto sample=[&](Pixel controls,Source mode=Source::Profile){
+            detailProfile=controls;
+            return draw(false,false,0,false,40,Pool{},mode);
+        };
+        auto stock=sample({},Source::Stock);
+        auto off=sample({-1,0,0,0});
+        auto on=sample({24,1,1,1});
+        auto cap=sample({90,1,1,1});
+        auto none=sample({24,0,0,0});
+        auto gamma=reference?sample({},Source::Gamma):stock;
+        auto same=[&](const Targets& a,const Targets& b,int x){
+            for(int t=0;t<2;t++)for(int k=0;k<4;k++)
+                if(!(std::abs(a[t][x][k]-b[t][x][k])<.00001f)){
+                    fprintf(stderr,"Mismatch %s at %d target %d.%d %.9g %.9g\n",&b==&gamma?"GAMMA":&b==&off?"off":&b==&on?"on":"cap",x,t,k,a[t][x][k],b[t][x][k]);
+                    abort();
+                }
+        };
+        for(int x=0;x<int(width);x++){
+            same(stock,off,x);
+            same(stock,gamma,x);
+            if(x<15)same(stock,on,x);
+            if(x>=24)same(none,on,x);
+            if(x>=40)same(none,cap,x);
+        }
+        for(int i=1;i<=3;i++){
+            Pixel weights={24,0,0,0};weights[i]=1;
+            auto only=sample(weights);
+            for(int j=1;j<=3;j++){
+                int t=j==2?0:1,k=j==3?3:0;
+                float delta=std::abs(only[t][2][k]-none[t][2][k]);
+                assert(i==j?delta>.01f:delta<.00001f);
+            }
+        }
+        for(int x=16;x<=24;x++)assert(on[1][x][0]>on[1][x-1][0]);
+        fprintf(stderr,"R4 object details: %s / disabled match AXR, independent RGB / normals / gloss, fade at 24 m and HQ cap 40 m\n",reference?"GAMMA":"stock");
+        return;
+    }
     Pool pool{1,1,0,2,1,0,true,true};
     auto above=draw(false,true,1,false,100,pool);
     fprintf(stderr,"R4 overhead packed z %.7f, gloss %.4f\n",above[0][12][1],above[1][12][3]);

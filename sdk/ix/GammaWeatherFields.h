@@ -81,11 +81,12 @@ inline void drawWeatherProperties(){
             };
             static_assert(std::size(labels)==P::Count-P::WetMaterials);
             for(int i=first+1;i<end;++i)
-                if(ImGui::SliderInt(labels[i-P::WetMaterials],&values[i],P::schema[i][0],P::schema[i][1],"%d%%",ImGuiSliderFlags_AlwaysClamp))draft.enabled=true;
+                if(ImGui::SliderInt(labels[i-P::WetMaterials],&values[i],P::schema[i][0],P::schema[i][1],i==P::DetailRange?"%d m":"%d%%",ImGuiSliderFlags_AlwaysClamp))draft.enabled=true;
             ImGui::EndDisabled();
         };
         surfaceGroup("Wet materials","Override surface settings",P::WetMaterials,P::WaterOptics);
-        surfaceGroup("Water","Override water optics",P::WaterOptics,P::Count);
+        surfaceGroup("Water","Override water optics",P::WaterOptics,P::DetailTextures);
+        surfaceGroup("Object detail textures","Override object details",P::DetailTextures,P::Count);
         ImGui::EndDisabled();
     }
     if (active && !draft.invalid && (before.second!=draft.enabled ||

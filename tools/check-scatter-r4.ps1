@@ -1,6 +1,7 @@
 #requires -Version 7.0
 # Test the actual R4 pass over synthetic G-buffer values.
-param([switch]$Water,[switch]$Light,[switch]$Terrain,[string]$ProfileRoot)
+param([switch]$Details,[switch]$Water,[switch]$Light,[switch]$Terrain,[string]$ProfileRoot)
+if($Details -and ($Terrain -or $Water -or $Light)){throw 'Run the detail check separately'}
 if($Terrain -and ($Water -or $Light)){throw 'Run the terrain check separately'}
 $ErrorActionPreference='Stop'
 $root=Split-Path $PSScriptRoot
@@ -18,11 +19,12 @@ Push-Location $build
 try{
     & $env:ComSpec /d /c "call `"$envScript`" >nul && cl /nologo /utf-8 /EHsc /std:c++17 /O2 /UNDEBUG /I. /I`"$root/engine`" `"$root/tools/check-scatter-r4.cpp`" `"$root/engine/GammaCloudsR4.cpp`" /link d3d11.lib d3dcompiler.lib user32.lib gdi32.lib"
     if($LASTEXITCODE){throw 'R4 scatter test compilation failed'}
-    $options=@(if($Terrain){'terrain'};if($Water){'water'};if($Light){'light'})
+    $options=@(if($Details){'details'};if($Terrain){'terrain'};if($Water){'water'};if($Light){'light'})
     if($ProfileRoot){
-        if(!$Terrain -and !$Water){throw 'Use -ProfileRoot with -Terrain or -Water'}
+        if(!$Details -and !$Terrain -and !$Water){throw 'Use -ProfileRoot with -Terrain, -Details or -Water'}
         . "$PSScriptRoot/gre-shader-reference.ps1"
         $inputFiles='deffer_terrain_high_flat_d.ps','screenspace_common_ripples.h','settings_screenspace_puddles.h','settings_screenspace_terrain.h'
+        if($Details){$inputFiles='sload.h','check_screenspace.h','check_screenspace_ES.h'}
         if($Water){
             $options+='water-reference'
             $inputFiles='ssfx_water.ps','settings_screenspace_WATER.h'
