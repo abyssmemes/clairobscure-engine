@@ -120,6 +120,12 @@ function streamBindings(count){
 for(const [name,count] of Object.entries({dxConsoleRender:1,dxFontRender:1,dxLensFlareRender:1,
     dxStatGraphRender:2,dxThunderboltRender:2,FLOD:1,ParticleEffect:1,r__sector_traversal:1,WallmarksEngine:1}))
   patch('../Layers/xrRender/'+name+'.cpp',streamBindings(count));
+// Terrain LQ shares HQ's level mask. No detail, height or ripple textures.
+patch('../Layers/xrRender/Blender_BmmD.cpp',[
+  [/uber_deffer\s*\(C,\s*false,\s*"base",\s*"impl",\s*false,[^\n]+\);\s*(?=C\.r_dx10Texture\s*\("s_lmap")/,s=>s+
+    'if (strstr(Core.Params,"-gamma_gre") || strstr(Core.Params,"-gamma_weather"))\n'+
+    '            C.r_dx10Texture("s_puddles_mask", strconcat(sizeof(mask), mask, C.L_textures[0].c_str(), "_puddles_mask"));\n        ']
+]);
 patch('../Layers/xrRender/ResourceManager.cpp',[
   [/Shader\*\s*CResourceManager::Create\s*\(LPCSTR s_shader,[^)]*\)\s*\{/,s=>
     r4Only('#include "GammaRasterResources.inl"')+s+r4Only('    if(!HW.pDevice)return GammaRaster::describe(s_shader,s_textures,s_constants,s_matrices);')],
@@ -1257,8 +1263,9 @@ patch(r4+'r4.cpp',[
   [/HRESULT\s+CRender::shader_compile\s*\(/,s=>'#include "GammaScatterR4.inl"\n#include "GammaWetR4.inl"\n'+s],
   [/u32 const file_crc = crc32\(pSrcData, SrcDataLen\);/,s=>
     'std::string gammaTerrain;\n'+
-    '    if(pTarget[0]==\'p\' && strstr(name,"deffer_terrain_high") && (strstr(Core.Params,"-gamma_gre")||strstr(Core.Params,"-gamma_weather"))){\n'+
-    '        if(GammaWetR4::terrain(pSrcData,SrcDataLen,gammaTerrain)){\n'+
+    '    const bool gammaDistant=strstr(name,"deffer_impl_flat") && !strstr(name,"deffer_impl_flat_d");\n'+
+    '    if(pTarget[0]==\'p\' && (strstr(name,"deffer_terrain_high")||gammaDistant) && (strstr(Core.Params,"-gamma_gre")||strstr(Core.Params,"-gamma_weather"))){\n'+
+    '        if(GammaWetR4::terrain(pSrcData,SrcDataLen,gammaTerrain,gammaDistant)){\n'+
     '            pSrcData=reinterpret_cast<const DWORD*>(gammaTerrain.data());SrcDataLen=UINT(gammaTerrain.size());\n'+
     '        }else Msg("! Gamma terrain: unsupported shader %s",name);\n'+
     '    }\n'+

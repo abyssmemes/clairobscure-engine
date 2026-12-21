@@ -119,6 +119,7 @@ static ComPtr<ID3DBlob> compile(const std::string& source,const char* file,const
     }
     return code;
 }
+#include "check-terrain-r4.inl"
 static void skyPixel(ID3D11Device* d,ID3D11DeviceContext* c,ID3DBlob* code,ID3D11PixelShader* ps,bool enhanced){
     ComPtr<ID3D11ShaderReflection> reflection;
     assert(SUCCEEDED(D3DReflect(code->GetBufferPointer(),code->GetBufferSize(),IID_PPV_ARGS(&reflection))));
@@ -191,6 +192,7 @@ int main(int argc,char** argv){
     bodyForInclude=body;
     ComPtr<ID3D11Device> dev;ComPtr<ID3D11DeviceContext> ctx;
     assert(SUCCEEDED(D3D11CreateDevice(nullptr,D3D_DRIVER_TYPE_HARDWARE,nullptr,0,nullptr,0,D3D11_SDK_VERSION,&dev,nullptr,&ctx)));
+    if(requested("terrain")){terrainTest(dev.Get(),ctx.Get());return 0;}
     skyTest(dev.Get(),ctx.Get());
     fieldTest(dev.Get(),ctx.Get());
     std::string untouched="custom source",expanded;

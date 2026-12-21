@@ -53,6 +53,23 @@ Invoke-GreTestWorkspace sdk {
             Get-ChildItem "$scratch/mfs_userdata/logs" -File -Filter '*.log' -ErrorAction SilentlyContinue |ForEach-Object {Get-Content $_.FullName -Tail 14}
             throw "GRE Lua exited $($probe.ExitCode)"
         }
+        if($Surfaces){
+            # Fresh session cache. A failed source match must not leave an untested stock permutation.
+            $cache="$scratch/mfs_userdata/shaders_cache/r4"
+            foreach($pass in 'deffer_impl_flat.ps','deffer_terrain_high_flat_d.ps'){
+                $shaders=@(Get-ChildItem -LiteralPath "$cache/$pass" -File)
+                if(!$shaders.Count){throw "Missing compiled $pass"}
+                foreach($shader in $shaders){
+                    $code=[Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($shader.FullName))
+                    foreach($binding in 'gammaWetShape','gammaWetResponse','s_puddles_mask'){
+                        if(!$code.Contains($binding)){throw "$pass missing $binding"}
+                    }
+                    $hq=$pass -eq 'deffer_terrain_high_flat_d.ps'
+                    if($code.Contains('s_puddles_perlin') -ne $hq){throw "Incorrect noise binding in $pass"}
+                }
+            }
+            Write-Host 'R4 compiled both wet terrain passes with the level mask'
+        }
         if($Hands){
             $logsOnDisk=Get-ChildItem "$scratch/mfs_userdata/logs" -File -Filter '*.log'
             foreach($line in 'bone=27 scale=0.65','bone=6 scale=0.50'){

@@ -1,6 +1,7 @@
 #requires -Version 7.0
 # Test the actual R4 pass over synthetic G-buffer values.
-param([switch]$Water,[switch]$Light)
+param([switch]$Water,[switch]$Light,[switch]$Terrain)
+if($Terrain -and ($Water -or $Light)){throw 'Run the terrain check separately'}
 $ErrorActionPreference='Stop'
 $root=Split-Path $PSScriptRoot
 $build=Join-Path $root '.build/r4-scatter-unit'
@@ -17,7 +18,7 @@ Push-Location $build
 try{
     & $env:ComSpec /d /c "call `"$envScript`" >nul && cl /nologo /utf-8 /EHsc /std:c++17 /O2 /UNDEBUG /I. /I`"$root/engine`" `"$root/tools/check-scatter-r4.cpp`" `"$root/engine/GammaCloudsR4.cpp`" /link d3d11.lib d3dcompiler.lib user32.lib gdi32.lib"
     if($LASTEXITCODE){throw 'R4 scatter test compilation failed'}
-    $options=@(if($Water){'water'};if($Light){'light'})
+    $options=@(if($Terrain){'terrain'};if($Water){'water'};if($Light){'light'})
     ./check-scatter-r4.exe "$root/Advanced-X-Ray/Game/CallOfPripyat/gamedata/shaders/r3/combine_1.ps" @options
     if($LASTEXITCODE){throw 'R4 scatter test failed'}
 }finally{Pop-Location}
