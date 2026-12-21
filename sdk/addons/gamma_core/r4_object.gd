@@ -224,6 +224,13 @@ func drive_character(velocity: Vector3, jump: bool=false, jump_speed: float=5.0)
 func grab_rig(bone_id:int=-1) -> bool:
     return _binding_matches() and world.grab_rig(_id,bone_id)
 
+## Query a physical bone from inspect_rig().bones, including parked assemblies.
+func rig_component(bone_id:int) -> Dictionary:
+    return world.rig_component(_id,bone_id) if _binding_matches() else {}
+
+func held_mass() -> float:
+    return world.held_mass() if _binding_matches() and world.held_body()==_id else 0.0
+
 func held_bone() -> int:
     return world.held_bone() if _binding_matches() and world.held_body()==_id else -1
 

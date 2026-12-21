@@ -58,7 +58,7 @@ signal collision_unavailable
 @export_range(0.5,4.0,0.05,"suffix:m") var grab_reach:=2.5
 @export_range(0.3,3.0,0.05,"suffix:m") var grab_hold_distance:=1.25
 @export_range(1.0,250.0,1.0,"suffix:kg") var grab_mass_limit:=40.0
-## Maximum combined mass of the moving parts of a free Jolt rig.
+## Maximum mass of the connected, unsupported parts at the selected bone.
 @export_range(1.0,500.0,1.0,"suffix:kg") var grab_rig_mass_limit:=120.0
 @export_range(10.0,3000.0,10.0,"suffix:N") var grab_force_limit:=750.0
 signal body_grabbed(id:int, prop:RigidBody3D)
@@ -67,6 +67,7 @@ var _held:RigidBody3D
 var _held_id:=-1
 var _held_bone:=-1
 var _held_mass:=0.0
+var _held_group:=PackedInt32Array()
 var _grip_created:=false
 var _grip_attached:=false
 ## Transfer only while the local collision window covers the actor or skeleton.
@@ -1367,6 +1368,25 @@ func grab_rig(id:int,bone_id:int=-1) -> bool:
     var data:=read_entity(id)
     return data!=null and data.has_native_rig() and runtime.set_player_grip(id,bone_id)
 
+## Physical bone IDs in one connected piece, even when parked. Mass is in kg.
+func rig_component(id:int,bone_id:int) -> Dictionary:
+    if id<=0 or id>=65535 or bone_id<0 or bone_id>=65535:return {}
+    return _component(inspect_motion(id,true),bone_id)
+
+static func _component(info:Dictionary,bone_id:int) -> Dictionary:
+    if info.is_empty():return {}
+    var slot:int=info.bones.find(bone_id)
+    if slot<0:return {}
+    var root:int=info.component_roots[slot]
+    var bones:=PackedInt32Array()
+    for i in info.bones.size():
+        if info.component_roots[i]==root:bones.append(info.bones[i])
+    return {"root_bone":root,"bones":bones,"mass":info.component_masses[slot],"anchored":info.anchored_bones.has(bone_id)}
+
+func held_mass() -> float:
+    if held_body()<0:return 0.0
+    return _held_mass if _held_bone>=0 else _held.mass
+
 func held_bone() -> int:
     return _held_bone if held_body()>=0 else -1
 
@@ -1429,6 +1449,7 @@ func _end_grip():
     _held_id=-1
     _held_bone=-1
     _held_mass=0.0
+    _held_group.clear()
     _grip_created=false
     if owned:release_body(id)
     if notify:body_dropped.emit(id)
@@ -1436,7 +1457,6 @@ func _end_grip():
 func _start_rig_grip(id:int,eye:Vector3,direction:Vector3) -> bool:
     var info:=inspect_motion(id,true)
     if not info.get("native_ragdoll",false) and not info.get("native_prop",false):return false
-    if not info.fixed_bones.is_empty() or info.total_mass>grab_rig_mass_limit:return false
     var requested:int=runtime.player_grip_bone()
     var pick:=-1
     var best:=INF
@@ -1445,6 +1465,7 @@ func _start_rig_grip(id:int,eye:Vector3,direction:Vector3) -> bool:
     for i in info.bones.size():
         var bone:int=info.bones[i]
         if requested>=0 and requested!=bone:continue
+        if info.anchored_bones.has(bone) or info.component_masses[i]>grab_rig_mass_limit:continue
         var at:Vector3=info.bone_poses[i].origin
         var offset:=at-eye
         if offset.length()>grab_reach or not _covers_body(at,.5):continue
@@ -1468,7 +1489,9 @@ func _start_rig_grip(id:int,eye:Vector3,direction:Vector3) -> bool:
     _held=part
     _held_id=id
     _held_bone=pick
-    _held_mass=info.total_mass
+    var group:=_component(info,pick)
+    _held_mass=group.mass
+    _held_group=group.bones
     _grip_created=false
     return true
 
@@ -1532,7 +1555,9 @@ func _sync_grip(delta:float):
     var exclude:Array[RID]=[player.get_rid(),_held.get_rid()]
     if rig:
         for sibling in _held.get_parent().get_children(true):
-            if sibling is RigidBody3D and sibling!=_held and sibling.has_meta(&"bone_id"):exclude.append(sibling.get_rid())
+            # Detached siblings can now obstruct the line of sight.
+            if sibling is RigidBody3D and sibling!=_held and _held_group.has(sibling.get_meta(&"bone_id",-1)):
+                exclude.append(sibling.get_rid())
     var ray:=PhysicsRayQueryParameters3D.create(eye,center,static_layer|scene_body_mask|motion_layer,exclude)
     if not get_world_3d().direct_space_state.intersect_ray(ray).is_empty():
         drop_body()
@@ -1690,6 +1715,14 @@ func _physics_process(delta: float):
                 elif event.has("bone_id"):
                     rig_hit.emit(event.id,event.bone_id,event.impulse,event.torque,event.hits)
                 elif event.has("joint"):
+                    if _held_id==event.id and _held_bone>=0:
+                        var piece:=rig_component(_held_id,_held_bone)
+                        if piece.is_empty() or piece.anchored:
+                            drop_body()
+                            if not runtime or _resuming:return
+                        else:
+                            _held_mass=piece.mass
+                            _held_group=piece.bones
                     rig_fractured.emit(event.id,event.joint,event.force,event.torque)
                 else:
                     character_impact.emit(event.id,event.speed,event.power,event.point,event.normal)

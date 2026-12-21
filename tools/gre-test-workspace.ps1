@@ -15,22 +15,24 @@ function Remove-GreLabCheckpoints {
     }
     $project = if($Name -eq 'player'){'GRE Player Lab'}else{'[unnamed project]'}
     $campaigns = switch($Name){
-        'unified' {@{gre_cycle=47;gre_registry_scale=61;gre_travel=62;gre_phantoms=63;gre_guides=60}}
-        'player' {@{gre_export_menu=47;gre_registry_scale=61;gre_travel=62;gre_phantoms=63;gre_guides=60}}
+        'unified' {@{gre_cycle=47;gre_registry_scale=61;gre_travel=62;gre_phantoms=63;gre_guides=60;gre_grip=@(56,57)}}
+        'player' {@{gre_export_menu=47;gre_registry_scale=61;gre_travel=62;gre_phantoms=63;gre_guides=60;gre_grip=@(56,57)}}
         'blueprints' {@{gre_lab_pair=58;gre_squad_lab=42;gre_air_lab=52}}
     }
     foreach($campaign in $campaigns.Keys){
         $seed="$build/gre-check-$Name/work/.userdata/Godot/app_userdata/$project/$campaign".Replace('\','/')
         $hash=[Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($seed))
         $key=[Convert]::ToHexString($hash).Substring(0,16).ToLowerInvariant()
-        foreach($suffix in '0.scop','0.dds','1.scop','1.dds'){
-            $file=Join-Path $dir ('gre_{0}_{1}_{2}' -f $key,$campaigns[$campaign],$suffix)
-            if(!(Test-Path -LiteralPath $file -PathType Leaf)){continue}
-            $entry=Get-Item -LiteralPath $file -Force -ErrorAction Stop
-            if($entry.FullName -ne $file -or $entry.DirectoryName -ne $dir -or ($entry.Attributes -band [IO.FileAttributes]::ReparsePoint)){
-                throw "Unexpected checkpoint path $file"
+        foreach($slot in $campaigns[$campaign]){
+            foreach($suffix in '0.scop','0.dds','1.scop','1.dds'){
+                $file=Join-Path $dir ('gre_{0}_{1}_{2}' -f $key,$slot,$suffix)
+                if(!(Test-Path -LiteralPath $file -PathType Leaf)){continue}
+                $entry=Get-Item -LiteralPath $file -Force -ErrorAction Stop
+                if($entry.FullName -ne $file -or $entry.DirectoryName -ne $dir -or ($entry.Attributes -band [IO.FileAttributes]::ReparsePoint)){
+                    throw "Unexpected checkpoint path $file"
+                }
+                if($entry.CreationTimeUtc -ge $Started){Remove-Item -LiteralPath $file -Force -ErrorAction Stop}
             }
-            if($entry.CreationTimeUtc -ge $Started){Remove-Item -LiteralPath $file -Force -ErrorAction Stop}
         }
     }
 }

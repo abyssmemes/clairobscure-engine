@@ -1,5 +1,6 @@
 #pragma once
 #include "GammaBodyOwnership.h"
+#include "GammaRigGroups.h"
 #include "core/config/engine.h"
 #include "GammaCharacterBody3D.h"
 #include "scene/resources/3d/capsule_shape_3d.h"
@@ -767,7 +768,24 @@ public:
             out["native_prop"]=r->source==GammaPlay::RigSource::Prop;
             out["native_ragdoll"]=r->source==GammaPlay::RigSource::Ragdoll;
             out["active"]=r->token!=0;
-            for(unsigned i=0;i<r->count;++i)if(r->fixed[i])fixed.push_back(r->bones[i]);
+            GammaPlay::RigGroups groups;
+            unsigned supports=0;
+            if(r->count>32)return Dictionary();
+            for(unsigned i=0;i<r->count;++i)if(r->fixed[i]){
+                fixed.push_back(r->bones[i]);
+                supports|=1u<<i;
+            }
+            if(!groups.build(r->parts,r->count,r->links,r->joints,supports,r->broken))return Dictionary();
+            PackedInt32Array roots,anchored;
+            PackedFloat64Array masses;
+            for(unsigned i=0;i<r->count;++i){
+                roots.push_back(r->bones[groups.root[i]]);
+                masses.push_back(groups.mass[groups.root[i]]);
+                if(groups.anchored(i))anchored.push_back(r->bones[i]);
+            }
+            out["component_roots"]=roots;
+            out["component_masses"]=masses;
+            out["anchored_bones"]=anchored;
             for(unsigned i=0;i<r->joints;++i){
                 const auto &link=r->links[i];
                 parents.push_back(int(r->bones[link.a]));

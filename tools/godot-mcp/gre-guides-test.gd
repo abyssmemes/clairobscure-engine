@@ -138,7 +138,7 @@ func live() -> bool:
     game.motion_policy=3
     game.motion_radius=6.0
     game.motion_entered.connect(func(_id,holder):
-        if holder.get_node_or_null("Joint_3"):
+        if holder.get_node_or_null("Joint_3") and holder.get_node_or_null("Joint_2"):
             var top:=holder.get_node("Bone_0") as RigidBody3D
             var bulb:=holder.get_node("Bone_3") as RigidBody3D
             if top.global_position.y-bulb.global_position.y<1.3:
@@ -240,6 +240,7 @@ func assemblies() -> bool:
     if not lamp:return false
     var hanging:=lamp.inspect_rig()
     print("LIVE LAMP ",lamp.lamp_state()," rig ",hanging.joints," root ",hanging.fixed_bones)
+    if not lamp.rig_component(1).anchored or lamp.grab_rig(1) or lamp.grab_rig():return false
     if lamp.lamp_state()!=1 or hanging.joints!=PackedInt32Array([0]) or hanging.fixed_bones!=PackedInt32Array([0]):return false
     var toggle:=Node.new()
     toggle.set_script(load("res://lamp-test.torch"))
@@ -418,6 +419,8 @@ func split_chain(link:GammaR4Object) -> bool:
     var id:=link.tracked_id()
     var rig:=link.inspect_rig()
     print("STRENGTH ",rig.break_limits)
+    if not link.rig_component(3).anchored or link.grab_rig(3) or link.grab_rig():return false
+    if not link.rig_component(65534).is_empty():return false
     if rig.break_limits[2]!=Vector2(1000000,0) or not rig.broken_joints.is_empty():return false
     if link.set_joint_break_limits(32,1,0) or link.set_joint_break_limits(0,-1,0) or link.set_joint_break_limits(1,NAN,1):return false
     var breaks:=[]
@@ -457,4 +460,50 @@ func split_chain(link:GammaR4Object) -> bool:
     var restored:=link.inspect_rig()
     print("SPLIT LOADED ",restored.broken_joints," limits ",restored.break_limits," mass ",restored.total_mass)
     if not link.is_joint_broken(2) or not link.joint_state(2).is_empty() or link.joint_state(3).is_empty():return false
-    return restored.break_limits==after.break_limits and restored.bones==after.bones and absf(restored.total_mass-after.total_mass)<.001 and breaks.size()==1 and failures.is_empty()
+    if restored.break_limits!=after.break_limits or restored.bones!=after.bones or absf(restored.total_mass-after.total_mass)>=.001 or breaks.size()!=1 or not failures.is_empty():return false
+    return await lift_fragment(link)
+
+func lift_fragment(link:GammaR4Object) -> bool:
+    var id:=link.tracked_id()
+    var piece:=link.rig_component(3)
+    var trapped:=link.rig_component(1)
+    print("FRAGMENTS ",piece," ",trapped," eye ",game.eye_position()," tip ",link.rig_bone(3).global_position)
+    if piece.root_bone!=2 or piece.bones!=PackedInt32Array([2,3]) or piece.anchored or absf(piece.mass-6.25)>.001:return false
+    if not trapped.anchored or trapped.bones!=PackedInt32Array([0,1]) or link.grab_rig(1):return false
+    game.grab_reach=4.0
+    game.grab_rig_mass_limit=6
+    if not link.grab_rig(3):return false
+    for tick in 3:await get_tree().physics_frame
+    if game.held_body()!=-1 or game.runtime.player_grip()!=-1:return false
+    game.grab_rig_mass_limit=7
+    if not link.grab_rig(3):return false
+    var tip:=link.rig_bone(3)
+    var start:=tip.global_position
+    for tick in 10:await get_tree().physics_frame
+    print("LIFT ",link.held_bone()," mass ",link.held_mass()," travel ",start.distance_to(tip.global_position))
+    if link.held_bone()!=3 or absf(link.held_mass()-6.25)>.001 or start.distance_to(tip.global_position)<.02:return false
+    if not link.set_joint_break_limits(3,.1,0) or not link.apply_rig_impulse(Vector3(0,1.5,0),3):return false
+    for tick in 12:
+        await get_tree().physics_frame
+        if link.is_joint_broken(3):break
+    print("LIFT SPLIT ",link.held_mass()," kg ",link.rig_component(3))
+    if not link.is_joint_broken(3) or absf(link.held_mass()-3.125)>.001 or link.held_bone()!=3:return false
+    if link.rig_component(2).bones!=PackedInt32Array([2]) or link.rig_component(3).root_bone!=3:return false
+    if game.held_body()!=id or not failures.is_empty():return false
+    var key:=link.tracked_identity()
+    # Saving a held fragment must restore the grip on this bone even though
+    # the original rig root remains suspended and cannot be picked up.
+    saved.clear()
+    loaded.clear()
+    if not saves.save_world(60):return false
+    while saves.is_busy():await get_tree().process_frame
+    if saved!=[60] or not failures.is_empty() or not link.drop_body() or link.held_mass()!=0.0:return false
+    if not saves.load_world(60):return false
+    while saves.is_busy():await get_tree().process_frame
+    for tick in 60:
+        await get_tree().physics_frame
+        if not failures.is_empty() or link.online:break
+    print("LIFT RESTORED ",loaded," ",failures," bone ",link.held_bone()," kg ",link.held_mass())
+    if loaded!=[60] or not failures.is_empty() or key!=link.tracked_identity() or link.held_bone()!=3:return false
+    if not link.is_joint_broken(2) or not link.is_joint_broken(3) or not link.rig_component(1).anchored:return false
+    return absf(link.held_mass()-3.125)<.001 and link.drop_body() and link.held_mass()==0.0

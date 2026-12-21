@@ -1,4 +1,5 @@
 #include "CharacterPhysicsSupport.h"
+#include "GammaRigGroups.h"
 #include <unordered_map>
 #include "PHMovementControl.h"
 #include "../xrPhysics/PHCharacter.h"
@@ -870,16 +871,23 @@ bool GammaUsesNavigation(CPhysicsShellHolder* object){
 #include "GammaPlaySkeleton.inl"
 bool GammaMotion::movableRig(CPhysicsShellHolder* object,u16 hit,int& bone){
     auto* pose=GammaSkeleton::find(object);
-    if(!pose||pose->fixed||pose->pieces.empty())return false;
+    if(!pose||pose->pieces.empty())return false;
     if(!pose->prop){
         auto* npc=smart_cast<CEntityAlive*>(object);
         if(!npc||npc->g_Alive())return false;
     }
+    GammaPlay::RigGroups groups;
+    const unsigned count=unsigned(pose->pieces.size());
+    if(!groups.build(pose->pieces.data(),count,pose->joints.data(),unsigned(pose->joints.size()),
+                     pose->fixed,pose->broken))return false;
+    if(hit==u16(-1)){
+        for(unsigned i=0;i<count;++i)if(!groups.anchored(i)){bone=-1;return true;}
+        return false;
+    }
     // Several visual bones may be welded to a single physical part.
-    if(hit==u16(-1)){bone=-1;return true;}
     if(hit>=pose->skin.size())return false;
     const auto part=pose->skin[hit].part;
-    if(part>=pose->bones.size())return false;
+    if(part>=count||part>=pose->bones.size()||groups.anchored(part))return false;
     bone=int(pose->bones[part]);
     return true;
 }
