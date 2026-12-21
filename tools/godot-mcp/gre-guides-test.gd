@@ -169,6 +169,9 @@ func live() -> bool:
 func place(label:String,path:String,mode:GammaR4Spawn.PhysicsMode,where:Vector3) -> GammaR4Object:
     var mark:=GammaR4Spawn.new()
     mark.name=label+"Spawn"
+    if label=="Hanging":
+        mark.break_joint_index=2
+        mark.break_force=1000000.0
     if label=="AssemblyLink":
         mark.guide_index=0
         mark.twist_lower=-.12
@@ -275,6 +278,7 @@ func assemblies() -> bool:
     if not game.get_motion(slot) or not game.get_motion(lamp.marker.spawned_id):return false
     state=link.joint_state(0)
     print("LIVE RESTORED ",state)
+    if link.inspect_rig().break_limits[0]!=Vector2(400000,300000):return false
     if absf(state.travel+.5)>.002 or state.motor_speeds.x!=-1.5 or state.motor_limits.x!=300 or game.read_entity(slot).has_shell():return false
     if absf(state.twist+.18)>.006 or absf(state.twist_lower+.18)>.0001 or absf(state.twist_upper-.2)>.0001:return false
     if absf(state.motor_speeds.y+1.3)>.001 or state.motor_limits.y!=500:return false
@@ -337,6 +341,8 @@ func cycle_area(link:GammaR4Object,lamp:GammaR4Object) -> bool:
     print("AREA LEFT ",game.get_motion(a)," ",game.get_motion(b)," player ",game.get_motion(0))
     if game.get_motion(a) or game.get_motion(b) or not game.get_motion(0):return false
     if not link.has_native_assembly() or not lamp.has_native_assembly() or lamp.lamp_state()!=0:return false
+    if not link.set_joint_break_limits(0,400000,300000) or lamp.set_joint_break_limits(0,0,3):return false
+    if link.inspect_rig().break_limits[0]!=Vector2(400000,300000):return false
     if lamp.set_guide_twist(0,-.2,.2) or lamp.drive_joint(0,0,1,100):return false
     var graph:=Node.new()
     graph.set_script(load("res://parked-guide-test.torch"))
@@ -404,4 +410,51 @@ func chains() -> bool:
         await get_tree().physics_frame
         if not floor_hits.is_empty():break
     print("CHAIN floor ",floor_hits," final ",root.global_position," suspension contacts ",contacts)
-    return floor_hits.has(&"StaticGeometry") and gap<.01 and swing>.005 and drop>.3 and failures.is_empty()
+    if not floor_hits.has(&"StaticGeometry") or gap>=.01 or swing<=.005 or drop<=.3 or not failures.is_empty():return false
+    return await split_chain(hanging)
+
+func split_chain(link:GammaR4Object) -> bool:
+    var key:=link.tracked_identity()
+    var id:=link.tracked_id()
+    var rig:=link.inspect_rig()
+    print("STRENGTH ",rig.break_limits)
+    if rig.break_limits[2]!=Vector2(1000000,0) or not rig.broken_joints.is_empty():return false
+    if link.set_joint_break_limits(32,1,0) or link.set_joint_break_limits(0,-1,0) or link.set_joint_break_limits(1,NAN,1):return false
+    var breaks:=[]
+    game.rig_fractured.connect(func(slot,joint,force,torque):
+        if slot==id:breaks.append([joint,force,torque]))
+    var parent:=link.rig_bone(1)
+    var child:=link.rig_bone(2)
+    var tip:=link.rig_bone(3)
+    var height:=child.global_position.y
+    var graph:=Node.new()
+    graph.set_script(load("res://fracture-test.torch"))
+    game.add_child(graph)
+    graph.queue_free()
+    if link.inspect_rig().break_limits[2]!=Vector2(.25,0):return false
+    if not link.apply_rig_impulse(Vector3(2,-1,0),3):return false
+    for tick in 45:
+        await get_tree().physics_frame
+        if not breaks.is_empty():break
+    print("SPLIT ",breaks," mask ",link.inspect_rig().broken_joints)
+    if breaks.size()!=1 or breaks[0][0]!=2 or breaks[0][1]<=.25:return false
+    if not link.is_joint_broken(2) or not link.joint_state(2).is_empty() or link.set_joint_break_limits(2,0,0) or link.drive_joint(2,0,1,1):return false
+    if child!=link.rig_bone(2) or tip!=link.rig_bone(3) or parent!=link.rig_bone(1):return false
+    if not child.linear_velocity.is_finite() or not tip.linear_velocity.is_finite():return false
+    for tick in 40:await get_tree().physics_frame
+    var after:=link.inspect_rig()
+    print("SEPARATED drop ",height-child.global_position.y," mass ",after.total_mass," events ",breaks.size())
+    if height-child.global_position.y<.15 or absf(after.total_mass-rig.total_mass)>.001 or breaks.size()!=1:return false
+    if link.joint_state(0).is_empty() or link.joint_state(1).is_empty() or link.joint_state(3).is_empty():return false
+    if game.read_entity(id).has_shell() or not saves.save_world(60):return false
+    while saves.is_busy():await get_tree().process_frame
+    if saved.back()!=60 or not failures.is_empty() or not saves.load_world(60):return false
+    while saves.is_busy():await get_tree().process_frame
+    for tick in 150:
+        await get_tree().physics_frame
+        if link.online and link.rig_bone(2):break
+    if not link.online or link.tracked_identity()!=key or not link.rig_bone(2):return false
+    var restored:=link.inspect_rig()
+    print("SPLIT LOADED ",restored.broken_joints," limits ",restored.break_limits," mass ",restored.total_mass)
+    if not link.is_joint_broken(2) or not link.joint_state(2).is_empty() or link.joint_state(3).is_empty():return false
+    return restored.break_limits==after.break_limits and restored.bones==after.bones and absf(restored.total_mass-after.total_mass)<.001 and breaks.size()==1 and failures.is_empty()

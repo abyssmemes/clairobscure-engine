@@ -130,3 +130,22 @@ function Confirm-GreSimulation([string]$Filesystem,[datetime]$Since,[string]$Rep
        @($rows -match 'GRE targets: (boot|end) gbuffer=0 shadows=0 post=0 ready=0 generic=0 capture=0$').Count -ne 2 -or
        $rows.Count -ne 8){throw "Unexpected graphics resources in simulation $rows"}
 }
+
+# The guide scenario disconnects and reopens the level several times. Every
+# group must retire before R4 frees the resources behind its child visuals.
+function Confirm-GreParticleRetirement([string]$Filesystem,[datetime]$Since){
+    $lab=[IO.Path]::GetFullPath("$PSScriptRoot/../.build/gre-cop")
+    if([IO.Path]::GetFullPath($Filesystem) -ne "$lab\fsgame.ltx"){return}
+    $logs=@(Get-ChildItem -LiteralPath "$lab/mfs_userdata/logs" -Filter 'xray_*.log' -File |
+        Where-Object LastWriteTimeUtc -ge $Since |
+        Where-Object {Select-String -LiteralPath $_.FullName -SimpleMatch 'GRE raster:' -Quiet})
+    if($logs.Count -ne 1){throw "Expected one GRE session for the particle check"}
+    $rows=@(Select-String -LiteralPath $logs[0].FullName -Pattern 'GRE R4 residency simulation sectors=|GRE level particles:' | ForEach-Object Line)
+    if($rows.Count -lt 4 -or $rows.Count%2){throw "Unmatched level reloads $rows"}
+    for($i=0;$i -lt $rows.Count;$i+=2){
+        if($rows[$i] -notmatch 'GRE R4 residency simulation sectors=' -or $rows[$i+1] -notmatch 'GRE level particles: retired=\d+ active=0 queued=0$'){
+            throw "Particles survived a level reload $rows"
+        }
+    }
+    $rows -match 'GRE level particles:' | ForEach-Object {Write-Host $_}
+}

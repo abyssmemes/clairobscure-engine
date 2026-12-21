@@ -182,7 +182,7 @@ struct Session {
     }
 };
 Session* open(const wchar_t* dll,const char* fs,unsigned* error,
-              const char* level,const GammaPlay::CollisionFace* faces,unsigned count) noexcept{
+              const char* level,const GammaPlay::CollisionFace* faces,unsigned count,SessionABI<GammaPlay::version>) noexcept{
     if(count && (!faces || count>GammaPlay::maxAuthoredFaces || !level || !*level || strlen(level)>=64)){
         *error=ERROR_INVALID_DATA;return nullptr;
     }

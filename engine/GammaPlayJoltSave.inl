@@ -1,8 +1,9 @@
-// GJP4 adds authored twist intervals for sliding props. Shapes, constraints and ownership
+// GJP5 stores joint strength and irreversible splits for props. Shapes, constraints and ownership
 // tokens are rebuilt from the model. Bind frames are independent of the pose.
 #include <set>
 namespace GammaJoltSave {
-constexpr u32 chunk=0x474a5034;
+constexpr u32 chunk=0x474a5035;
+constexpr u32 twistChunk=0x474a5034;
 constexpr u32 characterChunk=0x474a5033;
 constexpr u32 driveChunk=0x474a5032;
 constexpr u32 poseChunk=0x474a5031;
@@ -20,7 +21,11 @@ static_assert(sizeof(Limits)==24,"GJP3 limits layout");
 constexpr unsigned maxSkin=1024;
 struct Twist {float low,high;};
 static_assert(sizeof(Twist)==8,"GJP4 twist layout");
+struct Strength {float force,torque;};
+static_assert(sizeof(Strength)==8,"GJP5 strength layout");
 struct Entry {
+    u32 broken=0;
+    xr_vector<Strength> strength;
     xr_vector<Twist> twists;
     int light=-1;
     u32 model=0;
@@ -57,6 +62,16 @@ static bool valid(const Entry& e){
         Fvector v,w;
         GammaDynamics::unpack(v,b.linear);GammaDynamics::unpack(w,b.angular);
         if(!valid(b.pose)||!_valid(v)||!_valid(w)||b.sleeping>1)return false;
+    }
+    if(e.broken&&e.strength.empty())return false;
+    if(!e.strength.empty()){
+        if(!e.skin.empty()||e.strength.size()!=e.links.size()||
+           (e.links.size()<32&&(e.broken>>e.links.size())))return false;
+        for(unsigned i=0;i<e.strength.size();++i){
+            const auto& v=e.strength[i];
+            if(!_valid(v.force)||!_valid(v.torque)||v.force<0||v.torque<0||
+               ((e.broken&(1u<<i))&&!v.force&&!v.torque))return false;
+        }
     }
     if(e.light>=0&&(!e.skin.empty()||e.rest.empty()||e.light>1))return false;
     if(!e.twists.empty()){
@@ -117,7 +132,11 @@ void remember(CPhysicsShellHolder* object){
     Entry& e=records[key];e.model=model(object,rig);
     auto* lamp=smart_cast<CHangingLamp*>(object);
     e.light=rig&&lamp?lamp->GammaLightState():-1;
-    e.twists.clear();
+    e.twists.clear();e.strength.clear();e.broken=0;
+    if(rig&&rig->prop){
+        e.broken=rig->broken;
+        for(const auto& a:rig->joints)e.strength.push_back(Strength{a.maxForce,a.maxTorque});
+    }
     if(rig&&rig->prop){
         for(unsigned j=0;j<rig->joints.size();++j){
             const auto& a=rig->joints[j];
@@ -241,8 +260,13 @@ bool restore(CPhysicsShellHolder* object){
         prop->publish(true);
     }else{
         rig->rest=e.rest;
+        rig->broken=e.broken;
         for(unsigned j=0;j<e.links.size();++j){
             auto& link=rig->joints[j];
+            if(!e.strength.empty()){
+                link.maxForce=e.strength[j].force;
+                link.maxTorque=e.strength[j].torque;
+            }
             if(link.type==4&&!e.twists.empty()){
                 link.low[1]=e.twists[j].low;
                 link.high[1]=e.twists[j].high;
@@ -294,13 +318,17 @@ bool write(IWriter& stream,u32 registry,const std::set<u64>& saved){
         // Bit 15 distinguishes this from a deliberate zero-effort command.
         // Bits 11-12 store absent, off or on for a physical lamp.
         payload.w_u16(u16(e.parts.size()|(e.motors.empty()?0:0x8000)|(e.skin.empty()?0:0x4000)|
-            (e.twists.empty()?0:0x2000)|((e.light+1)<<11)));
+            (e.twists.empty()?0:0x2000)|(e.strength.empty()?0:0x0400)|((e.light+1)<<11)));
         payload.w_u8(u8(e.rest.size()));payload.w_u8(u8(e.links.size()));
         payload.w(e.parts.data(),u32(e.parts.size()*sizeof(Part)));
         if(!e.rest.empty())payload.w(e.rest.data(),u32(e.rest.size()*sizeof(Frame)));
         if(!e.links.empty())payload.w(e.links.data(),u32(e.links.size()*sizeof(Frame)));
         if(!e.motors.empty())payload.w(e.motors.data(),u32(e.motors.size()*sizeof(Motor)));
         if(!e.twists.empty())payload.w(e.twists.data(),u32(e.twists.size()*sizeof(Twist)));
+        if(!e.strength.empty()){
+            payload.w_u32(e.broken);
+            payload.w(e.strength.data(),u32(e.strength.size()*sizeof(Strength)));
+        }
         if(!e.skin.empty()){
             payload.w_u16(u16(e.skin.size()));
             payload.w(&e.rootInverse,sizeof(Frame));
@@ -319,6 +347,8 @@ bool write(IWriter& stream,u32 registry,const std::set<u64>& saved){
 }
 bool read(IReader& stream,u32 registry,const std::set<u64>& saved){
     u32 bytes=stream.find_chunk(chunk);
+    const bool withStrength=bytes!=0;
+    if(!bytes)bytes=stream.find_chunk(twistChunk);
     const bool withTwists=bytes!=0;
     if(!bytes)bytes=stream.find_chunk(characterChunk);
     const bool withCharacters=bytes!=0;
@@ -338,7 +368,9 @@ bool read(IReader& stream,u32 registry,const std::set<u64>& saved){
         Entry& e=pending[key];
         e.model=stream.r_u32();
         const unsigned raw=stream.r_u16(),r=stream.r_u8(),j=stream.r_u8();
-        const unsigned n=raw&0x07ff;
+        const bool strength=(raw&0x0400)!=0;
+        if(strength&&(!withStrength||!j||(raw&0x4000)))return false;
+        const unsigned n=raw&0x03ff;
         e.light=int((raw>>11)&3)-1;
         if(e.light>=0&&(!withTwists||e.light>1))return false;
         const bool twists=(raw&0x2000)!=0;
@@ -347,7 +379,7 @@ bool read(IReader& stream,u32 registry,const std::set<u64>& saved){
         if(character&&(!withCharacters||j+1!=n||n!=r))return false;
         const bool motors=(raw&0x8000)!=0;
         if(!n||n>32||r>32||j>32||(motors&&(!withDrives||!j)))return false;
-        const u32 size=u32(n*sizeof(Part)+(r+j)*sizeof(Frame)+(motors?j*sizeof(Motor):0)+(twists?j*sizeof(Twist):0));
+        const u32 size=u32(n*sizeof(Part)+(r+j)*sizeof(Frame)+(motors?j*sizeof(Motor):0)+(twists?j*sizeof(Twist):0)+(strength?4+j*sizeof(Strength):0));
         if(size>left-16)return false;
         e.parts.resize(n);e.rest.resize(r);e.links.resize(j);
         stream.r(e.parts.data(),u32(n*sizeof(Part)));
@@ -360,6 +392,11 @@ bool read(IReader& stream,u32 registry,const std::set<u64>& saved){
         if(twists){
             e.twists.resize(j);
             stream.r(e.twists.data(),u32(j*sizeof(Twist)));
+        }
+        if(strength){
+            e.broken=stream.r_u32();
+            e.strength.resize(j);
+            stream.r(e.strength.data(),u32(j*sizeof(Strength)));
         }
         left-=16+size;
         if(character){

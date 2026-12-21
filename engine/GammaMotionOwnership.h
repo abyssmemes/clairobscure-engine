@@ -469,7 +469,10 @@ class GammaMotionOwnership {
         if(!usable(holder,root)||holder->get_parent()!=root)return false;
         auto& r=*l.rig;
         const auto inv=root->get_global_transform().inverse();
+        const unsigned intact_before=~r.broken;
+        Vector2 loads[32];
         for(unsigned j=0;j<r.joints;++j){
+            if(r.broken&(1u<<j))continue;
             auto *joint=lookup<Joint3D>(l.joints[j]);
             if(!joint||joint->is_queued_for_deletion()||joint->get_parent()!=holder)return false;
             auto& limit=r.links[j];
@@ -478,8 +481,13 @@ class GammaMotionOwnership {
                 Vector2 load=joint_load(joint);
                 if(load.x<0)return false;
                 if((limit.maxForce>0&&load.x>limit.maxForce)||(limit.maxTorque>0&&load.y>limit.maxTorque)){
-                    l.load=load;
-                    r.fracture=j+1;
+                    if(r.source==GammaPlay::RigSource::Prop){
+                        r.broken|=1u<<j;
+                        loads[j]=load;
+                    }else{
+                        l.load=load;
+                        r.fracture=j+1;
+                    }
                 }
             }
         }
@@ -500,8 +508,30 @@ class GammaMotionOwnership {
         if(!closing)for(unsigned i=0;i<r.joints;++i)previous[i]=r.links[i];
         if(!GammaR4::rig(session,id,closing?GammaPlay::Return:GammaPlay::Commit,r))return false;
         if(!closing&&!r.fracture){
+            // Only remove constraints after xrGame accepted the full pose.
+            // Retain the original bodies, momenta, neighbour joints and ID.
+            const unsigned split=r.broken&intact_before;
+            if(split)for(unsigned j=0;j<r.joints;++j){
+                if(!(split&(1u<<j)))continue;
+                auto *joint=lookup<Joint3D>(l.joints[j]);
+                l.joints[j]=ObjectID();
+                if(joint){
+                    PhysicsServer3D::get_singleton()->joint_clear(joint->get_rid());
+                    joint->queue_free();
+                }
+                const auto& a=r.links[j];
+                for(unsigned part:{a.a,a.b}){
+                    if(part>=r.count||r.fixed[part])continue;
+                    if(auto *body=lookup<RigidBody3D>(l.parts[part]))body->set_sleeping(false);
+                }
+                Dictionary event;
+                event["id"]=id;event["joint"]=int(j);
+                event["force"]=loads[j].x;event["torque"]=loads[j].y;
+                events.push_back(event);
+            }
             apply_hits(id,l,root);
             for(unsigned i=0;i<r.joints;++i){
+                if(r.broken&(1u<<i))continue;
                 auto& link=r.links[i];
                 for(unsigned axis=0;axis<(link.type==4?2:link.type);++axis){
                     if(previous[i].speed[axis]==link.speed[axis]&&previous[i].effort[axis]==link.effort[axis])continue;
@@ -701,6 +731,24 @@ public:
         const Link* l=active.getptr(id);
         return l?lookup<Node3D>(l->node):nullptr;
     }
+    bool set_break_limits(GammaR4::Session *session,int id,int index,float force,float torque){
+        if(!Thread::is_main_thread()||id<=0||id>=65535||index<0||index>=32||
+           !Math::is_finite(force)||!Math::is_finite(torque)||force<0||torque<0)return false;
+        auto *l=active.getptr(id);
+        if(l&&(!l->rig||l->rig->source!=GammaPlay::RigSource::Prop||unsigned(index)>=l->rig->joints||
+           !lookup<Joint3D>(l->joints[index])))return false;
+        auto edit=std::make_unique<GammaPlay::Rig>();
+        edit->token=l?l->rig->token:0;
+        edit->editJoint=unsigned(index);
+        edit->links[index].maxForce=force;
+        edit->links[index].maxTorque=torque;
+        if(!GammaR4::rig(session,id,GammaPlay::ConfigureBreak,*edit))return false;
+        if(l){
+            l->rig->links[index].maxForce=force;
+            l->rig->links[index].maxTorque=torque;
+        }
+        return true;
+    }
     Dictionary inspect(GammaR4::Session *session,int id,bool rig) const{
         Dictionary out;
         if(id<0||id>=65535||!Thread::is_main_thread())return out;
@@ -757,6 +805,9 @@ public:
             }
             out["motor_speeds"]=speeds;out["motor_limits"]=efforts;
             out["joint_lower"]=low;out["joint_upper"]=high;
+            PackedInt32Array severed;
+            for(unsigned i=0;i<r->joints;++i)if(r->broken&(1u<<i))severed.push_back(i);
+            out["broken_joints"]=severed;
             out["break_limits"]=limits;
             out["bones"]=bones;out["joints"]=types;out["position"]=B::read(r->parts[0].origin);
         }
@@ -788,6 +839,7 @@ public:
                 holder->add_child(body);
             }
             for(unsigned j=0;j<r.joints;++j){
+                if(r.broken&(1u<<j))continue;
                 auto& a=r.links[j];
                 auto* joint=make_joint(a);
                 if(!joint){

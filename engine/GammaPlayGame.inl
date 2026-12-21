@@ -165,6 +165,7 @@ static int GammaParkedJoint(lua_State* vm){
     auto* object=smart_cast<CPhysicsShellHolder*>(Level().Objects.net_Find(u16(slot)));
     auto* pose=GammaSkeleton::assembly(object);
     if(!pose||pose->token||object->getDestroy()||object->H_Parent()||unsigned(index)>=pose->joints.size())return 0;
+    if(pose->broken&(1u<<index))return 0;
     auto& joint=pose->joints[index];
     if(lua_gettop(vm)==4){
         const float low=float(luaL_checknumber(vm,3)),high=float(luaL_checknumber(vm,4));

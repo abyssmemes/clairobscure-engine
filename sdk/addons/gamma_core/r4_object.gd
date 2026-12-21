@@ -320,6 +320,12 @@ func joint_state(index:int) -> Dictionary:
     if not is_instance_valid(world) or _id<0 or _id!=tracked_id():return {}
     return world.joint_state(_id,index)
 
+func set_joint_break_limits(index:int,force:float,torque:float) -> bool:
+    return _binding_matches() and world.set_joint_break_limits(_id,index,force,torque)
+
+func is_joint_broken(index:int) -> bool:
+    return _binding_matches() and world.is_joint_broken(_id,index)
+
 func set_guide_twist(index:int,lower:float,upper:float) -> bool:
     return _binding_matches() and world.set_guide_twist(_id,index,lower,upper)
 

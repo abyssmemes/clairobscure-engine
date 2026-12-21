@@ -913,6 +913,7 @@ static bool rig(unsigned id,GammaPlay::Ownership mode,GammaPlay::Rig* state){
     if(!g_pGameLevel||!state||id>=65535)return false;
     auto* o=smart_cast<CPhysicsShellHolder*>(Level().Objects.net_Find(u16(id)));
     if(auto* pose=GammaSkeleton::find(o))return GammaSkeleton::transfer(*pose,mode,*state);
+    if(mode==GammaPlay::ConfigureBreak)return false;
     auto* shell=o?o->PPhysicsShell():nullptr;
     auto it=owned.find(id);
     if(it!=owned.end()&&(it->second.holder!=o||it->second.shell!=shell)){

@@ -28,7 +28,7 @@ if($isolated){
     if($Travel -or $RegistryScale -or $Water -or $Grip -or $Guides -or $Phantoms){Copy-Item -LiteralPath "$Lab/$graph" -Destination $src}
     if($Phantoms){Copy-Item -LiteralPath "$Lab/poltergeist-test.torch" -Destination $src}
     if($Travel){Copy-Item -LiteralPath "$Lab/gre-travel-region.tscn","$Lab/drive-hinge-test.torch","$Lab/lamp-test.torch" -Destination $src}
-    if($Guides){Copy-Item -LiteralPath "$Lab/drive-hinge-test.torch","$Lab/lamp-test.torch","$Lab/parked-guide-test.torch" -Destination $src}
+    if($Guides){Copy-Item -LiteralPath "$Lab/drive-hinge-test.torch","$Lab/lamp-test.torch","$Lab/parked-guide-test.torch","$Lab/fracture-test.torch" -Destination $src}
     if($Water){Copy-Item -LiteralPath "$Lab/buoyancy-test.torch","$Lab/hazard-test.torch" -Destination $src}
     if($Cycle -or $NpcBudget -or $Grip){Copy-Item -LiteralPath "$Lab/step-test.gd" -Destination $src}
     Copy-Item -LiteralPath "$Lab/test.gd" -Destination "$src/player.gd"
@@ -129,6 +129,7 @@ if($Cycle){
     return
 }
 if($Guides){
+    Confirm-GreParticleRetirement $Filesystem $since
     if(!(Select-String -LiteralPath "$logDir/run.log" -SimpleMatch "GUIDES true standalone true")){throw "Exported guides failed"}
     Get-Content -LiteralPath "$logDir/run.log" -Tail 8
     return

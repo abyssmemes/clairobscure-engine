@@ -827,6 +827,16 @@ patch('XR_IOConsole.cpp',[
   [/void CConsole::OnRender\(\)\s*\{/,s=>s+'\n    if(GammaPlayActive)return;']
 ]);
 patch('IGame_Level.cpp',[...airWorld,
+  // A GRE world reload also retires persistent particle groups. Release their
+  // child visuals while R4 still owns the level's sectors and shader tables.
+  [/#include "igame_persistent.h"/i,s=>s+'\n#include "GammaPlay.h"'],
+  [/Render->level_Unload\s*\(\);/,s=>
+    'if(GammaPlayActive && g_pGamePersistent){\n'+
+    '        auto& fx=*g_pGamePersistent;\n'+
+    '        const auto count=fx.ps_active.size();\n'+
+    '        fx.destroy_particles(true);\n'+
+    '        Msg("* GRE level particles: retired=%u active=%u queued=%u",unsigned(count),unsigned(fx.ps_active.size()),unsigned(fx.ps_destroy.size()+fx.ps_needtoplay.size()));\n'+
+    '    }\n    '+s],
   [/BOOL IGame_Level::Load\s*\(/,s=>'#include "GammaPlayGeometry.inl"\n'+s],
   [/ObjectSpace\.Load\(build_callback, serialize_callback, deserialize_callback\);/,s=>'if(!GammaPlayBuildLevel(ObjectSpace))'+s],
   [/#include "stdafx.h"/i,s=>s+'\n#include "GammaFrameProfile.h"'],

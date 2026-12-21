@@ -1,0 +1,49 @@
+[orchestration type="OScript" load_steps=5 format=4]
+
+[obj type="OScriptFunction" id="F0"]
+guid = "3EC33A92-C917-4A8B-A3F2-F49E2AA4A8E6"
+method = {"name": &"_ready", "flags": 8}
+id = 0
+
+[obj type="OScriptGraph" id="G0"]
+graph_name = &"EventGraph"
+flags = 8
+nodes = Array[int]([0, 1, 2])
+functions = Array[int]([0])
+
+[obj type="OScriptNodeEvent" id="N0"]
+function_id = "3EC33A92-C917-4A8B-A3F2-F49E2AA4A8E6"
+id = 0
+position = Vector2(40, 160)
+pin_data = Array[Dictionary]([{"pin_name": &"ExecOut", "dir": 1, "flags": 4}])
+
+[obj type="OScriptNodeSceneNode" id="N1"]
+node_path = NodePath("../Hanging")
+target_class_name = "GammaR4Object"
+id = 1
+position = Vector2(250, 510)
+pin_data = Array[Dictionary]([{"pin_name": &"../Hanging", "type": 24, "dir": 1, "flags": 2050, "target_class": "GammaR4Object"}])
+
+[obj type="OScriptNodeCallMemberFunction" id="N2"]
+function_name = &"set_joint_break_limits"
+target_class_name = "GammaR4Object"
+target_type = 24
+flags = 520
+method = {"name": &"set_joint_break_limits", "return": {"type": 1}, "args": [{"name": &"index", "type": 2}, {"name": &"force", "type": 3}, {"name": &"torque", "type": 3}]}
+chain = false
+id = 2
+position = Vector2(600, 160)
+pin_data = Array[Dictionary]([{"pin_name": &"ExecIn", "flags": 4},
+{"pin_name": &"ExecOut", "dir": 1, "flags": 4},
+{"pin_name": &"target", "type": 24, "flags": 2050, "label": "GammaR4Object", "target_class": "GammaR4Object"},
+{"pin_name": &"index", "type": 2, "flags": 2, "dv": 2},
+{"pin_name": &"force", "type": 3, "flags": 2, "dv": 0.25},
+{"pin_name": &"torque", "type": 3, "flags": 2, "dv": 0.0},
+{"pin_name": &"return_value", "type": 1, "dir": 1, "flags": 1026}])
+
+[resource]
+base_type = &"Node"
+functions = Array[OScriptFunction]([SubResource("F0")])
+connections = Array[int]([1,0,2,1,0,0,2,0])
+nodes = Array[OScriptNode]([SubResource("N0"), SubResource("N1"), SubResource("N2")])
+graphs = Array[OScriptGraph]([SubResource("G0")])

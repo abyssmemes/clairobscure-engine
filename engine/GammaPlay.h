@@ -3,7 +3,7 @@
 // boundary only. Neither side retains pointers into the other's object graph.
 namespace GammaFrame12 { struct Scene; }
 namespace GammaPlay {
-constexpr unsigned version=44;
+constexpr unsigned version=45;
 // Only the GRE tick boundary may request a level transition.
 enum class WorldPhase : unsigned { Running, Leave, Menu, Start };
 constexpr unsigned spawnCapacity=64;
@@ -112,6 +112,9 @@ constexpr unsigned worldAnchor=~0u;
 enum class RigSource : unsigned { Shell, Prop, Ragdoll };
 struct Rig {
     unsigned token,count,joints,fracture;
+    // Stable slots for direct prop joints. Shell fracture still transfers
+    // ownership back to xrGame. Only ConfigureBreak reads editJoint.
+    unsigned broken,editJoint;
     RigSource source;
     RigFrame rest[32];
     unsigned hitMask;
@@ -120,7 +123,7 @@ struct Rig {
     Dynamics parts[32];
     Articulation links[32];
 };
-enum Ownership : unsigned { Inspect, Acquire, Commit, Return, Cancel, ReadRelocation, Relocate, RequestStance, Gravity, Grip, PlayerPending };
+enum Ownership : unsigned { Inspect, Acquire, Commit, Return, Cancel, ReadRelocation, Relocate, RequestStance, Gravity, Grip, PlayerPending, ConfigureBreak };
 struct Host {
     unsigned abi;
     void* self;

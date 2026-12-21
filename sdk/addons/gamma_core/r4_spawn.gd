@@ -20,6 +20,12 @@ enum PhysicsMode { FIXED_CHAIN=1, FREE_CHAIN=2, SKELETON=3 }
 @export var physics_mode: PhysicsMode = PhysicsMode.SKELETON
 ## Total chain mass. Skeletal props use the mass authored on their OGF bones.
 @export_range(0.1,10000,.1,"suffix:kg") var chain_mass:=10.0
+@export_group("Breakable Joint")
+## Select the joint index from inspect_rig(). Leave -1 to use authored OGF limits.
+@export_range(-1,31) var break_joint_index:=-1
+## Zero disables this limit. Pin joints only support force.
+@export_range(0,1000000,.01,"or_greater","suffix:N") var break_force:=0.0
+@export_range(0,1000000,.01,"or_greater","suffix:N·m") var break_torque:=0.0
 @export_group("Sliding Guide")
 ## Select a joint on a skeletal prop. -1 keeps the original OGF limits.
 @export_range(-1,31) var guide_index:=-1
@@ -195,6 +201,9 @@ func spawn() -> void:
         if section=="physic_object" and guide_index!=-1 and (physics_mode!=PhysicsMode.SKELETON or guide_index<0 or guide_index>=32 or not is_finite(twist_lower) or not is_finite(twist_upper) or twist_lower < -PI or twist_lower>0 or twist_upper<0 or twist_upper>PI):
             _reject("Invalid sliding guide index, mode or twist limits")
             return
+        if break_joint_index< -1 or break_joint_index>=32 or not is_finite(break_force) or not is_finite(break_torque) or break_force<0 or break_torque<0:
+            _reject("Invalid breakable joint index or limit")
+            return
         var options:=""
         if section=="lights_hanging_lamp":
             if not lamp_bone.is_valid_ascii_identifier() or lamp_bone.length()>63 or physics_mode!=PhysicsMode.SKELETON:
@@ -242,6 +251,10 @@ func _activate(slot:int):
     if section=="physic_object" and guide_index>=0:
         if not world.set_guide_twist(slot,guide_index,twist_lower,twist_upper):
             _reject("Spawned object has no matching sliding guide")
+            return
+    if section in ["physic_object","lights_hanging_lamp"] and break_joint_index>=0:
+        if not world.set_joint_break_limits(slot,break_joint_index,break_force,break_torque):
+            _reject("Failed to configure breakable prop joint")
             return
     _save_binding(false)
     activated.emit(slot)

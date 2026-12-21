@@ -22,7 +22,7 @@ struct PartSync final:CPHSynchronize {
 };
 struct Pose {
     bool prop=false;
-    unsigned fixed=0;
+    unsigned fixed=0,broken=0;
     xr_vector<GammaPlay::RigFrame> rest;
     xr_vector<PartSync> sync;
     CPhysicsShellHolder* owner=nullptr;
@@ -115,9 +115,9 @@ static bool shape(const IBoneData& bone,const Fmatrix& offset,GammaPlay::Dynamic
     }
     return true;
 }
-static bool limits(const IBoneData& bone,const Fmatrix& world,IKinematics& visual,GammaPlay::Articulation& a){
+static bool limits(const IBoneData& bone,const Fmatrix& world,IKinematics& visual,GammaPlay::Articulation& a,bool prop=false){
     const auto& ik=bone.get_IK_data();
-    if(ik.ik_flags.test(SJointIKData::flBreakable)||ik.type!=jtJoint)return false;
+    if((!prop&&ik.ik_flags.test(SJointIKData::flBreakable))||ik.type!=jtJoint)return false;
     Fmatrix inverse,local,delta;
     inverse.invert(visual.LL_GetTransform(bone.GetParentID()));
     local.mul_43(inverse,visual.LL_GetTransform(bone.GetSelfID()));
@@ -141,12 +141,23 @@ static bool limits(const IBoneData& bone,const Fmatrix& world,IKinematics& visua
     }
     return true;
 }
+static bool strength(const IBoneData& bone,GammaPlay::Articulation& a){
+    const auto& ik=bone.get_IK_data();
+    if(!ik.ik_flags.test(SJointIKData::flBreakable))return true;
+    a.maxForce=ik.break_force;a.maxTorque=ik.break_torque;
+    return _valid(a.maxForce)&&_valid(a.maxTorque)&&a.maxForce>=0&&a.maxTorque>=0&&
+        (a.maxForce>0||a.maxTorque>0);
+}
 static bool propJoint(const IBoneData& bone,const Fmatrix& world,IKinematics& visual,GammaPlay::Articulation& a){
     const auto& ik=bone.get_IK_data();
     pack(a.anchor,world.c);
-    if(ik.type==jtCloth){a.type=0;return true;}
+    if(!strength(bone,a))return false;
+    if(ik.type==jtRigid){
+        // Keep a breakable weld as two solid parts locked in all six axes.
+        a.type=3;axes(a.axis,world);return true;
+    }
+    if(ik.type==jtCloth){a.type=0;return a.maxForce>0||!a.maxTorque;}
     if(ik.type==jtSlider){
-        if(ik.ik_flags.test(SJointIKData::flBreakable))return false;
         // Both channels use +K. Unlike the angular Z frame above, the
         // guide uses the polar (mirrored) axis, so reverse the twist.
         const float lo=bone.lo_limit(1),hi=bone.hi_limit(1);
@@ -169,7 +180,7 @@ static bool propJoint(const IBoneData& bone,const Fmatrix& world,IKinematics& vi
         a.high[0]=ik.limits[0].limit.y-delta.c.z;
         return _valid(a.low[0])&&_valid(a.high[0]);
     }
-    if(!limits(bone,world,visual,a))return false;
+    if(!limits(bone,world,visual,a,true))return false;
     unsigned movable=0,axis=0;
     for(unsigned i=0;i<3;++i){
         if(!fsimilar(bone.lo_limit(i),bone.hi_limit(i))){++movable;axis=i;}
@@ -206,15 +217,16 @@ static bool collect(Pose& pose,u16 id,unsigned parent,const Fvector& velocity,
     if(id>=pose.skin.size())return false;
     const auto& bone=visual.GetBoneData(id);
     const auto& s=bone.get_shape();
-    if(pose.prop&&bone.get_IK_data().ik_flags.test(SJointIKData::flBreakable))return false;
+    const bool breakable=pose.prop&&bone.get_IK_data().ik_flags.test(SJointIKData::flBreakable);
     const auto& local=visual.LL_GetTransform(id);
     if(!_valid(local))return false;
     unsigned index=parent;
     const bool solid=visual.LL_GetBoneVisible(id)&&s.type!=SBoneShape::stNone&&!s.flags.test(SBoneShape::sfNoPhysics);
+    if(breakable&&(parent==GammaPlay::worldAnchor||!solid))return false;
     // OGF may attach every collider to rigid children of a shapeless
     // pivot. The completed part must still have positive mass and shapes.
     if((parent==GammaPlay::worldAnchor&&(solid||pose.prop))||
-       (parent!=GammaPlay::worldAnchor&&solid&&bone.get_IK_data().type!=jtRigid)){
+       (parent!=GammaPlay::worldAnchor&&solid&&(breakable||bone.get_IK_data().type!=jtRigid))){
         if(pose.pieces.size()>=32)return false;
         index=unsigned(pose.pieces.size());
         Fmatrix global;global.mul_43(pose.owner->XFORM(),local);
@@ -352,7 +364,7 @@ static bool transfer(Pose& pose,GammaPlay::Ownership mode,GammaPlay::Rig& state)
         // without releasing ownership, delivering impacts or waking the rig.
         if(pose.token&&mode==GammaPlay::Acquire)return false;
         state.count=unsigned(pose.pieces.size());state.joints=unsigned(pose.joints.size());
-        state.fracture=0;state.source=pose.prop?GammaPlay::RigSource::Prop:GammaPlay::RigSource::Ragdoll;
+        state.fracture=0;state.broken=pose.broken;state.source=pose.prop?GammaPlay::RigSource::Prop:GammaPlay::RigSource::Ragdoll;
         for(unsigned i=0;i<state.count;++i){
             state.parts[i]=pose.pieces[i];state.bones[i]=pose.bones[i];state.fixed[i]=(pose.fixed>>i)&1u;
             state.rest[i]=pose.rest[i];
@@ -366,13 +378,26 @@ static bool transfer(Pose& pose,GammaPlay::Ownership mode,GammaPlay::Rig& state)
         state.token=pose.token;
         return true;
     }
+    if(mode==GammaPlay::ConfigureBreak){
+        const unsigned i=state.editJoint;
+        if(!pose.prop||state.token!=pose.token||i>=pose.joints.size()||(pose.broken&(1u<<i)))return false;
+        auto& joint=pose.joints[i];
+        const auto& input=state.links[i];
+        if(!_valid(input.maxForce)||!_valid(input.maxTorque)||input.maxForce<0||input.maxTorque<0||
+           (!joint.type&&input.maxTorque>0))return false;
+        joint.maxForce=input.maxForce;joint.maxTorque=input.maxTorque;
+        return true;
+    }
     if(!pose.token||state.token!=pose.token)return false;
     if(mode==GammaPlay::Cancel){pose.hitMask=0;pose.token=0;return true;}
     if((mode!=GammaPlay::Return&&mode!=GammaPlay::Commit)||state.count!=pose.pieces.size()||
        state.joints!=pose.joints.size()||state.fracture||pose.visual->LL_BoneCount()!=pose.skin.size())return false;
+    if((state.broken&pose.broken)!=pose.broken||(!pose.prop&&state.broken)||
+       (state.joints<32&&(state.broken>>state.joints)))return false;
     for(unsigned j=0;j<state.joints;++j){
         const auto& src=state.links[j];
         const auto& dst=pose.joints[j];
+        if((state.broken&(1u<<j))&&!(dst.maxForce>0||dst.maxTorque>0))return false;
         if(src.type!=dst.type||src.a!=dst.a||src.b!=dst.b)return false;
         if(src.type==4&&(!_valid(src.low[1])||!_valid(src.high[1])||src.low[1]<-PI||src.low[1]>0||
                          src.high[1]<0||src.high[1]>PI))return false;
@@ -399,6 +424,7 @@ static bool transfer(Pose& pose,GammaPlay::Ownership mode,GammaPlay::Rig& state)
         bone.mTransform.mul_43(model[bind.part],bind.local);
     }
     visual->CalculateBones_Invalidate();
+    pose.broken=state.broken;
     // The last completed Jolt step is also the state used by A-Life.
     // Joint frames remain at acquisition, independently of the last pose.
     for(unsigned j=0;j<state.joints;++j){

@@ -1058,7 +1058,19 @@ func rig_joint(id:int, index:int) -> Joint3D:
     if index<0 or index>=32:return null
     var holder:=get_motion(id)
     if not holder or holder.is_queued_for_deletion():return null
-    return holder.get_node_or_null("Joint_%d"%index) as Joint3D
+    var joint:=holder.get_node_or_null("Joint_%d"%index) as Joint3D
+    return joint if joint and not joint.is_queued_for_deletion() else null
+
+## Force in newtons, torque in newton-metres. Zero disables that channel.
+## Live and parked native props share the same persistent joint indices.
+func set_joint_break_limits(id:int,index:int,force:float,torque:float) -> bool:
+    if not runtime or _resuming or index<0 or index>=32 or id<=0 or id>=65535:return false
+    if not is_finite(force) or not is_finite(torque) or force<0 or torque<0:return false
+    return runtime.set_joint_break_limits(id,index,force,torque)
+
+func is_joint_broken(id:int,index:int) -> bool:
+    if index<0 or index>=32 or not runtime or _resuming:return false
+    return index in inspect_motion(id,true).get("broken_joints",PackedInt32Array())
 
 ## Live constraint frames, in scene coordinates. Hinge angles follow the
 ## Godot motor sign. An empty dictionary indicates an inactive constraint.

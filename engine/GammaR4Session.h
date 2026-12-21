@@ -7,8 +7,12 @@ unsigned submit_travel(Session*,GammaPlay::TravelOrder) noexcept;
 unsigned submit_task(Session*,GammaPlay::TaskOrder) noexcept;
 unsigned submit_inventory(Session*,GammaPlay::InventoryOrder) noexcept;
 unsigned submit_action(Session*,const GammaPlay::Intent&) noexcept;
+// Encode the protocol version in the linker symbol. An incremental build
+// must not silently pair the GRE module with an older GammaCore.lib.
+template<unsigned Version> struct SessionABI {};
 Session* open(const wchar_t* dll,const char* fs,unsigned* error,
-    const char* level=nullptr,const GammaPlay::CollisionFace* faces=nullptr,unsigned count=0) noexcept;
+    const char* level=nullptr,const GammaPlay::CollisionFace* faces=nullptr,unsigned count=0,
+    SessionABI<GammaPlay::version> = {}) noexcept;
 bool can_leave(Session*) noexcept;
 bool leave_world(Session*) noexcept;
 bool boot_menu(Session*) noexcept;

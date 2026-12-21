@@ -70,10 +70,12 @@ static bool chain(Pose& p,u16 id,unsigned parent,bool anchored){
     auto& k=*p.visual;
     if(id>=p.skin.size()||p.pieces.size()>=32||!k.LL_GetBoneVisible(id))return false;
     auto& bone=k.GetBoneData(id);
-    if(bone.get_IK_data().ik_flags.test(SJointIKData::flBreakable))return false;
+    const bool breakable=bone.get_IK_data().ik_flags.test(SJointIKData::flBreakable);
+    if(breakable&&parent==GammaPlay::worldAnchor&&!anchored)return false;
     const auto& collider=bone.get_shape();
     if(parent!=GammaPlay::worldAnchor&&
        (collider.type==SBoneShape::stNone||collider.flags.test(SBoneShape::sfNoPhysics))){
+        if(breakable)return false;
         // Light volumes and decorative bones move with the nearest solid link.
         // Their visual bounds can overlap the entire chain.
         auto& skin=p.skin[id];skin.part=parent;
@@ -101,6 +103,7 @@ static bool chain(Pose& p,u16 id,unsigned parent,bool anchored){
         auto& j=p.joints.back();
         j.a=parent==GammaPlay::worldAnchor?index:parent;
         j.b=parent==GammaPlay::worldAnchor?GammaPlay::worldAnchor:index;
+        if(!strength(bone,j))return false;
         j.type=3;pack(j.anchor,global.c);axes(j.axis,global);
         for(unsigned i=0;i<3;++i){j.low[i]=-.5f*PI;j.high[i]=.5f*PI;}
     }
