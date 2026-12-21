@@ -4,7 +4,7 @@ param([string]$Project="$PSScriptRoot/../.build/gre-sdk",
       [string]$Resources="$PSScriptRoot/../.build/gre-cop/resources",
       [ValidatePattern('^[a-z0-9_-]{1,63}$')][string]$Initialize,
       [ValidatePattern('^[a-z][a-z0-9_-]{0,62}$')][string]$Import,
-      [switch]$Open,[switch]$LoadStart,[switch]$VerifyActor,[switch]$VerifyPlay,[switch]$VerifyBuild,[switch]$VerifySave,[switch]$VerifyNative,
+      [switch]$Open,[switch]$LoadStart,[switch]$VerifyActor,[switch]$VerifyPlay,[switch]$VerifyBuild,[switch]$VerifySave,[switch]$VerifyNative,[switch]$VerifyHierarchy,
       [ValidatePattern('^[\w.-]+(?:[\\/][\w.-]+)*\.object$')][string]$VerifyTabs, [switch]$Capture)
 $ErrorActionPreference='Stop'
 if ($Import) {
@@ -16,6 +16,7 @@ $ix=(Get-Item -LiteralPath "$PSScriptRoot/../.build/ix").FullName
 if ($VerifySave -and (!$VerifyTabs -or !$LoadStart -or $VerifyPlay -or $VerifyBuild -or
     $projectDir -cne [IO.Path]::GetFullPath("$PSScriptRoot/../.build/gre-check-sdk/work/project") -or
     $projectDir -cne $env:GRE_SAVE_CHECK)) {throw 'Save check requires an isolated, newly imported level'}
+if ($VerifyHierarchy -and (!$VerifyTabs -or !$LoadStart -or $VerifySave)) {throw 'Hierarchy check requires a read-only level test'}
 if ($VerifyNative -and !$VerifyPlay) {throw '-VerifyNative requires -VerifyPlay'}
 if ($Open -and $VerifyTabs) {throw 'Choose either -Open or -VerifyTabs'}
 if ($VerifyActor -and !$VerifyTabs) {throw '-VerifyActor requires -VerifyTabs'}
@@ -136,6 +137,7 @@ if($Capture){
 }
 $frames=31
 if ($VerifySave) { $captureFlag+='-gamma-verify-save ' }
+if ($VerifyHierarchy) { $captureFlag+='-gamma-verify-hierarchy ' }
 if ($VerifyActor) {
     $captureFlag+='-gamma-verify-actor '
     $frames=40
@@ -206,6 +208,9 @@ if ($VerifyBuild -and $log) {
     $build=Get-Item "$projectDir/logs/gre-cook.log"
     if (!$final -or $build.LastWriteTime -lt $start -or !(Select-String -LiteralPath $build.FullName -SimpleMatch 'Verification of the level: passed' -Quiet)) {throw 'Forge verification failed'}
     $frames=[int]$final.Matches[0].Groups[1].Value
+}
+if ($VerifyHierarchy -and (!$log -or !(Select-String -LiteralPath $log.FullName -SimpleMatch 'group and filtered ancestry verified' -Quiet))) {
+    throw 'Missing hierarchy check'
 }
 if ($VerifyPlay -and $log) {
     $final=Select-String -LiteralPath $log.FullName -Pattern 'GRE documents: result=0 frame=(\d+)'

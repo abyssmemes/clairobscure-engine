@@ -383,7 +383,10 @@ public:
             if (!promptShown || closing!=active) return 55;
             closeChoice=writing ? Choice::Save : Choice::Discard;
         }
+        if (frame==29 && strstr(Core.Params,"-gamma-verify-hierarchy") &&
+            !UIObjectList::CheckHierarchy()) return 76;
         if (frame == 31) {
+            if (strstr(Core.Params,"-gamma-verify-hierarchy")) UIObjectList::Close();
             if (active || UI->ViewID!=0 || UI->GetEState()!=esEditScene) return 39;
             if (!sceneEye.similar(EDevice->vCameraPosition)) return 49;
             if (documents.size()!=5) return 69;

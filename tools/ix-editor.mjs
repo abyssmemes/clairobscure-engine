@@ -75,6 +75,20 @@ hook('Editor/Scene/SceneIO.cpp', [
 hook('Editor/Entry/Group/GroupObject.cpp', [
   ['#include "stdafx.h"','$&\n#include "../../../../../../../../sdk/ix/GammaIdentity.h"'],
   ['if(LoadStream(*R))','GammaSDK::Instantiate createPlacements;\n\t\t$&'],
+  null,
+  ['#include "../../../../../../../../sdk/ix/GammaIdentity.h"','#include "../../../../../../../../sdk/ix/GammaPrefab.h"'],
+  [/m_ObjectsInGroup\.back\(\)\.pObject = object;/,'$&\n\tm_ObjectsInGroup.back().gammaSlot=object->GammaId;'],
+  [/Scene->ReadObjectsLTX[^;]+;/,'if (!Scene->ReadObjectsLTX(ini,sect_name,"ingroup",EScene::TAppendObject(this,&CGroupObject::AppendObjectLoadCB),0) || !GammaSDK::Prefab::read(m_ObjectsInGroup,ini,sect_name)) { Clear1(); return false; }'],
+  [/Scene->SaveObjectsLTX[^;]+;/,'$&\n\tGammaSDK::Prefab::write(m_ObjectsInGroup,ini,sect_name);'],
+  [/Scene->ReadObjectsStream[^;]+;/,'if (!Scene->ReadObjectsStream(F,GROUPOBJ_CHUNK_OBJECT_LIST,EScene::TAppendObject(this,&CGroupObject::AppendObjectLoadCB),0) || !GammaSDK::Prefab::read(m_ObjectsInGroup,F)) { Clear1(); return false; }'],
+  [/Scene->SaveObjectsStream[^;]+;/,'$&\n\t\tGammaSDK::Prefab::write(m_ObjectsInGroup,F);'],
+  [/VERIFY\(m_ObjectsInGroup.size\(\)\);/g,'if (m_ObjectsInGroup.empty()) return false;'],
+  [/\t\tObjectsInGroup\s+ObjectsInGroupBk = m_ObjectsInGroup;[\s\S]+?ClearInternal\s*\(ObjectsInGroupBk\);\s*\n\s*\}else/, '\t\tbres=GammaApplyTemplate(*R);\n\t\tFS.r_close(R);\n\t}else'],
+  ['void CGroupObject::FillProp', '#include "../../../../../../../../sdk/ix/GammaGroupApply.inl"\n\n$&'],
+]);
+hook('Editor/Entry/Group/GroupObject.h', [
+  ['CCustomObject*	pObject;', '$&\n        xrGUID gammaSlot{};'],
+  [/bool\s+UpdateReference/, 'bool            GammaApplyTemplate(IReader& source);\n    $&']
 ]);
 hook('Editor/Entry/StaticObject/SceneObjectIO.cpp', [
   [/CCustomObject::LoadLTX\s*\(ini, sect_name\);/,'if (!CCustomObject::LoadLTX(ini, sect_name)) return false;'],
@@ -312,6 +326,10 @@ core('device.cpp',[
   ['if (frame==8 || play','if (frame==7 || frame==9 || play'],
   ['D3DXSaveSurfaceToFileA(frame==8','D3DXSaveSurfaceToFileA(frame==7 ? "screenshots\\\\GRE-shaders.png" : frame==9'],
   ['Msg(frame==8 ? "GRE game materials','Msg(frame==7 ? "GRE shader capture: %08x" : frame==9 ? "GRE game materials']
+  ,null,
+  ['if (frame==7 || frame==9 || play','const bool hierarchy=frame==31 && strstr(Core.Params,"-gamma-verify-hierarchy");\n        if (hierarchy || frame==7 || frame==9 || play'],
+  ['D3DXSaveSurfaceToFileA(frame==7','D3DXSaveSurfaceToFileA(hierarchy ? "screenshots\\\\GRE-hierarchy.png" : frame==7'],
+  ['Msg(frame==7 ? "GRE shader','Msg(hierarchy ? "GRE hierarchy capture: %08x" : frame==7 ? "GRE shader']
 ]);
 source('src/Editors/xrEUI/XrUIManager.cpp',[
   ['io.ConfigFlags |= ImGuiConfigFlags_ViewportsEnable;','io.ConfigFlags &= ~ImGuiConfigFlags_ViewportsEnable;'],null,
@@ -394,6 +412,70 @@ hook('Editor/UI_LevelTools.cpp',[
 ]);
 hook('Editor/UI_LevelMain.cpp', [
   [/Scene->SaveLTX\(temp_fn\.c_str\(\), false, \(p2 == 66\)\);\s*UI->ResetStatus\(\);/, '$&\n\t\t\t\tif (Scene->IsUnsaved()) return false;']
+]);
+hook('UI/ObjectList/UIObjectList.h', [
+  ['class CCustomObject;', 'namespace GammaSDK { class Hierarchy; }\n$&'],
+  ['ObjClassID m_cur_cls;', 'GammaSDK::Hierarchy* hierarchy;\n\tbool allTools=true;\n\tObjClassID m_cur_cls=OBJCLASS_DUMMY;'],
+  ['static void Refresh();','$&\n\tstatic bool CheckHierarchy();'],
+  ['UIObjectListItem* m_LastSelected;', 'UIObjectListItem* m_LastSelected=nullptr;'],
+]);
+hook('UI/ObjectList/UIObjectList.cpp', [
+  ['#include "stdafx.h"', '$&\n#include "../../../../../../../sdk/ix/GammaHierarchy.h"'],
+  ['m_Mode = M_Visible;', 'hierarchy=new GammaSDK::Hierarchy();\n\t$&'],
+  ['UIObjectList::~UIObjectList()\n{','$&\n\tdelete hierarchy;'],
+  ['Form = new UIObjectList();', '$&\n\t\tRefresh();\n\t\treturn;'],
+  ['Form->m_Root = UIObjectListItem("");', 'for (auto* child:Form->m_Root.Items) xr_delete(child);\n\tForm->m_Root.Items.clear();'],
+  ['if (ot && ((', 'if (ot && (Form->allTools || ('],
+  [/UIObjectListItem\* Item = static_cast<UIObjectListItem\*>\(Form->m_Root\.AppendItem.+\);/, 'auto* Item=new UIObjectListItem(Obj->GetName());\n\t\t\t\t\tItem->Owner=&Form->m_Root;\n\t\t\t\t\tForm->m_Root.Items.push_back(Item);'],
+  ['Form->m_LastSelected = nullptr;', '$&\n\tForm->hierarchy->rebuild(Form->m_Root);'],
+  ['if (LTools->CurrentClassID() != m_cur_cls)', 'if (!allTools && LTools->CurrentClassID() != m_cur_cls)'],
+  ['DrawObjects();','if (ImGui::Checkbox("All tools",&allTools)) Refresh();\n\tDrawObjects();'],
+  ['ImGui::TableSetupColumn("Label", ImGuiTableColumnFlags_WidthStretch);','ImGui::TableSetupColumn("Hierarchy", ImGuiTableColumnFlags_WidthStretch);'],
+  ['m_Root.DrawRoot();','hierarchy->draw(m_Root,m_LastSelected,m_Filter,int(m_Mode));'],
+  null,
+  ['void UIObjectList::DrawObjects()',String.raw`bool UIObjectList::CheckHierarchy()
+{
+    ObjectList members;
+    for (auto* object:Scene->ListObj(OBJCLASS_SCENEOBJECT)) {
+        if (object->Visible() && !object->GetOwner() && object->CanAttach()) members.push_back(object);
+        if (members.size()==2) break;
+    }
+    GammaSDK::Hierarchy check;
+    if (!check.verifyMembership(members)) return false;
+    Show();
+    Form->allTools=true;
+    Refresh();
+    xr_strcpy(Form->m_Filter,"zaton_tree_");
+    Msg("GRE hierarchy: %u objects, group and filtered ancestry verified",unsigned(Form->hierarchy->size()));
+    return Form->hierarchy->size()>=Scene->ObjCount(OBJCLASS_SCENEOBJECT);
+}
+
+$&`],
+  null,
+  ['if (!ImGui::Begin("Object List", &bOpen))','if (hierarchy->focusNext) { ImGui::SetNextWindowFocus(); hierarchy->focusNext=false; }\n\t$&'],
+  ['Form = new UIObjectList();','$&\n\t\tForm->hierarchy->focusNext=true;'],
+  ['Form->allTools=true;', '$&\n    Form->hierarchy->focusNext=true;']
+]);
+hook('UI/ObjectList/UIObjectListItem.h', [
+  [/\s*float Draw\(\);\s*void DrawRoot\(\);/, '']
+]);
+hook('UI/ObjectList/UIObjectListItem.cpp', [
+  [/float UIObjectListItem::Draw\(\)[\s\S]+?(?=void UIObjectListItem::ClearSelcted)/, '']
+]);
+hook('Editor/Tools/Group/ESceneGroupTools.cpp', [
+  [/string_path\s+temp_file_name_sector,temp_file_name_portal;[\s\S]*?Scene->SaveToolLTX\s*\(OBJCLASS_PORTAL, temp_file_name_portal\);/,String.raw`auto* sectors=Scene->GetOTool(OBJCLASS_SECTOR);
+        auto* portals=Scene->GetOTool(OBJCLASS_PORTAL);
+        CInifile sectorState("",false,false,false), portalState("",false,false,false);
+        sectors->SaveLTX(sectorState,0);
+        portals->SaveLTX(portalState,0);`],
+  [/if\(bModif\)\s*Scene->UndoSave\s*\(\);\s*Scene->LoadToolLTX\s*\(OBJCLASS_SECTOR, temp_file_name_sector\);\s*Scene->LoadToolLTX\s*\(OBJCLASS_PORTAL, temp_file_name_portal\);/,String.raw`if (bModif) {
+            portals->Clear(true);
+            sectors->Clear(true);
+            const bool sectorsReady=sectors->LoadLTX(sectorState);
+            const bool portalsReady=portals->LoadLTX(portalState);
+            if (!sectorsReady || !portalsReady) Msg("! GRE group references could not be refreshed");
+            Scene->UndoSave();
+        }`]
 ]);
 for(const name of git('diff','HEAD','--name-only','-z').split('\0')){
   if(name && !hooks.has(name)) throw Error('Unexpected IX-Ray source changes: '+name);
