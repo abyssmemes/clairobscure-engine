@@ -490,7 +490,7 @@ bool GammaSpawnPlayer(CActor* actor,CPHMovementControl* m){
 bool GammaSpawnNPC(CEntityAlive* npc,CPHMovementControl* m){
     if(!GammaPlayActive||!g_pGameLevel||!npc->ID()||npc->ID()==u16(-1)||npc->getDestroy()||
        npc->H_Parent()||!npc->g_Alive()||GammaPlayActive->spawnRadius<=0.f)return false;
-    if((npc->cast_stalker()||GammaMotion::groundMonster(npc))&&ai().get_level_graph()){
+    if((npc->cast_stalker()||GammaMotion::mobileMonster(npc))&&ai().get_level_graph()){
         if(!GammaReserveCharacter(npc,m))return false;
         auto* loan=GammaMotion::managed(m);
         if(!loan||!GammaMotion::useNavigation(*loan)){
@@ -642,7 +642,7 @@ static int GammaMonsterLeap(lua_State* vm){
        Level().ObjectSpace.GetBoundingVolume().contains(target)){
         auto& loan=it->second;
         auto* npc=smart_cast<CEntityAlive*>(loan.object);
-        if(GammaMotion::groundMonster(npc)&&npc->g_Alive()&&!npc->getDestroy()&&!npc->H_Parent()&&
+        if(GammaMotion::mobileMonster(npc)&&npc->g_Alive()&&!npc->getDestroy()&&!npc->H_Parent()&&
            target.distance_to_sqr(loan.sync.current.position)<=900.f){
             loan.control->Jump(target,seconds);
             ok=loan.ballistic;
@@ -678,6 +678,14 @@ static int GammaNavigationStep(lua_State* vm){
         ok=GammaMotion::steer(loan,target,velocity);
     }
     lua_pushboolean(vm,ok);
+    return 1;
+}
+static int GammaPsyPhantoms(lua_State* vm){
+    extern int GammaPsyDogCommand(unsigned,int,int);
+    const int id=luaL_checkint(vm,1);
+    const int command=luaL_checkint(vm,2);
+    const int value=luaL_optint(vm,3,0);
+    lua_pushinteger(vm,GammaPsyDogCommand(unsigned(id),command,value));
     return 1;
 }
 static int GammaCharacterBackend(lua_State* vm){

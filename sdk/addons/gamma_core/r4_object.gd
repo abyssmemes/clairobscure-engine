@@ -11,6 +11,8 @@ const World = preload("res://addons/gamma_core/r4_world.gd")
 @export_range(0,65534) var object_id := 0
 @export var marker: GammaR4Spawn
 @export var squad: GammaR4Squad
+## Apply on entering the active world. -1 keeps the psy-dog's own AI.
+@export_range(-1,255,1) var initial_psy_phantoms:=-1
 signal target_changed(id: int)
 var _expected := ""
 @export var follow_position := true
@@ -138,6 +140,8 @@ func _process(delta: float):
     if online!=present:
         online = present
         _elapsed = 0
+        if online and initial_psy_phantoms>=0 and not set_psy_phantoms(initial_psy_phantoms):
+            push_warning("Cannot apply initial psy-dog phantom count")
         online_changed.emit(online)
     _elapsed -= delta
     if not _token and _elapsed<=0:
@@ -246,6 +250,21 @@ func uses_navigation() -> bool:
 
 func navigation_step(displacement:Vector3) -> bool:
     return _id>0 and _binding_matches() and world.navigation_step(_id,displacement)
+
+func set_psy_phantoms(count:int) -> bool:
+    return _id>0 and _binding_matches() and world.set_psy_phantoms(_id,count)
+
+func psy_phantom_count() -> int:
+    return world.psy_phantom_count(_id) if _id>0 and _binding_matches() else -1
+
+func psy_phantom_target() -> int:
+    return world.psy_phantom_target(_id) if _id>0 and _binding_matches() else -2
+
+func psy_phantom_limit() -> int:
+    return world.psy_phantom_limit(_id) if _id>0 and _binding_matches() else -1
+
+func psy_phantom_id(index:int) -> int:
+    return world.psy_phantom_id(_id,index) if _id>0 and _binding_matches() else -1
 
 func leap_to(marker_node:Node3D, seconds:float) -> bool:
     if _id<=0 or not _binding_matches():return false

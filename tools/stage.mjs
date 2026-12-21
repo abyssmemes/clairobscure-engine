@@ -412,6 +412,24 @@ for(const [path,method,key,stream] of [
       ',GammaReplayClock::active()?GammaRegistry::identity('+key+'):0);']
   ]);
 }
+// Psy-dog illusions are network children. Keep all actual spawn and
+// destruction requests on the original monster's Think path.
+put('../xrGame/ai/monsters/pseudodog/GammaPsyDog.inl',readFileSync('engine/GammaPsyDog.inl'));
+patch('../xrGame/ai/monsters/pseudodog/psy_dog.h',[
+  [/u8\s+get_phantoms_count\s*\(\);/,s=>s+'\n    int GammaPhantoms(int command,int value);\nprivate:\n    int m_gamma_requested=-1;\n    bool GammaThinkPhantoms();\npublic:']
+]);
+patch('../xrGame/ai/monsters/pseudodog/psy_dog.cpp',[
+  [/void CPsyDog::Think\(\)/,s=>'#include "GammaPsyDog.inl"\n'+s],
+  [/m_aura->update_schedule\(\);/,s=>s+'\n    if(GammaThinkPhantoms())return;'],
+  [/void CPsyDog::reinit\(\)\s*\{/,s=>s+'\n    m_gamma_requested=-1;'],
+  [/void CPsyDog::delete_all_phantoms\(\)\s*\{/,s=>s+'\n    for(unsigned i=0;i<m_max_phantoms_count;++i)\n        if(m_phantoms_die_time[i]==s_phantom_alive_flag)m_phantoms_die_time[i]=time();'],
+  // A child can arrive after death or after the parent's network slot changed.
+  [/VERIFY\(dog\);\s*if \(!dog\) return;/,()=>'if(!dog||dog->getDestroy()||!dog->g_Alive()){m_parent_id=0xffff;return;}'],
+  [/if \(m_time_spawned \+ pmt_time_wait_parent > time\(\)\)/,()=>'if(time()-m_time_spawned>=pmt_time_wait_parent)'],
+  [/if \(is_wait_to_destroy_object\(\)\) return;\s*inherited::Think\(\);\s*try_to_register_to_parent\(\);/,s=>s+'\n    if(is_wait_to_destroy_object()){destroy_from_parent();return;}'],
+  [/m_time_spawned\s*=\s*time\(\);/,s=>s+'\n    if(is_wait_to_destroy_object())destroy_from_parent();'],
+  [/void CPsyDogPhantom::destroy_from_parent\(\)\s*\{/,s=>s+'\n    m_parent=nullptr;']
+]);
 // A hovering monster chooses a new deadline and altitude together. Those
 // draws must not depend on how much randomness earlier AI updates consumed.
 patch('../xrGame/ai/monsters/poltergeist/poltergeist.cpp',[

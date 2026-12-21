@@ -983,6 +983,31 @@ func monster_leap(id:int, destination:Vector3, seconds:float) -> bool:
     var result:=invoke_lua("return gre_monster_leap(%d,%.8f,%.8f,%.8f,%.8f)"%[id,local.x,local.y,local.z,seconds])
     return result.get("status",-1)==0 and result.get("text","")=="true"
 
+func _psy_phantoms(id:int,command:int,value:int=0) -> int:
+    if not runtime or _resuming or id<=0 or id>=65535:return -1
+    var result:=invoke_lua("return gre_psy_phantoms(%d,%d,%d)"%[id,command,value])
+    var answer:String=result.get("text","")
+    return answer.to_int() if result.get("status",-1)==0 and answer.is_valid_int() else -1
+
+## -1 restores autonomous behavior, 0 dismisses all, a positive target
+## respects the section limit, available AI vertices and respawn delay.
+func set_psy_phantoms(id:int,count:int) -> bool:
+    return count>=-1 and count<=255 and _psy_phantoms(id,3,count)==1
+
+## Requested size, -1 for AI control, -2 for an unavailable owner.
+func psy_phantom_target(id:int) -> int:
+    return _psy_phantoms(id,4)-1
+
+func psy_phantom_limit(id:int) -> int:
+    return _psy_phantoms(id,0)
+
+func psy_phantom_count(id:int) -> int:
+    return _psy_phantoms(id,1)
+
+## The order can change after a death. Returned IDs are live network slots.
+func psy_phantom_id(id:int,index:int) -> int:
+    return _psy_phantoms(id,2,index) if index>=0 and index<255 else -1
+
 func monster_leaping(id:int) -> bool:
     if not runtime or _resuming or id<=0 or id>=65535:return false
     var result:=invoke_lua("return gre_monster_leaping(%d)"%id)

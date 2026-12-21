@@ -3,17 +3,23 @@
 static bool groundMonster(CEntityAlive* npc){
     if(!npc||!npc->cast_base_monster()||npc->use_simplified_visual())return false;
     const char* cls=pSettings->r_string(*npc->cNameSect(),"class");
-    // Flight and psychic phantoms do not follow the ground controller contract.
+    // Only persistent ground creatures can create a dead skeleton.
     static const char* classes[]={"SM_DOG_S","SM_BOARW","SM_FLESH","SM_P_DOG","SM_BLOOD","SM_BURER",
         "SM_CHIMS","SM_CONTR","SM_GIANT","SM_SNORK","SM_TUSHK","SM_DOG_P","SM_CAT_S","SM_IZLOM","SM_ZOMBI"};
     for(auto name:classes)if(!xr_strcmp(cls,name))return true;
     return false;
 }
+static bool mobileMonster(CEntityAlive* npc){
+    // A psy-dog illusion uses the same walking and jump controller while
+    // alive, but must disappear on dismissal without leaving a ragdoll.
+    if(groundMonster(npc))return true;
+    return npc&&npc->cast_base_monster()&&!xr_strcmp(pSettings->r_string(*npc->cNameSect(),"class"),"SM_DOG_F");
+}
 static bool walking(const Loan& loan){
     // The window controls admission to full simulation, not movement ownership.
     if(!GammaPlayActive||loan.object->ID()==0||!ai().get_level_graph())return false;
     auto* npc=smart_cast<CEntityAlive*>(loan.object);
-    return npc&&(npc->cast_stalker()||groundMonster(npc));
+    return npc&&(npc->cast_stalker()||mobileMonster(npc));
 }
 static bool useNavigation(Loan& loan){
     if(!walking(loan)||loan.object->getDestroy()||loan.object->H_Parent())return false;
