@@ -155,7 +155,7 @@ var _restart_file:=""
 var _resuming := false
 var _restored_slot := -1
 var _active_level := ""
-var _markers: Array[WeakRef] = []
+var _markers := {}
 var _squads: Array[WeakRef] = []
 var _air: Node
 var _inventory_writes := {}
@@ -283,7 +283,7 @@ func _submit_placements():
             if not token:
                 return
             _placement_replies[token] = ref
-            marker._token = token
+            marker._submitted(token)
         _placement_cursor += 1
 
 var runtime: RefCounted
@@ -2183,16 +2183,19 @@ func _end_resume(slot:int,reason:String,grip:Dictionary={},delta:float=0.0) -> S
 
 func _marker_snapshot() -> Dictionary:
     var markers := {}
-    for ref in _markers:
+    for ref in _markers.values():
         var marker = ref.get_ref()
         if is_instance_valid(marker) and marker.is_inside_tree() and marker.world==self:
-            markers[str(get_path_to(marker))] = [marker.section,marker.spawned_identity]
+            # Streamed bindings travel with the region's compressed page.
+            if not is_instance_valid(marker._region):
+                markers[str(get_path_to(marker))] = [marker.section,marker.spawned_identity]
     return markers
 
 func _restore_markers(saved: Dictionary):
-    for ref in _markers:
+    for ref in _markers.values():
         var marker = ref.get_ref()
         if is_instance_valid(marker) and marker.is_inside_tree() and marker.world==self:
+            if is_instance_valid(marker._region):continue
             var state = saved.get(str(get_path_to(marker)),[])
             if state is Array and state.size()==2 and state[0]==marker.section and state[1] is int:
                 marker._rebind(state[1] if state[1]>=4294967296 else 0)

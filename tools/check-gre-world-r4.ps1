@@ -27,7 +27,7 @@ if($RegistryScale -or $Travel -or $Water -or $Grip -or $Guides -or $Phantoms){
     $graph=if($Guides){'twist-test.torch'}elseif($Phantoms){'phantoms-test.torch'}elseif($Grip){'grip-test.torch'}elseif($Water){'swim-test.torch'}elseif($Travel){'travel-test.torch'}else{'task-target-test.torch'}
     Copy-Item -LiteralPath "$root/tools/godot-mcp/$graph" -Destination $lab
     if($Phantoms){Copy-Item -LiteralPath "$root/tools/godot-mcp/poltergeist-test.torch" -Destination $lab}
-    if($Travel){Copy-Item -LiteralPath "$root/tools/godot-mcp/drive-hinge-test.torch","$root/tools/godot-mcp/lamp-test.torch" -Destination $lab}
+    if($Travel){Copy-Item -LiteralPath "$root/tools/godot-mcp/gre-travel-region.tscn","$root/tools/godot-mcp/drive-hinge-test.torch","$root/tools/godot-mcp/lamp-test.torch" -Destination $lab}
     if($Guides){Copy-Item -LiteralPath "$root/tools/godot-mcp/drive-hinge-test.torch","$root/tools/godot-mcp/lamp-test.torch","$root/tools/godot-mcp/parked-guide-test.torch" -Destination $lab}
     if($Water){Copy-Item -LiteralPath "$root/tools/godot-mcp/buoyancy-test.torch","$root/tools/godot-mcp/hazard-test.torch" -Destination $lab}
 }

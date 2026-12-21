@@ -46,7 +46,9 @@ var _key: StringName
 func _ready():
     _registry = GammaWorld3D.find_world(self)
     if not world:
-        world = get_parent() as World
+        var ancestor:=get_parent()
+        while ancestor and not ancestor is World:ancestor=ancestor.get_parent()
+        world = ancestor as World
     if not world:
         set_process(false)
         push_error("GammaR4Object needs a GammaR4World")

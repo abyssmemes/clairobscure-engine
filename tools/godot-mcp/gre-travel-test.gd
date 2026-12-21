@@ -16,42 +16,49 @@ var spawned:=0
 var actor:=0
 var npc:=0
 var task:=""
-var drawer:=GammaR4Object.new()
-var lamp:=GammaR4Object.new()
+var drawer:GammaR4Object
+var lamp:GammaR4Object
+var shared:=GammaWorld3D.new()
+var observer:=Node3D.new()
+var region:=GammaRegion3D.new()
+var loads:=[]
+var retirements:=0
+var away:=false
+var saw_hold:=false
 var supply:=GammaR4Spawn.new()
 var levels:=[]
 var placements:=[]
 var keys:=[]
 var moves:=[]
 
-func rig(link:GammaR4Object,label:String,section:String,visual:String,point:Vector3):
-    var anchor:=GammaR4Spawn.new()
-    anchor.name=label+"Spawn"
-    anchor.section=section
-    anchor.physics_visual=visual
-    anchor.position=point
-    anchor.rotation=Vector3(.035,.65,.09) if link==drawer else Vector3(0,.65,PI)
-    anchor.snap_to_ground=false
-    anchor.failed.connect(func(reason):errors.append(reason))
-    anchor.spawned.connect(func(_id):placements.append(label))
-    world.add_child(anchor)
-    link.name=label
-    link.follow_spawn(anchor)
-    world.add_child(link)
+func _physics_process(_delta:float):
+    if region.is_content_held():saw_hold=true
+    if world.last_step.get("ready",false) and observer.is_inside_tree():
+        observer.global_position=world.eye_position()+(Vector3.UP*200.0 if away else Vector3.ZERO)
+
+func loaded(root:Node3D):
+    loads.append(root.get_instance_id())
+    drawer=root.get_node("AssemblyLink")
+    lamp=root.get_node("Lamp")
+    for link in [drawer,lamp]:
+        var label:=str(link.name)
+        link.marker.failed.connect(func(reason):errors.append(reason))
+        link.marker.spawned.connect(func(_id):placements.append(label))
+    print("STREAM IN ",loads.size()," ",drawer.tracked_identity()," ",lamp.tracked_identity())
 
 func graph_action(path:String):
     var action:=Node.new()
     action.set_script(load(path))
-    world.add_child(action)
+    region.get_content().add_child(action)
     action.queue_free()
 
 func rigs_ready() -> bool:
     for frame in 300:
         if errors:break
-        if drawer.online and lamp.online and world.get_motion(drawer.tracked_id()) and world.get_motion(lamp.tracked_id()):
+        if is_instance_valid(drawer) and is_instance_valid(lamp) and drawer.online and lamp.online and world.get_motion(drawer.tracked_id()) and world.get_motion(lamp.tracked_id()):
             return drawer.has_native_assembly() and lamp.has_native_assembly()
         await get_tree().physics_frame
-    print("Missing travel rig ",drawer.tracked_id()," ",lamp.tracked_id()," eye ",world.eye_position()," active ",world.active_level_name())
+    print("Missing travel rig ",loads," ",retirements," eye ",world.eye_position()," active ",world.active_level_name())
     return false
 
 func _ready():
@@ -66,8 +73,20 @@ func run():
         if id==0:moves.append([dest,ok])
     )
     world.level_activated.connect(func(level):levels.append(level))
-    rig(drawer,"AssemblyLink","physic_object","dynamics/door/stol_8_ph_door",Vector3(253.8,21.5,-550.824))
-    rig(lamp,"Lamp","lights_hanging_lamp","dynamics/light/light_illicha_1",Vector3(254.8,21.6,-550.824))
+    observer.name="Observer"
+    observer.position=CAMP
+    shared.add_child(observer)
+    shared.observer_path=NodePath("Observer")
+    region.position=CAMP
+    region.region_id=&"shelter"
+    region.bounds=AABB(Vector3(-6,-3,-3),Vector3(8,8,6))
+    region.radius=9
+    region.retention=2
+    region.scene_path="res://gre-travel-region.tscn"
+    region.loaded.connect(loaded)
+    region.unloaded.connect(func():retirements+=1)
+    region.load_failed.connect(func(path):errors.append(path))
+    world.add_child(region)
     supply.name="YanovSupply"
     supply.level_name="jupiter"
     supply.failed.connect(func(reason):errors.append(reason))
@@ -92,7 +111,8 @@ func run():
     )
     pda.task_received.connect(func(token,id,key,slot,count):tasks[token]=[id,key,slot,count])
     for node in [marker,progress,saves,pda]:world.add_child(node)
-    add_child(world)
+    shared.add_child(world)
+    add_child(shared)
     await world.world_ready
     var ok:=check_simulation() and await verify()
     if not ok:print("Travel failure ",errors," arrivals ",arrivals," restored ",restored," starts ",started," spawns ",spawned," levels ",levels," placed ",placements)
@@ -193,9 +213,18 @@ func verify() -> bool:
         if supply.spawned_identity or errors:break
         await get_tree().physics_frame
     var package_key:=supply.spawned_identity
-    print("YANOV RIG ",drawer.online," ",lamp.online," keys ",[drawer.tracked_identity(),lamp.tracked_identity()]," supply ",package_key)
-    if package_key<=0 or supply.spawned_id<=0 or [drawer.tracked_identity(),lamp.tracked_identity()]!=keys:return false
-    if drawer.online or lamp.online or world.get_motion(drawer.tracked_id()) or world.get_motion(lamp.tracked_id()):return false
+    print("YANOV STREAM ",loads," retired ",retirements," supply ",package_key," deferred ",region.has_deferred_page())
+    if package_key<=0 or supply.spawned_id<=0 or region.get_content() or not retirements:return false
+    if is_instance_valid(drawer) or is_instance_valid(lamp) or world._markers.size()!=2:return false
+    for key in keys:
+        var id:=world.resolve_id(key)
+        if id<=0 or world.get_motion(id) or world.has_active_object(id):return false
+    var data:=region.snapshot_region()
+    if not data.has("objects") or data.objects.size()!=2:return false
+    var record:Dictionary=data.objects[NodePath("Props/DrawerSpawn")].spawn
+    if record.identity!=keys[0] or record.activating or record.level!="zaton":return false
+    record.identity=-1
+    if region.restore_region(data):return false
     var digest:=FileAccess.get_sha256(progress._path(SLOT))
     if digest.is_empty() or not saves.travel_world(SLOT,"missing_level",Vector3.ZERO):return false
     while saves.is_busy():await get_tree().process_frame
@@ -203,7 +232,11 @@ func verify() -> bool:
     if errors.size()!=1 or not str(errors[0]).contains("No destination") or arrivals.size()!=1 or level_name()!="jupiter":return false
     if digest!=FileAccess.get_sha256(progress._path(SLOT)) or world.persistent_id(0)!=actor:return false
     errors.clear()
-    if not await travel("zaton",CAMP,100.0) or not await approach_camp() or not await rigs_ready():return false
+    if not await travel("zaton",CAMP,100.0):return false
+    print("RETURN PAGE ",region.has_deferred_page()," hold seen ",saw_hold)
+    if not region.has_deferred_page() or not saw_hold:return false
+    if not await approach_camp() or not await rigs_ready():return false
+    if loads.size()<2 or loads[0]==loads.back() or world._markers.size()!=4:return false
     var state:=drawer.joint_state(0)
     print("RETURN RIG ",[drawer.tracked_identity(),lamp.tracked_identity()]," travel ",state.get("travel")," light ",lamp.lamp_state()," levels ",levels," placed ",placements)
     if [drawer.tracked_identity(),lamp.tracked_identity()]!=keys or supply.spawned_identity!=package_key or supply.spawned_id<=0:return false
@@ -212,7 +245,8 @@ func verify() -> bool:
     graph_action("res://drive-hinge-test.torch")
     for tick in 65:await get_tree().physics_frame
     print("RETURN GRAPH ",drawer.joint_state(0).get("travel"))
-    return errors.is_empty() and absf(drawer.joint_state(0).get("travel",1.0))<.005
+    if not errors.is_empty() or absf(drawer.joint_state(0).get("travel",1.0))>=.005:return false
+    return await stream_again()
 
 # Zaton's nearest graph vertex is over 30 m from the authoring markers.
 # Only issue local moves when the streamed collision window covers the step.
@@ -223,7 +257,8 @@ func approach_camp() -> bool:
         var issued:=false
         for frame in 90:
             await get_tree().physics_frame
-            if world.request_relocation(0,target):
+            var player:=world.get_motion(0) as CharacterBody3D
+            if player and shared.is_body_path_ready(player,target) and world.request_relocation(0,target):
                 issued=true
                 break
         if not issued:return false
@@ -234,3 +269,22 @@ func approach_camp() -> bool:
             print("Could not reach camp ",moves)
             return false
     return true
+
+func stream_again() -> bool:
+    var count:=loads.size()
+    if not drawer.set_guide_twist(0,-.21,.29):return false
+    if not region.hold_content(lamp,true) or region.hold_content(observer,true):return false
+    away=true
+    for tick in 10:await get_tree().physics_frame
+    if not region.get_content() or not region.hold_content(lamp,false):return false
+    for tick in 80:
+        await get_tree().physics_frame
+        if not region.get_content() and not is_instance_valid(lamp):break
+    if region.get_content() or is_instance_valid(lamp) or is_instance_valid(drawer) or world._markers.size()!=2:return false
+    away=false
+    if not await rigs_ready():return false
+    var restored_joint:=drawer.joint_state(0)
+    print("LOCAL STREAM loads ",loads.size()," retired ",retirements," twist ",restored_joint.get("twist_lower")," light ",lamp.lamp_state())
+    if loads.size()!=count+1 or placements.size()!=3 or world._markers.size()!=4:return false
+    if keys!=[drawer.tracked_identity(),lamp.tracked_identity()] or lamp.lamp_state()!=0:return false
+    return errors.is_empty() and absf(restored_joint.get("twist_lower",0.0)+.21)<.0001

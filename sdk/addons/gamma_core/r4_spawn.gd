@@ -38,6 +38,7 @@ var spawned_id: int:
         return world.resolve_id(spawned_identity) if is_instance_valid(world) else -1
 var _token := 0
 var _command := ""
+var _region: GammaRegion3D
 
 # Only validated identifiers and finite numbers are interpolated into this chunk.
 const CREATE := """
@@ -63,25 +64,70 @@ return assert(level.gamma_id(item.id))
 """
 
 func _ready():
-    if not world:
-        world = get_parent() as World
+    var cursor:=get_parent()
+    while cursor:
+        if cursor is GammaRegion3D and not _region:
+            var content:Node3D=cursor.get_content()
+            if content and (content==self or content.is_ancestor_of(self)):_region=cursor
+        if cursor is World:
+            if not world:world=cursor
+            break
+        cursor=cursor.get_parent()
     if not world:
         _reject("GammaR4Spawn requires a GammaR4World")
         return
-    world._markers.append(weakref(self))
+    if _region and GammaWorld3D.find_world(_region)!=GammaWorld3D.find_world(world):
+        _reject("A-Life markers and their region must share the same world")
+        return
+    world._markers[get_instance_id()]=weakref(self)
     world.stopped.connect(_clear_spawn)
     world.level_activated.connect(_on_level)
     _on_level(world.active_level_name())
 
+func _exit_tree():
+    if is_instance_valid(world):
+        world._markers.erase(get_instance_id())
+        if world.level_activated.is_connected(_on_level):world.level_activated.disconnect(_on_level)
+        if world.stopped.is_connected(_clear_spawn):world.stopped.disconnect(_clear_spawn)
+        _clear_spawn()
+    _region=null
+    request_ready()
+
+func _submitted(token:int):
+    _token=token
+    # A submitted command can still create an A-Life object. Keep its marker
+    # until the reply has supplied a persistent identity for the page.
+    if _region:_region.hold_content(self,true)
+
 func _clear_spawn():
+    if _token and is_instance_valid(_region):_region.hold_content(self,false)
     _token=0
     _command=""
     spawned_identity=0
     if world.object_entered.is_connected(_entered):world.object_entered.disconnect(_entered)
 
+func _save_binding(activating:bool):
+    if _region and not _region.bind_spawn(self,level_name,section,spawned_identity,activating):
+        _reject("Cannot bind A-Life marker to its region")
+
+func _resume_region() -> bool:
+    if not _region or spawned_identity:return false
+    var state:=_region.spawn_binding(self)
+    if state.is_empty():return false
+    if state.level!=level_name or state.section!=section:
+        # A graph may still set the section in spawn_physics or spawn_lamp.
+        if auto_spawn:_reject("Region marker section or level changed")
+        return auto_spawn
+    _rebind(state.identity)
+    if state.activating and is_inside_tree() and spawned_identity:
+        _await_activation()
+    return true
+
 func _on_level(active: String):
+    if not is_inside_tree() or active.is_empty():return
+    if _resume_region():return
     # A consumed item can still have a saved key with no live slot.
-    if auto_spawn and not spawned_identity and not active.is_empty() and is_inside_tree():
+    if auto_spawn and not spawned_identity:
         if not level_name.is_valid_ascii_identifier() or level_name.length()>63:
             _reject("Invalid spawn level")
         elif active==level_name:
@@ -131,6 +177,7 @@ func spawn() -> void:
     if not world.active_level_name().is_empty() and world.active_level_name()!=level_name:
         _reject("Wrong active level")
         return
+    if _resume_region():return
     var p := world.to_local(global_position)
     if not p.is_finite() or not section.is_valid_ascii_identifier() or section.length()>63 or not level_name.is_valid_ascii_identifier() or level_name.length()>63:
         _reject("Invalid position, level or item section")
@@ -167,6 +214,7 @@ func spawn() -> void:
 func _reply(token: int, result: Dictionary):
     if not _token or token!=_token:
         return
+    if _region:_region.hold_content(self,false)
     _token = 0
     _command = ""
     if result.status or result.text.length()!=16 or not result.text.is_valid_hex_number(false):
@@ -177,9 +225,13 @@ func _reply(token: int, result: Dictionary):
     if slot<=0:
         _reject("Missing spawn identity")
         return
+    _save_binding(true)
     spawned.emit(slot)
-    if not is_instance_valid(world) or not is_inside_tree():
-        return
+    if is_instance_valid(world) and is_inside_tree() and spawned_identity:_await_activation()
+
+func _await_activation():
+    var slot:=spawned_id
+    if slot<=0:return
     if world.has_active_object(slot) and world.objects[slot].identity==spawned_identity:
         _activate(slot)
     else:
@@ -191,6 +243,7 @@ func _activate(slot:int):
         if not world.set_guide_twist(slot,guide_index,twist_lower,twist_upper):
             _reject("Spawned object has no matching sliding guide")
             return
+    _save_binding(false)
     activated.emit(slot)
 
 func _entered(id: int, active_section: String):

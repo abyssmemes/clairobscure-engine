@@ -440,6 +440,21 @@ class GammaRegion3D : public Node3D {
     bool failed=false;
     ObjectID live;
     Dictionary state,initial;
+    // Keys are relative to the packed scene root, never to the generated
+    // instance name. Keep only encoded keys once the region goes cold.
+    Dictionary spawn_bindings;
+    HashSet<ObjectID> content_holds;
+    static bool valid_spawn(const Dictionary &record){
+        if(record.size()!=4||record.get("identity",Variant()).get_type()!=Variant::INT||
+           int64_t(record["identity"])<INT64_C(4294967296)||
+           record.get("activating",Variant()).get_type()!=Variant::BOOL)return false;
+        for(const char *field:{"section","level"}){
+            const Variant value=record.get(field,Variant());
+            if(value.get_type()!=Variant::STRING||String(value).length()>63||
+               !String(value).is_valid_ascii_identifier())return false;
+        }
+        return true;
+    }
     // Unloaded regions retain only encoded values. Packed arrays are shared
     // copy-on-write with the checkpoint worker, never with live scene nodes.
     PackedByteArray frozen;
@@ -548,14 +563,24 @@ class GammaRegion3D : public Node3D {
             }
         }
         for(int i=0;i<node->get_child_count(false);++i)save_nodes(node->get_child(i,false),root);
+        if(node==root){
+            const Array paths=spawn_bindings.keys();
+            for(int i=0;i<paths.size();++i){
+                Dictionary entry=state.get(paths[i],Dictionary());
+                entry["spawn"]=spawn_bindings[paths[i]];
+                state[paths[i]]=entry;
+            }
+        }
     }
     void apply_state(Node *root,bool entered=false) {
         const Array paths=state.keys();
         for(int i=0;i<paths.size();++i){
             const NodePath k=paths[i];
+            Dictionary entry=state[k];
+            if(!entered&&entry.has("spawn"))spawn_bindings[k]=Dictionary(entry["spawn"]).duplicate();
+            if(!entry.has("transform"))continue;
             auto *n=Object::cast_to<Node3D>(root->get_node_or_null(k));
             if(!n||!n->is_in_group("gamma_persistent"))continue;
-            Dictionary entry=state[k];
             if(!entered)n->set_transform(entry["transform"]);
             // _ready sees the restored local pose. Once the tree is attached,
             // flush queued transform changes before restoring sleep. Otherwise
@@ -584,6 +609,7 @@ class GammaRegion3D : public Node3D {
                 state.clear();save_nodes(root,root);
                 frozen=pack(state);
                 if(!frozen.is_empty())state=Dictionary();
+                spawn_bindings.clear();content_holds.clear();
                 live=ObjectID();initial.clear();
                 const ObjectID outgoing=root->get_instance_id();
                 remove_child(root);
@@ -628,7 +654,8 @@ class GammaRegion3D : public Node3D {
         add_child(root,false,Node::INTERNAL_MODE_BACK);
         apply_state(root,true);
         if(!world->track_entity(key,root)){
-            live=ObjectID();remove_child(root);root->queue_free();fail();return;
+            live=ObjectID();remove_child(root);root->queue_free();
+            spawn_bindings.clear();content_holds.clear();fail();return;
         }
         frozen.clear();disk.clear();
         state=Dictionary();
@@ -664,6 +691,10 @@ protected:
         ClassDB::bind_method(D_METHOD("has_deferred_page"),&GammaRegion3D::has_deferred_page);
         ClassDB::bind_method(D_METHOD("is_page_loading"),&GammaRegion3D::is_page_loading);
         ClassDB::bind_method(D_METHOD("snapshot_region"),&GammaRegion3D::snapshot_region);
+        ClassDB::bind_method(D_METHOD("hold_content","owner","enabled"),&GammaRegion3D::hold_content);
+        ClassDB::bind_method(D_METHOD("is_content_held"),&GammaRegion3D::is_content_held);
+        ClassDB::bind_method(D_METHOD("bind_spawn","marker","level","section","identity","activating"),&GammaRegion3D::bind_spawn);
+        ClassDB::bind_method(D_METHOD("spawn_binding","marker"),&GammaRegion3D::spawn_binding);
         ClassDB::bind_method(D_METHOD("restore_region","snapshot"),&GammaRegion3D::restore_region);
         ADD_PROPERTY(PropertyInfo(Variant::STRING_NAME,"region_id"),"set_region_id","get_region_id");
         ADD_PROPERTY(PropertyInfo(Variant::STRING,"scene_path",PROPERTY_HINT_FILE,"*.tscn,*.scn"),"set_scene_path","get_scene_path");
@@ -687,6 +718,39 @@ public:
         reset_region();path=value;ready.unref();failed=false;
     }
     void retry(){failed=false;}
+    bool hold_content(Node *owner,bool enabled){
+        if(!owner)return false;
+        if(!enabled)return content_holds.erase(owner->get_instance_id());
+        auto *root=get_content();
+        if(!root||!owner->is_inside_tree()||(root!=owner&&!root->is_ancestor_of(owner)))return false;
+        content_holds.insert(owner->get_instance_id());
+        return true;
+    }
+    bool is_content_held() const{
+        const auto *root=get_content();
+        if(!root)return false;
+        for(const ObjectID &id:content_holds){
+            auto *owner=Object::cast_to<Node>(ObjectDB::get_instance(id));
+            if(owner&&owner->is_inside_tree()&&!owner->is_queued_for_deletion()&&
+               (owner==root||root->is_ancestor_of(owner)))return true;
+        }
+        return false;
+    }
+    bool bind_spawn(Node3D *marker,const String &level,const String &section,int64_t identity,bool activating){
+        auto *root=get_content();
+        if(!root||!marker||(marker!=root&&!root->is_ancestor_of(marker)))return false;
+        Dictionary record;
+        record["level"]=level;record["section"]=section;
+        record["identity"]=identity;record["activating"]=activating;
+        if(!valid_spawn(record))return false;
+        spawn_bindings[root->get_path_to(marker)]=record;
+        return true;
+    }
+    Dictionary spawn_binding(Node3D *marker) const{
+        auto *root=get_content();
+        if(!root||!marker||(marker!=root&&!root->is_ancestor_of(marker)))return {};
+        return Dictionary(spawn_bindings.get(root->get_path_to(marker),Dictionary())).duplicate();
+    }
     Dictionary snapshot_region(){
         if(auto *root=get_content()){state.clear();save_nodes(root,root);}
         Dictionary value;
@@ -737,6 +801,10 @@ public:
             for(int j=0;j<p.get_name_count();j++)if(p.get_name(j)==StringName(".."))return false;
             if(next[p].get_type()!=Variant::DICTIONARY)return false;
             Dictionary entry=next[p];
+            if(entry.has("spawn")){
+                if(entry["spawn"].get_type()!=Variant::DICTIONARY||!valid_spawn(entry["spawn"]))return false;
+                if(entry.size()==1)continue;
+            }
             if(entry.has("sleeping")&&entry["sleeping"].get_type()!=Variant::BOOL)return false;
             if(entry.get("transform",Variant()).get_type()!=Variant::TRANSFORM3D || !Transform3D(entry["transform"]).is_finite())return false;
             for(const char *name:{"linear","angular"}){
@@ -776,7 +844,7 @@ public:
         frozen.clear();
     }
     void reset_region(){
-        drop_read();disk.clear();failed=false;
+        drop_read();disk.clear();failed=false;spawn_bindings.clear();
         if(auto *root=get_content()){
             state=initial;
             apply_state(root);
@@ -898,7 +966,7 @@ inline void GammaWorld3D::stream_regions(){
         const bool wanted=job.priority>=Inside;
         const bool busy=r->pending_stream();
         if(job.priority==Retire){
-            if(!retire)continue;
+            if(!retire||r->is_content_held())continue;
             --retire;
         }
         if(wanted&&!busy&&!r->get_content()&&pending>=load_limit)continue;
