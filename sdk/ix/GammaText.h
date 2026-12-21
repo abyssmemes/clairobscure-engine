@@ -10,6 +10,7 @@ class TextDocument final: public Asset {
     std::string saved;
     bool bom=false,crlf=false,changed=false;
     UINT encoding=CP_UTF8;
+    bool inSource=false;
     char query[160]{};
     ::TextEditor editor;
 
@@ -145,6 +146,7 @@ public:
         crlf=next.crlf;
         encoding=next.encoding;
         if (saved==next.saved) return;
+        history.forget(this);
         saved.swap(next.saved);
         editor.SetText(saved);
         editor.SetCursorPosition(cursor);
@@ -179,15 +181,28 @@ public:
     }
     void tools() override {
         ImGui::SameLine();
-        if (ImGui::Button("Undo") && editor.CanUndo()) {editor.Undo();refresh();}
+        if (ImGui::Button("Undo") && history.command) history.command(false);
         ImGui::SameLine();
-        if (ImGui::Button("Redo") && editor.CanRedo()) {editor.Redo();refresh();}
+        if (ImGui::Button("Redo") && history.command) history.command(true);
     }
     void inspect() override {
         bool spaces=editor.IsShowingWhitespaces();
         if (ImGui::Checkbox("Show whitespace",&spaces)) editor.SetShowWhitespaces(spaces);
         int width=editor.GetTabSize();
         if (ImGui::SliderInt("Tab width",&width,1,8)) editor.SetTabSize(width);
+    }
+    bool editingSource() const override {return inSource;}
+    void track(int before) {
+        const auto steps=editor.UndoPosition()-before;
+        if (steps>0) history.push({History::Kind::Document,this,0,
+            [this,steps,before](){
+                if (editor.UndoPosition()!=before+steps) return false;
+                editor.Undo(steps); refresh(); return true;
+            },
+            [this,steps,before](){
+                if (editor.UndoPosition()!=before) return false;
+                editor.Redo(steps); refresh(); return true;
+            }});
     }
     void center() override {
         ImGui::PushID(this);
@@ -196,7 +211,16 @@ public:
         const bool search=ImGui::InputTextWithHint("##find","Find",query,sizeof(query),ImGuiInputTextFlags_EnterReturnsTrue);
         ImGui::SameLine();
         if (ImGui::Button("Next") || search) findNext();
+        inSource=ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) && !ImGui::IsItemActive() &&
+            !ImGui::IsAnyItemActive();
+        const auto before=editor.UndoPosition();
+        auto& io=ImGui::GetIO();
+        const bool ownUndo=(io.KeyCtrl && (ImGui::IsKeyDown(ImGuiKey_Z) || ImGui::IsKeyDown(ImGuiKey_Y))) ||
+            (io.KeyAlt && ImGui::IsKeyDown(ImGuiKey_Backspace));
+        editor.SetHandleKeyboardInputs(!ownUndo);
         editor.Render("##source");
+        editor.SetHandleKeyboardInputs(true);
+        track(before);
         if (editor.IsTextChanged()) refresh();
         ImGui::PopID();
     }
@@ -231,12 +255,12 @@ public:
     bool verifyEdit() override {
         xr_strcpy(query,"tips_table");
         if (!findNext() || editor.GetSelectedText()!=query) return false;
+        const auto before=editor.UndoPosition();
         editor.Delete();
-        if (text()==saved || !editor.CanUndo()) return false;
-        editor.Undo();
-        if (text()!=saved || !editor.CanRedo()) return false;
-        editor.Redo();
-        editor.Undo();
+        track(before);
+        if (text()==saved || !editor.CanUndo() || !history.command) return false;
+        if (!history.command(false) || text()!=saved || !editor.CanRedo()) return false;
+        if (!history.command(true) || text()==saved || !history.command(false)) return false;
         if (text()!=saved) return false;
         editor.SetCursorPosition({0,0});
         editor.SetSelection({0,0},{0,0});

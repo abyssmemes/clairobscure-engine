@@ -101,10 +101,23 @@ public:
         UI->RedrawScene();
         return true;
     }
+    void record(const SGameMtl& prior) {
+        if (!equal(prior,draft[index])) {
+            const auto row=index;
+            history.edit<SGameMtl>(this,row,prior,draft[row],[this,row](const SGameMtl& value){
+                static_cast<SGameMtl&>(draft[row])=value;
+                index=-1;
+                select(row);
+                reveal=true;
+            },ImGui::IsAnyItemActive());
+        }
+    }
     void tools() override {
         ImGui::BeginDisabled(!changed(index));
         if (ImGui::Button("Reset material")) {
+            const SGameMtl prior=draft[index];
             static_cast<SGameMtl&>(draft[index])=live(index);
+            record(prior);
             properties.setModified(false);
         }
         ImGui::EndDisabled();
@@ -139,7 +152,9 @@ public:
     }
     void inspect() override {
         ImGui::TextUnformatted(*draft[index].m_Name);
+        const SGameMtl prior=draft[index];
         properties.Draw();
+        record(prior);
     }
     void unbind() override { properties.ClearProperties(); }
     bool verifyEdit() override {

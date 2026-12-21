@@ -105,10 +105,23 @@ public:
         UI->RedrawScene();
         return true;
     }
+    void record(const Shader_xrLC& prior) {
+        if (memcmp(&prior,&draft[index],sizeof(prior))) {
+            const auto row=index;
+            history.edit<Shader_xrLC>(this,row,prior,draft[row],[this,row](const Shader_xrLC& value){
+                static_cast<Shader_xrLC&>(draft[row])=value;
+                index=-1;
+                select(row);
+                reveal=true;
+            },ImGui::IsAnyItemActive());
+        }
+    }
     void tools() override {
         ImGui::BeginDisabled(!changed(index));
         if (ImGui::Button("Reset material")) {
+            const Shader_xrLC prior=draft[index];
             draft[index]=library()[index];
+            record(prior);
             const auto current=index;
             index=-1;
             select(current);
@@ -149,13 +162,17 @@ public:
     }
     void inspect() override {
         ImGui::TextUnformatted(draft[index].Name);
+        const Shader_xrLC prior=draft[index];
         properties.Draw();
+        record(prior);
     }
     void unbind() override { properties.ClearProperties(); }
     bool verifyEdit() override {
         auto& flags=draft[index].m_Flags;
         const auto prior=library()[index].m_Flags.flags;
+        const auto before=draft[index];
         flags.flags^=Shader_xrLC::flLIGHT_CastShadow;
+        record(before);
         Msg("GRE reload compiler=%u expected=%u",unsigned(prior),unsigned(flags.flags));
         CMemoryWriter bytes;
         const int edited=index;

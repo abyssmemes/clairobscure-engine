@@ -200,11 +200,36 @@ public:
         UI->RedrawScene();
         return true;
     }
+    std::vector<u8> values() {
+        std::vector<u8> data;
+        for (auto& field:records[index].fields) {
+            const auto* p=static_cast<const u8*>(field.value());
+            data.insert(data.end(),p,p+field.initial.size());
+        }
+        return data;
+    }
+    void record(const std::vector<u8>& before) {
+        const auto after=values();
+        if (before==after) return;
+        const auto row=index;
+        history.edit(this,row,before,after,[this,row](const auto& data){
+            auto* bytes=data.data();
+            for (auto& f:records[row].fields) {
+                memcpy(f.value(),bytes,f.initial.size());
+                bytes+=f.initial.size();
+            }
+            index=-1;
+            select(row);
+            reveal=true;
+        },ImGui::IsAnyItemActive());
+    }
     void tools() override {
         ImGui::BeginDisabled(!records[index].changed());
         if (ImGui::Button("Reset shader")) {
+            const auto before=values();
             for (auto& f:records[index].fields) memcpy(f.value(),f.initial.data(),f.initial.size());
             properties.setModified(false);
+            record(before);
         }
         ImGui::EndDisabled();
     }
@@ -239,7 +264,9 @@ public:
     }
     void inspect() override {
         ImGui::TextUnformatted(records[index].desc.cName);
+        const auto before=values();
         properties.Draw();
+        record(before);
     }
     void unbind() override { properties.ClearProperties(); }
     bool verifyEdit() override {

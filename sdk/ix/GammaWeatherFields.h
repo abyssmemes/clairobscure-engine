@@ -1,5 +1,6 @@
 #pragma once
 #include "GammaWeatherPreset.h"
+#include "GammaHistory.h"
 
 namespace GammaSDK {
 inline const char* fields[] = {
@@ -15,6 +16,7 @@ inline void drawWeatherProperties(){
     const bool active=state.selectScene();
     WeatherDraft unbound;
     auto& draft=active?*state.selected:unbound;
+    const auto before=std::make_pair(draft.profile,draft.enabled);
 
     {
         ImGui::BeginDisabled(!active || draft.invalid);
@@ -61,7 +63,13 @@ inline void drawWeatherProperties(){
         group("Local lights",P::LampX,P::Count);
         ImGui::EndDisabled();
     }
-
+    if (active && !draft.invalid && (before.second!=draft.enabled ||
+        memcmp(before.first.values,draft.profile.values,sizeof(draft.profile.values)))) {
+        history.edit(&draft,0,before,std::make_pair(draft.profile,draft.enabled),[target=&draft](const auto& edit){
+            target->profile=edit.first;
+            target->enabled=edit.second;
+        },ImGui::IsAnyItemActive(),History::Kind::Environment);
+    }
 }
 
 }

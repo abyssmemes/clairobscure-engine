@@ -34,6 +34,7 @@ inline bool checkPrefabFiles(bool writing) {
         a->SetScale(scale);
         source.UngroupObjects();
         if (!saved) return false;
+        if (update) Scene->UndoSave();
         if (update && (!reimport.waitForPublication(path) ||
             reimport.drain(true,[](const fs::path&,fs::file_time_type){})!=2)) return false;
     }
@@ -127,6 +128,28 @@ inline bool checkPrefabFiles(bool writing) {
         }
         if (!reimport.waitForPublication(dir/"wet_tree.object")) return false;
         reimport.drain(true,[](const fs::path&,fs::file_time_type){});
+    }
+    if (update) {
+        const auto total=Scene->ObjCount();
+        const auto rootId=parent->GammaId;
+        const auto leafId=leaves.front()->GammaId;
+        auto matches=[&](float expected) {
+            if (Scene->ObjCount()!=total || Scene->ListObj(OBJCLASS_SECTOR).size()!=118 ||
+                Scene->ListObj(OBJCLASS_PORTAL).size()!=495 || Scene->ListObj(OBJCLASS_SPAWNPOINT).size()!=2138)
+                return false;
+            for (auto* item:Scene->ListObj(OBJCLASS_GROUP)) {
+                if (item->GammaId!=rootId) continue;
+                ObjectList nested,children;
+                if (static_cast<CGroupObject*>(item)->GetObjects(nested)!=2 ||
+                    static_cast<CGroupObject*>(nested.back())->GetObjects(children)!=2) return false;
+                return children.front()->GammaId==leafId && children.front()->GetOwner()==nested.back() &&
+                    std::abs(children.front()->GetScale().y-expected)<0.001f;
+            }
+            return false;
+        };
+        if (!history.command || !history.command(false) || !matches(scale.y)) return false;
+        if (!history.command(true) || !matches(scale.y+0.5f)) return false;
+        Msg("GRE history: nested template refresh undo/redo verified");
     }
     if (writing) {
         groups->SetChanged(true);

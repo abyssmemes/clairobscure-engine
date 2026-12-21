@@ -128,6 +128,9 @@ public:
         if (ImGui::Button("Replay")) replay();
     }
     void inspect() override {
+        const auto state=[this](){return std::make_pair(effect?draft.m_MaxParticles:0,
+            group?sequence.m_fTimeLimit:draft.m_fTimeLimit);};
+        const auto before=state();
         if (effect) {
             ImGui::DragInt("Max particles",&draft.m_MaxParticles,1,1,100000,"%d",ImGuiSliderFlags_AlwaysClamp);
             if (ImGui::IsItemDeactivatedAfterEdit()) replay();
@@ -137,6 +140,11 @@ public:
             ImGui::DragFloat("Duration (s)",seconds,0.05f,0.01f,10000.f,"%.2f",ImGuiSliderFlags_AlwaysClamp);
             if (ImGui::IsItemDeactivatedAfterEdit()) replay();
         }
+        if (before!=state()) history.edit(this,0,before,state(),[this](const auto& value){
+            if (effect) draft.m_MaxParticles=value.first;
+            (group?sequence.m_fTimeLimit:draft.m_fTimeLimit)=value.second;
+            replay();
+        },ImGui::IsAnyItemActive());
     }
     bool verifyEdit() override {
         if (effect) draft.m_MaxParticles=effect->m_MaxParticles>1 ? effect->m_MaxParticles-1 : 2;

@@ -543,6 +543,25 @@ hook('Editor/UI_LevelTools.cpp',[
 ]);
 hook('Editor/UI_LevelMain.cpp', [
   [/Scene->SaveLTX\(temp_fn\.c_str\(\), false, \(p2 == 66\)\);\s*UI->ResetStatus\(\);/, '$&\n\t\t\t\tif (Scene->IsUnsaved()) return false;']
+  ,null,
+  ['#include "stdafx.h"', '$&\n#include "../../../../../../sdk/ix/GammaHistory.h"'],
+  [/(CCommandVar Command(Undo|Redo)\(CCommandVar p1, CCommandVar p2\)\s*\{)/g,
+    (_,signature,action)=>signature+'\n    if (GammaSDK::history.command) return GammaSDK::history.command('+(action==='Redo')+');'],
+]);
+hook('Editor/Scene/SceneUndo.cpp', [
+  ['#include "stdafx.h"', '$&\n#include "../../../../../../../sdk/ix/GammaHistory.h"'],
+  [/void EScene::UndoClear\(\)\s*\{/, '$&\n    GammaSDK::history.forget(nullptr);'],
+  [/m_UndoStack\.pop_front\(\); \}/,'$&\n    GammaSDK::history.savedScene(m_UndoStack.size());'],
+  null,
+  ['GammaSDK::history.forget(nullptr);','GammaSDK::history.resetScene();'],
+  ['m_RedoStack.push_back( m_UndoStack.back() );',
+   'const char* target=m_UndoStack[m_UndoStack.size()-2].m_FileName;\n        if (!FS.TryLoad(target)) return false;\n        Unload(true);\n        if (!Load(target,true)) { Unload(true); Load(m_UndoStack.back().m_FileName,true); return false; }\n        $&'],
+  [/\s*if\( !m_UndoStack\.empty\(\) \)\{\s*Unload\(true\);\s*Load\( m_UndoStack\.back\(\)\.m_FileName, true \);\s*\}/,''],
+  [/Unload\(true\);\s*Load\(m_RedoStack.back\(\).m_FileName, true\);/,
+   'if (!FS.TryLoad(m_RedoStack.back().m_FileName)) return false;\n        Unload(true);\n        if (!Load(m_RedoStack.back().m_FileName,true)) {\n            Unload(true);\n            if (!m_UndoStack.empty()) Load(m_UndoStack.back().m_FileName,true);\n            return false;\n        }'] ,
+]);
+source('src/3rd-party/imgui/plugins/TextEditor.h',[
+  ['bool CanUndo() const;', '$&\n    int UndoPosition() const { return mUndoIndex; }'],
 ]);
 hook('UI/ObjectList/UIObjectList.h', [
   ['class CCustomObject;', 'namespace GammaSDK { class Hierarchy; }\n$&'],
@@ -663,6 +682,16 @@ void ESceneGroupTool::ReloadRefsSelectedObject() {
 core('EditObjectEditor.cpp',[
   [/(xr_string CEditableObject::GetLODTextureName\(\)\s*\{)/,
    '$1\n    if (!IsDynamic() && m_objectFlags.is(eoUsingLOD) && m_LODs.size() > 8 &&\n        !strncmp(m_LODs.c_str(),"lod\\\\lod_",8) && !m_LODs.c_str()[8+strspn(m_LODs.c_str()+8,"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-")]) return m_LODs.c_str();'],
+]);
+hook('Editor/Entry/Sector/sector.cpp', [
+  ['if( version!=0x0011 ){', 'if (version!=0x0011 && version!=SECTOR_VERSION) {'],
+  ['CCustomObject::LoadStream(F);','if (!CCustomObject::LoadStream(F)) return false;'],
+]);
+// A Lua hash table can iterate in a different order after native undo.
+// Preserve the same binary representation for unchanged firing positions.
+source('gamedata/scripts/se_smart_cover.script', [
+  [/\tlocal n = 0\n\tfor k,v in pairs \(self.loopholes\) do[\s\S]*?packet:w_bool\(v\)\n\tend/,
+   '\tlocal ids = {}\n\tfor k in pairs(self.loopholes) do ids[#ids+1] = k end\n\ttable.sort(ids)\n\tpacket:w_u8(#ids)\n\tfor _,k in ipairs(ids) do\n\t\tpacket:w_stringZ(k)\n\t\tpacket:w_bool(self.loopholes[k])\n\tend'],
 ]);
 for(const name of git('diff','HEAD','--name-only','-z').split('\0')){
   if(name && !hooks.has(name)) throw Error('Unexpected IX-Ray source changes: '+name);

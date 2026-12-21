@@ -153,6 +153,7 @@ public:
                 const auto id=clips[current].id;
                 if (settings.editable(view.animated,id)) {
                     auto value=settings.speed(view.animated,id);
+                    const auto prior=value;
                     ImGui::SetNextItemWidth(136);
                     if (ImGui::DragFloat("Cycle speed",&value,0.01f,0.05f,10.f,"%.2f x",ImGuiSliderFlags_AlwaysClamp)) {
                         settings.set(view.animated,id,value);
@@ -162,6 +163,11 @@ public:
                         settings.reset(id);
                         applySpeed();
                     }
+                    const auto speed=settings.speed(view.animated,id);
+                    if (speed!=prior) history.edit(this,current,prior,speed,[this,id](float next){
+                        settings.set(view.animated,id,next);
+                        applySpeed();
+                    },ImGui::IsAnyItemActive());
                 }
                 if (filter.Draw("Filter",180)) search();
                 if (ImGui::BeginChild("Cycles")) {

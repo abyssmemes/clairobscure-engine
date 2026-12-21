@@ -243,6 +243,7 @@ public:
         return region && startGame(region);
     }
     void finishFrame() {
+        if (!ImGui::IsAnyItemActive()) history.endDrag();
         // ImGui draw commands retain the viewport texture until Present.
         if (!changedShaders.empty()) {
             auto refresh=[](auto& surfaces) {
@@ -273,7 +274,7 @@ public:
                             if (_wcsicmp(path.c_str(),item.first.c_str()) || time==state.stamp) continue;
                             if (state.modified() || !state.load(path))
                                 Msg("! GRE reimport: weather draft preserved");
-                            else Msg("GRE reimport: weather updated");
+                            else { history.forget(&state); Msg("GRE reimport: weather updated"); }
                         }
                     } else for (auto& doc:documents) doc.asset->changedOnDisk(path,time);
                 });
@@ -530,6 +531,13 @@ public:
         }
         if (frame==13) {
             if (active!=documents.back().asset || viewFor(active) || !active->verifyEdit()) return 57;
+            auto* material=active;
+            auto* mesh=documents.front().asset;
+            if (!travel(false) || active!=material || material->dirty() || !mesh->dirty()) return 90;
+            if (!travel(false) || active!=mesh || mesh->dirty()) return 91;
+            if (!travel(true) || active!=mesh || !mesh->dirty()) return 92;
+            if (!travel(true) || active!=material || !material->dirty()) return 93;
+            Msg("GRE history: model and material undo/redo verified");
             auto& lib=RImplementation.PSLibrary;
             if (lib.FirstPED()==lib.LastPED()) return 35;
             open((xr_string(*(*lib.FirstPED())->m_Name)+".pe").c_str());
@@ -649,11 +657,37 @@ public:
         static Workspace workspace;
         return workspace;
     }
+    bool travel(bool redo) {
+        if (playing() || closing || UI->IsPlayInEditor() || Scene->locked() || LTools->IsCompilerRunning()) return false;
+        return history.move(redo,[&](const History::Step& s) {
+            if (s.kind==History::Kind::Environment) {
+                if (!environment.selectScene() || environment.selected!=s.owner) return false;
+                showWeather();
+                return true;
+            }
+            auto* target=static_cast<Asset*>(s.owner);
+            if (target && std::none_of(documents.begin(),documents.end(),
+                [target](const auto& doc){return doc.asset==target;})) return false;
+            select(target);
+            pending=target;
+            selectScene=!target;
+            return true;
+        },[](bool forward){
+            LTools->GetProperties()->ClearProperties();
+            if (!(forward?Scene->Redo():Scene->Undo())) return false;
+            LTools->Reset();
+            UIObjectList::Refresh();
+            ExecCommand(COMMAND_CHANGE_ACTION,etaSelect);
+            return true;
+        });
+    }
     void attach() {
+        history.command=[](bool forward){return get().travel(forward);};
         reimport.start();
         IXSetDocumentTabs([](){ get().tabs(); });
     }
     void detach() {
+        history.command=nullptr;
         reimport.stop();
         shutdownGame();
         IXSetDocumentTabs(nullptr);
@@ -668,6 +702,13 @@ public:
     }
     bool commandKey(const SDL_KeyboardEvent& event) {
         if (commands.busy()) return true;
+        if (!UI->IsPlayInEditor() && (event.mod&SDL_KMOD_CTRL) &&
+            (event.scancode==SDL_SCANCODE_Z || event.scancode==SDL_SCANCODE_Y) &&
+            (!ImGui::GetIO().WantTextInput || (active && active->editingSource())) &&
+            !ImGui::IsPopupOpen(nullptr,ImGuiPopupFlags_AnyPopup)) {
+            if (!event.repeat) travel(event.scancode==SDL_SCANCODE_Y || (event.mod&SDL_KMOD_SHIFT));
+            return true;
+        }
         if (UI->IsPlayInEditor()) return false;
         if ((event.mod & SDL_KMOD_CTRL) && (event.mod & SDL_KMOD_SHIFT) &&
             (event.scancode==SDL_SCANCODE_P || event.scancode==SDL_SCANCODE_O)) {

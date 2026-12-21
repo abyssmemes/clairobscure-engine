@@ -117,6 +117,9 @@ Invoke-GreTestWorkspace sdk {
                 if ($pass -eq 1 -and !(Select-String -LiteralPath $result.Log -SimpleMatch 'GRE reimport: updated 2 of 2 group instances' -Quiet)) {
                     throw 'No group reimport on publication'
                 }
+                if ($pass -eq 1 -and !(Select-String -LiteralPath $result.Log -SimpleMatch 'GRE history: nested template refresh undo/redo verified' -Quiet)) {
+                    throw 'Missing nested refresh undo/redo verification'
+                }
                 $parent=@(Select-String -LiteralPath $result.Log -Pattern '^GRE nested scene ([0-9a-f-]{36})' | ForEach-Object {$_.Matches[0].Groups[1].Value})
                 if ($parent.Count -ne 1) {throw 'Expected one nested scene'}
                 if (!$pass) { $outer=$parent[0] } elseif ($parent[0] -cne $outer) {throw 'Parent scene ID changed'}

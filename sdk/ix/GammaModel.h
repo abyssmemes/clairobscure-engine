@@ -12,6 +12,28 @@ class Model final : public Asset {
     std::filesystem::file_time_type loaded;
     UIPropertiesForm properties;
 
+    using Surface=std::tuple<shared_str,shared_str,shared_str,shared_str,u32>;
+    using State=std::vector<Surface>;
+    State saved;
+    State capture() {
+        State result;
+        for (auto* s:object.Surfaces())
+            result.emplace_back(s->m_Texture,s->m_ShaderName,s->m_ShaderXRLCName,s->m_GameMtlName,s->m_Flags.flags);
+        return result;
+    }
+    void record(const State& before) {
+        auto after=capture();
+        if (before==after) return;
+        history.edit(this,0,before,after,[this](const State& state){
+            object.OnDeviceDestroy();
+            size_t i=0;
+            for (auto* s:object.Surfaces())
+                std::tie(s->m_Texture,s->m_ShaderName,s->m_ShaderXRLCName,s->m_GameMtlName,s->m_Flags.flags)=state[i++];
+            object.bOnModified=state!=saved;
+            properties.setModified(state!=saved);
+            UI->RedrawScene();
+        },ImGui::IsAnyItemActive());
+    }
     bool encode(CMemoryWriter& bytes) {
         bytes.open_chunk(EOBJ_CHUNK_OBJECT_BODY);
         GUID id;
@@ -52,6 +74,7 @@ public:
             object.FillSurfaceProps(surface,prefix.c_str(),items);
         }
         properties.AssignItems(items);
+        saved=capture();
     }
     bool dirty() override { return properties.IsModified() || object.IsModified(); }
     bool save() override {
@@ -63,6 +86,7 @@ public:
         loaded=std::filesystem::last_write_time(file,ec);
         properties.setModified(false);
         object.bOnModified=false;
+        saved=capture();
         Models::invalidate();
         Lib.ReloadObject(object.GetName());
         UI->RedrawScene();
@@ -76,12 +100,14 @@ public:
     void tools() override {
         if (ImGui::Button("Frame model")) UI->CurrentView().m_Camera.ZoomExtents(object.GetBox());
     }
-    void inspect() override { properties.Draw(); }
+    void inspect() override { auto before=capture(); properties.Draw(); record(before); }
     bool verifyEdit() override {
         if (!object.SurfaceCount() || properties.Empty()) return false;
         auto* surface=object.Surfaces().front();
         const bool prior=surface->m_Flags.test(CSurface::sf2Sided);
+        auto before=capture();
         surface->m_Flags.set(CSurface::sf2Sided,!prior);
+        record(before);
         Msg("GRE reload model=%d expected=%d",int(prior),int(!prior));
         properties.setModified(true);
         CMemoryWriter bytes;

@@ -1,6 +1,7 @@
 import {Client} from '@modelcontextprotocol/sdk/client/index.js';
 import {StdioClientTransport} from '@modelcontextprotocol/sdk/client/stdio.js';
 import {join} from 'node:path';
+import {readFile,writeFile} from 'node:fs/promises';
 import assert from 'node:assert/strict';
 const client=new Client({name:'gamma-sdk-check',version:'0.1.0'});
 async function call(name,args={},reject=false){
@@ -18,6 +19,24 @@ try{
   assert.equal(plan.total,98);
   assert.equal(plan.percent,Number((100*plan.done/plan.total).toFixed(1)));
   console.log(JSON.stringify({done:plan.done,total:plan.total,percent:plan.percent,stages:plan.stages.map(s=>[s.done,s.total])}));
+  const file=join(import.meta.dirname,'../../design/sdk-roadmap.md');
+  const source=await readFile(file,'utf8');
+  const block=/<!-- sdk-progress -->[\s\S]*?<!-- \/sdk-progress -->/g;
+  assert.equal(source.match(block)?.length,1,'Expected one roadmap summary');
+  const active=plan.stages.find(s=>s.done<s.total);
+  const summary=[
+    '<!-- sdk-progress -->',
+    '**Выполнено '+plan.done+' из '+plan.total+' пунктов ('+plan.percent.toFixed(1).replace('.',',')+'%).**',
+    '',
+    '| Этап | Принято | Состояние |',
+    '| --- | ---: | --- |',
+    ...plan.stages.map(s=>'| '+s.stage+'. '+s.name+' | '+s.done+' / '+s.total+' | '+
+      (s.done===s.total?'Завершён':s===active?'В работе':'Запланирован')+' |'),
+    '<!-- /sdk-progress -->'
+  ].join(source.includes('\r\n')?'\r\n':'\n');
+  const updated=source.replace(block,()=>summary);
+  if(updated!==source && process.argv.includes('--update'))await writeFile(file,updated,'utf8');
+  else assert.ok(updated===source,'Stale SDK roadmap summary. Run node tools/sdk-mcp/check.mjs --update');
   assert.ok(tools.every(t=>t.annotations.readOnlyHint && !t.annotations.destructiveHint));
   assert.match((await call('sdk_inventory')).repositories['.'],/^[a-f0-9]{40}$/);
   const weather=await call('sdk_weather',{filter:'Azimuth'});
