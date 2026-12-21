@@ -115,6 +115,8 @@ Texture2D s_puddles_perlin;
     && replace("mask /= dot(mask, 1.0);",R"wet(
     float weight = dot(mask, 1.0);
     mask = weight > 1e-5f ? mask / max(1e-5f,weight) : float4(1,0,0,0);)wet")
+    && replace("#ifdef SSFX_TERRA_POM_REFINE","#if SSFX_TERRA_POM_REFINE")
+    && replace("TERRAIN_POM_RANGE * 0.8f, TERRAIN_POM_RANGE", "max(0.001f,ssfx_terrain_pom.y) * 0.8f, max(0.001f,ssfx_terrain_pom.y)")
     && replace("if (p.position.z >= ssfx_terrain_pom.y)","if (p.position.z >= ssfx_terrain_pom.y || !any(tc_step))")
     && replace("rcp(lerp(ssfx_terrain_pom.x, TERRAIN_POM_STEPS_MIN, view_angle))",
                "rcp(max(1.0f, lerp(ssfx_terrain_pom.x, TERRAIN_POM_STEPS_MIN, view_angle)))")

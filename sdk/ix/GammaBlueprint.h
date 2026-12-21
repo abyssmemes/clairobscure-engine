@@ -373,11 +373,11 @@ public:
             graph.edges.size()!=4) return false;
         if (second) {
             auto invoke=insert("call",1220,440);
-            auto sub=insert("function",48,980);
-            auto set=insert("set",240,980);
-            auto wait=insert("delay",436,980);
-            auto ret=insert("advance",630,980);
-            auto read=insert("get",630,1150);
+            auto sub=insert("function",48,1320);
+            auto set=insert("set",240,1320);
+            auto wait=insert("delay",436,1320);
+            auto ret=insert("advance",630,1320);
+            auto read=insert("get",630,1490);
             auto after=insert("advance",1416,440);
             graph.nodes.at(wait).value=1200;
             graph.nodes.at(after).value=5;
@@ -403,6 +403,16 @@ public:
             auto colorDetail=insert("surface_DetailColor",828,792);
             auto normals=insert("surface_DetailNormal",1024,792);
             auto shine=insert("surface_DetailGloss",1220,792);
+            auto last=shine;
+            int offset=0;
+            const int settings[]={1,14,11,32,47,17,23,38};
+            for(const char* key:{"surface_ParallaxMaps","surface_ObjectSteps","surface_ObjectRange","surface_ObjectHeight",
+                    "surface_ObjectAO","surface_TerrainSteps","surface_TerrainRange","surface_TerrainHeight"}){
+                auto node=insert(key,436+196*(offset%5),968+176*(offset/5));
+                if(!node||!connect(last*16+2,node*16+1))return false;
+                graph.nodes.at(node).value=settings[offset++];
+                last=node;
+            }
             graph.nodes.at(range).value=31;
             graph.nodes.at(colorDetail).value=52;
             graph.nodes.at(normals).value=78;
@@ -428,7 +438,7 @@ public:
                 !connect(turbidity*16+2,reflect*16+1) || !connect(reflect*16+2,details*16+1) ||
                 !connect(details*16+2,range*16+1) || !connect(range*16+2,colorDetail*16+1) ||
                 !connect(colorDetail*16+2,normals*16+1) || !connect(normals*16+2,shine*16+1) ||
-                !connect(shine*16+2,invoke*16+1) || !connect(sub*16+2,set*16+1) ||
+                !connect(last*16+2,invoke*16+1) || !connect(sub*16+2,set*16+1) ||
                 !connect(amount*16+2,set*16+3) || !connect(set*16+2,wait*16+1) ||
                 !connect(wait*16+2,ret*16+1) || !connect(read*16+2,ret*16+3) ||
                 !connect(invoke*16+2,after*16+1)) return false;
@@ -438,7 +448,7 @@ public:
     bool verifyFile() const {
         BP::Graph disk;
         return BP::Graph::read(file,disk) && disk.encode()==graph.encode() &&
-            graph.nodes.size()==(file.stem()=="storm"?32:10) && graph.edges.size()==(file.stem()=="storm"?31:12) &&
+            graph.nodes.size()==(file.stem()=="storm"?40:10) && graph.edges.size()==(file.stem()=="storm"?39:12) &&
             tiles.size()==graph.nodes.size() && Links.size()==graph.edges.size() &&
             graph.nodes.at(5).y==(file.stem()=="storm"?385:96);
     }

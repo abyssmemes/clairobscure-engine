@@ -32,7 +32,7 @@ if ($Weather) {
             [IO.File]::WriteAllText("$scratch/invalid.grw",'GRW3')
             & "$PSScriptRoot/editor-project.ps1" -VerifyTabs 'levels\zaton\zaton_tree_9.object' -VerifyPlay -VerifyWeather -LoadStart -Capture
             $bytes=[IO.File]::ReadAllBytes("$scratch/storm.grw")
-            if ($bytes.Length -ne 488 -or [BitConverter]::ToInt32($bytes,0) -ne 0x38575247 -or [BitConverter]::ToInt32($bytes,404) -ne 58 -or [BitConverter]::ToInt32($bytes,412) -ne 84 -or [BitConverter]::ToInt32($bytes,56) -ne 173 -or
+            if ($bytes.Length -ne 520 -or [BitConverter]::ToInt32($bytes,0) -ne 0x39575247 -or [BitConverter]::ToInt32($bytes,404) -ne 58 -or [BitConverter]::ToInt32($bytes,412) -ne 84 -or [BitConverter]::ToInt32($bytes,56) -ne 173 -or
                 [BitConverter]::ToInt32($bytes,420) -ne 67 -or [BitConverter]::ToInt32($bytes,424) -ne 42 -or [BitConverter]::ToInt32($bytes,428) -ne 81 -or
                 [BitConverter]::ToInt32($bytes,432) -ne 85 -or [BitConverter]::ToInt32($bytes,436) -ne 75 -or
                 [BitConverter]::ToInt32($bytes,440) -ne 17 -or [BitConverter]::ToInt32($bytes,444) -ne 62 -or
@@ -40,7 +40,15 @@ if ($Weather) {
                 [BitConverter]::ToInt32($bytes,456) -ne 72 -or [BitConverter]::ToInt32($bytes,460) -ne 132 -or
                 [BitConverter]::ToInt32($bytes,464) -ne 94 -or [BitConverter]::ToInt32($bytes,468) -ne 1 -or
                 [BitConverter]::ToInt32($bytes,472) -ne 17 -or [BitConverter]::ToInt32($bytes,476) -ne 84 -or
-                [BitConverter]::ToInt32($bytes,480) -ne 65 -or [BitConverter]::ToInt32($bytes,484) -ne 39) {throw 'Unexpected GRW8 export'}
+                [BitConverter]::ToInt32($bytes,480) -ne 65 -or [BitConverter]::ToInt32($bytes,484) -ne 39 -or
+                [BitConverter]::ToInt32($bytes,488) -ne 1 -or
+                [BitConverter]::ToInt32($bytes,492) -ne 18 -or
+                [BitConverter]::ToInt32($bytes,496) -ne 13 -or
+                [BitConverter]::ToInt32($bytes,500) -ne 28 -or
+                [BitConverter]::ToInt32($bytes,504) -ne 51 -or
+                [BitConverter]::ToInt32($bytes,508) -ne 15 -or
+                [BitConverter]::ToInt32($bytes,512) -ne 21 -or
+                [BitConverter]::ToInt32($bytes,516) -ne 42) {throw 'Unexpected GRW9 export'}
         } finally { $env:GRE_PRESET_CHECK=$old }
     }
     return
@@ -82,7 +90,7 @@ Invoke-GreTestWorkspace sdk {
                 "Blueprint pass $pass - two native graph tabs"
             }
             $compiled="$root/gamedata/scripts/gre_blueprints.script"
-            foreach ($key in 'DetailTextures','DetailRange','DetailColor','DetailNormal','DetailGloss','WaterOptics','WaterWaves','WaterRefraction','WaterTurbidity','WaterReflection','SSRStrength','SSRResolution','SSRBlur','SSRHistory','PuddleRipples','ObjectGloss','ObjectDrops','ObjectRunoff') {
+            foreach ($key in 'ParallaxMaps','ObjectSteps','ObjectRange','ObjectHeight','ObjectAO','TerrainSteps','TerrainRange','TerrainHeight','DetailTextures','DetailRange','DetailColor','DetailNormal','DetailGloss','WaterOptics','WaterWaves','WaterRefraction','WaterTurbidity','WaterReflection','SSRStrength','SSRResolution','SSRBlur','SSRHistory','PuddleRipples','ObjectGloss','ObjectDrops','ObjectRunoff') {
                 if (!(Select-String -LiteralPath $compiled -SimpleMatch "level.gamma_set_surface('$key'," -Quiet)) {throw "Missing compiled $key"}
             }
             $hash=(Get-FileHash -LiteralPath $compiled).Hash

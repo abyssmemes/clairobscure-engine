@@ -1,6 +1,8 @@
-// Optional GRW8 adapter. Called after the native weather mixer, before the
+// Optional GRW9 adapter. Called after the native weather mixer, before the
 // rain and render callbacks. No Godot dependency or per-frame file access.
 // A negative amplitude preserves the original water path (including GRW1-6).
+ENGINE_API Fvector4 ps_gamma_pom = {-1.f,0.f,0.f,0.f};
+ENGINE_API Fvector4 ps_gamma_terrain_pom = {-1.f,0.f,0.f,0.f};
 ENGINE_API Fvector4 ps_gamma_detail = {-1.f,1.f,1.f,1.f};
 ENGINE_API Fvector4 ps_gamma_water = {-1.f,1.f,1.f,1.f};
 ENGINE_API Fvector4 ps_gamma_ssr = {1.f,1.f,.25f,0.f};
@@ -31,6 +33,10 @@ struct Surface {
             return v?v-1:profile?profile->values[i]:W::schema[i][2];
         };
         auto f=[&](int i){return .01f*float(get(i));};
+        if(get(W::ParallaxMaps)){
+            ps_gamma_pom.set(float(get(W::ObjectSteps)),float(get(W::ObjectRange)),.001f*get(W::ObjectHeight),f(W::ObjectAO));
+            ps_gamma_terrain_pom.set(float(get(W::TerrainSteps)),float(get(W::TerrainRange)),.001f*get(W::TerrainHeight),0.f);
+        }else ps_gamma_pom.x=ps_gamma_terrain_pom.x=-1.f;
         ps_gamma_detail.set(get(W::DetailTextures)?float(get(W::DetailRange)):-1.f,
             f(W::DetailColor),f(W::DetailNormal),f(W::DetailGloss));
         ps_gamma_water.set(get(W::WaterOptics)?f(W::WaterWaves):-1.f,
@@ -102,7 +108,7 @@ struct Adapter : WeatherProfile {
         surface.publish(this);
         if(!logged){
             if(seedWetness)wetness=f(Wet);
-            Msg("* Gamma weather: GRW8 mist %d haze %d rain %d shafts %d wetMaterials %d gloss %d objects %d %d %d",values[Mist],values[Haze],values[Rain],values[Shafts],values[WetMaterials],values[PuddleGloss],values[ObjectGloss],values[ObjectDrops],values[ObjectRunoff]);
+            Msg("* Gamma weather: GRW9 mist %d haze %d rain %d shafts %d wetMaterials %d gloss %d objects %d %d %d",values[Mist],values[Haze],values[Rain],values[Shafts],values[WetMaterials],values[PuddleGloss],values[ObjectGloss],values[ObjectDrops],values[ObjectRunoff]);
             logged=true;
         }
     }
@@ -145,5 +151,6 @@ ENGINE_API void GammaResetSurface(){
     GammaWeatherR4::surface={};
     ps_gamma_water.x=-1.f;
     ps_gamma_detail.x=-1.f;
+    ps_gamma_pom.x=ps_gamma_terrain_pom.x=-1.f;
     ps_gamma_wet_shape.x=0.f;
 }

@@ -58,13 +58,34 @@ static bool expand(std::string& source,const char* prefix){
     loader.Close(data);
     return true;
 }
+static bool steepParallax(std::string& source){
+    auto replace=[&](const char* token,const char* text){
+        const auto at=source.find(token);
+        if(at==std::string::npos)return false;
+        source.replace(at,strlen(token),text);
+        return true;
+    };
+    // R4 sets SSFX_POM_REFINE to 0 or 1 even when refinement is off.
+    return replace("#ifdef SSFX_POM_REFINE","#if SSFX_POM_REFINE")
+        && replace("float dist_att = 1.0f - smoothstep(ssfx_pom.y",
+                   "if (ssfx_pom.z <= 0 || ssfx_pom.y <= 0) return;\n        float dist_att = 1.0f - smoothstep(ssfx_pom.y")
+        && replace("rcp(lerp(ssfx_pom.x, 3, view_angle))","rcp(max(1.0,lerp(ssfx_pom.x, 3, view_angle)))")
+        && replace("float ratio = currentDiff / (currentDiff - saturate(prev_Height - curr_step + _step));",
+                   "float span = currentDiff - saturate(prev_Height - curr_step + _step);\n"
+                   "        float ratio = abs(span)>1e-7 ? saturate(currentDiff/span) : 0.0;");
+}
 static bool adapt(const void* data,size_t length,std::string& result){
     std::string source(static_cast<const char*>(data),length);
     for(int depth=0;depth<8 && source.find("\"deffer_base_")!=std::string::npos;++depth)
         if(!expand(source,"deffer_base_"))return false;
     const auto header=source.find("#include \"sload.h\"");
-    if(header==std::string::npos || source.find("USE_TDETAIL")>header ||
-       source.find("gammaDetailProfile")!=std::string::npos)return false;
+    if(header==std::string::npos || source.find("gammaDetailProfile")!=std::string::npos)return false;
+    const bool steep=source.find("USE_STEEPPARALLAX")<header;
+    if(source.find("USE_TDETAIL")>header){
+        if(!steep||!expand(source,"sload.h")||!steepParallax(source))return false;
+        result.swap(source);
+        return true;
+    }
     const auto direct=source.find("s_detail.Sample(",header);
     if(direct!=std::string::npos){
         const auto start=source.rfind('\n',direct),end=source.find(';',direct);
@@ -72,7 +93,7 @@ static bool adapt(const void* data,size_t length,std::string& result){
            compact(source.substr(start,end-start+1))!="D.rgb=2*D.rgb*s_detail.Sample(smp_base,I.tcdbump).rgb;")return false;
         source.replace(start,end-start+1,std::string(sample)+flat);
     }else{
-        if(!expand(source,"sload.h"))return false;
+        if(!expand(source,"sload.h") || (steep&&!steepParallax(source)))return false;
         const auto func=source.find("surface_bumped sload_i(");
         const auto start=source.find("#ifdef USE_TDETAIL",func);
         const auto end=source.find("return S;",start);

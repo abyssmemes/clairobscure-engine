@@ -270,10 +270,13 @@ if ($VerifyPlay -and $log) {
     if ($runs.Count -ne 2) {throw 'Expected two fresh AXR sessions'}
     if ($VerifyWeather) {
         $values=foreach ($run in $runs) {
-            $entry=Select-String -LiteralPath $run.FullName -Pattern 'Gamma weather: GRW8 mist (\d+) haze 80 rain 95 shafts 20 wetMaterials 1 gloss 58 objects 67 42 81' -List
-            if (!$entry) {throw "Missing GRW8 in $run"}
+            $entry=Select-String -LiteralPath $run.FullName -Pattern 'Gamma weather: GRW9 mist (\d+) haze 80 rain 95 shafts 20 wetMaterials 1 gloss 58 objects 67 42 81' -List
+            if (!$entry) {throw "Missing GRW9 in $run"}
             if (!(Select-String -LiteralPath $run.FullName -SimpleMatch 'Gamma terrain: bound gloss 0.58 film 0.25 ripple 0.84 relief 1.00' -Quiet)) {
                 throw "Missing R4 terrain constants in $run"
+            }
+            foreach ($pom in 'Gamma POM: object steps 18 range 13 height 0.028 fourth 0.51','Gamma POM: terrain steps 15 range 21 height 0.042 fourth '){
+                if (!(Select-String -LiteralPath $run.FullName -SimpleMatch $pom -Quiet)){throw "Missing $pom in $run"}
             }
             if (!(Select-String -LiteralPath $run.FullName -SimpleMatch 'Gamma details: bound range 17 color 0.84 normal 0.65 gloss 0.39' -Quiet)) {
                 throw "Missing object detail preset binding in $run"
@@ -316,6 +319,9 @@ if ($VerifyGraph -and $LoadStart) {
     $surfaceRuns=@(Get-ChildItem -LiteralPath "$projectDir/mfs_userdata/logs" -Filter 'xray_*.log' -File | Where-Object LastWriteTime -ge $start)
     if (!$surfaceRuns.Count -or !(Select-String -LiteralPath $surfaceRuns.FullName -SimpleMatch 'Gamma terrain: bound gloss 0.76 film 0.25 ripple 1.32' -Quiet)) {
         throw 'Blueprint did not change R4 surface constants'
+    }
+    foreach ($pom in 'Gamma POM: object steps 14 range 11 height 0.032 fourth 0.47','Gamma POM: terrain steps 17 range 23 height 0.038 fourth '){
+        if (!(Select-String -LiteralPath $surfaceRuns.FullName -SimpleMatch $pom -Quiet)){throw "Blueprint did not bind $pom"}
     }
     if (!(Select-String -LiteralPath $surfaceRuns.FullName -SimpleMatch 'Gamma details: bound range 31 color 0.52 normal 0.78 gloss 0.44' -Quiet)) {
         throw 'Blueprint did not change R4 object detail constants'

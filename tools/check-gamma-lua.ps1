@@ -76,9 +76,11 @@ Invoke-GreTestWorkspace sdk {
         if($Details){
             Get-Content $log | Select-String 'Details eye|reversible' | ForEach-Object {$_.Line}
             $bindings=@(Get-ChildItem "$scratch/mfs_userdata/logs" -File -Filter '*.log' |
-                Select-String 'Gamma details:|error X|Gamma shader incompatible' | ForEach-Object {$_.Line})
+                Select-String 'Gamma POM:|Gamma details:|error X|Gamma shader incompatible' | ForEach-Object {$_.Line})
             $bindings
-            if(!$probe.ExitCode -and (!($bindings -match 'Gamma details: bound range 24 color 1\.00 normal 1\.00 gloss 1\.00') -or
+            if(!$probe.ExitCode -and (!($bindings -match 'Gamma POM: object steps 16 range 12 height 0\.035 fourth 0\.50') -or
+               !($bindings -match 'Gamma POM: terrain steps 12 range 20 height 0\.040 fourth 1\.00') -or
+               !($bindings -match 'Gamma details: bound range 24 color 1\.00 normal 1\.00 gloss 1\.00') -or
                ($bindings -match 'error X|Gamma shader incompatible|unsupported shader'))){throw 'Detail binding or shader compilation failure'}
         }
         if($Water){

@@ -80,13 +80,20 @@ inline void drawWeatherProperties(){
 #undef WET_FIELD
             };
             static_assert(std::size(labels)==P::Count-P::WetMaterials);
+            auto units=[](int i){
+                if(i==P::ObjectRange||i==P::TerrainRange||i==P::DetailRange)return "%d m";
+                if(i==P::ObjectSteps||i==P::TerrainSteps)return "%d";
+                if(i==P::ObjectHeight||i==P::TerrainHeight)return "%d / 1000 UV";
+                return "%d%%";
+            };
             for(int i=first+1;i<end;++i)
-                if(ImGui::SliderInt(labels[i-P::WetMaterials],&values[i],P::schema[i][0],P::schema[i][1],i==P::DetailRange?"%d m":"%d%%",ImGuiSliderFlags_AlwaysClamp))draft.enabled=true;
+                if(ImGui::SliderInt(labels[i-P::WetMaterials],&values[i],P::schema[i][0],P::schema[i][1],units(i),ImGuiSliderFlags_AlwaysClamp))draft.enabled=true;
             ImGui::EndDisabled();
         };
         surfaceGroup("Wet materials","Override surface settings",P::WetMaterials,P::WaterOptics);
         surfaceGroup("Water","Override water optics",P::WaterOptics,P::DetailTextures);
-        surfaceGroup("Object detail textures","Override object details",P::DetailTextures,P::Count);
+        surfaceGroup("Object detail textures","Override object details",P::DetailTextures,P::ParallaxMaps);
+        surfaceGroup("Parallax mapping","Override parallax settings",P::ParallaxMaps,P::Count);
         ImGui::EndDisabled();
     }
     if (active && !draft.invalid && (before.second!=draft.enabled ||

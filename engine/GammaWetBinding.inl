@@ -3,6 +3,23 @@ extern ENGINE_API Fvector4 ps_gamma_wet_response;
 extern ENGINE_API Fvector4 ps_gamma_wet_objects;
 extern ENGINE_API Fvector4 ps_gamma_water;
 extern ENGINE_API Fvector4 ps_gamma_detail;
+extern ENGINE_API Fvector4 ps_gamma_pom;
+extern ENGINE_API Fvector4 ps_gamma_terrain_pom;
+
+// Keep the console values authoritative outside a GRE override. Terrain .w
+// belongs to the water limit even while the POM controls are active.
+static void gammaBindParallax(R_constant* C,const Fvector4& original,bool ground){
+    Fvector4 value=ground?ps_gamma_terrain_pom:ps_gamma_pom;
+    if(value.x<0.f){RCache.set_c(C,original);return;}
+    if(ground)value.w=original.w;
+    RCache.set_c(C,value);
+    static bool logged[2]={};
+    if(!logged[ground]){
+        Msg("* Gamma POM: %s steps %.0f range %.0f height %.3f fourth %.2f",
+            ground?"terrain":"object",value.x,value.y,value.z,value.w);
+        logged[ground]=true;
+    }
+}
 class cl_gamma_wet : public R_constant_setup {
     const Fvector4& value;
     bool logged=false;

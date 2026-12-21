@@ -94,6 +94,7 @@ static int checkSurface(GammaR4::Session* session,bool reflections=false,bool co
     weather.values[WeatherProfile::Rain]=0;
     if(details){
         weather.values[WeatherProfile::DetailTextures]=1;
+        weather.values[WeatherProfile::ParallaxMaps]=1;
         weather.values[WeatherProfile::Wet]=0;
     }
     if(water){
@@ -154,6 +155,12 @@ static int checkSurface(GammaR4::Session* session,bool reflections=false,bool co
         if(dims[0]!=1280 || dims[1]!=720 || !run(R"(
             assert(not level.gamma_set_surface("DetailTextures",2))
             assert(not level.gamma_set_surface("DetailRange",0))
+            assert(not level.gamma_set_surface("ParallaxMaps",2))
+            for _,name in ipairs({"Terrain","Object"}) do
+                assert(not level.gamma_set_surface(name.."Steps",2) and not level.gamma_set_surface(name.."Steps",37))
+                assert(not level.gamma_set_surface(name.."Range",0) and not level.gamma_set_surface(name.."Range",61))
+                assert(not level.gamma_set_surface(name.."Height",-1) and not level.gamma_set_surface(name.."Height",101))
+            end
             for _,key in ipairs({"DetailColor","DetailNormal","DetailGloss"}) do
                 assert(not level.gamma_set_surface(key,-1) and not level.gamma_set_surface(key,101))
             end
@@ -165,12 +172,21 @@ static int checkSurface(GammaR4::Session* session,bool reflections=false,bool co
         fprintf(stderr,"Details eye %.3f %.3f %.3f direction %.3f %.3f %.3f\n",
             anchor.x,anchor.y,-anchor.z,anchor.dx,anchor.dy,-anchor.dz);
         unsigned failures=0;
-        for(auto key:{"DetailColor","DetailNormal","DetailGloss","DetailRange","DetailTextures"}){
+        for(auto key:{"DetailColor","DetailNormal","DetailGloss","DetailRange","DetailTextures","ObjectHeight","ObjectAO","TerrainHeight","TerrainRange","ParallaxMaps"}){
+            if(!strcmp(key,"TerrainHeight")){
+                if(!run("db.actor:set_actor_position(vector():set(-120,19.81,-348)) return 1")||!frames(100))return 97;
+                anchor=camera;
+                fprintf(stderr,"Details eye %.3f %.3f %.3f direction %.3f %.3f %.3f\n",
+                    anchor.x,anchor.y,-anchor.z,anchor.dx,anchor.dy,-anchor.dz);
+            }
+            bool pomToggle=!strcmp(key,"ParallaxMaps");
+            if(pomToggle && !run("assert(level.gamma_set_surface('TerrainHeight',0)) return 1"))return 98;
             bool toggle=!strcmp(key,"DetailTextures");
             if(toggle && !run("assert(level.gamma_set_surface('DetailColor',0)) return 1"))return 92;
             std::vector<unsigned char> shots[4];
             for(int i=0;i<4;++i){
-                const int v=toggle?(i!=2):i==2?100:!strcmp(key,"DetailRange")?1:0;
+                const bool groundRange=!strcmp(key,"TerrainRange");
+                const int v=(toggle||pomToggle)?(i!=2):i==2?(groundRange?20:100):strstr(key,"Range")?1:0;
                 char code[128];
                 std::snprintf(code,sizeof code,"assert(level.gamma_set_surface('%s',%d)) return 1",key,v);
                 if(!run(code)||!frames(4))return 93;
@@ -190,7 +206,8 @@ static int checkSurface(GammaR4::Session* session,bool reflections=false,bool co
             // This deck reliably exposes diffuse detail only. Verify bump and gloss
             // independently on the two G-buffer targets in check-scatter-r4 -Details.
             bool diffuse=toggle||!strcmp(key,"DetailRange")||!strcmp(key,"DetailColor");
-            if(stable<150000||(diffuse && changed<stable/100))++failures;
+            bool parallax=pomToggle||!strncmp(key,"Terrain",7)||!strcmp(key,"ObjectHeight");
+            if(stable<150000||((diffuse||parallax) && changed<stable/100))++failures;
             if(!run("level.gamma_reset_surface() return 1")||!frames(6))return 95;
         }
         return failures?96:0;
@@ -936,13 +953,15 @@ int wmain(int argc,wchar_t** argv)
     int packet[WeatherProfile::words+1]{};
     std::copy_n(p.values,WeatherProfile::Count,packet+1);
     const auto* bytes=reinterpret_cast<const unsigned char*>(packet);
-    const int lengths[]={WeatherProfile::SkyX,WeatherProfile::StartHour,WeatherProfile::WetMaterials,WeatherProfile::ObjectGloss,WeatherProfile::SSRStrength,WeatherProfile::WaterOptics,WeatherProfile::DetailTextures,WeatherProfile::Count};
+    const int lengths[]={WeatherProfile::SkyX,WeatherProfile::StartHour,WeatherProfile::WetMaterials,WeatherProfile::ObjectGloss,WeatherProfile::SSRStrength,WeatherProfile::WaterOptics,WeatherProfile::DetailTextures,WeatherProfile::ParallaxMaps,WeatherProfile::Count};
     packet[WeatherProfile::ObjectGloss+1]=35;
     packet[WeatherProfile::WaterOptics+1]=1;
     packet[WeatherProfile::WaterWaves+1]=43;
     packet[WeatherProfile::DetailTextures+1]=1;
     packet[WeatherProfile::DetailRange+1]=19;
-    for(int version=0;version!=8;++version){
+    packet[WeatherProfile::ParallaxMaps+1]=1;
+    packet[WeatherProfile::ObjectHeight+1]=27;
+    for(int version=0;version!=9;++version){
         packet[0]=0x31575247+(version<<24);
         const unsigned size=(1+lengths[version])*sizeof(int);
         WeatherProfile imported;
@@ -950,7 +969,8 @@ int wmain(int argc,wchar_t** argv)
             imported.values[WeatherProfile::WetMaterials] || imported.values[WeatherProfile::ObjectGloss]!=(version>=4?35:100) ||
             imported.values[WeatherProfile::SSRHistory]!=(version>=5?60:0) ||
             imported.values[WeatherProfile::WaterOptics]!=(version>=6) || imported.values[WeatherProfile::WaterWaves]!=(version>=6?43:100) ||
-            imported.values[WeatherProfile::DetailTextures]!=(version==7) || imported.values[WeatherProfile::DetailRange]!=(version==7?19:24) ||
+            imported.values[WeatherProfile::DetailTextures]!=(version>=7) || imported.values[WeatherProfile::DetailRange]!=(version>=7?19:24) ||
+            imported.values[WeatherProfile::ParallaxMaps]!=(version==8) || imported.values[WeatherProfile::ObjectHeight]!=(version==8?27:35) ||
             imported.values[WeatherProfile::ObjectDrops]!=100 || imported.values[WeatherProfile::ObjectRunoff]!=100 ||
             !GammaR4::profile(session,bytes,size) || GammaR4::profile(session,bytes,size-1) ||
             GammaR4::profile(session,bytes,size+1))return 7;

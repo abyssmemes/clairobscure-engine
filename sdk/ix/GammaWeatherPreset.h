@@ -137,6 +137,14 @@ struct Environment {
             selected->profile.values[WeatherProfile::DetailColor]=84;
             selected->profile.values[WeatherProfile::DetailNormal]=65;
             selected->profile.values[WeatherProfile::DetailGloss]=39;
+            selected->profile.values[WeatherProfile::ParallaxMaps]=1;
+            selected->profile.values[WeatherProfile::ObjectSteps]=18;
+            selected->profile.values[WeatherProfile::ObjectRange]=13;
+            selected->profile.values[WeatherProfile::ObjectHeight]=28;
+            selected->profile.values[WeatherProfile::ObjectAO]=51;
+            selected->profile.values[WeatherProfile::TerrainSteps]=15;
+            selected->profile.values[WeatherProfile::TerrainRange]=21;
+            selected->profile.values[WeatherProfile::TerrainHeight]=42;
             selected->profile.wetPreset();
             selected->profile.values[WeatherProfile::PuddleGloss]=58;
             selected->profile.values[WeatherProfile::PuddleRipples]=84;
@@ -165,7 +173,15 @@ struct Environment {
             selected->profile.values[WeatherProfile::DetailRange]!=17 ||
             selected->profile.values[WeatherProfile::DetailColor]!=84 ||
             selected->profile.values[WeatherProfile::DetailNormal]!=65 ||
-            selected->profile.values[WeatherProfile::DetailGloss]!=39) return false;
+            selected->profile.values[WeatherProfile::DetailGloss]!=39 ||
+            selected->profile.values[WeatherProfile::ParallaxMaps]!=1 ||
+            selected->profile.values[WeatherProfile::ObjectSteps]!=18 ||
+            selected->profile.values[WeatherProfile::ObjectRange]!=13 ||
+            selected->profile.values[WeatherProfile::ObjectHeight]!=28 ||
+            selected->profile.values[WeatherProfile::ObjectAO]!=51 ||
+            selected->profile.values[WeatherProfile::TerrainSteps]!=15 ||
+            selected->profile.values[WeatherProfile::TerrainRange]!=21 ||
+            selected->profile.values[WeatherProfile::TerrainHeight]!=42) return false;
         const auto original=selected->profile;
         if (selected->importFrom(folder/"invalid.grw") ||
             memcmp(original.values,selected->profile.values,sizeof(original.values))) return false;

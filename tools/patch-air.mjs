@@ -94,6 +94,8 @@ export function patchAir(patch,r4){
     [/\/\/ Select shader\s+ShaderElement\*\s+sh\s*=\s*RImplementation\.rimp_select_sh_static\(pVisual,distSQ\);/,()=>'}']
   ]);
   patch('../Layers/xrRender/Blender_Recorder_StandartBinding.cpp',[
+    [/RCache\.set_c\(C, ps_ssfx_pom\);/,s=>'#ifdef USE_DX11\n        gammaBindParallax(C, ps_ssfx_pom, false);\n#else\n        '+s+'\n#endif'],
+    [/RCache\.set_c\(C, ps_ssfx_terrain_pom\);/,s=>'#ifdef USE_DX11\n        gammaBindParallax(C, ps_ssfx_terrain_pom, true);\n#else\n        '+s+'\n#endif'],
     [/class cl_wind_params : public R_constant_setup/,s=>`
 #ifdef USE_DX11
 #include "../xrRenderPC_R4/GammaPostR4.h"

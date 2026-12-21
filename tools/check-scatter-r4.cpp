@@ -201,20 +201,21 @@ int main(int argc,char** argv){
         unsigned variants=0;
         for(const auto& entry:std::filesystem::directory_iterator(shaderPath)){
             const auto path=entry.path().string(),name=entry.path().filename().string();
-            if(name.find("deffer_base_")!=0 || name.find("_d")==std::string::npos || entry.path().extension()!=".ps")continue;
+            if(name.find("deffer_base_")!=0 || (name.find("_d")==std::string::npos&&name.find("_steep")==std::string::npos) || entry.path().extension()!=".ps")continue;
             std::ifstream in(path,std::ios::binary);
             std::string original(std::istreambuf_iterator<char>(in),{}),source;
             assert(GammaDetailR4::adapt(original.data(),original.size(),source));
             std::string duplicate;
             assert(!GammaDetailR4::adapt(source.data(),source.size(),duplicate));
             for(bool msaa:{false,true}){
-                auto code=compile(source,path.c_str(),"ps_5_0",msaa);
+                const auto macros=msaa?"#define SSFX_POM_REFINE 1\n":"#define SSFX_POM_REFINE 0\n";
+                auto code=compile("#define ALLOW_STEEPPARALLAX 1\n"+std::string(macros)+source,path.c_str(),"ps_5_0",msaa);
                 ComPtr<ID3D11PixelShader> ps;
                 assert(SUCCEEDED(dev->CreatePixelShader(code->GetBufferPointer(),code->GetBufferSize(),nullptr,&ps)));
                 ++variants;
             }
         }
-        assert(variants==78);
+        assert(variants==90);
         fprintf(stderr,"R4 details %u pixel variants\n",variants);
         terrainTest(dev.Get(),ctx.Get(),argc==6?argv+3:nullptr,true);
         return 0;

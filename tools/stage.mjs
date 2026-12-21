@@ -1302,7 +1302,7 @@ patch(r4+'r4.cpp',[
     '    if(pTarget[0]==\'v\' && gammaWater && GammaScatterR4::waterVertex(pSrcData,SrcDataLen,gammaTerrain)){\n'+
     '        pSrcData=reinterpret_cast<const DWORD*>(gammaTerrain.data());SrcDataLen=UINT(gammaTerrain.size());\n'+
     '    }\n'+
-    `    if(pTarget[0]=='p' && !strncmp(name,"deffer_base_",12) && strstr(name,"_d") &&
+    `    if(pTarget[0]=='p' && !strncmp(name,"deffer_base_",12) && (strstr(name,"_d")||strstr(name,"_steep")) &&
         (strstr(Core.Params,"-gamma_gre")||strstr(Core.Params,"-gamma_weather"))){
         if(GammaDetailR4::adapt(pSrcData,SrcDataLen,gammaTerrain)){
             pSrcData=reinterpret_cast<const DWORD*>(gammaTerrain.data());SrcDataLen=UINT(gammaTerrain.size());

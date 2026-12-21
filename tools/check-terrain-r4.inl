@@ -89,12 +89,26 @@ static void terrainTest(ID3D11Device* d,ID3D11DeviceContext* ctx,char** referenc
     // Same G-buffer, camera and textures for stock, profile and audited SSS.
     Pixel detailProfile{24,1,1,1};
     auto micro=tex({.35f,.18f,.6f,.85f}),offset=tex({.5f,.5f,.5f,0});
+    // V maps directly to red at the grazing test angle. A constant height
+    // map makes the expected direction and distance cutoff unambiguous.
+    std::array<Pixel,1024> ramp{};
+    for(unsigned y=0;y<ramp.size();++y)ramp[y]={float(y)/ramp.size(),.4f,.7f,.2f};
+    auto relief=tex({.2f,.2f,.2f,.2f});
+    td.Height=UINT(ramp.size());
+    D3D11_SUBRESOURCE_DATA strip{ramp.data(),sizeof(Pixel)};
+    ComPtr<ID3D11Texture2D> gradient;
+    ComPtr<ID3D11ShaderResourceView> rampView;
+    assert(SUCCEEDED(d->CreateTexture2D(&td,&strip,&gradient)));
+    assert(SUCCEEDED(d->CreateShaderResourceView(gradient.Get(),nullptr,&rampView)));
+    bool parallax=false,refine=false;
+    float reliefHeight=.04f,reliefDistance=20,objectAO=.5f;
     auto draw=[&](bool distant,bool enabled,float wet,bool covered,float range,Pool pool=Pool{},Source mode=Source::Profile){
         const std::string file=shaderPath+(details?"deffer_base_bump.ps":distant?"deffer_impl_flat.ps":"deffer_terrain_high_flat_d.ps");
         std::ifstream input(file,std::ios::binary);
         std::string original(std::istreambuf_iterator<char>(input),{}),source;
         if(details){
             source="#define USE_TDETAIL\n#define USE_TDETAIL_BUMP\n"+original;
+            if(parallax)source="#define ALLOW_STEEPPARALLAX 1\n#define USE_STEEPPARALLAX 1\n"+source;
             if(mode==Source::Gamma){
                 std::ifstream sload(reference[0],std::ios::binary);
                 assert(sload);
@@ -113,6 +127,7 @@ static void terrainTest(ID3D11Device* d,ID3D11DeviceContext* ctx,char** referenc
         }else if(mode==Source::Gamma)source=poolReference(reference);
         else if(mode==Source::Stock)source=original;
         else assert(GammaWetR4::terrain((const DWORD*)original.data(),UINT(original.size()),source,distant));
+        if(parallax && mode==Source::Profile)source=std::string("#define ")+(details?"SSFX_POM_REFINE ":"SSFX_TERRA_POM_REFINE ")+(refine?"1\n":"0\n")+source;
         if(!details && mode!=Source::Profile)source="#define SSFX_PUDDLES\n"+source;
         if(enabled && !covered && wet>0 && range==100){
             // Compile with AXR's own puddle switch as well as the profile-only path.
@@ -139,6 +154,10 @@ static void terrainTest(ID3D11Device* d,ID3D11DeviceContext* ctx,char** referenc
                     name=="s_dn_r"||(name=="s_puddles_normal"&&range==100)?(name=="s_dn_r"&&pool.splash?matte:bump):name=="s_base"||name=="s_dt_r"?base:open;
                 if(details)srv=name=="s_detailBumpX"?offset:name=="s_detailBump"||name=="s_detail"?micro:
                     name=="s_base"?base:name=="s_bump"?bump:open;
+                if(parallax){
+                    if(name==(details?"s_base":"s_dt_r"))srv=rampView;
+                    if(name=="s_bumpX"||name=="s_height_r")srv=relief;
+                }
                 ctx->PSSetShaderResources(binding.BindPoint,1,srv.GetAddressOf());
             }
             if(binding.Type!=D3D_SIT_CBUFFER)continue;
@@ -158,7 +177,10 @@ static void terrainTest(ID3D11Device* d,ID3D11DeviceContext* ctx,char** referenc
             set("timers",{pool.time,0,0,0});
             set("parallax",{0,0,1/range,1/range});
             set("normal_strength_params",{1,1,1,1});
-            set("ssfx_terrain_pom",{8,20,.01f,1});
+            if(parallax){
+                set("ssfx_pom",{16,reliefDistance,reliefHeight,objectAO});
+                set("ssfx_terrain_pom",{12,reliefDistance,reliefHeight,1});
+            }else set("ssfx_terrain_pom",{8,20,.01f,1});
             if(pool.overhead){
                 set("m_V",{1,0,0,0,0,-.05f,.9987492f,0,0,-.9987492f,-.05f,0});
                 set("m_inv_V",{1,0,0,0,0,-.05f,-.9987492f,0,0,.9987492f,-.05f,0});
@@ -212,6 +234,37 @@ static void terrainTest(ID3D11Device* d,ID3D11DeviceContext* ctx,char** referenc
         }
         return results;
     };
+    parallax=true;
+    reliefHeight=details?.035f:.04f;
+    reliefDistance=details?12.f:20.f;
+    detailProfile={-1,0,0,0};
+    auto pom=[&](Source mode){return draw(false,false,0,false,100,Pool{},mode);};
+    auto stockPOM=pom(Source::Stock),profilePOM=pom(Source::Profile);
+    auto gammaPOM=reference?pom(Source::Gamma):stockPOM;
+    if(details){
+        objectAO=0;
+        auto unshaded=pom(Source::Profile);
+        assert(unshaded[1][2][0]>profilePOM[1][2][0]+.001f);
+        objectAO=.5f;
+    }
+    refine=true;
+    auto refined=pom(Source::Profile);
+    reliefDistance=7.f;
+    auto shortPOM=pom(Source::Profile);
+    reliefHeight=0;
+    auto noPOM=pom(Source::Profile);
+    fprintf(stderr,"POM %s red at 2.5m AXR %.6f GAMMA %.6f R4 %.6f refined %.6f flat %.6f at 7.5m %.6f\n",
+        details?"object":"terrain",stockPOM[1][2][0],gammaPOM[1][2][0],profilePOM[1][2][0],refined[1][2][0],noPOM[1][2][0],shortPOM[1][7][0]);
+    for(unsigned x=0;x<width;++x){
+        float v=profilePOM[1][x][0],zero=noPOM[1][x][0];
+        assert(std::abs(v-stockPOM[1][x][0])<.00001f);
+        assert(std::abs(v-gammaPOM[1][x][0])<.00001f);
+        assert(std::abs(v-refined[1][x][0])<.001f);
+        if(x>=7)assert(std::abs(shortPOM[1][x][0]-zero)<.00001f);
+        if(x>=unsigned(details?12:20))assert(std::abs(v-zero)<.00001f);
+        if(x<5)assert(v>zero+.001f);
+    }
+    parallax=false;
     if(details){
         auto sample=[&](Pixel controls,Source mode=Source::Profile){
             detailProfile=controls;
