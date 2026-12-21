@@ -46,6 +46,24 @@ struct Row {
     u32 section;
 };
 static Index live;
+// GMR1 is scoped to this A-Life index. It never serializes live pointers,
+// runtime slot numbers or an editor scene path.
+constexpr u32 ruleChunk=0x474d5231;
+struct Rule { MonsterRule kind; u64 value; };
+using Rules=std::map<u64,Rule>;
+static Rules orders;
+u64 monsterRule(u16 slot,MonsterRule kind){
+    const auto it=orders.find(identity(slot));
+    return it!=orders.end()&&it->second.kind==kind?it->second.value:0;
+}
+bool setMonsterRule(u16 slot,MonsterRule kind,u64 value){
+    const u64 key=identity(slot);
+    if(!key||!slot)return false;
+    if(value)orders[key]={kind,value};
+    else orders.erase(key);
+    return true;
+}
+
 // This process may have issued keys since the checkpoint being restored.
 // Keep the high water mark outside Index so rewinding a save cannot give
 // any of those handles to a newly spawned object during the same session.
@@ -68,6 +86,7 @@ static void finishReferences(){
 }
 void newGame(){
     GammaJoltSave::reset();
+    orders.clear();
     finishReferences();
     live=Index{};
     // Keep the campaign independent of transient network IDs. The high bits
@@ -87,6 +106,7 @@ void bind(u16 slot){
     if(live.next>nextUnused)nextUnused=live.next;
 }
 void release(u16 slot){
+    orders.erase(live.find(slot));
     GammaJoltSave::erase(live.find(slot));
     live.release(slot);
 }
@@ -140,6 +160,64 @@ struct Audit {
             action,unsigned(seen.size()),links,actor,inventory,clock,hash);
     }
 };
+static void writeRules(IWriter& stream,const Audit& audit){
+    CMemoryWriter payload;
+    unsigned count=0;
+    for(const auto& entry:orders){
+        const auto& rule=entry.second;
+        if(!audit.seen.count(entry.first))continue;
+        if(rule.kind==MonsterRule::PhantomOwner&&!audit.seen.count(rule.value))continue;
+        payload.w_u64(entry.first);
+        payload.w_u8(u8(rule.kind));
+        payload.w_u64(rule.value);
+        ++count;
+    }
+    if(!count)return;
+    stream.open_chunk(ruleChunk);
+    stream.w_u32(audit.hash);
+    stream.w_u32(count);
+    stream.w_u32(crc32(payload.pointer(),payload.size()));
+    stream.w(payload.pointer(),payload.size());
+    stream.close_chunk();
+    Msg("* GRE monster orders: saved %u",count);
+}
+static bool readRules(IReader& stream,const Audit& audit,const Index& index,
+                      const CALifeObjectRegistry::OBJECT_REGISTRY& objects,Rules& pending){
+    const u32 bytes=stream.find_chunk(ruleChunk);
+    if(!bytes)return true;
+    if(bytes<12||stream.elapsed()<0||bytes>u32(stream.elapsed())||stream.r_u32()!=audit.hash)return false;
+    const u32 count=stream.r_u32(),checksum=stream.r_u32();
+    if(!count||count>audit.seen.size()||bytes!=12+17*count||checksum!=crc32(stream.pointer(),bytes-12))return false;
+    const auto section=[&](u64 key,const char* cls)->const char*{
+        const auto it=objects.find(index.resolve(key));
+        if(it==objects.end()||!it->second)return nullptr;
+        const char* name=*it->second->s_name;
+        return name&&pSettings->line_exist(name,"class")&&!xr_strcmp(pSettings->r_string(name,"class"),cls)?name:nullptr;
+    };
+    for(u32 i=0;i<count;++i){
+        const u64 key=stream.r_u64();
+        const MonsterRule kind=MonsterRule(stream.r_u8());
+        const u64 value=stream.r_u64();
+        if(!value||!audit.seen.count(key)||!pending.emplace(key,Rule{kind,value}).second)return false;
+        switch(kind){
+        case MonsterRule::Pack:{
+            const auto* dog=section(key,"SM_DOG_P");
+            if(!dog||!pSettings->line_exist(dog,"Phantoms_Count")||
+               value>2u+pSettings->r_u8(dog,"Phantoms_Count"))return false;
+            break;
+        }
+        case MonsterRule::Form:
+            if(value>2||!section(key,"SM_POLTR"))return false;
+            break;
+        case MonsterRule::PhantomOwner:
+            if(!section(key,"SM_DOG_F")||!section(value,"SM_DOG_P"))return false;
+            break;
+        default:return false;
+        }
+    }
+    Msg("* GRE monster orders: loaded %u",count);
+    return true;
+}
 static bool write(IWriter& stream,u64 clock){
     capturing=false;
     finishReferences();
@@ -162,6 +240,7 @@ static bool write(IWriter& stream,u64 clock){
     stream.w_u32(audit.hash);
     stream.close_chunk();
     if(strstr(Core.Params,"-gamma_gre")&&!GammaJoltSave::write(stream,audit.hash,audit.seen))return false;
+    if(saveTargets)writeRules(stream,audit);
     audit.report("saved",clock);
     return true;
 }
@@ -199,6 +278,11 @@ static bool read(IReader& stream,const CALifeObjectRegistry::OBJECT_REGISTRY& ob
         }
         Msg("* Gamma registry: slot reuse 70000");
     }
+    Rules pending;
+    if(strstr(Core.Params,"-gamma_gre")&&!readRules(stream,audit,restored,objects,pending)){
+        Msg("! GRE monster orders: bad checkpoint");
+        return false;
+    }
     if(strstr(Core.Params,"-gamma_gre")&&!GammaJoltSave::read(stream,audit.hash,audit.seen)){
         Msg("! GRE Jolt: invalid physics chunk");
         return false;
@@ -208,6 +292,7 @@ static bool read(IReader& stream,const CALifeObjectRegistry::OBJECT_REGISTRY& ob
         nextUnused=restored.next;
         for(const auto& entry:restored.bySlot)remember(entry.first,entry.second);
     }
+    orders.swap(pending);
     live=std::move(restored);
     if(Replay::enabled()&&!Replay::trace().write(objects,nullptr))Msg("! Gamma replay: invalid restore");
     audit.report("loaded",clock);

@@ -7,6 +7,7 @@ var saves:=GammaR4Save.new()
 var failures:=[]
 var saved:=[]
 var loaded:=[]
+var released_ai:=GammaR4Object.new()
 
 func _ready():
     run.call_deferred()
@@ -120,7 +121,7 @@ func check_dismissal() -> bool:
     mark.section="psy_dog_normal"
     mark.position=Vector3(258.9,20.01,-550.824)
     game.add_child(mark)
-    var owner:=GammaR4Object.new()
+    var owner:=released_ai
     owner.initial_psy_phantoms=2
     if not owner.follow_spawn(mark):return false
     game.add_child(owner)
@@ -216,12 +217,99 @@ func check_restore(key:int) -> bool:
     for tick in 12:await get_tree().physics_frame
     var before:=game.read_entity(game.resolve_id(key))
     if not before or not before.has_native_rig():return false
+    var hound:=await spawn_live("Hound","psy_dog_normal",Vector3(254.5,20.01,-549.824))
+    var ghost:=await spawn_live("Spirit","m_poltergeist_normal_tele",Vector3(254.8,20.01,-551.824))
+    if not hound or not ghost:return false
+    if not hound.set_psy_phantoms(2) or not ghost.manifest_poltergeist(true):return false
+    for tick in 360:
+        await get_tree().physics_frame
+        if hound.psy_phantom_count()==2 and ghost.poltergeist_form()==1:break
+    if hound.psy_phantom_count()!=2 or ghost.poltergeist_form()!=1:return false
+    var hound_key:=hound.marker.spawned_identity
+    var ghost_key:=ghost.marker.spawned_identity
+    var members:=keys(hound)
+    print("PHANTOM GROUP SAVING ",hound_key," members ",members," ghost ",ghost_key)
     if not saves.save_world(63):return false
     while saves.is_busy():await get_tree().process_frame
     print("PHANTOM SAVE ",saved," ",failures)
-    if saved!=[63] or not failures.is_empty() or not saves.load_world(63):return false
+    if saved!=[63] or not failures.is_empty():return false
+    if not ghost.manifest_poltergeist(false) or not hound.set_psy_phantoms(0):return false
+    for tick in 180:
+        await get_tree().physics_frame
+        if not hound.psy_phantom_count() and ghost.poltergeist_form()==0:break
+    if hound.psy_phantom_count()!=0 or ghost.poltergeist_form()!=0:return false
+    if not saves.load_world(63):return false
     while saves.is_busy():await get_tree().process_frame
+    for tick in 120:
+        await get_tree().physics_frame
+        if hound.online and ghost.online and released_ai.online and hound.psy_phantom_count()==2:break
+    var restored:=keys(hound)
+    print("PHANTOM GROUP RESTORED ",hound.marker.spawned_identity," members ",restored," target ",hound.psy_phantom_target()," AI ",released_ai.psy_phantom_target()," form ",ghost.poltergeist_form())
+    if hound.marker.spawned_identity!=hound_key or ghost.marker.spawned_identity!=ghost_key:return false
+    if hound.psy_phantom_target()!=2 or ghost.poltergeist_form()!=1 or released_ai.psy_phantom_target()!=-1:return false
+    if members.size()!=2 or members[0]<=0 or members[0]==members[1] or restored!=members:return false
+    if not hound.set_psy_phantoms(0):return false
+    for tick in 180:
+        await get_tree().physics_frame
+        if hound.psy_phantom_count()==0 and game.resolve_id(members[0])<0 and game.resolve_id(members[1])<0:break
+    if hound.psy_phantom_count()!=0 or game.resolve_id(members[0])>=0 or game.resolve_id(members[1])>=0:return false
+    if not await roundtrip(ghost,ghost_key):return false
+    if not await roundtrip(hound,hound_key):return false
     var id:=game.resolve_id(key)
     var after:=game.read_entity(id)
-    print("PHANTOM RELOAD ",loaded," ",failures," id ",id," rig ",after and after.has_native_rig())
-    return failures.is_empty() and loaded==[63] and after and not after.alive() and after.has_native_rig() and not after.has_shell() and not game.get_motion(id)
+    var rig:=game.get_motion(id)
+    var nodes:=rig.get_children(true) if rig else []
+    var bodies:=nodes.filter(func(n):return n is RigidBody3D)
+    var joints:=nodes.filter(func(n):return n is Joint3D)
+    print("PHANTOM RELOAD ",loaded," ",failures," id ",id," rig ",after and after.has_native_rig()," bodies ",bodies.size()," joints ",joints.size()," legacy shell ",after and after.has_shell())
+    if not rig or rig is CharacterBody3D or bodies.size()!=18 or joints.size()!=17:return false
+    return failures.is_empty() and loaded==[63] and after and not after.alive() and after.has_native_rig() and not after.has_shell()
+
+func keys(owner:GammaR4Object) -> Array:
+    var result:=[]
+    for index in owner.psy_phantom_count():
+        result.append(game.persistent_id(owner.psy_phantom_id(index)))
+    result.sort()
+    return result
+
+func spawn_live(label:String,section:String,at:Vector3) -> GammaR4Object:
+    var mark:=GammaR4Spawn.new()
+    mark.name=label+"Spawn"
+    mark.auto_spawn=false
+    mark.section=section
+    mark.position=at
+    game.add_child(mark)
+    var obj:=GammaR4Object.new()
+    obj.name=label
+    if section=="psy_dog_normal":obj.initial_psy_phantoms=0
+    else:obj.initial_poltergeist_form=0
+    if not obj.follow_spawn(mark):return null
+    game.add_child(obj)
+    mark.spawn()
+    for tick in 180:
+        await get_tree().physics_frame
+        if obj.online:return obj
+    return null
+
+func roundtrip(obj:GammaR4Object,key:int) -> bool:
+    var actions:=GammaR4Gameplay.new()
+    game.add_child(actions)
+    var form:=obj.poltergeist_form()
+    var previous:=game.resolve_id(key)
+    if form<0 and not obj.set_psy_phantoms(1):return false
+    if not actions.set_simulation_policy(previous,false,true):return false
+    for tick in 300:
+        await get_tree().physics_frame
+        if not obj.online and not game.read_entity(previous) and not game.get_motion(previous):break
+    var slot:=game.resolve_id(key)
+    print("MONSTER OFFLINE ",previous," -> ",slot," online ",obj.online)
+    if slot<=0 or obj.online or game.read_entity(previous) or game.get_motion(previous):return false
+    if not actions.set_simulation_policy(slot,true,false):return false
+    for tick in 360:
+        await get_tree().physics_frame
+        if obj.online and (obj.poltergeist_form()==1 if form>=0 else obj.psy_phantom_count()==1):break
+    print("MONSTER ONLINE ",game.resolve_id(key)," form ",obj.poltergeist_form()," target ",obj.psy_phantom_target()," count ",obj.psy_phantom_count())
+    actions.queue_free()
+    if not obj.online or obj.tracked_id()!=game.resolve_id(key):return false
+    if form>=0:return obj.poltergeist_form()==1 and backend(obj.tracked_id()) in ["direct","navigation"]
+    return obj.psy_phantom_target()==1 and obj.psy_phantom_count()==1

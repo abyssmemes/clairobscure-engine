@@ -11,8 +11,9 @@ const World = preload("res://addons/gamma_core/r4_world.gd")
 @export_range(0,65534) var object_id := 0
 @export var marker: GammaR4Spawn
 @export var squad: GammaR4Squad
-## Apply on entering the active world. -1 keeps the psy-dog's own AI.
+## Default on entry until a graph or script issues an order. -1 leaves control with AI.
 @export_range(-1,255,1) var initial_psy_phantoms:=-1
+## An explicit order follows the A-Life identity and takes precedence on reload.
 @export_enum("Unchanged:-1","Airborne:0","Solid:1") var initial_poltergeist_form:int=-1
 signal target_changed(id: int)
 var _expected := ""
@@ -145,9 +146,9 @@ func _process(delta: float):
         if online and (initial_psy_phantoms>=0 or initial_poltergeist_form>=0):
             var actor:=world.read_entity(id)
             if actor and actor.alive():
-                if initial_psy_phantoms>=0 and not set_psy_phantoms(initial_psy_phantoms):
+                if initial_psy_phantoms>=0 and world._psy_phantoms(id,5,initial_psy_phantoms)!=1:
                     push_warning("Cannot apply initial psy-dog phantom count")
-                if initial_poltergeist_form>=0 and not manifest_poltergeist(initial_poltergeist_form==1):
+                if initial_poltergeist_form>=0 and world._poltergeist_form(id,2+initial_poltergeist_form)!=initial_poltergeist_form:
                     push_warning("Cannot apply initial poltergeist form")
         online_changed.emit(online)
     _elapsed -= delta

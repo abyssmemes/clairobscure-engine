@@ -419,6 +419,23 @@ patch('../xrGame/ai/monsters/pseudodog/psy_dog.h',[
   [/u8\s+get_phantoms_count\s*\(\);/,s=>s+'\n    int GammaPhantoms(int command,int value);\nprivate:\n    int m_gamma_requested=-1;\n    bool GammaThinkPhantoms();\npublic:']
 ]);
 patch('../xrGame/ai/monsters/pseudodog/psy_dog.cpp',[
+  [/#include "psy_dog.h"/,s=>s+'\n#include "../../../GammaRegistry.h"\n#include "../../../../xrEngine/GammaPlay.h"'],
+  [/BOOL CPsyDog::net_Spawn\(CSE_Abstract \*dc\)\s*\{\s*if \(!inherited::net_Spawn\(dc\)\) return FALSE;/,s=>s+
+    '\n    const u64 order=GammaRegistry::monsterRule(ID(),GammaRegistry::MonsterRule::Pack);'+
+    '\n    if(order&&g_Alive())m_gamma_requested=int(order)-2;'],
+  [/m_parent_id\s*=\s*se_monster->m_spec_object_id;/,s=>s+
+    '\n    const u64 parentKey=GammaRegistry::monsterRule(ID(),GammaRegistry::MonsterRule::PhantomOwner);'+
+    '\n    if(parentKey)m_parent_id=GammaRegistry::resolve(parentKey);'],
+  [/VERIFY\s*\(m_parent_id != 0xffff\);\s*try_to_register_to_parent\(\);/,()=> 'if(m_parent_id!=0xffff)try_to_register_to_parent();'],
+  [/m_storage\.push_back\(phantom\);/,s=>s+'\n    if(GammaPlayActive){\n'+
+    '        GammaRegistry::setMonsterRule(phantom->ID(),GammaRegistry::MonsterRule::PhantomOwner,GammaRegistry::identity(ID()));\n'+
+    '        // A restored child did not go through spawn_phantom on this client.\n'+
+    '        unsigned occupied=0;\n'+
+    '        for(unsigned i=0;i<m_max_phantoms_count;++i)if(m_phantoms_die_time[i]==s_phantom_alive_flag)++occupied;\n'+
+    '        if(occupied<m_storage.size())for(unsigned i=0;i<m_max_phantoms_count;++i){\n'+
+    '            if(m_phantoms_die_time[i]==s_phantom_alive_flag)continue;\n'+
+    '            m_phantoms_die_time[i]=s_phantom_alive_flag;break;\n'+
+    '        }\n    }'],
   [/void CPsyDog::Think\(\)/,s=>'#include "GammaPsyDog.inl"\n'+s],
   [/m_aura->update_schedule\(\);/,s=>s+'\n    if(GammaThinkPhantoms())return;'],
   [/void CPsyDog::reinit\(\)\s*\{/,s=>s+'\n    m_gamma_requested=-1;'],
@@ -433,17 +450,27 @@ patch('../xrGame/ai/monsters/pseudodog/psy_dog.cpp',[
 // A hovering monster chooses a new deadline and altitude together. Those
 // draws must not depend on how much randomness earlier AI updates consumed.
 patch('../xrGame/ai/monsters/poltergeist/poltergeist.h',[
-  [/bool\s+is_hidden\s*\(\)\s*\{return state_invisible;\}/,s=>s+'\n    int GammaForm(int command);\n    bool GammaDissolves() const {return !m_bPolterVisibleDie;}']
+  [/bool\s+is_hidden\s*\(\)\s*\{return state_invisible;\}/,s=>s+'\n    int GammaForm(int command);\n    bool gammaRestoreSolid=false;\n    bool GammaDissolves() const {return !m_bPolterVisibleDie;}']
 ]);
 patch('../xrGame/ai/monsters/poltergeist/poltergeist.cpp',[
   [/#include "poltergeist.h"/,s=>s+'\n#include "../../../../xrEngine/GammaPlay.h"'],
+  [/BOOL CPoltergeist::net_Spawn\s*\(CSE_Abstract\* DC\)[\s\S]*?ability\(\)->on_hide\(\);/,s=>s+
+    '\n    gammaRestoreSolid=GammaRegistry::monsterRule(ID(),GammaRegistry::MonsterRule::Form)==2;'],
+  [/void CPoltergeist::shedule_Update\(u32 dt\)\s*\{/,s=>s+
+    '\n    if(gammaRestoreSolid&&g_Alive()&&!getDestroy()){\n        Show();\n        gammaRestoreSolid=is_hidden();\n    }'],
   [/void CPoltergeist::Show\(\)/,s=>[
     'int CPoltergeist::GammaForm(int command){',
     '    if(!g_Alive()||getDestroy()||H_Parent())return -1;',
-    '    if(command==0)Hide();',
-    '    else if(command==1)Show();',
-    '    else if(command!=-1)return -1;',
-    '    return is_hidden()?0:1;',
+    '    if(command==-1)return is_hidden()?0:1;',
+    '    if(command<0||command>3||!GammaRegistry::identity(ID()))return -1;',
+    '    const bool initial=command>=2;',
+    '    if(initial)command-=2;',
+    '    if(initial&&GammaRegistry::monsterRule(ID(),GammaRegistry::MonsterRule::Form))return command;',
+    '    if(command==0)Hide();else Show();',
+    '    if(int(!is_hidden())!=command)return -1;',
+    '    gammaRestoreSolid=false;',
+    '    if(!initial)GammaRegistry::setMonsterRule(ID(),GammaRegistry::MonsterRule::Form,command+1);',
+    '    return command;',
     '}',
     'bool GammaDissolvingPoltergeist(CEntityAlive* npc){',
     '    auto* ghost=smart_cast<CPoltergeist*>(npc);',

@@ -6,6 +6,10 @@ namespace GammaRegistry {
     void release(u16 slot);
     u64 identity(u16 slot);
     u16 resolve(u64 id);
+    // Zero means no authored order. Counts are stored +2 to retain explicit AI (-1).
+    enum class MonsterRule:u8 { Pack=1, Form=2, PhantomOwner=3 };
+    u64 monsterRule(u16 slot,MonsterRule kind);
+    bool setMonsterRule(u16 slot,MonsterRule kind,u64 value);
     // Valid only for the object table being serialized or deserialized.
     u64 checkpointIdentity(u16 slot);
     bool use();

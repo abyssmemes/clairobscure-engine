@@ -32,8 +32,14 @@ int CPsyDog::GammaPhantoms(int command,int value){
     case 2:
         if(value<0||unsigned(value)>=m_storage.size()||m_storage[value]->getDestroy())return -1;
         return m_storage[value]->ID();
+    case 5: // Inspector defaults never overwrite an explicit graph order.
+        if(GammaRegistry::monsterRule(ID(),GammaRegistry::MonsterRule::Pack))return 1;
+        if(value<0||value>m_max_phantoms_count)return -1;
+        m_gamma_requested=value;
+        return 1;
     case 3:
-        if(value< -1||value>m_max_phantoms_count)return -1;
+        if(value< -1||value>m_max_phantoms_count||
+           !GammaRegistry::setMonsterRule(ID(),GammaRegistry::MonsterRule::Pack,u64(value+2)))return -1;
         m_gamma_requested=value;
         return 1;
     case 4:return m_gamma_requested+1; // Zero is AI mode. Reserve -1 for an invalid owner.
