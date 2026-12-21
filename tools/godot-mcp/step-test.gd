@@ -1516,6 +1516,33 @@ static func check_region_limits(shared:GammaWorld3D,focus:Node3D) -> bool:
         await shared.get_tree().physics_frame
         if closed.size()==3:break
     if closed!=[0,2,5] or closed_at[0]>=closed_at[1] or closed_at[1]>=closed_at[2]:return false
+    # Allow three retirements by count. A one-microsecond time slice
+    # must split them while still allowing the first commit to progress.
+    var previous_budget:=shared.streaming_budget_ms
+    shared.set_streaming_budget_ms(.001)
+    shared.retirement_budget=3
+    shared.activation_budget=3
+    shared.streaming_limit=3
+    var before:=shared.get_streaming_stats()
+    opened_at.clear()
+    closed_at.clear()
+    focus.global_position=start
+    for tick in 90:
+        await shared.get_tree().physics_frame
+        if opened_at.size()==3:break
+    if opened_at.size()!=3:return false
+    focus.global_position=start+Vector3.RIGHT*20
+    for tick in 12:
+        await shared.get_tree().physics_frame
+        if closed_at.size()==3:break
+    var after:=shared.get_streaming_stats()
+    print("REGION BUDGET ",opened_at," ",closed_at," stats ",after)
+    if closed_at.size()!=3 or closed_at[0]>=closed_at[1] or closed_at[1]>=closed_at[2]:return false
+    if after.installs-before.installs!=3 or after.retirements-before.retirements!=3 or after.deferrals-before.deferrals<2:return false
+    shared.streaming_budget_ms=previous_budget
+    shared.retirement_budget=1
+    shared.activation_budget=1
+    shared.streaming_limit=1
     # Both forecast endpoints miss this narrow region.
     for area in areas:area.radius=0
     focus.global_position=start+Vector3.LEFT*4
@@ -1541,12 +1568,22 @@ static func stress_region_turns(state:Dictionary) -> bool:
     var tree:=shared.get_tree()
     var count:=tree.get_node_count_in_group(&"gamma_persistent")
     var begin:=Time.get_ticks_usec()
+    var before:=shared.get_streaming_stats()
+    var reads:=0
+    var samples:=PackedInt64Array()
     for turn in 16:
         var near_area:GammaRegion3D=state.b if turn%2==0 else state.a
         var far_area:GammaRegion3D=state.a if turn%2==0 else state.b
         var outgoing:=far_area.get_content().get_instance_id()
         state.focus.global_position=near_area.global_position
-        if not await wait_region_pair(near_area,far_area):return false
+        var reading:=false
+        for frame in 90:
+            await tree.physics_frame
+            samples.append(shared.get_streaming_stats().last_us)
+            reading=reading or near_area.is_page_loading()
+            if near_area.get_content() and not far_area.get_content():break
+        if reading:reads+=1
+        if not near_area.get_content() or far_area.get_content():return false
         await tree.physics_frame
         var body:=near_area.get_content() as RigidBody3D
         if not body or not body.sleeping or is_instance_id_valid(outgoing):return false
@@ -1556,8 +1593,11 @@ static func stress_region_turns(state:Dictionary) -> bool:
         if shared.identify(tail)!=near_area.region_id:return false
         if tail.position!=(Vector3(1,2,3) if turn%2==0 else Vector3(4,5,6)):return false
         if not body.position.is_equal_approx(Vector3(-.4,.1,.2) if turn%2==0 else Vector3(.13,.15,-.22)):return false
-    print("REGION TURNS 16 persistent ",count," wall ms ",(Time.get_ticks_usec()-begin)/1000)
-    return true
+    var stats:=shared.get_streaming_stats()
+    samples.sort()
+    print("REGION TURNS 16 persistent ",count," wall ms ",(Time.get_ticks_usec()-begin)/1000," worker reads ",reads,
+        " scheduler us p95 ",samples[ceili(samples.size()*.95)-1]," max ",samples[-1]," over budget ",stats.overruns-before.overruns)
+    return reads==16 and stats.installs-before.installs==16 and stats.retirements-before.retirements==16
 
 static func check_resident_unload(world:GammaR4World) -> bool:
     var shared:=world._world_root

@@ -1,4 +1,5 @@
 #pragma once
+#include <algorithm>
 #include "core/config/engine.h"
 #include "core/templates/local_vector.h"
 #include "core/io/resource_loader.h"
@@ -7,6 +8,7 @@
 #include "core/crypto/crypto_core.h"
 #include "core/object/worker_thread_pool.h"
 #include "core/io/marshalls.h"
+#include "core/os/os.h"
 #include "core/object/callable_mp.h"
 #include "scene/3d/camera_3d.h"
 #include "scene/3d/physics/character_body_3d.h"
@@ -36,6 +38,11 @@ class GammaWorld3D : public Node3D {
     int remaining = 0;
     int budget = 2;
     int retire_limit = 2, load_limit = 8;
+    // Soft limit between indivisible scene/physics commits. Reading and
+    // cancellation still progress when there is no time left to install.
+    uint64_t stream_budget_us=1500,stream_last_us=0,stream_peak_us=0,stream_overruns=0;
+    uint64_t stream_installs=0,stream_retires=0,stream_deferrals=0;
+    bool install_first=false;
     // A local box plus a round radius. For a capsule the box degenerates
     // into the segment between its hemisphere centres. Project directly
     // into each region's axes so rotating the atlas never shrinks coverage.
@@ -155,6 +162,10 @@ protected:
         ADD_PROPERTY(PropertyInfo(Variant::FLOAT,"lookahead",PROPERTY_HINT_RANGE,"0,5,0.05,suffix:s"),"set_lookahead","get_lookahead");
         ClassDB::bind_method(D_METHOD("set_retirement_budget","count"),&GammaWorld3D::set_retirement_budget);
         ClassDB::bind_method(D_METHOD("get_retirement_budget"),&GammaWorld3D::get_retirement_budget);
+        ClassDB::bind_method(D_METHOD("set_streaming_budget_ms","milliseconds"),&GammaWorld3D::set_streaming_budget_ms);
+        ClassDB::bind_method(D_METHOD("get_streaming_budget_ms"),&GammaWorld3D::get_streaming_budget_ms);
+        ClassDB::bind_method(D_METHOD("get_streaming_stats"),&GammaWorld3D::get_streaming_stats);
+        ADD_PROPERTY(PropertyInfo(Variant::FLOAT,"streaming_budget_ms",PROPERTY_HINT_RANGE,"0,16,0.05,suffix:ms"),"set_streaming_budget_ms","get_streaming_budget_ms");
         ClassDB::bind_method(D_METHOD("set_streaming_limit","count"),&GammaWorld3D::set_streaming_limit);
         ClassDB::bind_method(D_METHOD("get_streaming_limit"),&GammaWorld3D::get_streaming_limit);
         ADD_PROPERTY(PropertyInfo(Variant::INT,"streaming_limit",PROPERTY_HINT_RANGE,"1,64"),"set_streaming_limit","get_streaming_limit");
@@ -375,6 +386,17 @@ public:
     double get_lookahead() const {return ahead;}
     void set_retirement_budget(int count){retire_limit=CLAMP(count,1,32);}
     int get_retirement_budget() const{return retire_limit;}
+    void set_streaming_budget_ms(double ms){
+        if(std::isfinite(ms))stream_budget_us=uint64_t(CLAMP(ms,0.0,16.0)*1000.0+.5);
+    }
+    double get_streaming_budget_ms() const{return double(stream_budget_us)*.001;}
+    Dictionary get_streaming_stats() const{
+        Dictionary result;
+        result["last_us"]=int64_t(stream_last_us);result["peak_us"]=int64_t(stream_peak_us);
+        result["overruns"]=int64_t(stream_overruns);result["deferrals"]=int64_t(stream_deferrals);
+        result["installs"]=int64_t(stream_installs);result["retirements"]=int64_t(stream_retires);
+        return result;
+    }
     void set_streaming_limit(int count){load_limit=CLAMP(count,1,64);}
     int get_streaming_limit() const{return load_limit;}
     void set_activation_budget(int count) {budget=CLAMP(count,1,32);}
@@ -511,11 +533,13 @@ class GammaRegion3D : public Node3D {
     Dictionary disk;
     struct PageRead {
         DiskPage source;
+        PackedByteArray encoded;
         Dictionary objects;
         bool ok=false;
         static void run(void *ptr){
             auto &job=*static_cast<PageRead*>(ptr);
-            job.ok=unpack(job.source.read(),job.objects)&&valid_objects(job.objects);
+            const PackedByteArray bytes=job.encoded.is_empty()?job.source.read():job.encoded;
+            job.ok=unpack(bytes,job.objects)&&valid_objects(job.objects);
         }
     } read_job;
     WorkerThreadPool::TaskID read_task=WorkerThreadPool::INVALID_TASK_ID;
@@ -529,7 +553,7 @@ class GammaRegion3D : public Node3D {
         page_ready=false;
     }
     bool poll_page(bool wanted){
-        if(disk.is_empty())return true;
+        if(disk.is_empty()&&frozen.is_empty())return true;
         auto *pool=WorkerThreadPool::get_singleton();
         if(read_task!=WorkerThreadPool::INVALID_TASK_ID){
             if(!pool->is_task_completed(read_task))return false;
@@ -540,7 +564,8 @@ class GammaRegion3D : public Node3D {
         }
         if(!wanted){if(page_ready)drop_read();return false;}
         if(page_ready)return true;
-        if(!read_job.source.parse(disk)){fail();return false;}
+        if(!frozen.is_empty())read_job.encoded=frozen;
+        else if(!read_job.source.parse(disk)){fail();return false;}
         read_task=pool->add_native_task(&PageRead::run,&read_job,false,"Gamma region state");
         if(read_task==WorkerThreadPool::INVALID_TASK_ID)fail();
         return false;
@@ -600,7 +625,7 @@ class GammaRegion3D : public Node3D {
     bool pending_stream() const{
         return !loading.is_empty()||ready.is_valid()||is_page_loading()||page_ready;
     }
-    void advance(GammaWorld3D *world,bool wanted){
+    void advance(GammaWorld3D *world,bool wanted,bool allow_install){
         Node3D *root=get_content();
         if(root){
             if(wanted){
@@ -635,7 +660,7 @@ class GammaRegion3D : public Node3D {
             loading=path;return;
         }
         if(world->get_entity(key)){fail();return;}
-        if(!data_ready||!world->reserve_activation())return;
+        if(!data_ready||!allow_install||!world->reserve_activation())return;
         Node *created=ready->instantiate();
         ready.unref();
         root=Object::cast_to<Node3D>(created);
@@ -644,7 +669,6 @@ class GammaRegion3D : public Node3D {
         // region had never been opened. Preserve defaults only while resident.
         Dictionary pending=page_ready?read_job.objects:state;
         drop_read();
-        if(!frozen.is_empty()&&!unpack(frozen,pending)){memdelete(root);fail();return;}
         state=Dictionary();
         save_nodes(root,root);
         initial=state;
@@ -889,6 +913,9 @@ inline void GammaWorld3D::stream_regions(){
     if(!is_inside_world()||is_queued_for_deletion()||!can_process()||!has_streams())return;
     const uint64_t frame=Engine::get_singleton()->get_physics_frames();
     if(tick==frame)return;
+    auto *clock=OS::get_singleton();
+    const uint64_t start=clock->get_ticks_usec();
+    const uint64_t limit=stream_budget_us;
     auto *focus=get_observer();
     Vector3 now,future;
     if(focus&&!focus->is_queued_for_deletion()){
@@ -941,7 +968,22 @@ inline void GammaWorld3D::stream_regions(){
     }
     work.sort();
     int retire=retire_limit;
+    const int available=remaining,retire_count=retire;
+    // If a retirement used the last step, let incoming work go first.
+    // Keep discards ahead of both so cancelled reads release their slots.
+    uint32_t first=0,split=0;
+    if(install_first&&limit){
+        while(first<work.size()&&work[first].priority==Discard)++first;
+        split=first;
+        while(split<work.size()&&work[split].priority==Retire)++split;
+        if(split>first&&split<work.size())
+            std::rotate(work.ptr()+first,work.ptr()+split,work.ptr()+work.size());
+    }
+    install_first=false;
+    bool full=false,deferred=false;
     for(const auto &job:work){
+        if(!full&&limit&&(remaining<available||retire<retire_count))
+            full=clock->get_ticks_usec()-start>=limit;
         if(!is_inside_world()||is_queued_for_deletion())break;
 #ifdef WINDOWS_ENABLED
         if(!job.collision.is_empty()){
@@ -950,10 +992,12 @@ inline void GammaWorld3D::stream_regions(){
                     atlas->is_queued_for_deletion()||!atlases.has(job.id))continue;
             const bool wanted=job.priority!=Retire;
             if(wanted?(!job.busy&&pending>=load_limit):!retire)continue;
+            if(!wanted&&full){deferred=true;continue;}
             // GammaXRayCollision.StreamResult. A finished read awaiting
             // installation still holds its slot, including after a turn.
             enum { Idle, Pending, Installed, Retired };
-            const int result=atlas->call("_advance_collision",job.collision,wanted,remaining>0);
+            const int result=atlas->call("_advance_collision",job.collision,wanted,!full&&remaining>0);
+            if(wanted&&full&&result==Pending&&remaining>0)deferred=true;
             pending+=int(result==Pending)-int(job.busy);
             if(result==Installed)--remaining;
             if(result==Retired)--retire;
@@ -967,12 +1011,23 @@ inline void GammaWorld3D::stream_regions(){
         const bool busy=r->pending_stream();
         if(job.priority==Retire){
             if(!retire||r->is_content_held())continue;
+            if(full){deferred=true;continue;}
             --retire;
         }
         if(wanted&&!busy&&!r->get_content()&&pending>=load_limit)continue;
-        r->advance(this,wanted);
+        r->advance(this,wanted,!full);
         r=Object::cast_to<GammaRegion3D>(ObjectDB::get_instance(job.id));
+        if(r&&full&&wanted&&remaining>0&&r->ready.is_valid())deferred=true;
         pending+=int(r&&r->pending_stream())-int(busy);
+    }
+    stream_last_us=clock->get_ticks_usec()-start;
+    stream_peak_us=MAX(stream_peak_us,stream_last_us);
+    stream_installs+=available-remaining;
+    stream_retires+=retire_count-retire;
+    if(limit&&stream_last_us>limit)++stream_overruns;
+    if(deferred){
+        ++stream_deferrals;
+        install_first=retire<retire_count&&remaining==available;
     }
 }
 

@@ -1,16 +1,17 @@
 #requires -Version 7.0
-param([Parameter(Mandatory)][string]$Lab,[string]$Exe,[switch]$DXR,[switch]$NativeFrame,[switch]$RegistryScale,[switch]$Travel,[switch]$SpawnResume,[switch]$Ladder,[switch]$Water,[switch]$Grip,[switch]$Guides,[switch]$Phantoms,[switch]$NpcBudget,[string]$Filesystem,[switch]$Readback)
+param([Parameter(Mandatory)][string]$Lab,[string]$Exe,[switch]$DXR,[switch]$NativeFrame,[switch]$Cycle,[switch]$RegistryScale,[switch]$Travel,[switch]$SpawnResume,[switch]$Ladder,[switch]$Water,[switch]$Grip,[switch]$Guides,[switch]$Phantoms,[switch]$NpcBudget,[string]$Filesystem,[switch]$Readback)
 if($Readback -and !$NativeFrame){throw 'Readback requires -NativeFrame'}
 $ErrorActionPreference='Stop'
 $root=Split-Path $PSScriptRoot
 if(!$Exe){$Exe="$root/.build/gre-source/bin/godot.windows.editor.x86_64.exe"}
 if(!$Filesystem){$Filesystem="$root/.build/gre-cop/fsgame.ltx"}
-$isolated=$RegistryScale -or $Travel -or $SpawnResume -or $NpcBudget -or $Ladder -or $Water -or $Grip -or $Guides -or $Phantoms
+$isolated=$Cycle -or $RegistryScale -or $Travel -or $SpawnResume -or $NpcBudget -or $Ladder -or $Water -or $Grip -or $Guides -or $Phantoms
 if(@($Water,$Ladder,$Grip,$Guides,$Phantoms).Where({$_}).Count -gt 1){throw 'Choose only one scenario'}
 if(($Ladder -or $Water -or $Grip -or $Guides -or $Phantoms) -and ($Travel -or $RegistryScale -or $SpawnResume -or $NpcBudget)){throw 'Choose one scenario'}
 if($NpcBudget -and ($Travel -or $RegistryScale -or $SpawnResume)){throw 'Choose one scenario'}
 if($SpawnResume -and ($Travel -or $RegistryScale)){throw 'Choose one scenario'}
 if($Travel -and $RegistryScale){throw 'Choose one scenario'}
+if($Cycle -and ($Travel -or $RegistryScale -or $SpawnResume -or $NpcBudget -or $Ladder -or $Water -or $Grip -or $Guides -or $Phantoms)){throw 'Choose only Cycle'}
 if($isolated -and ($DXR -or $NativeFrame)){throw 'World tests run headless'}
 if(!$isolated -and !(Test-Path "$Lab/author.tscn")){throw 'Expected the isolated project produced by check-gre-blueprints.ps1'}
 . "$PSScriptRoot/gre-test-workspace.ps1"
@@ -29,7 +30,7 @@ if($isolated){
     if($Travel){Copy-Item -LiteralPath "$Lab/gre-travel-region.tscn","$Lab/drive-hinge-test.torch","$Lab/lamp-test.torch" -Destination $src}
     if($Guides){Copy-Item -LiteralPath "$Lab/drive-hinge-test.torch","$Lab/lamp-test.torch","$Lab/parked-guide-test.torch" -Destination $src}
     if($Water){Copy-Item -LiteralPath "$Lab/buoyancy-test.torch","$Lab/hazard-test.torch" -Destination $src}
-    if($NpcBudget -or $Grip){Copy-Item -LiteralPath "$Lab/step-test.gd" -Destination $src}
+    if($Cycle -or $NpcBudget -or $Grip){Copy-Item -LiteralPath "$Lab/step-test.gd" -Destination $src}
     Copy-Item -LiteralPath "$Lab/test.gd" -Destination "$src/player.gd"
     $variant=""
 }else{
@@ -120,6 +121,13 @@ if(Test-Path -LiteralPath "$dest/GammaXR/d3dx11_43.dll"){throw 'Export still shi
 if((Test-Path "$dest/GammaXR/local.txt") -or (Test-Path "$dest/orchestrator.windows.64.editor.dll")){throw 'Leaked local or editor files'}
 $since=[datetime]::UtcNow
 Run-GrePlayerStep "$dest/Launch.exe" 'run' "--max-fps 60 -- `"$Filesystem`"$variant" $dest
+if($Cycle){
+    foreach($line in 'WORLD CYCLE true standalone true','REGION TURNS 16 persistent ','REGION BUDGET '){
+        if(!(Select-String -LiteralPath "$logDir/run.log" -SimpleMatch $line)){throw "Exported cycle missing $line"}
+    }
+    Get-Content -LiteralPath "$logDir/run.log" -Tail 10
+    return
+}
 if($Guides){
     if(!(Select-String -LiteralPath "$logDir/run.log" -SimpleMatch "GUIDES true standalone true")){throw "Exported guides failed"}
     Get-Content -LiteralPath "$logDir/run.log" -Tail 8

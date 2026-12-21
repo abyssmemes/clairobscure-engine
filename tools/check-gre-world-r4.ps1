@@ -2,7 +2,7 @@
 param([string]$Exe, [string]$Filesystem, [switch]$Cycle, [switch]$RegistryScale, [switch]$Travel, [switch]$RunPlayer, [switch]$SpawnResume, [switch]$Ladder,[switch]$Water,[switch]$Grip,[switch]$Guides,[switch]$Phantoms, [switch]$NpcBudget, [switch]$NpcDeath, [ValidatePattern('^[A-Za-z0-9_]+(,[A-Za-z0-9_]+)*$')][string]$Mutants)
 if(@($Water,$Ladder,$Grip,$Guides,$Phantoms).Where({$_}).Count -gt 1){throw 'Choose only one scenario'}
 if(($Ladder -or $Water -or $Grip -or $Guides -or $Phantoms) -and ($SpawnResume -or $Travel -or $RegistryScale -or $Cycle -or $Mutants -or $NpcDeath -or $NpcBudget)){throw 'Choose only one world scenario'}
-if($RunPlayer -and !$RegistryScale -and !$Travel -and !$SpawnResume -and !$NpcBudget -and !$Ladder -and !$Water -and !$Grip -and !$Guides -and !$Phantoms){throw "RunPlayer requires RegistryScale, Travel, SpawnResume, Ladder, Water, Grip, Guides, Phantoms or NpcBudget"}
+if($RunPlayer -and !$Cycle -and !$RegistryScale -and !$Travel -and !$SpawnResume -and !$NpcBudget -and !$Ladder -and !$Water -and !$Grip -and !$Guides -and !$Phantoms){throw "RunPlayer requires Cycle, RegistryScale, Travel, SpawnResume, Ladder, Water, Grip, Guides, Phantoms or NpcBudget"}
 if($Travel -and ($RegistryScale -or $Cycle -or $Mutants -or $NpcDeath -or $NpcBudget -or $SpawnResume)){throw "Choose only Travel"}
 if($RegistryScale -and ($Cycle -or $Mutants -or $NpcDeath -or $NpcBudget -or $SpawnResume)){throw "Choose only RegistryScale"}
 if($Cycle -and ($Mutants -or $NpcDeath -or $NpcBudget -or $SpawnResume)){throw "Choose only Cycle"}
@@ -46,7 +46,7 @@ function Invoke-GreLab([string]$label,[string]$options){
 }
 Invoke-GreLab 'import' '--import'
 $mode=if($Mutants){" mutants $Mutants"}elseif($NpcDeath){' death'}else{''}
-if($RegistryScale -or $Travel -or $SpawnResume -or $NpcBudget -or $Ladder -or $Water -or $Grip -or $Guides -or $Phantoms){
+if($Cycle -or $RegistryScale -or $Travel -or $SpawnResume -or $NpcBudget -or $Ladder -or $Water -or $Grip -or $Guides -or $Phantoms){
     @"
 [gd_scene load_steps=2 format=3]
 [ext_resource type="Script" path="res://test.gd" id="1"]
@@ -56,7 +56,7 @@ script = ExtResource("1")
     $since=[datetime]::UtcNow
     Invoke-GreLab 'world-live' ('res://registry.tscn -- "'+$Filesystem+'"'+$mode)
     if($Travel){Confirm-GreSimulation $Filesystem $since "$logDir/simulation.log"}
-    if($RunPlayer){& "$PSScriptRoot/check-gre-player.ps1" -Exe $Exe -Lab $lab -RegistryScale:$RegistryScale -Travel:$Travel -SpawnResume:$SpawnResume -NpcBudget:$NpcBudget -Ladder:$Ladder -Water:$Water -Grip:$Grip -Guides:$Guides -Phantoms:$Phantoms -Filesystem $Filesystem}
+    if($RunPlayer){& "$PSScriptRoot/check-gre-player.ps1" -Exe $Exe -Lab $lab -Cycle:$Cycle -RegistryScale:$RegistryScale -Travel:$Travel -SpawnResume:$SpawnResume -NpcBudget:$NpcBudget -Ladder:$Ladder -Water:$Water -Grip:$Grip -Guides:$Guides -Phantoms:$Phantoms -Filesystem $Filesystem}
 }else{
     Invoke-GreLab 'world-live' ('--script res://test.gd -- "'+$Filesystem+'"'+$mode)
 }

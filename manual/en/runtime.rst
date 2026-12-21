@@ -93,7 +93,11 @@ Set **Observer Path** on **GammaWorld3D**. Once per physics tick, after node pro
 
 * **Streaming Limit** caps the number of scenes and collision windows in preparation, including those awaiting activation. The default is 8, with a range of 1 to 64.
 * **Activation Budget** limits activations per tick and **Retirement Budget** limits unloads. Both default to 2, with a range of 1 to 32. The farthest regions retire first.
-* From a graph use **set_streaming_limit**, **set_activation_budget** and **set_retirement_budget**. Lowering the cap lets outstanding reads finish. Each scene and each collision window occupies one slot. They do not bound milliseconds, memory or individual disk requests. Scene tree creation and removal still run on the main thread. Split expensive scenes into smaller regions.
+* From a graph use **set_streaming_limit**, **set_activation_budget** and **set_retirement_budget**. Lowering the cap lets outstanding reads finish. Each scene and each collision window occupies one slot. These limits do not bound memory or individual disk requests.
+
+Set **Streaming Budget Ms** on **GammaWorld3D** or call **set_streaming_budget_ms** from a graph. The default is 1.5 ms per physics tick. Zero disables the time limit while keeping the operation count limits. The scheduler checks elapsed time between scene and collision commits. If retirement used the time slice and delayed installation, the next tick prioritizes incoming work. Workers decode and validate both disk and memory pages. Tree creation, state capture and removal still use the main thread. A single large scene can exceed the budget in one call. Split expensive scenes into smaller regions.
+
+Call **get_streaming_stats()** for the most recent and longest scheduler passes in microseconds (**last_us**, **peak_us**), and counts of budget overruns (**overruns**), ticks with deferred work (**deferrals**), installations (**installs**) and removals (**retirements**) since world creation. Scheduler time excludes deferred node deletion at the end of the frame.
 
 For X-Ray level collision, add **GammaXRayAtlas** under **GammaWorld3D**. Set **Layout** to a GRU 1 or GRU 2 layout matching the exact level version. Point **Archive Root** at the directory containing the game archive folders, or leave it empty and set **Levels Directory** to extracted levels. The built-in reader verifies CFORM bounds with a 2 cm tolerance. **Archive Root** needs no separate X-Ray executable.
 
