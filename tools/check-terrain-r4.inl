@@ -41,7 +41,10 @@ static void terrainTest(ID3D11Device* d,ID3D11DeviceContext* ctx,char** referenc
         std::ifstream input(file,std::ios::binary);
         std::string original(std::istreambuf_iterator<char>(input),{}),source;
         auto* bytes=reinterpret_cast<const DWORD*>(original.data());
-        if(!strcmp(name,"ssfx_ssr.ps"))assert(GammaSsrR4::adapt(bytes,UINT(original.size()),source));
+        if(!strcmp(name,"ssfx_ssr.ps")){
+            std::ifstream rays(shaderPath+"screenspace_reflections.h",std::ios::binary);
+            assert(GammaSsrR4::adapt(bytes,UINT(original.size()),source,std::string(std::istreambuf_iterator<char>(rays),{})));
+        }
         else assert(GammaSsrR4::edges(bytes,UINT(original.size()),source,strstr(name,"blur")!=nullptr));
         for(bool msaa:{false,true}){
             auto code=compile(source,file.c_str(),"ps_5_0",msaa);

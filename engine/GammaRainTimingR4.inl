@@ -16,6 +16,7 @@ namespace GammaRainTiming {
     static const bool inspectGloss=wcsstr(GetCommandLineW(),L"--gre-wet-shelter")!=nullptr;
     static const bool inspectPools=wcsstr(GetCommandLineW(),L"--gre-puddles")!=nullptr;
     extern const bool inspectSsr=wcsstr(GetCommandLineW(),L"--gre-ssr-pairs")!=nullptr;
+    extern const bool compareSsr=wcsstr(GetCommandLineW(),L"--gre-ssr-compare")!=nullptr;
     constexpr unsigned cropW=240,cropH=160;
     template<class Read>
     static bool readCrop(ID3D11Texture2D* color,DXGI_FORMAT format,Read read,UINT x=520,UINT y0=200){
@@ -58,6 +59,25 @@ namespace GammaRainTiming {
         },x,y))return;
         Msg("* GRE SSR pair frame=%u scale=%.2f weight=%.2f covered=%u changed=%u invalid=%u",
             Device.dwFrame,1.f/divisor,weight,covered,different,invalid);
+    }
+    // Test shader stores one-step RGB errors of the three filters and an
+    // independent mask of pixels where the reflected depth just changed.
+    void compareHistory(ID3D11Texture2D* comparison){
+        unsigned covered=0,moved=0,sums[3]={},peak=0,stable=0;
+        if(!readCrop(comparison,DXGI_FORMAT_R8G8B8A8_UNORM,[&](const unsigned char* p,unsigned){
+            for(unsigned x=0;x<cropW;++x,p+=4){
+                if(p[3])++covered;
+                if(p[3]!=255){
+                    if(p[3] && p[0])++stable;
+                    continue;
+                }
+                ++moved;
+                for(unsigned k=0;k<3;++k)sums[k]+=p[k];
+                peak=std::max(peak,unsigned(p[0]));
+            }
+        },520,440))return;
+        Msg("* GRE SSR compare frame=%u covered=%u moved=%u r4=%u axr=%u gamma=%u peak=%u stable=%u",
+            Device.dwFrame,covered,moved,sums[0],sums[1],sums[2],peak,stable);
     }
     static void sampleGloss(ID3D11Texture2D* color){
         if(ps_gamma_wet_shape.x<.5f)return;

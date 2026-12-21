@@ -74,9 +74,19 @@ static int checkRainTiming(GammaR4::Session* session,bool ssr=false)
     return travel>15.f ? 0 : 22;
 }
 
+static auto runScript(GammaR4::Session* session,const char* scenario)
+{
+    return [session,scenario](const char* code){
+        GammaPlay::Reply reply{};
+        const bool ok=GammaR4::direct(session,code,reply);
+        fprintf(stderr,"GRE %s %d %s\n",scenario,reply.status,reply.text);
+        return ok&&!reply.status;
+    };
+}
+
 // Render two identical controls and a reversible surface change on Zaton.
 // Only count pixels whose response exceeds temporal noise in both directions.
-static int checkSurface(GammaR4::Session* session,bool reflections=false)
+static int checkSurface(GammaR4::Session* session,bool reflections=false,bool compare=false)
 {
     WeatherProfile weather;
     weather.preset(0);
@@ -86,7 +96,7 @@ static int checkSurface(GammaR4::Session* session,bool reflections=false)
         weather.wetPreset();
         weather.values[WeatherProfile::GroundFilm]=100;
         weather.values[WeatherProfile::PuddleRipples]=0;
-        weather.values[WeatherProfile::SSRStrength]=0;
+        weather.values[WeatherProfile::SSRStrength]=compare?100:0;
     }
     int packet[WeatherProfile::words]={WeatherProfile::magic};
     std::copy_n(weather.values,WeatherProfile::Count,packet+1);
@@ -114,8 +124,78 @@ static int checkSurface(GammaR4::Session* session,bool reflections=false)
         if(dims[0]!=1280 || dims[1]!=720 || camera.dy>-.2f)return 70;
         auto control=[&](const char* code){
             GammaPlay::Reply reply{};
-            return GammaR4::direct(session,code,reply)&&!reply.status;
+            if(GammaR4::direct(session,code,reply)&&!reply.status)return true;
+            fprintf(stderr,"SSR Lua status=%d %s\n",reply.status,reply.text);
+            return false;
         };
+        if(compare){
+            // Optional final-colour review inside the isolated test directory.
+            auto capture=[&](const char* path){
+                if(!wcsstr(GetCommandLineW(),L"--inspect-ssr"))return true;
+                BITMAPFILEHEADER header{};
+                BITMAPINFOHEADER info{};
+                header.bfType=0x4d42;
+                header.bfOffBits=sizeof(header)+sizeof(info);
+                header.bfSize=header.bfOffBits+DWORD(rgba.size());
+                info.biSize=sizeof(info);
+                info.biWidth=LONG(dims[0]);info.biHeight=-LONG(dims[1]);
+                info.biPlanes=1;info.biBitCount=32;
+                auto pixels=rgba;
+                for(size_t i=0;i<pixels.size();i+=4)std::swap(pixels[i],pixels[i+2]);
+                FILE* out=nullptr;
+                if(fopen_s(&out,path,"wbx"))return false;
+                const bool ok=fwrite(&header,sizeof(header),1,out)==1 && fwrite(&info,sizeof(info),1,out)==1 &&
+                    fwrite(pixels.data(),1,pixels.size(),out)==pixels.size();
+                return fclose(out)==0 && ok;
+            };
+            if(!control("db.actor:set_actor_position(vector():set(-120,19.81,-348)) return 1") ||
+                !frames(90) || std::abs(camera.x+120)>.3f || std::abs(camera.z-348)>.3f)return 77;
+            const auto eye=camera;
+            const float len=std::hypot(eye.dx,eye.dz);
+            const float x=eye.dx/len,z=-eye.dz/len;
+            fprintf(stderr,"SSR road %.3f %.3f %.3f direction %.3f %.3f %.3f\n",eye.x,eye.y,-eye.z,x,eye.dy,z);
+            int bracket=0;
+            for(int film:{0,100,0,100}){
+                packet[1+WeatherProfile::Wet]=film;
+                if(!GammaR4::profile(session,reinterpret_cast<const unsigned char*>(packet),sizeof(packet))||!frames(32))return 82;
+                if(++bracket>2 && !capture(film?"wet.bmp":"dry.bmp"))return 83;
+            }
+            char script[640];
+            std::snprintf(script,sizeof script,R"(
+                local a=db.actor
+                local v=level.vertex_id(vector():set(%.5f,19.8,%.5f))
+                local p=level.vertex_position(v)
+                _G.greGoal=level.vertex_id(vector():set(%.5f,19.8,%.5f))
+                assert(p:distance_to(level.vertex_position(greGoal))>4)
+                _G.greWalker=alife():create("sim_default_stalker_1",p,v,a:game_vertex_id()).id
+                return 1
+            )",eye.x+5*x+2.5f*z,-eye.z+5*z-2.5f*x,eye.x+5*x-2.5f*z,-eye.z+5*z+2.5f*x);
+            if(!control(script)||!frames(12) || !runScript(session,"SSR start")("local p=level.object_by_id(greWalker):position() _G.greStart=vector():set(p.x,p.y,p.z) return p.x..','..p.y..','..p.z"))return 78;
+            for(int i=0;i<180;++i){
+                if(!control(R"(
+                    local o=level.object_by_id(greWalker)
+                    assert(o and o:alive(),"no live NPC")
+                    o:set_path_type(game_object.level_path)
+                    o:set_dest_level_vertex_id(greGoal)
+                    o:set_body_state(move.standing)
+                    o:set_movement_type(move.run)
+                    return 1
+                )")||!frames(1))return 79;
+                if((i==115||i==125||i==135)&&!capture(i==115?"entry.bmp":i==125?"center.bmp":"exit.bmp"))return 83;
+                if(i%30==29 && !runScript(session,"SSR position")("local p=level.object_by_id(greWalker):position() return p.x..','..p.y..','..p.z"))return 79;
+                if(std::hypot(eye.x-camera.x,eye.z-camera.z)>.025f ||
+                   std::abs(eye.y-camera.y)>.025f || std::hypot(eye.dx-camera.dx,eye.dz-camera.dz)>.001f ||
+                   std::abs(eye.dy-camera.dy)>.001f)return 80;
+            }
+            if(!runScript(session,"SSR travel")(R"(
+                local p=level.object_by_id(greWalker):position()
+                local d=p:distance_to(greStart)
+                assert(d>2.5,"short crossing "..d)
+                alife():release(alife():object(greWalker),true)
+                return d
+            )")||!frames(30) || !control("assert(level.gamma_set_surface('SSRStrength',0)) return 1") || !frames(3))return 81;
+            return 0;
+        }
         for(int scale:{100,50}){
             if(!control(scale==100?
                 "assert(level.gamma_set_surface('SSRResolution',100)) assert(level.gamma_set_surface('SSRBlur',25)) return 1":
@@ -194,16 +274,6 @@ static int checkSurface(GammaR4::Session* session,bool reflections=false)
         }
     }
     return 0;
-}
-
-static auto runScript(GammaR4::Session* session,const char* scenario)
-{
-    return [session,scenario](const char* code){
-        GammaPlay::Reply reply{};
-        const bool ok=GammaR4::direct(session,code,reply);
-        fprintf(stderr,"GRE %s %d %s\n",scenario,reply.status,reply.text);
-        return ok&&!reply.status;
-    };
 }
 
 // Real Zaton geometry. At x=115, z=178 the lower and upper walkable
@@ -820,6 +890,7 @@ int wmain(int argc,wchar_t** argv)
         if(argc>3&&!wcscmp(argv[3],L"--state"))return checkState(session);
         if(argc>3&&!wcscmp(argv[3],L"--events"))return checkEvents(session);
         if(argc>3&&!wcscmp(argv[3],L"--gre-wet-shelter"))return checkShelter(session,false);
+        if(argc>3&&!wcscmp(argv[3],L"--gre-ssr-compare"))return checkSurface(session,true,true);
         if(argc>3&&!wcscmp(argv[3],L"--gre-ssr-pairs"))return checkSurface(session,true);
         if(argc>3&&!wcscmp(argv[3],L"--gre-puddles"))return checkShelter(session,true);
         if(argc>3&&!wcscmp(argv[3],L"--hands"))return checkHands(session);

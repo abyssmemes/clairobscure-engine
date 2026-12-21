@@ -1,6 +1,6 @@
 #requires -Version 7.0
-param([switch]$SsrTiming,[switch]$Reflections,[switch]$Puddles,[switch]$Shelter,[switch]$RainTiming,[switch]$Surfaces,[switch]$Hands,[switch]$Events,[switch]$State,[switch]$Disarm)
-if(([int]$SsrTiming.IsPresent+[int]$Reflections.IsPresent+[int]$Puddles.IsPresent+[int]$Shelter.IsPresent+[int]$RainTiming.IsPresent+[int]$Hands.IsPresent+[int]$Surfaces.IsPresent+[int]$Events.IsPresent+[int]$State.IsPresent+[int]$Disarm.IsPresent) -gt 1){throw 'Select one test path'}
+param([string]$SsrReference,[scriptblock]$InspectSsr,[switch]$SsrTiming,[switch]$Reflections,[switch]$Puddles,[switch]$Shelter,[switch]$RainTiming,[switch]$Surfaces,[switch]$Hands,[switch]$Events,[switch]$State,[switch]$Disarm)
+if(([int][bool]$SsrReference+[int]$SsrTiming.IsPresent+[int]$Reflections.IsPresent+[int]$Puddles.IsPresent+[int]$Shelter.IsPresent+[int]$RainTiming.IsPresent+[int]$Hands.IsPresent+[int]$Surfaces.IsPresent+[int]$Events.IsPresent+[int]$State.IsPresent+[int]$Disarm.IsPresent) -gt 1){throw 'Select one test path'}
 $ErrorActionPreference='Stop'
 $root=[IO.Path]::GetFullPath("$PSScriptRoot/..")
 $runtime="$root\.build\gre-source\bin\GammaXR"
@@ -38,6 +38,12 @@ Invoke-GreTestWorkspace sdk {
         }
         $log="$logs/lua-compat.log"
         $options=@("$runtime\GammaXR.dll",'--gre-basic-r4')
+        if($SsrReference){
+            . "$PSScriptRoot/gre-shader-reference.ps1"
+            New-GreSsrComparison $SsrReference $scratch
+            $options+='--gre-ssr-compare'
+            if($InspectSsr){$options+='--inspect-ssr'}
+        }
         if($SsrTiming){$options+='--gre-ssr-timing'}
         if($Reflections){$options+='--gre-ssr-pairs'}
         if($Puddles){$options+='--gre-puddles'}
@@ -67,7 +73,42 @@ Invoke-GreTestWorkspace sdk {
         }
         if($probe.ExitCode -or !(Select-String -LiteralPath $log -SimpleMatch 'direct=1 status=0 zaton:')){
             Get-ChildItem "$scratch/mfs_userdata/logs" -File -Filter '*.log' -ErrorAction SilentlyContinue |ForEach-Object {Get-Content $_.FullName -Tail 14}
+            if($SsrReference){
+                Get-ChildItem "$scratch/mfs_userdata/logs" -File -Filter '*.log' | Select-String 'SSR compare|Gamma SSR:|error X' | Select-Object -Last 4 | ForEach-Object { $_.Line }
+            }
             throw "GRE Lua exited $($probe.ExitCode)"
+        }
+        if($SsrReference){
+            $rows=@(Get-ChildItem "$scratch/mfs_userdata/logs" -File -Filter '*.log' | Select-String 'GRE SSR compare' | ForEach-Object {
+                if($_.Line -notmatch 'covered=(\d+) moved=(\d+) r4=(\d+) axr=(\d+) gamma=(\d+) peak=(\d+) stable=(\d+)'){throw $_.Line}
+                [pscustomobject]@{Covered=[int]$Matches[1];Moved=[int]$Matches[2];R4=[int]$Matches[3];AXR=[int]$Matches[4];Gamma=[int]$Matches[5];Peak=[int]$Matches[6];Stable=[int]$Matches[7]}
+            })
+            if($rows.Count -lt 350){throw "Only $($rows.Count) SSR samples"}
+            # Four 32-tick wetness brackets, 12 ticks to spawn, 180 to cross,
+            # then 30 after removal. Ignore the transitions on both sides.
+            $windows=[ordered]@{Dry=324;Wet=292;DryAgain=260;WetAgain=228;Crossing=30;After=4}
+            foreach($phase in $windows.Keys){
+                $end=$windows[$phase]
+                $length=if($end -eq 30){180}else{20}
+                $block=$rows[(-$end-$length)..(-$end-1)]
+                $stats=foreach($name in 'Covered','Moved','R4','AXR','Gamma','Stable'){
+                    ($block.$name|Measure-Object -Sum).Sum
+                }
+                $peak=($block.Peak | Measure-Object -Maximum).Maximum
+                "SSR $phase frames $length covered/moved/R4/AXR/GAMMA/stable $stats peak $peak"
+                if($phase -like 'Dry*'){
+                    if($stats[0] -gt 100){throw "Unexpected dry road coverage ($phase)"}
+                }elseif($phase -eq 'Crossing'){
+                    if($stats[1] -lt 1000 -or $stats[5] -lt 1000){throw 'Insufficient moving and stable reflections'}
+                    if($stats[3] -lt $stats[1] -or $stats[4] -lt $stats[1]){throw 'No measurable reference history'}
+                    if($stats[2] -gt .1*$stats[1] -or $peak -gt 16){throw 'Stale reflection at moving depth boundary'}
+                }elseif($stats[0] -lt 500 -or $stats[5] -lt 50 -or $stats[1] -gt .05*$stats[0]){
+                    throw "Expected stationary wet asphalt with active history ($phase)"
+                }
+            }
+            if($InspectSsr){
+                foreach($shot in 'dry','wet','entry','center','exit'){& $InspectSsr "$scratch/$shot.bmp"}
+            }
         }
         if($Reflections){
             $passes=Get-ChildItem "$scratch/mfs_userdata/logs" -File -Filter '*.log' | Select-String 'Gamma SSR:'

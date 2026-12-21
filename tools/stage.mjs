@@ -1304,7 +1304,16 @@ patch(r4+'r4.cpp',[
     '        }else Msg("! Gamma terrain: unsupported shader %s",name);\n'+
     '    }\n'+
     '    if(pTarget[0]==\'p\' && !strncmp(name,"ssfx_ssr",8) && (name[8]!=\'_\' || !strncmp(name+8,"_blur",5) || !strncmp(name+8,"_combine",8)) && (strstr(Core.Params,"-gamma_gre")||strstr(Core.Params,"-gamma_weather"))){\n'+
-    '        if(name[8]==\'_\' ? GammaSsrR4::edges(pSrcData,SrcDataLen,gammaTerrain,name[9]==\'b\') : GammaSsrR4::adapt(pSrcData,SrcDataLen,gammaTerrain)){\n'+
+    '        bool adapted=false;\n'+
+    '        if(name[8]==\'_\')adapted=GammaSsrR4::edges(pSrcData,SrcDataLen,gammaTerrain,name[9]==\'b\');\n'+
+    '        else {\n'+
+    '            includer loader; LPCVOID header=nullptr; UINT size=0;\n'+
+    '            if(SUCCEEDED(loader.Open(D3D_INCLUDE_LOCAL,"screenspace_reflections.h",nullptr,&header,&size))){\n'+
+    '                adapted=GammaSsrR4::adapt(pSrcData,SrcDataLen,gammaTerrain,std::string(static_cast<const char*>(header),size));\n'+
+    '                loader.Close(header);\n'+
+    '            }\n'+
+    '        }\n'+
+    '        if(adapted){\n'+
     '            pSrcData=reinterpret_cast<const DWORD*>(gammaTerrain.data());SrcDataLen=UINT(gammaTerrain.size());\n'+
     '        }else Msg("! Gamma SSR: unsupported shader %s",name);\n'+
     '    }\n'+

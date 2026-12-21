@@ -1,12 +1,29 @@
 // Keep AXR's ray march, material/fog response, sky lookup and two blur passes.
-// The profile reprojects a static receiver into the main view's last depth
-// buffer. No additional full-screen resources or motion-vector pass.
+// Test both the receiving surface and the reflected object against the
+// previous main view. No extra render target or motion-vector pass.
 namespace GammaSsrR4 {
+static const char* geometry=R"ssr(
+// The first sample past a silhouette can be metres in front of the
+// receiver. No forward-going ray from that surface could reach it.
+bool gammaReachableHit(float startZ,float directionZ,float hitZ) {
+    float tolerance=max(0.04f,startZ*0.005f);
+    return directionZ>=0.0f ? hitZ+tolerance>=startZ : hitZ<=startZ+tolerance;
+}
+)ssr";
 static const char* history=R"ssr(
+float gammaDepthConfidence(float expected,float observed) {
+    float tolerance = max(0.045f,expected * 0.018f);
+    return 1.0f - smoothstep(tolerance * 0.4f,tolerance,abs(expected-observed));
+}
+float gammaColorConfidence(float3 current,float3 old) {
+    // Limit the lifetime of newly revealed sky and bright specular trails.
+    float3 delta=abs(current-old);
+    float peak=max(delta.r,max(delta.g,delta.b));
+    return 1.0f-smoothstep(0.06f,0.24f,peak);
+}
 float gammaHistoryWeight(float expected, float observed, float alpha, float lastAlpha,
                          float2 travel, float weight) {
-    float tolerance = max(0.045f, expected * 0.018f);
-    float surface = 1.0f - smoothstep(tolerance * 0.4f, tolerance, abs(expected - observed));
+    float surface = gammaDepthConfidence(expected,observed);
     float confidence = 1.0f - smoothstep(0.015f, 0.09f, abs(alpha - lastAlpha));
     return weight * surface * confidence * saturate(lastAlpha * 64.0f)
         * (1.0f - smoothstep(0.025f, 0.12f, length(travel)));
@@ -23,45 +40,79 @@ static bool edges(const DWORD* bytes,UINT length,std::string& source,bool blur){
         ",0.5f / screen_res.xy,(floor(screen_res.xy / ssr_setup.x + 0.499f) - 0.5f) / screen_res.xy)");
     return true;
 }
-static bool adapt(const DWORD* bytes, UINT length, std::string& source){
+static bool adapt(const DWORD* bytes,UINT length,std::string& source,std::string rays){
     source.assign(reinterpret_cast<const char*>(bytes),length);
+    auto replace=[](std::string& text,const char* token,const std::string& value){
+        const auto pos=text.find(token);
+        if(pos==std::string::npos || text.find(token,pos+1)!=std::string::npos)return false;
+        text.replace(pos,strlen(token),value);
+        return true;
+    };
+    // Keep the depth of behind_hit as well as its UV. The last step can
+    // point at a different object. All changes are gated by gammaSSR.x.
+    if(source.find("s_prev_pos")!=std::string::npos ||
+       source.find("float4x4 m_previous;")==std::string::npos ||
+       !replace(rays,"float2 behind_hit = 0;","float2 behind_hit=0; float behindZ=0;") ||
+       !replace(rays,"behind_hit = ssr_ray.r_pos;","behind_hit=ssr_ray.r_pos; behindZ=ray_check.y;") ||
+       !replace(rays,"return float4(behind_hit, ray_check.y, sky_tc.y);",
+                     "return float4(behind_hit, gammaSSR.x>.5f ? behindZ : ray_check.y, sky_tc.y);") ||
+       !replace(rays,"inout float4 color, uint iSample","inout float4 color, out float3 hitPoint, uint iSample") ||
+       !replace(rays,"float3 refl_ray;",R"ssr(
+        if(gammaSSR.x>.5f && all(hit_uv.xy) && !gammaReachableHit(P.z,reVec.z,hit_uv.z))
+            hit_uv=0;
+        hitPoint=hit_uv.xyz;
+        float3 refl_ray;)ssr") ||
+       !replace(source,"#include \"screenspace_reflections.h\"",rays) ||
+       !replace(source,"SSFX_ScreenSpaceReflections(I.tc0, float4(P, mtl), N, gloss, ssr_result, 0);",
+                       "float3 hitPoint;\n\tSSFX_ScreenSpaceReflections(I.tc0, float4(P, mtl), N, gloss, ssr_result, hitPoint, 0);"))
+        return false;
     const auto start=source.find("float3 prev = ssr_image.Sample(");
-    if(start==std::string::npos || source.find("float4x4 m_previous;")==std::string::npos ||
-       source.find("SSFX_ScreenSpaceReflections(I.tc0,")==std::string::npos ||
-       source.find("s_prev_pos")!=std::string::npos)return false;
+    const auto main=source.find("float4 main(p_screen I)");
+    if(start==std::string::npos || main==std::string::npos || main>=start)return false;
     source.insert(start,R"ssr(
-    [branch] if (gammaSSR.x > 0.5f) {
-        ssr_result.a = saturate(ssr_result.a * gammaSSR.y);
-        if (!(ssr_result.a > 0.0f)) return 0;
-        // No reliable previous pose for the weapon or a secondary viewport.
-        if (!(ssr_setup.z > 0.0f) || P.z <= 1.3f) return ssr_result;
-        float4 prior = mul(m_previous, float4(P,1.0f));
-        if (!(prior.w > 0.0f)) return ssr_result;
-        float2 uv = float2(0.5f,-0.5f) * prior.xy / prior.w + 0.5f;
-        float2 inset = 0.5f * ssr_setup.x / screen_res.xy;
-        if (!all(uv >= inset) || !all(uv <= 1.0f - inset)) return ssr_result;
-#ifndef USE_MSAA
-        float depth = s_prev_pos.SampleLevel(smp_nofilter,uv,0).z;
-#else
-        float depth = s_prev_pos.Load(int2(uv * screen_res.xy),0).z;
-#endif
-        if (!(depth > 1.3f)) return ssr_result;
-        float4 old = ssr_image.SampleLevel(smp_rtlinear,uv / ssr_setup.x,0);
-        float w = gammaHistoryWeight(prior.w,depth,ssr_result.a,old.a,uv-tc,ssr_setup.z);
-        // Reject sudden changes of the reflected scene, even on a static receiver.
-        float3 limit = 0.06f + ssr_result.rgb * 0.35f;
-        ssr_result.rgb += clamp(old.rgb - ssr_result.rgb,-limit,limit) * w;
-        return ssr_result;
-    }
+    [branch] if (gammaSSR.x > 0.5f)
+        return gammaTemporal(ssr_result,P,tc,hitPoint);
     )ssr");
-    source.insert(0,std::string(R"ssr(
-uniform float4 gammaSSR;
+    source.insert(main,std::string(history)+R"ssr(
 #ifndef USE_MSAA
 Texture2D s_prev_pos;
+float gammaOldDepth(float2 uv){return s_prev_pos.SampleLevel(smp_nofilter,uv,0).z;}
 #else
 Texture2DMS<float4,MSAA_SAMPLES> s_prev_pos;
+float gammaOldDepth(float2 uv){return s_prev_pos.Load(int2(uv * screen_res.xy),0).z;}
 #endif
-)ssr")+history);
+float3 gammaProjectPrior(float3 position){
+    float4 clip=mul(m_previous,float4(position,1.0f));
+    return float3(float2(0.5f,-0.5f)*clip.xy/max(clip.w,0.0001f)+0.5f,clip.w);
+}
+float4 gammaTemporal(float4 value,float3 P,float2 tc,float3 hitPoint){
+    float2 hitUV=hitPoint.xy;
+    value.a=saturate(value.a*gammaSSR.y);
+    if(!(value.a>0.0f))return 0;
+    if(!(ssr_setup.z>0.0f) || P.z<=1.3f)return value;
+    float3 prior=gammaProjectPrior(P);
+    float2 inset=0.5f*ssr_setup.x/screen_res.xy;
+    if(!(prior.z>1.3f) || !all(prior.xy>=inset) || !all(prior.xy<=1.0f-inset))return value;
+    float depth=gammaOldDepth(prior.xy);
+    if(!(depth>1.3f))return value;
+    float4 old=ssr_image.SampleLevel(smp_rtlinear,prior.xy/ssr_setup.x,0);
+    float w=gammaHistoryWeight(prior.z,depth,value.a,old.a,prior.xy-tc,ssr_setup.z);
+    w*=gammaColorConfidence(value.rgb,old.rgb);
+    // The road can stay still while a character walks across its reflection.
+    [branch] if(w>0.0f && all(hitUV>0.0f)){
+        if(any(hitUV>=1.0f))return value;
+        float z=hitPoint.z;
+        if(!(z>1.3f))return value;
+        float3 hit=gammaProjectPrior(float3(z*(hitUV*screen_res.xy*pos_decompression_params.zw-pos_decompression_params.xy),z));
+        if(!(hit.z>1.3f) || !all(hit.xy>=0.0f) || !all(hit.xy<1.0f))return value;
+        w*=gammaDepthConfidence(hit.z,gammaOldDepth(hit.xy));
+    }
+    float3 limit=0.06f+value.rgb*0.35f;
+    value.rgb+=clamp(old.rgb-value.rgb,-limit,limit)*w;
+    return value;
+}
+)ssr");
+    source.insert(0,std::string("uniform float4 gammaSSR;\n")+geometry);
     return true;
 }
 }
