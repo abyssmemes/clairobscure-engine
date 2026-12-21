@@ -1,10 +1,10 @@
 #pragma once
-#include "GammaAsset.h"
+#include "GammaMotion.h"
 #include "Viewports/IViewport.h"
 
 namespace GammaSDK {
 // Runtime OGF/OMF are compiled assets. Inspect them through IX's native model
-// pool; playback edits affect only this visual, never the source or a spawn.
+// pool. Preview edits affect this visual only until the shared OMF is saved.
 class ActorView final : public IViewport {
 public:
     IRenderVisual* visual=nullptr;
@@ -54,6 +54,13 @@ public:
 
 class ActorPreview final : public Asset {
     ActorView& view;
+    MotionSettings settings;
+    void applySpeed() {
+        if (current<0) return;
+        const float speed=settings.speed(view.animated,clips[current].id);
+        blends([speed](CBlend& b){ b.speed=speed; });
+        UI->RedrawScene();
+    }
     struct Clip { xr_string name; MotionID id; };
     xr_vector<Clip> clips;
     int current=-1;
@@ -76,6 +83,7 @@ class ActorPreview final : public Asset {
         for (u16 p=0;p<MAX_PARTS;++p) a->LL_CloseCycle(p,u8(-1));
         a->PlayCycle(clips[i].id,false);
         current=i;
+        applySpeed();
         UI->RedrawScene();
     }
     void pause(bool paused) {
@@ -119,8 +127,8 @@ public:
         }
         if (!clips.empty()) play((std::max)(0,selected));
     }
-    bool dirty() override { return false; }
-    bool save() override { return true; }
+    bool dirty() override { return settings.dirty(); }
+    bool save() override { return settings.write(view.animated,true); }
     void tools() override {
         if (ImGui::Button("Frame model")) view.frame();
         if (current<0) return;
@@ -142,6 +150,19 @@ public:
         if (ImGui::BeginTabBar("Actor tools")) {
             if (!clips.empty() && ImGui::BeginTabItem("Animations")) {
                 ImGui::TextUnformatted(clips[current].name.c_str());
+                const auto id=clips[current].id;
+                if (settings.editable(view.animated,id)) {
+                    auto value=settings.speed(view.animated,id);
+                    ImGui::SetNextItemWidth(136);
+                    if (ImGui::DragFloat("Cycle speed",&value,0.01f,0.05f,10.f,"%.2f x",ImGuiSliderFlags_AlwaysClamp)) {
+                        settings.set(view.animated,id,value);
+                        applySpeed();
+                    }
+                    if (ImGui::Button("Reset speed")) {
+                        settings.reset(id);
+                        applySpeed();
+                    }
+                }
                 if (filter.Draw("Filter",180)) search();
                 if (ImGui::BeginChild("Cycles")) {
                     ImGuiListClipper rows;
@@ -176,7 +197,27 @@ public:
         blends([&](CBlend& b){ moved|=(!b.playing && b.timeCurrent>0); });
         pause(false);
         Msg("GRE animated model: bones=%u clips=%u poses=%u cycle=%s",unsigned(view.rig->LL_BoneCount()),unsigned(clips.size()),view.poses,clips[current].name.c_str());
-        return moved && view.rig->LL_BoneCount()>0;
+        if (!moved || !view.rig->LL_BoneCount()) return false;
+        for (int i=0;i<int(clips.size());++i) {
+            const auto id=clips[i].id;
+            auto* def=view.animated->LL_GetMotionDef(id);
+            if (def->bone_or_part!=BI_NONE || !settings.editable(view.animated,id)) continue;
+            play(i);
+            const auto original=def->speed;
+            settings.set(view.animated,id,def->Speed()+0.25f);
+            applySpeed();
+            const float speed=settings.speed(view.animated,id);
+            bool applied=false;
+            blends([&](CBlend& b){applied|=b.speed==speed;});
+            Msg("GRE motion: source=%s cycle=%s",*view.animated->LL_MotionsSlot(id.slot).id(),clips[i].name.c_str());
+            Msg("GRE reload speed=%.5f expected=%.5f",def->Speed(),speed);
+            if (!applied || !dirty() || !settings.write(view.animated,false) || original!=def->speed) return false;
+            if (strstr(Core.Params,"-gamma-verify-save")) return save() && !dirty() && def->Speed()==speed;
+            settings.reset(id);
+            applySpeed();
+            return !dirty() && original==def->speed;
+        }
+        return false;
     }
 };
 }

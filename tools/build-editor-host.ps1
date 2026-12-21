@@ -17,7 +17,7 @@ try {
         Get-Item "$out/GammaPlayHost.exe"
     }
     if ($Target -ne 'Play') {
-        & $env:ComSpec /d /c "call ""$vc"" >nul && cl /nologo /utf-8 /EHsc /std:c++17 /O2 /MT /DNDEBUG /I.build\ix-out\_deps_header_only /Fo$obj\ /Fe$out\GammaCook.exe engine\GammaCook.cpp engine\GammaDatabase.cpp /link /INCREMENTAL:NO"
+        & $env:ComSpec /d /c "call ""$vc"" >nul && cl /nologo /utf-8 /EHsc /std:c++17 /O2 /MT /DNDEBUG /I.build\ix-out\_deps_header_only /Fo$obj\ /Fe$out\GammaCook.exe engine\GammaCook.cpp engine\GammaDatabase.cpp engine\GammaXRayLevel.cpp /link /INCREMENTAL:NO"
         if ($LASTEXITCODE) { throw "GammaCook build failed ($LASTEXITCODE)" }
         Get-Item "$out/GammaCook.exe"
     }

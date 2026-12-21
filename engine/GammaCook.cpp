@@ -17,6 +17,8 @@
 #include <vector>
 #include <nlohmann/json.hpp>
 #include "GammaDatabase.h"
+#include "GammaXRayLevel.h"
+#include <cmath>
 #pragma comment(lib,"bcrypt.lib")
 
 namespace {
@@ -290,6 +292,35 @@ public:
         require(!level.empty() && level.size()<=63 && level.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789_-")==std::string::npos,"Region");
         require(fs::exists(exe),"X-Ray Forge");
     }
+    // Compare cross sections through a moved obstacle, using the same
+    // CFORM index as collision queries. Inputs use native X-Ray coordinates.
+    void probe(float x,float y,float z,float shift,bool sourceOnly) {
+        require(std::isfinite(x) && std::isfinite(y) && std::isfinite(z) &&
+            std::abs(shift)>=2 && std::abs(shift)<=1000,"Invalid probe segment");
+        auto original=read("levels/"+level+"/level.cform");
+        using Handle=std::unique_ptr<Level,decltype(&close_level)>;
+        Handle before(open_memory(original.data(),original.size()),close_level);
+        Handle after(sourceOnly?nullptr:open_level((output/"level.cform").c_str()),close_level);
+        require(before && (sourceOnly || after),"Missing or invalid collision mesh");
+        auto ray=[&](Level* mesh,float center,float height) {
+            const float a[]={center-0.94f,y+height,-z},b[]={center+0.94f,y+height,-z};
+            LevelContact contact;
+            trace_level(mesh,a,b,contact);
+            return contact;
+        };
+        unsigned matched=0,clear=0;
+        for (float h:{0.55f,0.85f,1.15f,1.45f,1.75f,2.05f}) {
+            auto old=ray(before.get(),x,h);
+            if (old.face==UINT32_MAX || ray(before.get(),x+shift,h).face!=UINT32_MAX) continue;
+            ++clear;
+            if (!after) continue;
+            auto moved=ray(after.get(),x+shift,h);
+            if (ray(after.get(),x,h).face==UINT32_MAX && moved.face!=UINT32_MAX &&
+                std::abs(old.fraction-moved.fraction)<0.035f) ++matched;
+        }
+        std::cout<<"GRE CFORM probe: original="<<clear<<" relocated="<<matched<<std::endl;
+        require(clear>=3 && (sourceOnly || clear==matched),"Obstacle relocation mismatch");
+    }
     void run(const std::string& mode) {
         if (mode=="import" || mode=="check-import") {
             importRegion(mode=="check-import");
@@ -350,7 +381,7 @@ public:
 };
 }
 int wmain(int argc,wchar_t** argv) {
-    if (argc!=5 && argc!=6) return 2;
+    if (argc!=5 && argc!=6 && argc!=9) return 2;
     if (argc==6) {
         if (wcscmp(argv[5],L"--editor")) return 2;
         FILE* log=nullptr;
@@ -363,7 +394,17 @@ int wmain(int argc,wchar_t** argv) {
     }
     try {
         Cook build(argv[3],argv[4],fs::path(argv[2]).string());
-        build.run(fs::path(argv[1]).string());
+        if (argc==9) {
+            const bool sourceOnly=!wcscmp(argv[1],L"probe-source");
+            if (!sourceOnly && wcscmp(argv[1],L"probe")) return 2;
+            float args[4];
+            for (int i=0;i<4;++i) {
+                wchar_t* end=nullptr;
+                args[i]=std::wcstof(argv[i+5],&end);
+                if (end==argv[i+5] || *end) return 2;
+            }
+            build.probe(args[0],args[1],args[2],args[3],sourceOnly);
+        } else build.run(fs::path(argv[1]).string());
         return 0;
     } catch (const std::exception& e) {
         std::cerr<<"GRE cook: "<<e.what()<<std::endl;

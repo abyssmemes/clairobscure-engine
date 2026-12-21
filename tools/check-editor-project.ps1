@@ -1,6 +1,6 @@
 #requires -Version 7.0
 [CmdletBinding()]
-param()
+param([switch]$CookAndPlay)
 $ErrorActionPreference='Stop'
 . "$PSScriptRoot/gre-test-workspace.ps1"
 
@@ -25,14 +25,27 @@ Invoke-GreTestWorkspace sdk {
     param($scratch,$logs)
     $root=Join-Path $scratch 'project'
     $editor=Join-Path $PSScriptRoot 'editor-project.ps1'
-    $opts=@{Project=$root; VerifyTabs='levels\zaton\zaton_tree_9.object'; LoadStart=$true}
+    $opts=@{Project=$root; VerifyTabs='levels\zaton\zaton_tree_9.object'; LoadStart=$true; VerifyActor=$true}
+    if ($CookAndPlay) {
+        $opts.VerifyTabs='levels\zaton\zaton_tree_0.object'
+        $cook=[IO.Path]::GetFullPath("$PSScriptRoot/../.build/gre-source/bin/GammaXR/GammaCook.exe")
+        $forge=[IO.Path]::GetFullPath("$PSScriptRoot/../.build/xrf-tools/target/release/xrf-cli.exe")
+        $db=[IO.Path]::GetFullPath("$PSScriptRoot/../.build/gre-cop")
+        $probe=@('378.883850','34.314880','-36.269924','2.5')
+    }
     $old=$env:GRE_SAVE_CHECK
     try {
         & $editor -Project $root -Import zaton | Out-Host
+        $spawn="$root/rawdata/levels/zaton/spawn.part"
+        $originalSpawn=(Get-FileHash -LiteralPath $spawn).Hash
         $env:GRE_SAVE_CHECK=$root
         $expect=@{}
         foreach($write in $true,$true,$false) {
             $result=& $editor @opts -VerifySave:$write
+            if (Test-Path -LiteralPath "$root/rawdata/levels/zaton/detail_object.part") {
+                throw 'Saving an untouched level created a new detail layer'
+            }
+            if ((Get-FileHash -LiteralPath $spawn).Hash -ne $originalSpawn) {throw 'Saving geometry changed the spawn packet format'}
             $found=@{}
             foreach($line in Get-Content -LiteralPath $result.Log) {
                 if ($line -notmatch 'GRE reload (\w+)=(\S+) expected=(\S+)') { continue }
@@ -44,7 +57,7 @@ Invoke-GreTestWorkspace sdk {
                 }
                 if ($write) { $expect[$key]=$next }
             }
-            foreach ($key in 'model','compiler','effect','group','placement','friction','priority') {
+            foreach ($key in 'model','compiler','effect','group','placement','friction','priority','speed') {
                 if (!$found.ContainsKey($key)) { throw "Missing $key in pass save=$write" }
             }
             if ((Get-GreSectionHash "$root/gamedata/gamemtl.xr" 0x1003) -cne
@@ -58,6 +71,22 @@ Invoke-GreTestWorkspace sdk {
         foreach ($file in 'particles.xr','shaders_xrlc.xr') {
             if ((Get-Item -LiteralPath "$root/gamedata/$file").Length -eq 0) { throw "Empty $file" }
         }
+        if ($CookAndPlay) {
+            if ($found.placement -notmatch '^zaton_tree_0_0000/[0-9a-f-]+/381\.38385$') {
+                throw "Unexpected relocation $($found.placement)"
+            }
+            Push-Location -LiteralPath $root
+            try {
+                & $cook probe-source zaton $forge $db @probe
+                if ($LASTEXITCODE) { throw 'Source collision mismatch' }
+                & $cook build zaton $forge $db
+                if ($LASTEXITCODE) { throw 'Native build failed' }
+                & $cook probe zaton $forge $db @probe
+                if ($LASTEXITCODE) { throw 'Moved collision mismatch' }
+            } finally { Pop-Location }
+            & $editor @opts -VerifyPlay
+        }
+        if (Get-ChildItem -LiteralPath "$root/rawdata" -Filter '*.~*' -File -Recurse) { throw 'Unexpected level backup' }
         if (Get-ChildItem -LiteralPath $root -Filter '*.writing' -File -Recurse) { throw 'Unpublished resource' }
     } finally {
         $env:GRE_SAVE_CHECK=$old

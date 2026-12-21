@@ -18,7 +18,7 @@ class LibraryFile {
         return input.read((char*)disk.data(),disk.size()) && disk==original;
     }
 public:
-    bool open(const char* name) {
+    bool open(const char* name,bool preferLocal=false) {
         string_path fn;
         FS.update_path(fn,"$game_data$",name);
         file=fn;
@@ -27,6 +27,13 @@ public:
         if (ec) return false;
         if (local) stamp=fs::last_write_time(file,ec);
         if (ec) return false;
+        if (local && preferLocal) {
+            const auto size=fs::file_size(file,ec);
+            if (ec || !size || size>64*1024*1024) return false;
+            original.resize(size_t(size));
+            std::ifstream src(file,std::ios::binary);
+            return bool(src.read((char*)original.data(),original.size()));
+        }
         auto* stream=FS.r_open(fn);
         if (!stream) return false;
         if (stream->length()>0 && stream->length()<=64*1024*1024) {
@@ -39,9 +46,10 @@ public:
     IReader reader() { return IReader(original.data(),u32(original.size())); }
     bool commit(CMemoryWriter& data) {
         if (!data.size() || (local && !matches())) return false;
-        if (!publish(file,data.pointer(),data.size(),local ? &stamp : nullptr)) return false;
-        local=true;
         std::error_code ec;
+        fs::create_directories(file.parent_path(),ec);
+        if (ec || !publish(file,data.pointer(),data.size(),local ? &stamp : nullptr)) return false;
+        local=true;
         stamp=fs::last_write_time(file,ec);
         const auto* bytes=static_cast<const u8*>(data.pointer());
         original.assign(bytes,bytes+data.size());

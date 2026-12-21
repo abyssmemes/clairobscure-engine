@@ -46,6 +46,31 @@ hook('Editor/Scene/SceneIO.cpp', [
   null,
   [/IX-Ray Level Editor \[/g,'Gamma Ray Editor ['],
   [/Name \+= map_name;/g,'Name += xr_path(map_name).stem().string().c_str();'],
+  null,
+  // Forge distinguishes missing layers (retain the original compiled data)
+  // from authored layers. Still write an existing layer if its last item was removed.
+  ['if(_I->second->can_use_inifile())','if (!_I->second->IsNeedSave() && !FS.exist(part_name.c_str())) continue;\n\t\t\t\t\t$&'],
+  null,
+  ['void EScene::SaveLTX(', '#include "../../../../../../../sdk/ix/GammaSpawnLayer.h"\n$&'],
+  [/SynchronizeObjects\(\);\s*if \(!bUndo\)\s*m_RTFlags\.set\(flRT_Unsaved\|flRT_Modified,false\);/,'$&\n\t\tif (!bUndo) GammaSDK::originalSpawn.remember(GetTool(OBJCLASS_SPAWNPOINT),m_GUID,LevelPartName(map_name,OBJCLASS_SPAWNPOINT).c_str());'],
+  ['if (!_I->second->IsNeedSave() && !FS.exist(part_name.c_str())) continue;', '$&\n\t\t\t\t\tif (_I->first==OBJCLASS_SPAWNPOINT && GammaSDK::originalSpawn.preserve(_I->second,m_GUID,part_name.c_str())) continue;'],
+  null,
+  ['#include "../../../../../../../sdk/ix/GammaSpawnLayer.h"', '$&\n#include "../../../../../../../sdk/ix/GammaLevelSave.h"'],
+  [/if \(bSaveMain\)\s*\{\s*EFS\.MarkFile\s*\(full_name\.c_str\(\),true\);\s*\}/, ''],
+  ['CInifile ini(full_name.c_str(),false,false,true);','CInifile ini(full_name.c_str(),false,false,false);'],
+  [/EFS\.MarkFile\s*\(part_name\.c_str\(\),true\);\s*SaveToolLTX\s*\(_I->second->FClassID, part_name.c_str\(\)\);/,
+    'if (!GammaSaveTool(_I->second,m_GUID,part_name.c_str())) { m_RTFlags.set(flRT_Unsaved,true); return; }'],
+  [/EFS\.MarkFile\s*\(part_name\.c_str\(\),true\);\s*IWriter\* FF\s*= FS.w_open\s*\(part_name.c_str\(\)\);\s*R_ASSERT\s*\(FF\);/,
+    'CMemoryWriter output; IWriter* FF = &output;'],
+  [/(FF->w\s*\(m_SaveCache\.pointer\(\),m_SaveCache\.size\(\)\);\s*FF->close_chunk\s*\(\);)\s*FS.w_close\s*\(FF\);/,
+    '$1\n\t\t\t\t\t\tif (!GammaSDK::levelFile(part_name.c_str(),output)) { m_RTFlags.set(flRT_Unsaved,true); return; }'],
+  [/void EScene::SaveLTX\(/,'static bool GammaSaveTool(ESceneToolBase*,xrGUID&,const char*);\n$&'],
+  [/m_RTFlags\.set\s*\(flRT_Unsaved,false\);(?=\s*Msg\s*\("Saving time:)/,
+    'if (!GammaSDK::levelFile(full_name.c_str(),ini)) { m_RTFlags.set(flRT_Unsaved,true); return; }\n\t\t$&'],
+  [/void EScene::SaveToolLTX\([^{}]+\{\s*ESceneToolBase\* tool\s*= GetTool\(clsid\);/,
+    '$&\n\tGammaSaveTool(tool,m_GUID,fn);\n}\nstatic bool GammaSaveTool(ESceneToolBase* tool,xrGUID& m_GUID,const char* fn)\n{'],
+  [/ini_part.save_as\s*\(\);/,'return GammaSDK::levelFile(fn,ini_part);'],
+  [/ini_part.save_as\s*\(\);\s*\}\s*\}\s*\}/,'if (!GammaSDK::levelFile(filename,ini_part)) return false;\n\t\t}\n\t}\n\treturn true;\n}'],
 ]);
 hook('Editor/Entry/Group/GroupObject.cpp', [
   ['#include "stdafx.h"','$&\n#include "../../../../../../../../sdk/ix/GammaIdentity.h"'],
@@ -366,6 +391,9 @@ hook('Editor/UI_LevelTools.cpp',[
    'if (GammaStatus==STILL_ACTIVE) { GammaStatus=ExitCode; Msg("GRE compile: exit=%u",unsigned(ExitCode)); }\n\t\t\t\t$&'],
   ['Msg("! Cannot return exit code in compiler process', 'if (GammaStatus==STILL_ACTIVE) GammaStatus=ERROR_PROCESS_ABORTED;\n\t\t\t$&'],
   ['TerminateProcess(m_CompilerProcess.hProcess, 1);','if (GammaStatus!=STILL_ACTIVE) $&']
+]);
+hook('Editor/UI_LevelMain.cpp', [
+  [/Scene->SaveLTX\(temp_fn\.c_str\(\), false, \(p2 == 66\)\);\s*UI->ResetStatus\(\);/, '$&\n\t\t\t\tif (Scene->IsUnsaved()) return false;']
 ]);
 for(const name of git('diff','HEAD','--name-only','-z').split('\0')){
   if(name && !hooks.has(name)) throw Error('Unexpected IX-Ray source changes: '+name);
