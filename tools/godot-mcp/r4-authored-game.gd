@@ -1,0 +1,55 @@
+extends Node3D
+
+func capture() -> Image:
+    for i in 16:await RenderingServer.frame_post_draw
+    return get_viewport().get_texture().get_image()
+
+func center(image:Image) -> Color:
+    return image.get_pixel(image.get_width()>>1,image.get_height()>>1)
+
+func _ready():
+    var game:GammaR4World=$GammaWorld/Game
+    var geometry:GammaR4Geometry3D=game.get_node("Geometry")
+    var prop:MeshInstance3D=geometry.source.get_node("Prop")
+    geometry.failed.connect(func(reason):push_error(reason);get_tree().quit(2))
+    for i in 900:
+        if geometry.is_active():break
+        await get_tree().process_frame
+    if not geometry.is_active() or prop.layers!=0 or game.active_level_name()!="zaton" or game.sun_source!=game.get_node("Sun"):
+        get_tree().quit(3)
+        return
+    var initial:=center(await capture())
+    prop.position.y+=5
+    var lit:=await capture()
+    var direct:Color=game.runtime.snapshot(false).sun
+    var sun:=game.sun_source
+    var rules:=game.get_node("GammaSunRules")
+    var night:=DirectionalLight3D.new()
+    game.add_child(night)
+    night.hide()
+    if not rules.select_sun(night) or game.sun_source!=night:
+        get_tree().quit(5)
+        return
+    var dark:=await capture()
+    var shadow:Color=game.runtime.snapshot(false).sun
+    if not rules.select_sun(sun) or game.sun_source!=sun:
+        get_tree().quit(6)
+        return
+    var restored:=await capture()
+    var change:=0.0
+    var noise:=0.0
+    for y in range(0,lit.get_height(),8):
+        for x in range(0,lit.get_width(),8):
+            change+=absf(lit.get_pixel(x,y).r-dark.get_pixel(x,y).r)
+            noise+=absf(lit.get_pixel(x,y).r-restored.get_pixel(x,y).r)
+    var metrics:=str("direct ",direct," hidden ",shadow," center ",initial," moved ",center(lit)," sun ",change," drift ",noise)
+    print("AUTHOR ",metrics)
+    var ok:=initial.r>initial.g*1.5 and initial.r>initial.b*1.5 and center(lit)!=initial and change>noise*1.25 and direct.r>1.0 and shadow.r<0.001
+    game.shutdown()
+    ok=ok and prop.layers==1 and not geometry.is_active()
+    if OS.has_environment("GRE_AUTHOR_F5"):
+        var file:=FileAccess.open(OS.get_environment("GRE_AUTHOR_F5"),FileAccess.WRITE)
+        file.store_string(str("passed ",ok," ",metrics," layers ",prop.layers," active ",geometry.is_active()," ",RenderingServer.get_current_rendering_driver_name()))
+        file.close()
+    if ok:print("AUTHOR played")
+    get_tree().quit(0 if ok else 4)

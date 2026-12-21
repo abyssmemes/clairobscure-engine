@@ -6,6 +6,8 @@ class_name GammaR4Geometry3D
 @export var source: Node3D
 ## Optional. Send all surfaces to this world's native R4 pass instead of a separate viewport layer.
 @export var game_world: GammaR4World
+## Restrict automatic submission to one X-Ray level. Empty shares the scene across levels.
+@export var target_level: StringName
 ## Unpacked static X-Ray level. The level and level.geom files are read directly by GRE.
 @export_dir var level_directory: String
 ## Installation containing levels, resources and patches. Shared by geometry and Jolt.
@@ -95,11 +97,40 @@ func set_color_grade(ramp:Gradient,strength:float) -> bool:
     gradient_strength=strength
     return true
 
+var _auto_world:GammaR4World
+
 func _ready():
-    if auto_start:
+    if not auto_start:return
+    if not is_instance_valid(game_world):
         rebuild.call_deferred()
+        return
+    _auto_world=game_world
+    _auto_world.level_activated.connect(_on_level)
+    _auto_world.menu_entered.connect(stop)
+    if not _auto_world.active_level_name().is_empty():
+        _on_level.call_deferred(_auto_world.active_level_name())
+
+func _on_level(level:String):
+    if not auto_start or not is_inside_tree() or not is_instance_valid(_auto_world) or game_world!=_auto_world:return
+    if game_world.active_level_name()!=level:return
+    if (not target_level.is_empty() and target_level!=StringName(level)) or game_world.is_simulation_only():
+        stop()
+        return
+    # Let the old level release its single shared slot before submitting the next one.
+    _submit_level.call_deferred(level)
+
+func _submit_level(level:String):
+    if not auto_start or not is_inside_tree() or not is_instance_valid(_auto_world) or game_world!=_auto_world:return
+    if game_world.active_level_name()!=level or (_runtime==game_world.runtime and _revision):return
+    # An empty Objects branch is valid until the author adds a mesh.
+    if is_instance_valid(source) and not source is MeshInstance3D and source.get_child_count()==0 and level_directory.is_empty() and archive_root.is_empty():return
+    rebuild()
 
 func _exit_tree():
+    if is_instance_valid(_auto_world):
+        _auto_world.level_activated.disconnect(_on_level)
+        _auto_world.menu_entered.disconnect(stop)
+    _auto_world=null
     stop()
 
 func get_level_collision() -> GammaXRayCollision:

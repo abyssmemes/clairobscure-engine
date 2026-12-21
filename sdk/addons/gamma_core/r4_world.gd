@@ -186,6 +186,10 @@ enum OutputMode { AUTO, SIMULATION_ONLY, RENDER }
 @export_range(1,30,1,"suffix:Hz") var object_updates := 10
 @export_group("Lighting")
 @export var weather: Profile
+## Multiply the weather sun by this scene light's visibility, energy and colour.
+@export var sun_source: DirectionalLight3D
+## Read the sun's rotation for fixed weather. Day cycles retain their own orbit.
+@export var scene_sun_direction:=false
 @export_range(0,4,0.01) var sunlight := 1.0
 @export_range(0,4,0.01) var fog_density := 1.0
 @export_color_no_alpha var sun_tint := Color.WHITE
@@ -533,6 +537,25 @@ func set_sun_and_fog(sun_factor: float, fog_factor: float) -> void:
         sunlight = clampf(sun_factor,0,4)
         fog_density = clampf(fog_factor,0,4)
 
+## Pass null to return to the weather and world settings alone.
+func bind_sun(light: DirectionalLight3D) -> bool:
+    if light != null and (not is_instance_valid(light) or not light.is_inside_tree() or not is_inside_tree() or light.get_world_3d()!=get_world_3d()):
+        return false
+    sun_source=light
+    return true
+
+func _has_scene_sun() -> bool:
+    return is_instance_valid(sun_source) and sun_source.is_inside_tree() and sun_source.get_world_3d()==get_world_3d()
+
+func _apply_scene_lighting():
+    var power:=sunlight
+    var tint:=sun_tint
+    if _has_scene_sun():
+        power=clampf(power*sun_source.light_energy,0.0,4.0) if sun_source.is_visible_in_tree() else 0.0
+        tint*=sun_source.light_color.srgb_to_linear()
+    runtime.set_lighting(power,fog_density)
+    runtime.set_tint(tint,ambient_tint,fog_tint)
+
 func set_weather_value(parameter: String, value: int) -> bool:
     if not Model.initialize() or not Model.fields.has(parameter):
         return false
@@ -634,6 +657,11 @@ func _apply_weather():
         var values := Model.profile_values(weather)
         if not Model.validate(values).is_empty():
             return
+        if scene_sun_direction and values.DayMinutes==0 and _has_scene_sun():
+            var axis:=(global_basis.inverse()*sun_source.global_basis.z).normalized()
+            values=values.duplicate()
+            values.Azimuth=roundi(rad_to_deg(atan2(axis.x,axis.z)))
+            values.Elevation=clampi(roundi(rad_to_deg(asin(clampf(axis.y,-1,1)))),2,88)
         profile = Model.bytes(values,"weather")
     var shadow_setting := 1
     if weather and weather.parameters.has("Shadows"):
@@ -784,8 +812,7 @@ func _process(delta: float):
         _weather_tick = 0
         _apply_weather()
     if not is_simulation_only():runtime.set_depth(is_instance_valid(scene_camera))
-    runtime.set_lighting(sunlight,fog_density)
-    runtime.set_tint(sun_tint,ambient_tint,fog_tint)
+    _apply_scene_lighting()
     if take_input and _focused and not _resuming:
         if capture_mouse and not _captured and DisplayServer.get_name()!="headless":
             Input.mouse_mode = Input.MOUSE_MODE_CAPTURED

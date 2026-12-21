@@ -7,6 +7,7 @@ var player_export := preload("res://addons/gamma_core/player_export.gd").new()
 var inspector := preload("res://addons/gamma_core/inspector.gd").new()
 var gizmo := preload("res://addons/gamma_core/patrol_gizmo.gd").new()
 var add := Button.new()
+var r4_button := Button.new()
 var baker := preload("res://addons/gamma_core/terrain_baker.gd").new()
 var shading: RefCounted
 var sdk := false
@@ -38,6 +39,11 @@ func _enter_tree():
     add.icon = EditorInterface.get_editor_theme().get_icon("WorldEnvironment","EditorIcons")
     add.pressed.connect(add_environment)
     add_control_to_container(CONTAINER_SPATIAL_EDITOR_MENU,add)
+    r4_button.text="Игровой мир R4"
+    r4_button.flat=true
+    r4_button.pressed.connect(add_r4_world)
+    r4_button.visible=ClassDB.class_exists(&"GammaR4Runtime") and ClassDB.class_exists(&"GammaWorld3D")
+    add_control_to_container(CONTAINER_SPATIAL_EDITOR_MENU,r4_button)
     if sdk and DisplayServer.get_name()!="headless":
         DisplayServer.set_native_icon(ProjectSettings.globalize_path("res://branding/gamma-ray.ico"))
     if DisplayServer.get_name()!="headless":
@@ -63,6 +69,8 @@ func _exit_tree():
         shading.menu.queue_free()
     remove_control_from_container(CONTAINER_SPATIAL_EDITOR_MENU,add)
     add.queue_free()
+    remove_control_from_container(CONTAINER_SPATIAL_EDITOR_MENU,r4_button)
+    r4_button.queue_free()
     remove_node_3d_gizmo_plugin(gizmo)
     remove_inspector_plugin(inspector)
 
@@ -77,6 +85,7 @@ func _process(delta: float):
     interval = 0.3
     var root := EditorInterface.get_edited_scene_root()
     add.disabled = not root is Node3D
+    r4_button.disabled=add.disabled
     if sdk and DisplayServer.get_name()!="headless":
         var name_text := "Gamma Ray Editor"
         if root:
@@ -194,3 +203,62 @@ func add_environment():
     selection.clear()
     selection.add_node(node)
     EditorInterface.inspect_object(node)
+
+func _world_in(branch:Node,script:Script) -> Node:
+    if branch.get_script()==script:return branch
+    for child in branch.get_children():
+        var found:=_world_in(child,script)
+        if found:return found
+    return null
+
+func _add_owned(history:EditorUndoRedoManager,root:Node,parent:Node,node:Node):
+    history.add_do_method(parent,"add_child",node,true)
+    history.add_do_property(node,"owner",root)
+    history.add_do_reference(node)
+
+func add_r4_world():
+    var root:=EditorInterface.get_edited_scene_root()
+    if not root is Node3D or not ClassDB.class_exists(&"GammaR4Runtime"):return
+    var script:=load("res://addons/gamma_core/r4_world.gd") as Script
+    var world:=_world_in(root,script)
+    if not world:
+        var parent:Node=root
+        var history:=get_undo_redo()
+        var light:=DirectionalLight3D.new()
+        light.name="Sun"
+        var objects:=Node3D.new()
+        objects.name="Objects"
+        var geometry:=Node3D.new()
+        geometry.name="Geometry"
+        geometry.set_script(load("res://addons/gamma_core/r4_geometry.gd"))
+        world=Node3D.new()
+        world.name="Game"
+        world.set_script(script)
+        history.create_action("Добавить игровой мир R4",UndoRedo.MERGE_DISABLE,root)
+        if not root.is_class("GammaWorld3D"):
+            parent=ClassDB.instantiate(&"GammaWorld3D")
+            parent.name="GammaWorld"
+            _add_owned(history,root,root,parent)
+        _add_owned(history,root,parent,world)
+        _add_owned(history,root,world,objects)
+        _add_owned(history,root,world,light)
+        _add_owned(history,root,world,geometry)
+        if Model.initialize():
+            var dawn:=Model.defaults(0)
+            light.rotation_degrees=Vector3(-dawn.Elevation,dawn.Azimuth,0)
+            history.add_do_property(world,"weather",Model.make_profile(dawn))
+            history.add_do_property(world,"scene_sun_direction",true)
+        history.add_do_property(world,"sun_source",light)
+        history.add_do_property(geometry,"source",objects)
+        history.add_do_property(geometry,"game_world",world)
+        # Detach the whole subtree. On redo its children must still have their owners restored.
+        history.add_undo_method(world,"remove_child",geometry)
+        history.add_undo_method(world,"remove_child",light)
+        history.add_undo_method(world,"remove_child",objects)
+        history.add_undo_method(parent,"remove_child",world)
+        if parent!=root:history.add_undo_method(root,"remove_child",parent)
+        history.commit_action()
+    var selection:=EditorInterface.get_selection()
+    selection.clear()
+    selection.add_node(world)
+    EditorInterface.inspect_object(world)

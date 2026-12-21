@@ -60,6 +60,7 @@ func _parse_begin(object: Object):
             _graph_button(object,"Блюпринт симуляции…","Gamma Simulation")
             _graph_button(object,"Блюпринт физики предметов…","Gamma Dynamics")
             _graph_button(object,"Блюпринт оптики…","Gamma Optics")
+            _graph_button(object,"Блюпринт солнца…","Gamma Sun")
             _graph_button(object,"Блюпринт дыма и пыли…","Gamma Air")
             _graph_button(object,"Блюпринт встречи…","Gamma Stalker")
             _graph_button(object,"Блюпринт диалога…","Gamma Dialogue")
