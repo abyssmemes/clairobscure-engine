@@ -63,6 +63,7 @@ class PlayView {
         if (FAILED(texture->UnlockRect(0))) return false;
         ++serial;
         if (checking) {
+            if (serial==15 && link->graphs) Msg("GRE graph: %u started, clock %d -> %d",link->graphs,link->clockBefore,link->clockAfter);
             if (serial==1) initialX=link->camera.dx;
             if (serial==12) in.dx=124;
             if (serial>12 && !turned && fabsf(link->camera.dx-initialX)>.04f) {
@@ -89,7 +90,9 @@ public:
     }
     bool start(const char* level) {
         if (running()) return false;
-        checking=strstr(Core.Params,"-gamma-verify-play")!=nullptr;
+        unsigned graphs=0;
+        if (!BP::build(graphs)) return false;
+        checking=strstr(Core.Params,"-gamma-verify-play") || strstr(Core.Params,"-gamma-verify-graph");
         turned=false;
         string_path runtime;
         FS.update_path(runtime,"$gre_runtime$","GammaPlayHost.exe");
@@ -102,6 +105,7 @@ public:
         if (!mapping || GetLastError()==ERROR_ALREADY_EXISTS) return fail("channel");
         link=static_cast<GammaIPC::Channel*>(MapViewOfFile(mapping,FILE_MAP_WRITE,0,0,sizeof(GammaIPC::Channel)));
         if (!link) return fail("view");
+        link->graphs=graphs;
         link->session=id;
         link->abi=GammaPlay::version;
         link->version=GammaIPC::protocol;

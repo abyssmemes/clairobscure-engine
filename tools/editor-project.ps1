@@ -4,7 +4,7 @@ param([string]$Project="$PSScriptRoot/../.build/gre-sdk",
       [string]$Resources="$PSScriptRoot/../.build/gre-cop/resources",
       [ValidatePattern('^[a-z0-9_-]{1,63}$')][string]$Initialize,
       [ValidatePattern('^[a-z][a-z0-9_-]{0,62}$')][string]$Import,
-      [switch]$Open,[switch]$LoadStart,[switch]$VerifyActor,[switch]$VerifyPlay,[switch]$VerifyBuild,[switch]$VerifySave,[switch]$VerifyNative,[switch]$VerifyHierarchy,[switch]$VerifyText,[switch]$VerifyGraph,[switch]$VerifyCommands,[switch]$VerifyWeather,[switch]$VerifyInspector,
+      [switch]$Open,[switch]$LoadStart,[switch]$VerifyActor,[switch]$VerifyPlay,[switch]$VerifyBuild,[switch]$VerifySave,[switch]$VerifyNative,[switch]$VerifyHierarchy,[switch]$VerifyText,[switch]$VerifyGraph,[switch]$InvalidGraph,[switch]$VerifyCommands,[switch]$VerifyWeather,[switch]$VerifyInspector,
       [ValidateSet('create','update','reopen')][string]$VerifyPrefab,
       [ValidatePattern('^[\w.-]+(?:[\\/][\w.-]+)*\.object$')][string]$VerifyTabs, [switch]$Capture)
 $ErrorActionPreference='Stop'
@@ -26,8 +26,9 @@ if ($VerifyPrefab -and (!$VerifyTabs -or !$LoadStart -or $projectDir -cne $env:G
 if ($VerifyInspector -and (!$VerifyTabs -or !$LoadStart -or $VerifySave -or $VerifyHierarchy -or $VerifyActor -or $VerifyPlay -or $VerifyBuild)) {throw 'Inspector check requires a standalone level test'}
 if ($VerifyWeather -and (!$VerifyPlay -or !(Test-GreSdkRun $env:GRE_PRESET_CHECK))) {throw 'Weather check requires the SDK test workspace'}
 if ($VerifyCommands -and (!$VerifyTabs -or $VerifyText -or $LoadStart -or $VerifyActor -or $VerifySave)) {throw 'Command check requires a standalone tab test'}
+if ($InvalidGraph -and (!$VerifyGraph -or $LoadStart -or $Capture)) {throw 'Invalid graph check requires a private graph project'}
 if ($VerifyGraph -and ($VerifyText -or $VerifyCommands -or $VerifyInspector)) { throw 'Choose one document check' }
-if (($VerifyText -or $VerifyGraph) -and (!$VerifyTabs -or $LoadStart -or $VerifyActor -or $VerifySave -or
+if (($VerifyText -or $VerifyGraph) -and (!$VerifyTabs -or ($LoadStart -and !$VerifyGraph) -or $VerifyActor -or $VerifySave -or
     [IO.Path]::GetFileName($projectDir) -cne 'project' -or !(Test-GreSdkRun ([IO.Path]::GetDirectoryName($projectDir))) -or
     $projectDir -cne $env:GRE_SAVE_CHECK)) {throw 'Text check requires a private project'}
 if ($VerifySave -and (!$VerifyTabs -or !$LoadStart -or $VerifyPlay -or $VerifyBuild -or
@@ -158,6 +159,7 @@ if ($VerifyInspector) { $captureFlag+='-gamma-verify-inspector '; $frames=17 }
 if ($VerifyCommands) { $captureFlag+='-gamma-verify-commands '; $frames=13 }
 if ($VerifyGraph) { $captureFlag+='-gamma-verify-graph '; $frames=16 }
 if ($VerifyText) { $captureFlag+='-gamma-verify-text '; $frames=10 }
+if ($InvalidGraph) { $captureFlag+='-gamma-invalid-graph '; $frames=3 }
 if ($VerifySave) { $captureFlag+='-gamma-verify-save ' }
 if ($VerifyPrefab) { $captureFlag+="-gamma-$VerifyPrefab-group " }
 if ($VerifyHierarchy) { $captureFlag+='-gamma-verify-hierarchy ' }
@@ -283,6 +285,15 @@ if ($VerifyPlay -and $log) {
         }
     }
 }
+if ($VerifyGraph -and $LoadStart) {
+    $end=Select-String -LiteralPath $log.FullName -Pattern 'GRE documents: result=0 frame=(\d+)'
+    $time=Select-String -LiteralPath $log.FullName -Pattern 'GRE graph: 2 started, clock (\d+) -> (\d+)'
+    if (!$end -or !$time -or (([int]$time.Matches[0].Groups[2].Value-[int]$time.Matches[0].Groups[1].Value+1440)%1440) -ne 2) {
+        throw "Graph clock mismatch $time"
+    }
+    $frames=[int]$end.Matches[0].Groups[1].Value
+    $time.Line
+}
 if(!$log -or !(Select-String -LiteralPath $log.FullName -SimpleMatch "GRE documents: result=0 frame=$frames" -Quiet)){
     throw 'No completion record from the editor'
 }
@@ -300,6 +311,10 @@ if ($VerifyInspector) {
 if ($VerifyCommands) {
     if (!(Select-String -LiteralPath $log.FullName -SimpleMatch 'opened Game materials from search' -Quiet)) {throw 'Command execution failed'}
     if ($Capture -and !(Select-String -LiteralPath $log.FullName -SimpleMatch 'GRE command capture: 00000000' -Quiet)) {throw 'Cannot capture command palette'}
+    return
+}
+if ($InvalidGraph) {
+    if (!(Select-String -LiteralPath $log.FullName -SimpleMatch 'rejected incompatible edge before publication' -Quiet)) {throw 'Invalid graph accepted'}
     return
 }
 if ($VerifyGraph) {

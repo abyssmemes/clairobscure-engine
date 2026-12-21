@@ -4,6 +4,7 @@
 #include "GammaProject.h"
 #include "GammaText.h"
 #include "GammaBlueprint.h"
+#include "GammaGraphCompiler.h"
 #include "GammaCommands.h"
 #include "GammaWeatherFields.h"
 #include "GammaReimport.h"
@@ -227,7 +228,8 @@ public:
         return true;
     }
     bool compile(const char* mode) {
-        return ready() && LTools->GammaCompile(mode,Project::get().currentRegion());
+        unsigned count=0;
+        return ready() && BP::build(count) && LTools->GammaCompile(mode,Project::get().currentRegion());
     }
     void compileMenu() {
         ImGui::BeginDisabled(playing() || LTools->IsCompilerRunning() || LTools->IsGameRunning() ||
@@ -403,6 +405,10 @@ public:
             }
             return -1;
         }
+        if (frame==3 && strstr(Core.Params,"-gamma-load-start")) {
+            Msg("GRE level: static=%u objects=%d",unsigned(Scene->ObjCount(OBJCLASS_SCENEOBJECT)),Scene->ObjCount());
+            if (LTools->m_LastFileName.empty() || !Scene->ObjCount(OBJCLASS_SCENEOBJECT)) return 50;
+        }
         if (strstr(Core.Params,"-gamma-verify-graph")) {
             const auto folder=fs::current_path();
             auto* allowed=std::getenv("GRE_SAVE_CHECK");
@@ -410,6 +416,12 @@ public:
                 !sdkTestFolder(folder.parent_path())) return 94;
             auto first=folder/"rawdata"/"blueprints"/"morning.grbp";
             auto second=first.parent_path()/"storm.grbp";
+            if (strstr(Core.Params,"-gamma-invalid-graph") && frame==3) {
+                unsigned count=0;
+                if (BP::build(count) || count) return 102;
+                Msg("GRE Blueprint: rejected incompatible edge before publication");
+                return 0;
+            }
             if (frame==3) {
                 if (!fs::exists(first) && (Blueprint::create("morning")!=first ||
                     Blueprint::create("storm")!=second)) return 95;
@@ -427,10 +439,23 @@ public:
                 if (!active || documents[i].asset!=active || !static_cast<Blueprint*>(active)->verifyFile()) return 99;
                 if (frame==16) {
                     Msg("GRE graph: two documents, five nodes and four typed links each");
-                    return 0;
+                    if (!strstr(Core.Params,"-gamma-load-start")) {
+                        unsigned count=0;
+                        return BP::build(count) && count==2 ? 0 : 100;
+                    }
+                    selectScene=true;
+                    pending=nullptr;
+                    return -1;
                 }
                 open((i?first:second).string().c_str());
             }
+            // This isolated import runs Lua on retail archive geometry. It
+            // tests no cooked assets and never overrides the normal Play gate.
+            if (frame==19) {
+                auto* region=Project::get().currentRegion();
+                if (active || !region || !startGame(region)) return 101;
+            }
+            if (frame>19) return verifyGame();
             return -1;
         }
         if (strstr(Core.Params,"-gamma-verify-text")) {
@@ -454,10 +479,6 @@ public:
                 !active->save() || active->dirty())) return 78;
             if (frame==9 && !static_cast<TextDocument*>(active)->verifyConflict(reimport)) return 88;
             return frame==10 ? 0 : -1;
-        }
-        if (frame==3 && strstr(Core.Params,"-gamma-load-start")) {
-            Msg("GRE level: static=%u objects=%d",unsigned(Scene->ObjCount(OBJCLASS_SCENEOBJECT)),Scene->ObjCount());
-            if (LTools->m_LastFileName.empty() || !Scene->ObjCount(OBJCLASS_SCENEOBJECT)) return 50;
         }
         if (strstr(Core.Params,"-gamma-verify-inspector")) {
             if (frame==2) showWorld();

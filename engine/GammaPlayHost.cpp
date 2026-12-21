@@ -44,9 +44,21 @@ int play(Channel& link,const wchar_t* dll) {
             GammaPlay::Reply result{};
             if (!GammaR4::direct(game,"return level.name()",result) || result.status ||
                 strcmp(result.text,link.region)) return ERROR_INVALID_DATA;
+            if (link.graphs) {
+                const char* code="local m=60*level.get_time_hours()+level.get_time_minutes() "
+                    "local n=gre_blueprints.start() return n..' '..m";
+                unsigned ran=0;
+                if (!GammaR4::direct(game,code,result) || result.status ||
+                    sscanf_s(result.text,"%u %d",&ran,&link.clockBefore)!=2 || ran!=link.graphs) return ERROR_INVALID_DATA;
+            }
             checked=true;
         }
         if (set(link.ready)) { Sleep(1); continue; }
+        if (link.graphs && link.serial==14) {
+            GammaPlay::Reply result{};
+            if (!GammaR4::direct(game,"return level.get_time_hours()*60+level.get_time_minutes()",result) ||
+                result.status || sscanf_s(result.text,"%d",&link.clockAfter)!=1) return ERROR_INVALID_DATA;
+        }
         unsigned dim[3]{};
         GammaPlay::Camera camera{};
         if (!GammaR4::image(game,dim,nullptr,0,&camera,nullptr)) continue;

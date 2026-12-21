@@ -60,7 +60,7 @@ Invoke-GreTestWorkspace sdk {
         if ($Graph) {
             $snapshot=''
             foreach ($pass in 1,2) {
-                & $editor -Project $root -VerifyTabs $opts.VerifyTabs -VerifyGraph -Capture | Out-Host
+                & $editor -Project $root -VerifyTabs $opts.VerifyTabs -VerifyGraph -LoadStart:($pass -eq 2) -Capture | Out-Host
                 $files=@(Get-ChildItem -LiteralPath "$root/rawdata/blueprints" -Filter '*.grbp'|Sort-Object Name)
                 if ($files.Count -ne 2) {throw 'Unexpected graph count'}
                 $hashes=($files |Get-FileHash).Hash
@@ -70,6 +70,16 @@ Invoke-GreTestWorkspace sdk {
                 Move-Item -LiteralPath "$root/screenshots/GRE-blueprint.png" -Destination "$logs/GRE-blueprint.png" -Force
                 "Blueprint pass $pass - two native graph tabs"
             }
+            $compiled="$root/gamedata/scripts/gre_blueprints.script"
+            $hash=(Get-FileHash -LiteralPath $compiled).Hash
+            $source=$files[0].FullName
+            $graphData=Get-Content -LiteralPath $source -Raw|ConvertFrom-Json
+            # Replace the integer source of Advance time by the Boolean output.
+            $graphData.edges[3][0]=$graphData.edges[1][0]
+            [IO.File]::WriteAllText($source,($graphData|ConvertTo-Json -Depth 10))
+            & $editor -Project $root -VerifyTabs $opts.VerifyTabs -VerifyGraph -InvalidGraph | Out-Host
+            if ((Get-FileHash -LiteralPath $compiled).Hash -cne $hash) {throw 'Invalid graph overwrote Lua output'}
+            "Invalid connection blocked, compiled module unchanged"
             return
         }
         if ($Text) {
