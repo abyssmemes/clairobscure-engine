@@ -1094,6 +1094,23 @@ patch(r4+'r4_R_rain.cpp',[
   [/if \(ps_ssfx_gloss_method == 0\)\s*fRainFactor =/,s=>s.replace('== 0','== 0 && ps_gamma_wet_shape.x < 0.5f')]
 ]);
 patch(r4+'r4_rendertarget_draw_rain.cpp',[
+  [/void CRenderTarget::draw_rain/,s=>'extern ENGINE_API Fvector4 ps_gamma_wet_shape;\nnamespace GammaRainTiming {void normal(bool);}\n'+s],
+  [/\/\/\s*Apply normal\s+RCache\.set_Element\s*\(s_rain->E\[2\]\);/,s=>String.raw`// After the rain stops GRW4 outputs the unchanged normal. Preserve the
+        // original G-buffer precision and skip the redundant fullscreen copy.
+        // Check every active patch shader before suppressing its output.
+        auto wetPatch=[](const ref_selement& element){
+            auto& table=element->passes[0]->constants;
+            return table && table->get("gammaWetShape");
+        };
+        bool drying=ps_gamma_wet_shape.x>.5f && fRainFactor==0 && wetPatch(s_rain->E[1]);
+        if(drying && RImplementation.o.dx10_msaa){
+            const u32 count=RImplementation.o.dx10_msaa_opt?1:RImplementation.o.dx10_msaa_samples;
+            for(u32 i=0;i<count;++i)drying=drying && wetPatch(s_rain_msaa[i]->E[0]);
+        }
+        GammaRainTiming::normal(!drying);
+        if(!drying){
+        ${s}`],
+  [/\/\/\s*Apply gloss\s+RCache\.set_Element\s*\(s_rain->E\[3\]\);/,s=>'}\n        '+s],
   [/RCache.set_c\s*\("RainFallof",[^;]+;/,()=> ''],
   ...['s_rain->E\\[1\\]','s_rain_msaa\\[0\\]->E\\[0\\]','s_rain_msaa\\[i\\]->E\\[0\\]'].map(element=>
     [new RegExp('RCache\\.set_Element\\s*\\(\\s*'+element+'\\s*\\);'),s=>s+
@@ -1248,6 +1265,10 @@ patch(r4+'CSCompiler.cpp',[
     'if(auto* surface=texture->surface_get())surface->Release();\n    '+s]
 ]);
 patch(r4+'r4.cpp',[
+  [/void\s+CRender::destroy\s*\(\)\s*\{/,s=>s+'\n    GammaRainTiming::release();'],
+  [/ShaderElement\*\s+CRender::rimp_select_sh_static\b[^]*?return pVisual->shader->E\[id\]/,s=>
+    'namespace GammaRainTiming {extern const bool enabled;void release();void terrain(dxRender_Visual*,bool,float,float);}\n'+
+    s.replace('return pVisual','if(GammaRainTiming::enabled && id!=SE_R2_SHADOW)GammaRainTiming::terrain(pVisual,id==SE_R2_NORMAL_HQ,_sqrt(cdist_sq)-pVisual->vis.sphere.R,r_dtex_range);\n    return pVisual')],
   ...['Normal','Near','Far'].map(name=>[new RegExp('void\\s+CRender::rm'+name+'\\s*\\(\\)\\s*\\{'),s=>s+'\n    if(!HW.pContext)return;']),
   [/surface\.Surface = texture->get_SRView\(\);/,s=>
     'if(auto* resource=texture->surface_get())resource->Release();\n    '+s],
@@ -1362,7 +1383,7 @@ patch('../Layers/xrRenderDX10/dx10Texture.cpp',[
 put(r4+'GammaPortals.inl',readFileSync('engine/GammaPortals.inl'));
 put(r4+'GammaBridge.inc',bridgeShaders());
 put(r4+'GammaScatterR4.inc',scatterR4Shaders());
-for(const name of ['GammaScattering.h','GammaScatterR4.h','GammaScatterR4.inl','GammaWetR4.inl'])
+for(const name of ['GammaScattering.h','GammaScatterR4.h','GammaScatterR4.inl','GammaWetR4.inl','GammaRainTimingR4.inl','GammaGpuBudget.inl'])
   put(r4+name,readFileSync('engine/'+name));
 for(const file of ['GammaAirApi.h','GammaAirRuntime.h','GammaAirHost.inl','GammaAirConfig.cpp','GammaLightsR4.h','GammaLightsR4.inl'])
   put(file,readFileSync('engine/'+file));
@@ -1465,6 +1486,11 @@ patch(r4+'r4_rendertarget_accum_spot.cpp',[
     '\n        }']
 ]);
 patch(r4+'r4_R_render.cpp',[
+  [/#include "\.\.\/\.\.\/xrEngine\/x_ray\.h"/,s=>s+'\n#include "GammaRainTimingR4.inl"'],
+  [/\brender_rain\(\);/,s=>String.raw`const bool measure=GammaRainTiming::enabled && currentViewPort==MAIN_VIEWPORT && ps_gamma_wet_shape.x>=.5f;
+        if(measure)GammaRainTiming::begin();
+        ${s}
+        if(measure)GammaRainTiming::finish();`],
   [/\/\/ Sync point\s*Device\.Statistic->RenderDUMP_Wait_S\.Begin\s*\(\);\s*if \(currentViewPort == MAIN_VIEWPORT\)\s*\{/,s=>s+'\n        GammaLevelResidency::ensureEvents(*this);'],
   [/void CRender::render_menu\s*\(\)\s*\{/,s=>s+'\n    if(!Target->GammaEnsureTargets())return;'],
   [/void CRender::RenderToTarget\(RRT target\)\s*\{/,s=>s+'\n    if(!Target->GammaEnsureTargets())return;'],

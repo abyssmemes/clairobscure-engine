@@ -1,6 +1,6 @@
 #requires -Version 7.0
-param([switch]$Surfaces,[switch]$Hands,[switch]$Events,[switch]$State,[switch]$Disarm)
-if(([int]$Hands.IsPresent+[int]$Surfaces.IsPresent+[int]$Events.IsPresent+[int]$State.IsPresent+[int]$Disarm.IsPresent) -gt 1){throw 'Select one test path'}
+param([switch]$RainTiming,[switch]$Surfaces,[switch]$Hands,[switch]$Events,[switch]$State,[switch]$Disarm)
+if(([int]$RainTiming.IsPresent+[int]$Hands.IsPresent+[int]$Surfaces.IsPresent+[int]$Events.IsPresent+[int]$State.IsPresent+[int]$Disarm.IsPresent) -gt 1){throw 'Select one test path'}
 $ErrorActionPreference='Stop'
 $root=[IO.Path]::GetFullPath("$PSScriptRoot/..")
 $runtime="$root\.build\gre-source\bin\GammaXR"
@@ -17,7 +17,8 @@ Invoke-GreTestWorkspace sdk {
         if($LASTEXITCODE){throw 'GRE Lua check build failed'}
         Copy-Item -LiteralPath "$root/.build/gre-sdk/gre.play.ltx" -Destination $scratch
         [void][IO.Directory]::CreateDirectory("$scratch/mfs_userdata")
-        @('renderer renderer_r4','rs_fullscreen off','vid_mode 1280x720','rs_v_sync off','keypress_on_start 0','default_controls') |
+        $mode=if($RainTiming){'2560x1440'}else{'1280x720'}
+        @('renderer renderer_r4','rs_fullscreen off',"vid_mode $mode",'rs_v_sync off','keypress_on_start 0','default_controls') |
             Set-Content -LiteralPath "$scratch/mfs_userdata/gamma-gre.ltx" -Encoding ascii
         $config=[IO.Directory]::CreateDirectory("$scratch/gamedata/configs").FullName
         Set-Content -LiteralPath "$config/compat.ltx" -Value "[base]`nstatus=old`n[child]:base" -Encoding ascii
@@ -37,6 +38,7 @@ Invoke-GreTestWorkspace sdk {
         }
         $log="$logs/lua-compat.log"
         $options=@("$runtime\GammaXR.dll",'--gre-basic-r4')
+        if($RainTiming){$options+='--gre-rain-timing'}
         if($Surfaces){$options+='--surfaces'}
         if($Hands){$options+='--hands'}
         if($Events){$options+='--events'}
@@ -52,6 +54,33 @@ Invoke-GreTestWorkspace sdk {
         if($probe.ExitCode -or !(Select-String -LiteralPath $log -SimpleMatch 'direct=1 status=0 zaton:')){
             Get-ChildItem "$scratch/mfs_userdata/logs" -File -Filter '*.log' -ErrorAction SilentlyContinue |ForEach-Object {Get-Content $_.FullName -Tail 14}
             throw "GRE Lua exited $($probe.ExitCode)"
+        }
+        if($RainTiming){
+            $groups=@{dry=@();rain=@();drying=@();walk=@();lod=@()}
+            $crossings=0
+            Get-ChildItem "$scratch/mfs_userdata/logs" -File -Filter '*.log' | ForEach-Object {
+                foreach($line in [IO.File]::ReadLines($_.FullName)){
+                    if($line -match 'GRE wet LOD '){
+                        if(!$crossings){Write-Host $line}
+                        $crossings++
+                    }
+                    if($line -match 'GRE rain frame=\d+ rain=([\d.]+) wet=([\d.]+) ms=([\d.]+) normals=(-?\d+)'){
+                        $phase=if([double]$Matches[1] -gt 0){'rain'}elseif([double]$Matches[2] -gt .78){'walk'}elseif([double]$Matches[2] -gt .5){'drying'}elseif([double]$Matches[2] -gt .1){'lod'}else{'dry'}
+                        $expected=if($phase -eq 'rain'){1}elseif($phase -eq 'dry'){-1}else{0}
+                        if([int]$Matches[4] -ne $expected){throw "Unexpected normal pass in $line"}
+                        $groups[$phase]+=[double]$Matches[3]
+                    }
+                }
+            }
+            if(!$crossings){throw "No wet terrain LOD change during walking"}
+            Write-Host "R4 wet terrain LOD transitions $crossings"
+            foreach($name in 'dry','rain','drying','walk','lod'){
+                $ms=@($groups[$name] | Select-Object -Skip 24 | Sort-Object)
+                $count=$ms.Count
+                if($count -lt 32){throw "Not enough GPU timestamps for $name ($count)"}
+                $median=($ms[[math]::Floor(.5*($count-1))]+$ms[[math]::Floor(.5*$count)])/2
+                Write-Host "R4 $name $count GPU samples median $median ms p95 $($ms[[math]::Ceiling(.95*$count)-1]) ms"
+            }
         }
         if($Surfaces){
             # Fresh session cache. A failed source match must not leave an untested stock permutation.

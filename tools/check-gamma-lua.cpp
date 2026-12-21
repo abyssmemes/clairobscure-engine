@@ -10,6 +10,52 @@
 #include "../engine/GammaWeatherProfile.inl"
 #include "../engine/GammaR4Session.h"
 
+static int checkRainTiming(GammaR4::Session* session)
+{
+    WeatherProfile weather;
+    weather.preset(0);
+    weather.wetPreset();
+    unsigned dims[3]{};
+    GammaPlay::Camera camera{},start{};
+    std::vector<unsigned char> pixels;
+    // Hold the same view for the cost comparison. Walk and pan only afterwards.
+    for(int phase=0;phase<5;++phase){
+        // At QHD the normal cutoff can be beyond the visible geometry.
+        // Use the supported low LOD setting only for the last walking segment.
+        if(phase==4){
+            GammaPlay::Reply reply{};
+            if(!GammaR4::direct(session,"get_console():execute('r__geometry_lod 0.1') return 1",reply)||reply.status)return 23;
+        }
+        weather.values[WeatherProfile::Rain]=phase==1?100:0;
+        weather.values[WeatherProfile::Wet]=phase==0?0:phase==1?50:phase==2?75:phase==3?90:35;
+        int packet[WeatherProfile::words]={WeatherProfile::magic};
+        std::copy_n(weather.values,WeatherProfile::Count,packet+1);
+        if(!GammaR4::profile(session,reinterpret_cast<const unsigned char*>(packet),sizeof(packet)))return 19;
+        unsigned captured=0;
+        for(int i=0;i<(phase==4?240:phase==3?180:96);++i){
+            GammaPlay::Input input{};
+            if(phase==0 && camera.dy>-.3f)input.dy=20;
+            if(phase>=3){input.keys[0x11]=1;input.dx=phase==3?2:-2;}
+            GammaR4::input(session,input);
+            GammaR4::Tick tick{};
+            if(!GammaR4::step(session,1./60,tick))return 20;
+            if(!GammaR4::image(session,dims,nullptr,0,&camera,nullptr))continue;
+            ++captured;
+            pixels.resize(dims[0]*dims[1]*4);
+            if(!GammaR4::image(session,dims,pixels.data(),unsigned(pixels.size()),&camera,nullptr))return 21;
+        }
+        fprintf(stderr,"R4 phase %d %ux%u camera %.3f %.3f %.3f pitch %.3f\n",
+            phase,dims[0],dims[1],camera.x,camera.y,camera.z,camera.dy);
+        if(!captured||dims[0]!=2560||dims[1]!=1440||camera.dy>-.25f)return 21;
+        if(!phase)start=camera;
+        else if(phase<=2 && (std::hypot(camera.x-start.x,camera.z-start.z)>.02f ||
+            std::abs(camera.dy-start.dy)>.01f))return 24;
+    }
+    const float travel=std::hypot(camera.x-start.x,camera.z-start.z);
+    fprintf(stderr,"R4 travel %.3f m\n",travel);
+    return travel>15.f ? 0 : 22;
+}
+
 // Render two identical controls and a reversible surface change on Zaton.
 // Only count pixels whose response exceeds temporal noise in both directions.
 static int checkSurface(GammaR4::Session* session)
@@ -603,6 +649,7 @@ int wmain(int argc,wchar_t** argv)
         if(argc>3&&!wcscmp(argv[3],L"--state"))return checkState(session);
         if(argc>3&&!wcscmp(argv[3],L"--events"))return checkEvents(session);
         if(argc>3&&!wcscmp(argv[3],L"--hands"))return checkHands(session);
+        if(argc>3&&!wcscmp(argv[3],L"--gre-rain-timing"))return checkRainTiming(session);
         return argc>3&&!wcscmp(argv[3],L"--surfaces") ? checkSurface(session) : 0;
     }
     return 6;
