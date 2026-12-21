@@ -48,11 +48,16 @@ extern "C" __declspec(dllexport) int __cdecl GammaHorizonOptionsV1(const int* da
     if(!text||size<128||(count!=0&&count!=4))return 0;
     std::lock_guard<std::mutex> lock(guard);
     if(count){
-        if(!data||((unsigned(data[0])>>16)&127)>100||unsigned(data[0])>0x7fffffffu||((unsigned(data[0])>>23)&127)>95||(unsigned(data[1])&15)>11||((unsigned(data[1])>>6)&511)>400||unsigned(data[1])>65535||unsigned(data[2])>50000||
+        if(!data)return 0;
+        // Upper quality word stores the native resolution percentage. Zero
+        // keeps the original size for profiles saved before this option.
+        const unsigned scale=unsigned(data[1])>>16;
+        if((scale&&(scale<50||scale>100))||((unsigned(data[0])>>16)&127)>100||unsigned(data[0])>0x7fffffffu||((unsigned(data[0])>>23)&127)>95||(unsigned(data[1])&15)>11||((unsigned(data[1])>>6)&511)>400||unsigned(data[2])>50000||
            (data[2]!=0&&data[2]<22)||(unsigned(data[3])&255)>24||((unsigned(data[3])>>11)&2047)>1500||unsigned(data[3])>>31)return 0;
         requested={requested.revision+1,unsigned(data[0]),unsigned(data[1])&15,unsigned(data[2]),unsigned(data[3])&255};
         worldOptions={(unsigned(data[3])>>11)&2047,bool(data[3]&256),(unsigned(data[3])>>9)&3,.01f*data[2],
             float(data[3]&255),float(unsigned(data[3])>>22)/16.f};
+        worldOptions.scalePercent=scale?scale:100u;
         worldOptions.characters=!(data[1]&16);worldOptions.hands=!(data[1]&32);
         worldOptions.rayGeometry=!(data[1]&32768);
         if((data[1]>>6)&511)worldOptions.actorDistance=(unsigned(data[1])>>6)&511;

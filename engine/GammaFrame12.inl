@@ -298,6 +298,19 @@ struct FrameDriver final:GammaLightR4::Device12 {
         dh={D3D12_DESCRIPTOR_HEAP_TYPE_DSV,1};check(device->CreateDescriptorHeap(&dh,IID_PPV_ARGS(&dsv)));
         D3D12_FEATURE_DATA_D3D12_OPTIONS5 opt{};
         canTrace=SUCCEEDED(device->CheckFeatureSupport(D3D12_FEATURE_D3D12_OPTIONS5,&opt,sizeof opt))&&opt.RaytracingTier>=D3D12_RAYTRACING_TIER_1_1;
+        makePipelines();
+        D3D12_SHADER_RESOURCE_VIEW_DESC empty={};
+        empty.Format=DXGI_FORMAT_R8G8B8A8_UNORM;empty.ViewDimension=D3D12_SRV_DIMENSION_TEXTURE2D;
+        empty.Shader4ComponentMapping=D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;empty.Texture2D.MipLevels=1;
+        device->CreateShaderResourceView(nullptr,&empty,descriptor(1));
+        device->CreateShaderResourceView(nullptr,&empty,descriptor(extra()+2));
+        empty.ViewDimension=D3D12_SRV_DIMENSION_TEXTURECUBE;empty.TextureCube.MipLevels=1;
+        for(unsigned i=0;i<2;i++)device->CreateShaderResourceView(nullptr,&empty,descriptor(extra()+i));
+        for(auto& f:frames)f.parameters=buffer(1536,true);
+        createTargets();
+        check(cmd->Reset(slots[0].alloc.Get(),nullptr));
+    }
+    void createTargets(){
         auto target=[&](Resource& resource,DXGI_FORMAT fmt,D3D12_RESOURCE_FLAGS usage,D3D12_RESOURCE_STATES initial){
             D3D12_RESOURCE_DESC d={};d.Dimension=D3D12_RESOURCE_DIMENSION_TEXTURE2D;d.Width=w;d.Height=h;
             d.Format=fmt;d.DepthOrArraySize=d.MipLevels=1;d.SampleDesc.Count=1;d.Flags=usage;
@@ -309,25 +322,35 @@ struct FrameDriver final:GammaLightR4::Device12 {
         if(shared){markSurface(display);markSurface(sceneColor);}
         device->CreateRenderTargetView(sceneColor.Get(),nullptr,rtv(0));
         bindDisplay();
-        makePipelines();
         device->CreateDepthStencilView(zBuffer.Get(),nullptr,dsv->GetCPUDescriptorHandleForHeapStart());
         device->CreateShaderResourceView(sceneColor.Get(),nullptr,descriptor(0));
-        D3D12_SHADER_RESOURCE_VIEW_DESC empty={};
-        empty.Format=DXGI_FORMAT_R8G8B8A8_UNORM;empty.ViewDimension=D3D12_SRV_DIMENSION_TEXTURE2D;
-        empty.Shader4ComponentMapping=D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;empty.Texture2D.MipLevels=1;
-        device->CreateShaderResourceView(nullptr,&empty,descriptor(1));
-        device->CreateShaderResourceView(nullptr,&empty,descriptor(extra()+2));
         target(opaqueImage,DXGI_FORMAT_R16G16B16A16_FLOAT,D3D12_RESOURCE_FLAG_NONE,D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
         device->CreateShaderResourceView(opaqueImage.Get(),nullptr,descriptor(extra()+3));
-        empty.ViewDimension=D3D12_SRV_DIMENSION_TEXTURECUBE;empty.TextureCube.MipLevels=1;
-        for(unsigned i=0;i<2;i++)device->CreateShaderResourceView(nullptr,&empty,descriptor(extra()+i));
         for(unsigned i=0;i<2;i++){
             target(history[i],DXGI_FORMAT_R16G16B16A16_FLOAT,D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET,D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
             device->CreateShaderResourceView(history[i].Get(),nullptr,descriptor(extra()+4+i));
             device->CreateRenderTargetView(history[i].Get(),nullptr,rtv(2+i));
         }
-        for(auto& f:frames){if(!shared)f.pixels=readback(display,colorRow);f.parameters=buffer(1536,true);}
-        check(cmd->Reset(slots[0].alloc.Get(),nullptr));
+        if(!shared)for(auto& f:frames)f.pixels=readback(display,colorRow);
+    }
+    void resizeTargets(const View& view){
+        // These descriptor slots are reused by every frame. Wait for the last
+        // producer before overwriting them. GRE retains its imported textures.
+        drain();
+        valid=displaySampled=sceneSampled=false;
+        write=0;
+        latest=serial;
+        colorRow={};depthRow={};
+        // The asynchronous screenshot owns its footprint, format and staging
+        // buffer. Keep it alive even if the next frame has a different layout.
+        for(auto& f:frames){
+            f.order=0;f.paired=false;
+            f.pixels.Reset();f.z.Reset();
+        }
+        sceneColor.Reset();display.Reset();zBuffer.Reset();opaqueImage.Reset();
+        for(auto& surface:history)surface.Reset();
+        w=view.camera.w;h=view.camera.h;hdr=view.mode.peak>1.f;
+        createTargets();
     }
     void drain(){
         if(!serial||fence->GetCompletedValue()>=serial)return;
@@ -900,7 +923,9 @@ struct FrameDriver final:GammaLightR4::Device12 {
         // consumed the last image. Simulation and command processing continue.
         if(view.ready&&!view.ready())return;
         const bool requestedHDR=view.mode.peak>1.f;
-        if(hdr!=requestedHDR){
+        if(w!=view.camera.w||h!=view.camera.h){
+            resizeTargets(view);
+        }else if(hdr!=requestedHDR){
             drain();
             hdr=requestedHDR;
             valid=false;
@@ -1240,7 +1265,7 @@ bool render(IDXGIAdapter* adapter,const View& input,GammaLightR4::Geometry geo){
         }
         // HDR changes only the output surface. Keep level buffers and DXR data.
         const auto host=view.present?view.hostQueue:nullptr;
-        if(native&&(native->w!=view.camera.w||native->h!=view.camera.h||native->detail!=view.mode.detail||
+        if(native&&(native->detail!=view.mode.detail||
                    host!=(native->shared?native->queue.Get():nullptr)))native.reset();
         if(!native){
             GammaLightR4::release();

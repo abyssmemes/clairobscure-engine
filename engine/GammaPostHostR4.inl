@@ -193,7 +193,7 @@ static bool submitWorld(){
         {f.x,f.y,f.z,Device.fTimeGlobal},{p.x,p.y,p.z,std::clamp(env.wetness_accum,0.f,1.f)},
         {-sun.x,-sun.y,-sun.z,e.fog_density/std::max(10.f,e.fog_distance)},
         {c.x,c.y,c.z,e.sky_rotation},{e.hemi_color.x,e.hemi_color.y,e.hemi_color.z,0},
-        Device.dwWidth,Device.dwHeight,flags,quality};
+        mode.scaled(Device.dwWidth),mode.scaled(Device.dwHeight),flags,quality};
     using W=GammaPostR4::WeatherProfile;
     int values[W::Count]{};
     Vec curve={1,1,1,.25f};
@@ -251,12 +251,13 @@ static bool submitWorld(){
     hud.build_projection(psHUD_FOV,Device.fASPECT,HUD_VIEWPORT_NEAR,e.far_plane);
     view.hudScale=hud._22/Device.mProject._22;
     view.ready=[](){return GammaPlayActive&&GammaPlayActive->wantsFrame(GammaPlayActive->self);};
+    const unsigned previousFrame=report().frames;
     if(!render(view.present?nullptr:HW.m_pAdapter,view,
         {g_pGameLevel->ObjectSpace.GetStaticModel(),GammaPostR4::localTriangles}))return false;
     const auto coverReport=report();
     GammaPlayActive->coverDraws=coverReport.coverDraws;
     GammaPlayActive->coverInstances=coverReport.coverInstances;
-    if(coverReport.frames)acknowledge(view,flags&31);
+    if(coverReport.frames&&coverReport.frames!=previousFrame)acknowledge(view,flags&31);
     return true;
 }
 bool renderWorld(){return submitWorld();}

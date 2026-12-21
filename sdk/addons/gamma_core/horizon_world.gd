@@ -179,7 +179,16 @@ static func present_layers(host: Node, surface: MeshInstance3D, layers: Dictiona
     var gpu := layers.has("gpu_color") and layers.has("gpu_depth")
     if is_instance_valid(surface):
         var old: Texture2D=surface.get_meta(&"gamma_color")
-        if gpu and old==layers.gpu_color and surface.get_meta(&"gamma_z_texture")==layers.gpu_depth:
+        if gpu and old is Texture2DRD:
+            # Resizing or switching HDR replaces imported resources. The
+            # composite shader and mesh are still valid on the same device.
+            if old!=layers.gpu_color or surface.get_meta(&"gamma_z_texture")!=layers.gpu_depth:
+                var material:=surface.mesh.surface_get_material(0) as ShaderMaterial
+                material.set_shader_parameter("horizon_color",layers.gpu_color)
+                material.set_shader_parameter("horizon_z",layers.gpu_depth)
+                surface.set_meta(&"gamma_color",layers.gpu_color)
+                surface.set_meta(&"gamma_z_texture",layers.gpu_depth)
+            layers.gpu_color.set_meta(&"gamma_format",format)
             return surface
         if gpu or old is Texture2DRD:
             surface.hide()

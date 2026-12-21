@@ -33,6 +33,12 @@ func test():
         quit(1)
         return
     var ok := not box.visible
+    var bridge:=GammaR4World.new()
+    ok=ok and not bridge.configure_render_scale(49) and not bridge.configure_render_scale(101)
+    ok=ok and bridge.configure_render_scale(75) and (bridge._post_key()[1]>>16)==75
+    ok=ok and bridge.configure_render_scale(100) and (bridge._post_key()[1]>>16)==0
+    bridge.free()
+    var surface:=node._surface
     var probe:=MeshInstance3D.new()
     probe.mesh=BoxMesh.new()
     var test_material:=StandardMaterial3D.new()
@@ -74,6 +80,33 @@ func test():
         result=root.get_texture().get_image()
         mapped=result.get_pixelv(result.get_size()/2)
         ok=ok and mapped.r>mapped.b
+        # Keep the R4 scene alive. The old GPU textures can still be sampled
+        # by GRE while the renderer switches sizes on the same graphics queue.
+        var original:=root.size
+        for extent in [Vector2i(817,461),original]:
+            root.size=extent
+            for tick in 30:
+                await RenderingServer.frame_post_draw
+                if node.frame_data().get("size")==extent:break
+            for tick in 3:await RenderingServer.frame_post_draw
+            var resized:=node.frame_data()
+            var image:=root.get_texture().get_image()
+            if not image or image.get_size()!=extent or resized.get("size")!=extent:
+                quit(6)
+                return
+            var middle:=image.get_pixelv(image.get_size()/2)
+            ok=ok and resized.rgba16f==(peak>1) and resized.triangles==12 and middle.r>middle.g
+            ok=ok and node.is_active() and not box.visible and rejected.is_empty()
+            print("R4 RESIZE ",extent," peak ",peak," center ",middle)
+        for scale in [75,50,100]:
+            ok=ok and node.configure_render_scale(scale)
+            for i in 5:await RenderingServer.frame_post_draw
+            var scaled:=node.frame_data()
+            var expected:=Vector2i(roundi(original.x*scale/100.0),roundi(original.y*scale/100.0))
+            var full:=root.get_texture().get_image()
+            var pixel:=full.get_pixelv(full.get_size()/2)
+            print("R4 SCALE ",scale," size ",scaled.get("size")," canvas ",full.get_size()," same surface ",node._surface==surface)
+            ok=ok and node._surface==surface and scaled.get("size")==expected and full.get_size()==original and pixel.r>pixel.g
         probe.show()
     node.stop()
     ok=ok and box.visible

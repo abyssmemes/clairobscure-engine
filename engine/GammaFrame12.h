@@ -35,6 +35,8 @@ struct Controls {
     bool characters=true,hands=true;
     unsigned actorDistance=120;
     bool rayGeometry=true;
+    unsigned scalePercent=100;
+    unsigned scaled(unsigned pixels)const{return (pixels*scalePercent+50)/100;}
 };
 struct Report {
     unsigned frames=0,opaque=0,transparent=0,triangles=0,textures=0,returned=0;

@@ -206,6 +206,8 @@ enum OutputMode { AUTO, SIMULATION_ONLY, RENDER }
 ## Disable explicitly to retain the original R4 scene and interface passes.
 ## Render with Frame12. The host driver chooses shared textures or CPU readback.
 @export var native_level:bool=true
+## Internal 3D resolution relative to each axis. Canvas controls stay at the viewport resolution.
+@export_range(50,100,1,"suffix:%") var render_scale_percent:=100
 @export var display_hdr := false
 signal display_output(hdr_active: bool, max_linear: float)
 var _hdr_window: Window
@@ -2329,6 +2331,12 @@ func use_environment_post(enabled: bool) -> void:
     _subject = null
     post_mode = 0 if enabled else 2
 
+## Fixed render scale for graphics presets and visual graphs.
+func configure_render_scale(percent:int) -> bool:
+    if percent<50 or percent>100:return false
+    render_scale_percent=percent
+    return true
+
 func configure_aim_blur(percent: int) -> bool:
     if percent<0 or percent>100:
         return false
@@ -2423,6 +2431,8 @@ func _post_key() -> PackedInt32Array:
     # Turning off post effects must not change the world renderer, reset
     # streaming, or switch an HDR window back to SDR.
     if native_level:
+        var scale:=clampi(render_scale_percent,50,100)
+        if scale!=100:quality |= scale<<16
         output |= peak<<22
         quality |= (int(not native_characters)<<4) | (int(not native_hands)<<5) | (character_distance<<6) | (int(not trace_characters)<<15)
         mask |= 512

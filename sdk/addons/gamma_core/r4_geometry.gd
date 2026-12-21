@@ -33,6 +33,8 @@ class_name GammaR4Geometry3D
 @export_range(0.0,0.1,0.0001) var fog := 0.001
 @export_range(0.0,1.0,0.01) var wetness := 0.0
 @export_group("Frame")
+## Standalone 3D resolution relative to each axis. Canvas controls stay at the viewport resolution.
+@export_range(50,100,1,"suffix:%") var render_scale_percent:=100
 @export_range(1,20000,1,"suffix:m") var distance := 800
 @export_range(1.0,16.0,0.1) var hdr_peak := 1.0
 ## Ground plants from level.details in metres. In shared mode configure the game world instead.
@@ -375,6 +377,13 @@ func _multiply(pixels: PackedByteArray,tint: Color) -> PackedByteArray:
         pixels[i]=clampi(roundi(pixels[i]*tint[i%4]),0,255)
     return pixels
 
+## Fixed render scale for graphics presets and visual graphs.
+func configure_render_scale(percent:int) -> bool:
+    if percent<50 or percent>100:return false
+    if is_instance_valid(game_world):return game_world.configure_render_scale(percent)
+    render_scale_percent=percent
+    return true
+
 func draw() -> bool:
     if not _runtime or _shared:return false
     var cam := camera if is_instance_valid(camera) else get_viewport().get_camera_3d()
@@ -382,6 +391,8 @@ func draw() -> bool:
         return _reject("perspective_camera")
     var size := Vector2i(get_viewport().get_visible_rect().size)
     if size.x<=0 or size.y<=0:return true
+    var scale:=clampi(render_scale_percent,50,100)
+    size=Vector2i(roundi(size.x*scale/100.0),roundi(size.y*scale/100.0))
     var angle := cam.fov
     if cam.keep_aspect==Camera3D.KEEP_WIDTH:
         angle=rad_to_deg(2*atan(tan(deg_to_rad(angle)*0.5)*size.y/size.x))
