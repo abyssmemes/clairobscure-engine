@@ -74,13 +74,14 @@ struct WeatherDraft {
     }
 };
 struct Environment {
-    bool visible=false;
+    std::string lastLevel;
     std::map<fs::path,WeatherDraft> drafts;
     WeatherDraft* selected=nullptr;
 
     bool selectScene() {
-        selected=nullptr;
         auto* name=LTools->m_LastFileName.c_str();
+        if (selected && name && lastLevel==name) return true;
+        selected=nullptr;
         if (!name || !*name) return false;
         const int n=MultiByteToWideChar(1251,0,name,-1,nullptr,0);
         if (n<=1) return false;
@@ -98,6 +99,7 @@ struct Environment {
             state.invalid=true;
             Msg("! Gamma SDK: rejected weather profile");
         }
+        lastLevel=name;
         selected=&state;
         return true;
     }

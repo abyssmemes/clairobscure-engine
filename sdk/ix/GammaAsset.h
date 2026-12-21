@@ -14,9 +14,5 @@ struct Asset {
     virtual const char* compilerShader() const { return nullptr; }
     virtual bool verifyEdit() = 0;
 
-    void draw() {
-        if (ImGui::Begin("Asset")) inspect();
-        ImGui::End();
-    }
 };
 }

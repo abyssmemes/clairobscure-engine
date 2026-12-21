@@ -17,7 +17,7 @@ inline void initialLayout(ImGuiID dock) {
     ImGui::DockBuilderSplitNode(left,ImGuiDir_Down,0.54f,&tools,&left);
     for (auto name : {"Edit Mode","Object List"}) ImGui::DockBuilderDockWindow(name,left);
     for (auto name : {"Object Tools","Edit Group Items","Snap List"}) ImGui::DockBuilderDockWindow(name,tools);
-    for (auto name : {"Properties","World Properties","Asset"}) ImGui::DockBuilderDockWindow(name,right);
+    ImGui::DockBuilderDockWindow("Properties",right);
     for (auto name : {"Content Browser","Log"}) ImGui::DockBuilderDockWindow(name,bottom);
     ImGui::DockBuilderDockWindow("Render##0",middle);
     ImGui::DockBuilderFinish(dock);

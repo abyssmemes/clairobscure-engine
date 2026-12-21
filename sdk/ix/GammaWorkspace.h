@@ -4,7 +4,7 @@
 #include "GammaProject.h"
 #include "GammaText.h"
 #include "GammaCommands.h"
-#include "GammaWeatherPreset.h"
+#include "GammaWeatherFields.h"
 #include "GammaPrefabCheck.h"
 #include "GammaCompiler.h"
 #include "GammaGameMaterials.h"
@@ -37,6 +37,10 @@ class Workspace {
     Asset* releaseAfterFrame=nullptr;
     bool promptShown=false;
     bool choosingVisual=false;
+    enum class Page { None, Selection, World, Weather };
+    Page requestedPage=Page::None;
+    Page currentPage=Page::None;
+    Asset* inspected=nullptr;
     Commands commands;
     bool findPending=false;
     void commandDialog() {
@@ -145,6 +149,7 @@ class Workspace {
     void select(Asset* target) {
         if (target == active) return;
         active = target;
+        requestedPage=Page::Selection;
         auto* current=viewFor(active);
         UI->ViewID = current ? current->form().ViewportID : 0;
         // IX stores camera transforms per view, but renders with one device.
@@ -258,6 +263,46 @@ public:
         if (releaseAfterFrame) remove(releaseAfterFrame);
         releaseAfterFrame=nullptr;
     }
+    void showWeather() { requestedPage=Page::Weather; }
+    void showWorld() { requestedPage=Page::World; }
+    void inspector(UILPropertiesForm& form) {
+        if (requestedPage!=Page::None) {
+            form.Open();
+            ImGui::SetNextWindowFocus();
+        }
+        inspected=nullptr;
+        currentPage=Page::None;
+        form.Draw();
+    }
+    void inspect(bool ready) {
+        if (!ImGui::BeginTabBar("##gre-inspector")) return;
+        auto tab=[this](const char* name,Page page) {
+            const bool show=ImGui::BeginTabItem(name,nullptr,requestedPage==page?ImGuiTabItemFlags_SetSelected:0);
+            if (show) {
+                currentPage=page;
+                if (requestedPage==page) requestedPage=Page::None;
+            }
+            return show;
+        };
+        if (tab(active?"Asset###selection":"Selection###selection",Page::Selection)) {
+            if (active) {
+                inspected=active;
+                ImGui::PushID(active);
+                active->inspect();
+                ImGui::PopID();
+            } else if (ready) LTools->GetProperties()->Draw();
+            ImGui::EndTabItem();
+        }
+        if (tab("World",Page::World)) {
+            if (ready) LTools->GetWorldProperties()->Draw();
+            ImGui::EndTabItem();
+        }
+        if (tab("Weather",Page::Weather)) {
+            drawWeatherProperties();
+            ImGui::EndTabItem();
+        }
+        ImGui::EndTabBar();
+    }
     bool usesViewport() { return viewFor(active)!=nullptr; }
     bool hasAsset() const { return active != nullptr; }
     void toolbar() {
@@ -362,6 +407,33 @@ public:
                 !active->save() || active->dirty())) return 78;
             return frame==10 ? 0 : -1;
         }
+        if (frame==3 && strstr(Core.Params,"-gamma-load-start")) {
+            Msg("GRE level: static=%u objects=%d",unsigned(Scene->ObjCount(OBJCLASS_SCENEOBJECT)),Scene->ObjCount());
+            if (LTools->m_LastFileName.empty() || !Scene->ObjCount(OBJCLASS_SCENEOBJECT)) return 50;
+        }
+        if (strstr(Core.Params,"-gamma-verify-inspector")) {
+            if (frame==2) showWorld();
+            if (frame==5) {
+                if (currentPage!=Page::World) return 84;
+                showWeather();
+            }
+            if (frame==9) {
+                if (currentPage!=Page::Weather || !environment.selected) return 85;
+                string_path file;
+                FS.update_path(file,"$objects$",object);
+                open(file);
+            }
+            if (frame==13) {
+                if (!active || inspected!=active || currentPage!=Page::Selection) return 86;
+                selectScene=true;
+            }
+            if (frame==17) {
+                if (active || inspected || currentPage!=Page::Selection) return 87;
+                Msg("GRE inspector: world, weather, mesh, selection verified");
+                return 0;
+            }
+            return -1;
+        }
         static size_t originalViews;
         static int firstId;
         static Fvector modelEye, sceneEye;
@@ -392,10 +464,6 @@ public:
             return sceneEye.similar(UI->CurrentView().m_Camera.GetPosition()) ? 0 : 65;
         }
         if (frame == 3) {
-            if (strstr(Core.Params,"-gamma-load-start")) {
-                Msg("GRE level: static=%u objects=%d",unsigned(Scene->ObjCount(OBJCLASS_SCENEOBJECT)),Scene->ObjCount());
-                if (LTools->m_LastFileName.empty() || !Scene->ObjCount(OBJCLASS_SCENEOBJECT)) return 50;
-            }
             originalViews = UI->Views.size();
             sceneEye=UI->CurrentView().m_Camera.GetPosition();
             string_path file;
@@ -647,7 +715,7 @@ public:
             if (ImGui::Begin(scene.ViewportName)) active->center();
             ImGui::End();
         }
-        active->draw();
+
         prompt();
     }
     template<class Editor>

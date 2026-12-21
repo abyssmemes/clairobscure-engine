@@ -6,78 +6,12 @@
 #include <vector>
 
 
-#include "GammaWeatherPreset.h"
+#include "GammaWeatherFields.h"
 
 namespace GammaSDK {
 
-inline const char* fields[] = {
-#define FIELD(name, ...) #name,
-#include "../../engine/GammaWeather.inc"
-#undef FIELD
-};
-static_assert(std::size(fields)==WeatherProfile::Count);
-inline const char* presets[] = {"Morning","Drizzle","Storm","Sunset","Marsh"};
 inline constexpr size_t firstWeather = 0x10000;
 inline constexpr size_t saveWeather = firstWeather + std::size(presets);
-
-inline void menu(){
-    ImGui::MenuItem("Gamma Ray Weather",nullptr,&environment.visible);
-}
-
-inline void draw(){
-    auto& state=environment;
-    if(!state.visible)return;
-    const bool active=state.selectScene();
-    WeatherDraft unbound;
-    auto& draft=active?*state.selected:unbound;
-    ImGui::SetNextWindowSize(ImVec2(480,540),ImGuiCond_FirstUseEver);
-    if(ImGui::Begin("Gamma Ray Weather",&state.visible)){
-        ImGui::BeginDisabled(!active || draft.invalid);
-        if(ImGui::BeginCombo("Preset","Select preset")){
-            for(int i=0;i<int(std::size(presets));++i)
-                if(ImGui::Selectable(presets[i]))state.apply(i);
-            ImGui::EndCombo();
-        }
-        if(ImGui::Button("Import preset")) {
-            xr_string name;
-            if(EFS.GetOpenName("$gre_presets$",name,false,nullptr,-1,"*.grw") && !draft.importFrom(name.c_str()))
-                Msg("! GRE: rejected weather preset");
-        }
-        ImGui::SameLine();
-        if(ImGui::Button("Export preset")) {
-            xr_string name;
-            if(EFS.GetSaveName("$gre_presets$",name,nullptr,-1,"*.grw")) {
-                fs::path target=name.c_str();
-                if(target.extension().empty()) target+=L".grw";
-                if(!draft.write(target,false)) Msg("! GRE: could not export weather preset");
-            }
-        }
-        if(ImGui::Button("Save profile"))state.save();
-        ImGui::EndDisabled();
-        ImGui::BeginDisabled(!active);
-        ImGui::SameLine();
-        if(ImGui::Button("Reload") && !draft.load(draft.file))
-            Msg("! Gamma SDK: cannot read weather profile");
-        ImGui::EndDisabled();
-        ImGui::BeginDisabled(!active || draft.invalid);
-        using P=WeatherProfile;
-        auto group=[&](const char* label,int first,int end){
-            if(!ImGui::CollapsingHeader(label))return;
-            for(int i=first;i<end;++i)
-                if(ImGui::SliderInt(fields[i],&draft.profile.values[i],P::schema[i][0],P::schema[i][1],"%d",ImGuiSliderFlags_AlwaysClamp)) draft.enabled=true;
-        };
-        group("Sun and sky",P::Azimuth,P::Exposure);
-        group("Camera",P::Exposure,P::Haze);
-        group("Fog and shafts",P::Haze,P::Heading);
-        group("Wind and particles",P::Heading,P::Wet);
-        group("Surface and cloud layers",P::Wet,P::BeamX);
-        group("Local atmosphere",P::BeamX,P::StartHour);
-        group("Day cycle and fronts",P::StartHour,P::LampX);
-        group("Local lights",P::LampX,P::Count);
-        ImGui::EndDisabled();
-    }
-    ImGui::End();
-}
 
 inline void registerWeather(xr_vector<MacroNodeTypes>& commands){
     for(size_t i=0;i<std::size(presets);++i){

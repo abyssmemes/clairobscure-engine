@@ -227,7 +227,12 @@ hook('UI/UIMainMenuForm.cpp', [
   null,
   ['if (ImGui::BeginMenu("File")){','$&\n\t\t\tif (ImGui::MenuItem("New source...")) GammaSDK::Workspace::get().createText();'],
   null,
-  ['if (ImGui::BeginMenu("File")){','$&\n\t\t\tif (ImGui::MenuItem("Commands...", "Ctrl+Shift+P")) GammaSDK::Workspace::get().searchCommands();\n\t\t\tif (ImGui::MenuItem("Find objects...", "Ctrl+Shift+O")) GammaSDK::Workspace::get().findObjects();']
+  ['if (ImGui::BeginMenu("File")){','$&\n\t\t\tif (ImGui::MenuItem("Commands...", "Ctrl+Shift+P")) GammaSDK::Workspace::get().searchCommands();\n\t\t\tif (ImGui::MenuItem("Find objects...", "Ctrl+Shift+O")) GammaSDK::Workspace::get().findObjects();'],
+  null,
+  ['GammaSDK::menu();','if (ImGui::MenuItem("Gamma Ray Weather")) GammaSDK::Workspace::get().showWeather();'],
+  ['GammaSDK::draw();',''],
+  [/bool selected = !MainForm->GetWorldPropertiesFrom\(\)->IsClosed\(\);[\s\S]*?MainForm->GetWorldPropertiesFrom\(\)->Close\(\);\s*\}/,
+   'if (ImGui::MenuItemI("World Properties", ICON_FA_EARTH_EUROPE)) GammaSDK::Workspace::get().showWorld();']
 ]);
 source('src/Editors/xrECore/Editor/EditObjectProps.cpp',[[/^\s*PHelper\(\).CreateCaption\(items, PrepareKey\(pref, "Face Count"\)[^\n]*/m,'']]);
 hook('Nodes/UIMacroView.cpp', [
@@ -291,7 +296,14 @@ hook('UI/UIMainForm.cpp',[
   ,null,
   [/m_LeftBar->Draw\(\);\s*m_Properties->Draw\(\);\s*m_WorldProperties->Draw\(\);/,'if (!GammaSDK::Workspace::get().hasAsset()) {\n\t\t$&\n\t}']
   ,null,
-  ['if (UI->ViewID == 0)','if (UI->ViewID == 0 && !GammaSDK::Workspace::get().hasAsset())']
+  ['if (UI->ViewID == 0)','if (UI->ViewID == 0 && !GammaSDK::Workspace::get().hasAsset())'],
+  null,
+  [/m_Properties->Draw\(\);\s*m_WorldProperties->Draw\(\);\s*\}/,'}\n\tGammaSDK::Workspace::get().inspector(*m_Properties);']
+]);
+hook('UI/UILPropertiesForm.cpp',[
+  ['#include "stdafx.h"','$&\n#include "../../../../../../sdk/ix/GammaWorkspace.h"'],
+  [/if \(XRay::ImGui::BeginDarkChild[\s\S]*?XRay::ImGui::EndDarkChild\(\);\s*\}/,
+   'GammaSDK::Workspace::get().inspect(PropUpdateIsCompleted);']
 ]);
 hook('UI/UITopBarForm.cpp',[
   ['#include "UITopBarForm.h"','$&\n#include "../../../../../../sdk/ix/GammaWorkspace.h"'],
@@ -397,7 +409,12 @@ core('device.cpp',[
   ['const bool textCheck=strstr','const bool commandCheck=strstr(Core.Params,"-gamma-verify-commands")!=nullptr;\n        $&'],
   ['if (hierarchy || frame==7 || (frame==9 && !textCheck) || play','if (commandCheck ? frame==9 : hierarchy || frame==7 || (frame==9 && !textCheck) || play'],
   ['D3DXSaveSurfaceToFileA(textCheck','D3DXSaveSurfaceToFileA(commandCheck ? "screenshots\\\\GRE-commands.png" : textCheck'],
-  ['Msg(textCheck ? "GRE text','Msg(commandCheck ? "GRE command capture: %08x" : textCheck ? "GRE text']
+  ['Msg(textCheck ? "GRE text','Msg(commandCheck ? "GRE command capture: %08x" : textCheck ? "GRE text'],
+  null,
+  ['const bool commandCheck=strstr','const bool inspectorCheck=strstr(Core.Params,"-gamma-verify-inspector")!=nullptr;\n        $&'],
+  ['if (commandCheck ? frame==9','if (inspectorCheck ? frame==9 : commandCheck ? frame==9'],
+  ['D3DXSaveSurfaceToFileA(commandCheck','D3DXSaveSurfaceToFileA(inspectorCheck ? "screenshots\\\\GRE-inspector.png" : commandCheck'],
+  ['Msg(commandCheck ? "GRE command','Msg(inspectorCheck ? "GRE inspector capture: %08x" : commandCheck ? "GRE command']
 ]);
 source('src/Editors/xrEUI/XrUIManager.cpp',[
   ['io.ConfigFlags |= ImGuiConfigFlags_ViewportsEnable;','io.ConfigFlags &= ~ImGuiConfigFlags_ViewportsEnable;'],null,
