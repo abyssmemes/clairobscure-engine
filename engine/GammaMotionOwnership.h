@@ -15,7 +15,9 @@
 
 class GammaMotionOwnership {
     using B=GammaBodyOwnership;
+    struct Side { RID collider; Vector3 normal; };
     struct Link {
+        Side sides[GammaPlay::Controller::contactCapacity];
         ObjectID root,node,shape;
         GammaPlay::Controller control{};
         Vector3 input;
@@ -188,21 +190,48 @@ class GammaMotionOwnership {
     }
     // Keep walls and ceilings independent of footstep selection. Only
     // CFORM needs a short probe to recover the actual triangle index.
-    static void collect_surfaces(CharacterBody3D* body,const Vector3& up,GammaPlay::Controller& c){
+    static void collect_surfaces(CharacterBody3D* body,const Vector3& up,Link& link){
+        auto& c=link.control;
+        // move_and_slide stops reporting walls at rest. Recheck only previous
+        // contacts that could have delivered damage, with a millimetre sweep
+        // against the same collider. Never replay a cached material or dose.
+        Side previous[GammaPlay::Controller::contactCapacity];
+        const unsigned count=c.materialRadiation>0&&c.contactCount<=GammaPlay::Controller::contactCapacity?c.contactCount:0;
+        for(unsigned i=0;i<count;++i)previous[i]=link.sides[i];
         c.contactCount=0;
+        auto record=[&](const PS3DT::MotionCollision& contact){
+            if(contact.normal.dot(up)>=.45f||contact.normal.length_squared()<.5f)return;
+            auto* object=ObjectDB::get_instance(contact.collider_id);
+            if(!object)return;
+            const int index=object->has_method(SNAME("gamma_face_flags"))?
+                    surface_material(body,contact.position,contact.normal,contact.collider):mapped_material(object);
+            if(index<0||index==c.floorMaterial)return;
+            for(unsigned n=0;n<c.contactCount;++n)if(c.contactMaterials[n]==index)return;
+            link.sides[c.contactCount]={contact.collider,contact.normal};
+            c.contactMaterials[c.contactCount++]=index;
+        };
         for(int i=0;i<body->get_slide_collision_count();++i){
             const auto hit=body->get_slide_collision(i);
             for(int j=0;j<hit.collision_count;++j){
+                record(hit.collisions[j]);
+                if(c.contactCount==GammaPlay::Controller::contactCapacity)return;
+            }
+        }
+        for(unsigned i=0;i<count;++i){
+            const Side& old=previous[i];
+            bool seen=false;
+            for(unsigned n=0;n<c.contactCount;++n){
+                if(link.sides[n].collider==old.collider&&link.sides[n].normal.dot(old.normal)>.99f){seen=true;break;}
+            }
+            if(seen)continue;
+            PS3DT::MotionParameters query(body->get_global_transform(),-old.normal*.004f,body->get_safe_margin());
+            query.max_collisions=4;
+            PS3DT::MotionResult hit;
+            if(!PhysicsServer3D::get_singleton()->body_test_motion(body->get_rid(),query,&hit))continue;
+            for(int j=0;j<hit.collision_count;++j){
                 const auto& contact=hit.collisions[j];
-                if(contact.normal.dot(up)>=.45f||contact.normal.length_squared()<.5f)continue;
-                auto* object=ObjectDB::get_instance(contact.collider_id);
-                if(!object)continue;
-                const int index=object->has_method(SNAME("gamma_face_flags"))?
-                        surface_material(body,contact.position,contact.normal,contact.collider):mapped_material(object);
-                if(index<0||index==c.floorMaterial)continue;
-                unsigned n=0;
-                while(n<c.contactCount&&c.contactMaterials[n]!=index)++n;
-                if(n==c.contactCount)c.contactMaterials[c.contactCount++]=index;
+                if(contact.collider!=old.collider||contact.normal.dot(old.normal)<.95f)continue;
+                record(contact);
                 if(c.contactCount==GammaPlay::Controller::contactCapacity)return;
             }
         }
@@ -334,7 +363,7 @@ class GammaMotionOwnership {
                 else if(body->has_meta(SNAME("gamma_water")))body->remove_meta(SNAME("gamma_water"));
             }
             c.floorMaterial=c.grounded?surface_material(body,l.support.active()?l.support.point:current_feet,up,l.support.collider):-1;
-            collect_surfaces(body,up,c);
+            collect_surfaces(body,up,l);
             B::write(c.floorNormal,body->is_on_floor()?inverse.basis.xform(body->get_floor_normal()):Vector3(0,1,0));
         }
         if(!body->get_velocity().is_finite())return false;

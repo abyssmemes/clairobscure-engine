@@ -954,9 +954,9 @@ func _adopt_motion(id: int, rig: bool, layer: int, mask: int) -> Node3D:
         _sent_stance=-1
         _last_stance=-1
         _sync_stance()
+    if body:body.set_meta(&"persistent_id",persistent_id(id))
     if body and is_instance_valid(_world_root):
         var key:=registry_key(id,&"motion")
-        body.set_meta(&"persistent_id",persistent_id(id))
         if not _world_root.track_entity(key,body):
             runtime.release_motion(id)
             return null
@@ -1271,6 +1271,47 @@ func held_bone() -> int:
 func held_body() -> int:
     return _held_id if _grip_attached and is_instance_valid(_held) and not _held.is_queued_for_deletion() else -1
 
+# The native checkpoint owns pose and velocity. Keep only the relationship
+# here. A reused network slot must never inherit the previous player's grip.
+func _capture_grip() -> Dictionary:
+    var id:=held_body()
+    if id<0 or not runtime or runtime.player_grip()!=id:return {}
+    var identity:=persistent_id(id)
+    var actor:=persistent_id(0)
+    var owner_body:=get_motion(id) if _held_bone>=0 else get_body(id)
+    if identity<=0 or actor<=0 or not owner_body or owner_body.get_meta(&"persistent_id",0)!=identity:return {}
+    if _held!=(rig_bone(id,_held_bone) if _held_bone>=0 else owner_body):return {}
+    var manual:=not _managed_motion.has(id) if _held_bone>=0 else not _grip_created and not _local_bodies.has(id)
+    return {"actor":actor,"target":identity,"bone":_held_bone,"manual":manual}
+
+func _can_restore_grip(saved:Dictionary) -> bool:
+    if not player_grab_enabled or not motion_layer or not static_layer:return false
+    if static_collision!=1 and (static_collision!=0 or not is_instance_valid(_world_root)):return false
+    if saved.bone<0:return scene_body_layer!=0
+    return saved.manual or (motion_policy==3 and motion_limit>=2)
+
+# Run at the physics boundary once the restored collision window is ready.
+# Bind before the proximity scan can spend the remaining motion slots.
+func _restore_grip(saved:Dictionary,delta:float) -> bool:
+    if persistent_id(0)!=saved.actor or not _can_restore_grip(saved):return false
+    var id:=resolve_id(saved.target)
+    if id<=0 or persistent_id(id)!=saved.target:return false
+    var data:=read_entity(id)
+    if not data or data.parent_id()!=-1 or data.has_native_rig()!=(saved.bone>=0):return false
+    if not get_motion(0):
+        if motion_policy==0:
+            if not adopt_character(0,motion_layer,motion_mask|static_layer):return false
+        elif not _manage_motion(0,false):return false
+    if not runtime or persistent_id(id)!=saved.target:return false
+    if saved.bone>=0:
+        if saved.manual and not adopt_rig(id,motion_layer,motion_mask|static_layer):return false
+        if not grab_rig(id,saved.bone):return false
+    else:
+        if saved.manual and not adopt_body(id,scene_body_layer,scene_body_mask|static_layer):return false
+        if not grab_body(id):return false
+    _sync_grip(delta)
+    return runtime!=null and held_body()==id and held_bone()==saved.bone and persistent_id(id)==saved.target
+
 func drop_body() -> bool:
     if not runtime or _resuming or (runtime.player_grip()<0 and _held_id<0):return false
     runtime.set_player_grip(-1)
@@ -1419,9 +1460,9 @@ func adopt_body(id: int, layer: int=1, mask: int=1) -> RigidBody3D:
     if not runtime or _resuming or layer<0 or layer>0xffffffff or mask<0 or mask>0xffffffff:
         return null
     var node: RigidBody3D=runtime.adopt_body(id,self,layer,mask)
+    if node:node.set_meta(&"persistent_id",persistent_id(id))
     if node and is_instance_valid(_world_root):
         var key:=registry_key(id,&"physics")
-        node.set_meta(&"persistent_id",persistent_id(id))
         if not _world_root.track_entity(key,node):
             runtime.release_body(id)
             return null
@@ -1564,7 +1605,11 @@ func _physics_process(delta: float):
                 else:
                     script_event.emit(message.name,message.data)
     var enabled := static_collision==1 or (static_collision==0 and is_instance_valid(_world_root))
-    if not enabled or not runtime or current.is_empty() or _resuming:
+    var binding_grip:bool=_resuming and is_instance_valid(_resume_owner) and _resume_owner._waiting_for_grip()
+    if binding_grip and not enabled:
+        _resume_owner._finish("Static collisions disabled during grip restore")
+        return
+    if not enabled or not runtime or current.is_empty() or (_resuming and not binding_grip):
         if not _resuming:
             if _held_id>=0 or (runtime and runtime.player_grip()>=0):drop_body()
             release_local_motion()
@@ -1587,6 +1632,14 @@ func _physics_process(delta: float):
     _collision.collision_layer=static_layer
     var focus := _world_root.get_observer() if is_instance_valid(_world_root) else null
     var eye:=focus.global_position if focus else to_global(_eye)
+    if binding_grip:
+        # The observer can still be at the old level's location.
+        var at:=eye_position()
+        if at.is_finite():
+            _collision.sync_runtime(at)
+            if runtime and is_instance_valid(_resume_owner) and is_instance_valid(_collision) and _collision.gamma_collision_ready(at) and _covers_body(at,grab_reach+3.0):
+                _resume_owner._finish("",delta)
+        return
     _collision.sync_runtime(eye)
     if motion_policy or not _managed_motion.is_empty() or not _pending_ragdolls.is_empty():
         _update_motion(eye)
@@ -2022,18 +2075,20 @@ func _register_resume(owner_node: Node) -> bool:
     _resuming = true
     return true
 
-func _end_resume(slot: int, reason: String):
-    if not _resuming:
-        return
+func _end_resume(slot:int,reason:String,grip:Dictionary={},delta:float=0.0) -> String:
+    if not _resuming:return reason
     _resuming = false
     _resume_owner = null
+    if reason.is_empty() and not grip.is_empty() and not _restore_grip(grip,delta):
+        reason="Cannot restore the saved grip"
     if not reason.is_empty():
         resume_failed.emit(slot,reason)
         if runtime:
             shutdown()
-        return
+        return reason
     _restored_slot = slot
     _elapsed = 1.0
+    return reason
 
 func _marker_snapshot() -> Dictionary:
     var markers := {}

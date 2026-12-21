@@ -257,9 +257,13 @@ func _release():
 func _exit_tree():
     _release()
 
-func _finish(reason: String):
+func _waiting_for_grip() -> bool:
+    return _boot and _phase=="grip"
+
+func _finish(reason:String,delta:float=0.0):
     var slot := _slot
-    var loading := _phase in ["restored","binding"]
+    var loading := _phase in ["restored","binding","grip"]
+    var grip:Dictionary=_snapshot.get("grip",{})
     var depart:=not _travel.is_empty()
     var arrived:=_arriving
     var destination:String=_snapshot.get("travel_level","")
@@ -280,13 +284,13 @@ func _finish(reason: String):
     _phase = ""
     _token = 0
     _snapshot = {}
-    if is_instance_valid(world) and world.get_meta(&"gre_save_owner",0)==get_instance_id():
-        world.remove_meta(&"gre_save_owner")
     set_process(false)
     if _boot:
         _boot = false
         if is_instance_valid(world):
-            world._end_resume(slot,reason)
+            reason=world._end_resume(slot,reason,grip,delta)
+    if is_instance_valid(world) and world.get_meta(&"gre_save_owner",0)==get_instance_id():
+        world.remove_meta(&"gre_save_owner")
     if not reason.is_empty():
         operation_failed.emit(slot,reason)
     elif loading:
@@ -321,6 +325,13 @@ func _paired(saved:Dictionary) -> bool:
     var tag:String=saved.get("world_tag","")
     if tag.length()!=17 or not tag.is_valid_hex_number(false) or tag.left(1) not in ["0","1"] or is_instance_valid(progress.patrol)==saved.patrol.is_empty():return false
     if saved.has("region_sha256") and (not saved.region_sha256 is String or saved.region_sha256.length()!=64 or not is_instance_valid(world) or not is_instance_valid(world._world_root)):return false
+    if saved.has("grip"):
+        var grip=saved.grip
+        if not grip is Dictionary or saved.has("travel_level"):return false
+        for key in ["actor","target"]:
+            if not grip.get(key) is int or grip[key]<4294967296:return false
+        if grip.actor==grip.target or not grip.get("bone") is int or grip.bone< -1 or grip.bone>=65535:return false
+        if not grip.get("manual") is bool or not is_instance_valid(world) or not world._can_restore_grip(grip):return false
     if saved.has("travel_level"):
         if not saved.travel_level is String or not saved.travel_level.is_valid_ascii_identifier() or saved.travel_level.length()>63:return false
         if not saved.get("travel_point") is Vector3 or not saved.travel_point.is_finite():return false
@@ -412,6 +423,14 @@ func _begin(slot: int, loading: bool, destination:Dictionary={}) -> bool:
 func _capture_step(basename:String, tick:int, frame:int):
     if not is_busy() or _phase not in ["save","saved"] or basename!=_name or _snapshot.has("world_tick"):return
     var ticket:=_tag
+    # Snapshot the physical attachment before a graph can release it.
+    # Cross-level travel leaves world props on the source map.
+    var grip:={}
+    if _travel.is_empty() and world.held_body()>=0:
+        grip=world._capture_grip()
+        if grip.is_empty():
+            _finish("Cannot identify held body at checkpoint")
+            return
     checkpoint_capturing.emit(_slot,tick,frame)
     if not is_busy() or ticket!=_tag:return
     if not is_instance_valid(progress) or progress.campaign!=_snapshot.campaign or not is_instance_valid(world):
@@ -431,6 +450,7 @@ func _capture_step(basename:String, tick:int, frame:int):
     if captured.is_empty():
         _finish("Patrol not initialized")
         return
+    if not grip.is_empty():captured.grip=grip
     captured.markers=world._marker_snapshot()
     captured.squads=squads
     if is_instance_valid(world._world_root):
@@ -575,6 +595,9 @@ func _bind_squads():
                 return
             _waiting.remove_at(i)
     if _remaining.is_empty() and _waiting.is_empty():
+        if _snapshot.has("grip"):
+            _phase="grip"
+            return
         _finish("")
         return
     if _waiting.size()>=4:

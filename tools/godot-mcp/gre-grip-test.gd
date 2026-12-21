@@ -5,6 +5,9 @@ var scene:=GammaWorld3D.new()
 var observer:=Node3D.new()
 var target:=GammaR4Object.new()
 var events:=[]
+var saves:=GammaR4Save.new()
+var failures:=[]
+var loaded:=[]
 
 func _ready():
     run.call_deferred()
@@ -18,6 +21,13 @@ func run():
     observer.position=Vector3(256.24,20.01,-550.824)
     scene.add_child(observer)
     scene.observer_path=NodePath("Observer")
+    var progress:=GammaProgress.new()
+    progress.campaign="gre_grip"
+    saves.progress=progress
+    game.add_child(progress)
+    game.add_child(saves)
+    saves.operation_failed.connect(func(_slot,reason):failures.append(reason))
+    saves.world_loaded.connect(func(slot):loaded.append([slot,game.held_body(),game.held_bone()]))
     scene.add_child(game)
     add_child(scene)
     var ok:=await exercise()
@@ -110,6 +120,10 @@ func exercise() -> bool:
     await use_grip()
     print("KEY GRAB ",game.held_body()," bone ",game.held_bone()," events ",events)
     if game.held_body()!=id or game.held_bone()<0:return false
+    var restored:=await grip_checkpoint(56)
+    if restored<=0 or events!=[id,-id,id,-id,id,-id,restored]:return false
+    events.assign([restored])
+    id=restored
     var remove:=game.invoke_lua("local sim=alife() local npc=sim:object(%d) if npc then sim:release(npc,true) return 'sent' end"%id)
     if remove.get("text","")!="sent":return false
     for i in 120:
@@ -117,7 +131,7 @@ func exercise() -> bool:
         if not game.read_entity(id) and not game.get_motion(id) and game.held_body()<0:break
     for i in 3:await get_tree().physics_frame
     print("REMOVED ",id," held ",game.held_body()," events ",events)
-    if game.read_entity(id) or game.get_motion(id) or game.held_body()!=-1 or game.runtime.player_grip()!=-1 or events!=[id,-id,id,-id,id,-id]:return false
+    if game.read_entity(id) or game.get_motion(id) or game.held_body()!=-1 or game.runtime.player_grip()!=-1 or events!=[id,-id]:return false
     return await remove_prop()
 
 func use_grip():
@@ -149,6 +163,12 @@ func remove_prop() -> bool:
     if not game.grab_body(id):return false
     for i in 3:await get_tree().physics_frame
     if game.held_body()!=id or events!=[id]:return false
+    var restored:=await grip_checkpoint(57)
+    if restored<=0 or events!=[id,-id,restored] or is_instance_valid(prop):return false
+    events.assign([restored])
+    id=restored
+    prop=game.get_body(id)
+    if not prop:return false
     var remove:=game.invoke_lua("local sim=alife() local obj=sim:object(%d) if obj then sim:release(obj,true) return 'sent' end"%id)
     if remove.get("text","")!="sent":return false
     for i in 120:
@@ -157,3 +177,43 @@ func remove_prop() -> bool:
     for i in 3:await get_tree().physics_frame
     print("PROP REMOVED ",id," held ",game.held_body()," events ",events)
     return not is_instance_valid(prop) and not game.read_entity(id) and not game.get_body(id) and game.held_body()==-1 and game.runtime.player_grip()==-1 and events==[id,-id]
+
+
+func grip_checkpoint(slot:int) -> int:
+    var key:=game.persistent_id(game.held_body())
+    var bone:=game.held_bone()
+    var actor:=game.persistent_id(0)
+    if not saves.save_world(slot):return -1
+    while saves.is_busy():await get_tree().process_frame
+    var manifest:=saves.progress._read_slot(slot)
+    print("GRIP SAVE ",slot," ",manifest.get("grip")," ",failures," held ",game.held_body())
+    if not failures.is_empty() or manifest.get("grip")!={"actor":actor,"target":key,"bone":bone,"manual":bone<0}:return -1
+    var broken:=manifest.duplicate(true)
+    broken.grip.bone=65535
+    if saves._paired(broken):return -1
+    broken.grip.bone=bone
+    broken.grip.target=actor
+    if saves._paired(broken):return -1
+    game.player_grab_enabled=false
+    var rejected:=not saves.load_world(slot)
+    game.player_grab_enabled=true
+    if not rejected or failures!=["Incompatible or missing paired checkpoint"] or game.held_body()!=game.resolve_id(key):return -1
+    failures.clear()
+    if bone<0:
+        if not game.return_to_menu():return -1
+        for tick in 120:
+            await get_tree().physics_frame
+            if game.in_menu():break
+        if not game.in_menu() or game.held_body()!=-1:return -1
+        print("GRIP MENU ",slot)
+    loaded.clear()
+    if not saves.load_world(slot):return -1
+    while saves.is_busy():await get_tree().process_frame
+    print("GRIP LOAD ",slot," ",loaded," ",failures," events ",events)
+    if not failures.is_empty() or not game.runtime:return -1
+    var id:=game.resolve_id(key)
+    if id<=0 or loaded!=[[slot,id,bone]] or game.persistent_id(0)!=actor:return -1
+    for tick in 8:
+        await get_tree().physics_frame
+        if game.held_body()!=id or game.held_bone()!=bone or game.runtime.player_grip()!=id:return -1
+    return id

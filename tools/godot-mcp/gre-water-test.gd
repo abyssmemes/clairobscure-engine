@@ -125,10 +125,22 @@ func exercise() -> bool:
     if not actor.is_on_floor() or player.water_state()!=1 or player.water_material()!=sample.material:return false
     if changes.count(2)!=1 or changes.count(1)!=2:return false
     if game.invoke_lua("return gre_swimming() and 'yes' or 'no'").get("text")!="no":return false
+    var faces:={}
+    var mesh:=game.get_static_collision()
     for i in 205:
         if not player.drive_character(Vector3.RIGHT*3.0):return false
         await get_tree().physics_frame
+        if actor.is_on_floor():
+            var at:=actor.global_position
+            var ray:=PhysicsRayQueryParameters3D.create(at+Vector3.UP*.15,at-Vector3.UP*.2,game.static_layer,[actor.get_rid()])
+            var hit:=actor.get_world_3d().direct_space_state.intersect_ray(ray)
+            if hit.get("collider")==mesh and hit.face_index>=0:
+                var material:=mesh.face_material(hit.face_index)
+                if material<0 or game.floor_material(0)!=material:return false
+                faces[hit.face_index]=material
         if player.water_state()==0 and actor.is_on_floor():break
+    print("SHORE CONTACTS ",faces)
+    if faces.size()<2:return false
     print("SHORE ",actor.global_position," floor ",actor.is_on_floor()," events ",changes)
     return player.water_state()==0 and actor.is_on_floor() and player.water_material()==-1 and changes.back()==0
 
@@ -256,10 +268,36 @@ func hazards(actor:CharacterBody3D) -> bool:
         await get_tree().physics_frame
     print("HAZARD WALL ",game.floor_material(0)," ",player.character_exposure()," ",actor.is_on_wall())
     if game.floor_material(0)!=-1 or not is_equal_approx(game.player_exposure().x,dose):return false
+    var rest:=actor.global_position
+    var sustained:=0
+    for tick in 10:
+        if not player.drive_character(Vector3.ZERO):return false
+        await get_tree().physics_frame
+        if is_equal_approx(game.player_exposure().x,dose):sustained+=1
+    print("HAZARD STILL ",sustained," movement ",rest.distance_to(actor.global_position))
+    if sustained!=10 or rest.distance_to(actor.global_position)>.001:return false
+    wall.global_position+=Vector3.RIGHT*.1
+    for tick in 3:await get_tree().physics_frame
+    print("HAZARD SEPARATION ",player.character_exposure())
+    if not game.player_exposure().is_zero_approx():return false
+    for tick in 9:
+        if not player.drive_character(Vector3.RIGHT*2):return false
+        await get_tree().physics_frame
+    if not is_equal_approx(game.player_exposure().x,dose):return false
     for tick in 12:
         if not player.drive_character(Vector3.LEFT*2):return false
         await get_tree().physics_frame
     if not game.player_exposure().is_zero_approx():return false
+    wall.rotate_z(PI*.5)
+    wall.global_position=actor.global_position+Vector3.UP*(capsule.position.y+height*.5+.3)
+    var ceiling:=false
+    if not player.drive_character(Vector3.ZERO,true,4.0):return false
+    for tick in 50:
+        await get_tree().physics_frame
+        if actor.is_on_ceiling() and game.floor_material(0)==-1 and is_equal_approx(game.player_exposure().x,dose):ceiling=true
+        if ceiling and actor.is_on_floor():break
+    print("HAZARD CEILING ",ceiling," floor ",actor.is_on_floor()," rates ",player.character_exposure())
+    if not ceiling or not actor.is_on_floor() or not game.player_exposure().is_zero_approx():return false
     wall.queue_free()
     actor.collision_mask=old_mask
     floor_body.queue_free()
