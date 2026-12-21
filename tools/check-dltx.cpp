@@ -27,6 +27,13 @@ static int check(bool fdda)
         CHECK(!parse() && !error.empty());
         CHECK(*result.lookup("child","value")=="2" && origin.at("child").at("value").line==2);
     }
+    input["mod_base_a.ltx"]="![child]:absent,unused\n![child]:!unused\n@[new]:missing\n![optional]:missing\n";
+    std::vector<Text> issues;
+    CHECK(!loadLayers(result,"base.ltx",{"mod_base_a.ltx"},reader,error,&origin,&ignored,{},
+        [&](const Source&,const Text& message){issues.push_back(message);}));
+    CHECK(issues.size()==2 && error==issues[0] && error=="mod_base_a.ltx(1) missing parent absent for child");
+    CHECK(issues[1]=="mod_base_a.ltx(3) missing parent missing for new");
+    CHECK(*result.lookup("child","value")=="2" && origin.at("child").at("value").line==2);
     input["mod_base_a.ltx"]="![child]:!parent,second\n[second]\nvalue=3\n";
     CHECK(parse() && *result.lookup("child","value")=="3");
     string_path name;

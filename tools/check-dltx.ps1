@@ -1,6 +1,16 @@
 #requires -Version 7.0
-param([string]$GammaMods)
+param([string]$GammaMods,[string]$ProfileRoot)
 $ErrorActionPreference='Stop'
+if($ProfileRoot){
+    $ProfileRoot=(Resolve-Path -LiteralPath $ProfileRoot).Path
+    $layers=Import-Csv "$PSScriptRoot/../design/gamma-audit/mods.csv"
+    $active=@(Get-Content -LiteralPath "$ProfileRoot/Gamma/profiles/G.A.M.M.A/modlist.txt" |
+        Where-Object { $_.StartsWith('+') -and $_ -notlike '*_separator' } |
+        ForEach-Object { $_.Substring(1) })
+    if(Compare-Object -ReferenceObject $active -DifferenceObject @($layers.Layer | Where-Object {$_ -ne 'Anomaly base'}) -SyncWindow 0){
+        throw 'The active MO2 layers or their priority changed since the audit'
+    }
+}
 . "$PSScriptRoot/gre-test-workspace.ps1"
 $root=[IO.Path]::GetFullPath("$PSScriptRoot/..")
 $axr="$root\.build\axr"
@@ -48,6 +58,12 @@ Invoke-GreTestWorkspace xray {
         if($LASTEXITCODE){throw 'DLTX test build failed'}
         & "$scratch\check-dltx.exe" @checkArgs
         if($LASTEXITCODE){throw "DLTX test exited $LASTEXITCODE"}
+        if($ProfileRoot){
+            & $env:ComSpec /d /c "call ""$vc"" >nul && cl /nologo /std:c++17 /EHsc /MD /O2 ""$root\tools\check-dltx-profile.cpp"""
+            if($LASTEXITCODE){throw 'DLTX profile check build failed'}
+            $layers | ForEach-Object {"$($_.ID)|$($_.Layer)"} | & "$scratch\check-dltx-profile.exe" $ProfileRoot
+            if($LASTEXITCODE){throw "DLTX profile check exited $LASTEXITCODE"}
+        }
     }finally{
         $env:PATH=$prior
         Pop-Location

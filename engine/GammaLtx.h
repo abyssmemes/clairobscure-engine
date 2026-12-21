@@ -66,12 +66,24 @@ struct Settings {
 // parent must reach all children unless the child supplies its own value.
 struct Source { Text path; size_t line=0; };
 struct Edit { Text key,value; Source source; };
+struct Parent { Text name; Source source; };
 struct Definition {
     Source base;
     bool create=false,deleted=false;
-    std::vector<Text> parents,changes;
+    std::vector<Parent> parents,changes;
     std::vector<Edit> fields,overrides;
     unsigned state=0;
+    bool defined() const {return create||!base.path.empty();}
+    void mergeParents(){
+        for(auto& change:changes){
+            if(change.name.front()=='!'){
+                auto removed=change.name.substr(1);
+                parents.erase(std::remove_if(parents.begin(),parents.end(),
+                    [&](const Parent& p){return p.name==removed;}),parents.end());
+            }else parents.push_back(std::move(change));
+        }
+        changes.clear();
+    }
 };
 using Origins=std::unordered_map<Text,std::unordered_map<Text,Source>>;
 using Expand=std::function<bool(const Text&,std::vector<Text>&)>;
@@ -144,15 +156,8 @@ template<class Reader> struct Parser {
         def.state=1;
         auto& section=result.sections[name];
         auto& sources=layers->origins[name];
-        for(auto& change:def.changes){
-            if(change.front()=='!'){
-                def.parents.erase(std::remove(def.parents.begin(),def.parents.end(),change.substr(1)),def.parents.end());
-            }else def.parents.push_back(change);
-        }
-        for(const auto& parent:def.parents){
-            auto it=layers->defs.find(parent);
-            if(it==layers->defs.end()||(!it->second.create&&it->second.base.path.empty()))
-                return fail("missing parent "+parent+" for "+name,def.base.path,def.base.line);
+        for(const auto& ref:def.parents){
+            const auto& parent=ref.name;
             if(!evaluate(parent,depth+1))return false;
             auto& src=result.sections.at(parent);
             for(const auto& key:src.order){
@@ -262,7 +267,7 @@ template<class Reader> struct Parser {
                 auto parents=trim(text.substr(close+1));
                 if(!parents.empty()&&parents.front()==':'){
                     auto& dest=overrideSection?def.changes:def.parents;
-                    for(auto& item:list(parents.substr(1)))dest.push_back(lower(item));
+                    for(auto& item:list(parents.substr(1)))dest.push_back({lower(item),{path,line}});
                 }
                 continue;
             }
@@ -316,16 +321,34 @@ template<class Reader> struct Parser {
 // (including provenance) escapes a failed parse or failed inheritance graph.
 template<class Reader> bool loadLayers(Settings& settings,const Text& entry,const std::vector<Text>& patches,
                                       Reader reader,Text& error,Origins* origins=nullptr,std::vector<Text>* skipped=nullptr,
-                                      Expand expand={}) {
+                                      Expand expand={},std::function<void(const Source&,const Text&)> reportMissing={}) {
     Layers layers;
     layers.expand=std::move(expand);
     Parser<Reader> parser{reader};
     parser.layers=&layers;
     if(!parser.parse(resolve("",entry))){error=parser.error;return false;}
     for(auto& patch:patches)if(!parser.parse(resolve("",patch))){error=parser.error;return false;}
+    // Resolve edits first. A later patch can remove a missing dependency.
+    // Authoring tools collect all unresolved edges, runtime stops on the first.
+    bool valid=true;
+    for(const auto& name:layers.order){
+        auto& def=layers.defs.at(name);
+        if(!def.defined())continue;
+        def.mergeParents();
+        for(const auto& ref:def.parents){
+            const auto it=layers.defs.find(ref.name);
+            if(it!=layers.defs.end()&&it->second.defined())continue;
+            parser.fail("missing parent "+ref.name+" for "+name,ref.source.path,ref.source.line);
+            if(valid)error=parser.error;
+            valid=false;
+            if(!reportMissing)return false;
+            reportMissing(ref.source,parser.error);
+        }
+    }
+    if(!valid)return false;
     for(auto& name:layers.order){
         auto& def=layers.defs.at(name);
-        if(!def.create&&def.base.path.empty()){
+        if(!def.defined()){
             if(!def.deleted)layers.skipped.push_back(name);
             continue;
         }
