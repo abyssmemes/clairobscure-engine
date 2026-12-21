@@ -1,0 +1,198 @@
+#pragma once
+#include "GammaAsset.h"
+#include <plugins/TextEditor.h>
+#include <fstream>
+
+namespace GammaSDK {
+class TextDocument final: public Asset {
+    fs::path file;
+    fs::file_time_type stamp;
+    std::string saved;
+    bool bom=false,crlf=false,changed=false;
+    UINT encoding=CP_UTF8;
+    char query[160]{};
+    ::TextEditor editor;
+
+    static bool convert(const std::string& input,UINT from,UINT to,std::string& output) {
+        if (input.empty()) { output.clear(); return true; }
+        const int bytes=int(input.size());
+        const int count=MultiByteToWideChar(from,MB_ERR_INVALID_CHARS,input.data(),bytes,nullptr,0);
+        if (count<=0) return false;
+        std::wstring wide(count,L'\0');
+        if (MultiByteToWideChar(from,MB_ERR_INVALID_CHARS,input.data(),bytes,wide.data(),count)!=count) return false;
+        const DWORD flags=to==CP_UTF8?WC_ERR_INVALID_CHARS:WC_NO_BEST_FIT_CHARS;
+        BOOL replaced=FALSE;
+        const auto report=to==CP_UTF8?nullptr:&replaced;
+        const int size=WideCharToMultiByte(to,flags,wide.data(),count,nullptr,0,nullptr,report);
+        if (size<=0 || replaced) return false;
+        output.resize(size);
+        return WideCharToMultiByte(to,flags,wide.data(),count,output.data(),size,nullptr,report)==size && !replaced;
+    }
+    std::string text() const {
+        std::string value;
+        auto lines=editor.GetTextLines();
+        for (size_t i=0;i<lines.size();++i) {
+            if (i) value+='\n';
+            value+=lines[i];
+        }
+        return value;
+    }
+    void refresh() { changed=text()!=saved; }
+    int column(const std::string& line,size_t stop) const {
+        int n=0;
+        for (size_t i=0;i<stop;++i) {
+            const unsigned char c=line[i];
+            if (c=='\t') n+=editor.GetTabSize()-n%editor.GetTabSize();
+            else if ((c&0xc0)!=0x80) ++n;
+        }
+        return n;
+    }
+    bool findNext() {
+        if (!query[0]) return false;
+        const auto cursor=editor.GetCursorPosition();
+        const auto lines=editor.GetTextLines();
+        if (lines.empty()) return false;
+        for (size_t step=0;step<=lines.size();++step) {
+            const int i=int((cursor.mLine+step)%lines.size());
+            const auto& line=lines[i];
+            for (size_t at=line.find(query);at!=std::string::npos;at=line.find(query,at+1)) {
+                const int start=column(line,at);
+                if (!step && start<cursor.mColumn) continue;
+                ::TextEditor::Coordinates end(i,column(line,at+strlen(query)));
+                editor.SetSelection({i,start},end);
+                editor.SetCursorPosition(end);
+                return true;
+            }
+        }
+        return false;
+    }
+public:
+    static fs::path destination(const char* name,bool script) {
+        const std::string base(name);
+        if (base.empty() || base.size()>63 || base.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789_")!=std::string::npos ||
+            isdigit((unsigned char)base[0]) || base=="con" || base=="aux" || base=="nul" || base=="prn" ||
+            (base.size()==4 && (base.substr(0,3)=="com" || base.substr(0,3)=="lpt") && isdigit((unsigned char)base.back()))) return {};
+        std::error_code ec;
+        auto dir=fs::current_path(ec);
+        if (ec) return {};
+        dir/="gamedata";
+        dir/=script?"scripts":"configs";
+        const auto file=dir/(base+(script?".script":".ltx"));
+        if (fs::weakly_canonical(dir,ec)!=dir || ec || fs::exists(file,ec) || ec) return {};
+        return file;
+    }
+    static fs::path create(const char* name,bool script) {
+        const auto file=destination(name,script);
+        if (file.empty()) return {};
+        std::error_code ec;
+        fs::create_directories(file.parent_path(),ec);
+        if (ec || fs::canonical(file.parent_path(),ec)!=file.parent_path() || ec ||
+            !publish(file,"",0,nullptr)) return {};
+        return file;
+    }
+    static bool accepts(const fs::path& path) {
+        const auto ext=path.extension().wstring();
+        for (auto* allowed:{L".script",L".lua",L".ltx",L".xml",L".hlsl",L".glsl",L".json",L".txt"})
+            if (!_wcsicmp(ext.c_str(),allowed)) return true;
+        return false;
+    }
+    bool load(const fs::path& path) {
+        std::error_code ec;
+        file=fs::canonical(path,ec);
+        if (ec || !accepts(file)) return false;
+        const auto relative=file.lexically_relative(fs::current_path());
+        if (relative.empty() || (*relative.begin()!="rawdata" && *relative.begin()!="gamedata")) return false;
+        const auto size=fs::file_size(file,ec);
+        if (ec || size>4*1024*1024 || fs::hard_link_count(file,ec)!=1 || ec) return false;
+        stamp=fs::last_write_time(file,ec);
+        if (ec) return false;
+        std::string bytes(size_t(size),'\0');
+        std::ifstream input(file,std::ios::binary);
+        if (!input.read(bytes.data(),size) || bytes.find('\0')!=std::string::npos) return false;
+        bom=bytes.compare(0,3,"\xef\xbb\xbf")==0;
+        if (bom) bytes.erase(0,3);
+        if (!convert(bytes,CP_UTF8,CP_UTF8,saved)) {
+            if (bom || !convert(bytes,1251,CP_UTF8,saved)) return false;
+            encoding=1251;
+        }
+        crlf=saved.find("\r\n")!=std::string::npos;
+        for (size_t i=0;i<saved.size();++i) {
+            if (saved[i]=='\r' && (i+1==saved.size() || saved[i+1]!='\n')) return false;
+            if (saved[i]=='\n' && crlf && (!i || saved[i-1]!='\r')) return false;
+        }
+        saved.erase(std::remove(saved.begin(),saved.end(),'\r'),saved.end());
+        const auto ext=file.extension().wstring();
+        using Syntax=::TextEditor::LanguageDefinition;
+        if (!_wcsicmp(ext.c_str(),L".script") || !_wcsicmp(ext.c_str(),L".lua")) editor.SetLanguageDefinition(Syntax::Lua());
+        else if (!_wcsicmp(ext.c_str(),L".hlsl")) editor.SetLanguageDefinition(Syntax::HLSL());
+        else if (!_wcsicmp(ext.c_str(),L".glsl")) editor.SetLanguageDefinition(Syntax::GLSL());
+        else editor.SetColorizerEnable(false);
+        editor.SetShowWhitespaces(false);
+        editor.SetText(saved);
+        return text()==saved;
+    }
+    bool dirty() override { return changed; }
+    bool save() override {
+        auto current=text();
+        if (current==saved) { changed=false; return true; }
+        std::string bytes;
+        if (!convert(current,CP_UTF8,encoding,bytes)) return false;
+        if (crlf) {
+            std::string result;
+            for (char c:bytes) {
+                if (c=='\n') result+='\r';
+                result+=c;
+            }
+            bytes.swap(result);
+        }
+        if (bom) bytes.insert(0,"\xef\xbb\xbf");
+        std::error_code ec;
+        if (bytes.size()>4*1024*1024 || fs::canonical(file,ec)!=file || ec ||
+            !publish(file,bytes.data(),bytes.size(),&stamp)) return false;
+        stamp=fs::last_write_time(file,ec);
+        if (ec) return false;
+        saved.swap(current);
+        changed=false;
+        return true;
+    }
+    void tools() override {
+        ImGui::SameLine();
+        if (ImGui::Button("Undo") && editor.CanUndo()) {editor.Undo();refresh();}
+        ImGui::SameLine();
+        if (ImGui::Button("Redo") && editor.CanRedo()) {editor.Redo();refresh();}
+    }
+    void inspect() override {
+        bool spaces=editor.IsShowingWhitespaces();
+        if (ImGui::Checkbox("Show whitespace",&spaces)) editor.SetShowWhitespaces(spaces);
+        int width=editor.GetTabSize();
+        if (ImGui::SliderInt("Tab width",&width,1,8)) editor.SetTabSize(width);
+    }
+    void center() override {
+        ImGui::PushID(this);
+        if (ImGui::GetIO().KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_F)) ImGui::SetKeyboardFocusHere();
+        ImGui::SetNextItemWidth(270);
+        const bool search=ImGui::InputTextWithHint("##find","Find",query,sizeof(query),ImGuiInputTextFlags_EnterReturnsTrue);
+        ImGui::SameLine();
+        if (ImGui::Button("Next") || search) findNext();
+        editor.Render("##source");
+        if (editor.IsTextChanged()) refresh();
+        ImGui::PopID();
+    }
+    bool verifyEdit() override {
+        xr_strcpy(query,"tips_table");
+        if (!findNext() || editor.GetSelectedText()!=query) return false;
+        editor.Delete();
+        if (text()==saved || !editor.CanUndo()) return false;
+        editor.Undo();
+        if (text()!=saved || !editor.CanRedo()) return false;
+        editor.Redo();
+        editor.Undo();
+        if (text()!=saved) return false;
+        editor.SetCursorPosition({0,0});
+        editor.SetSelection({0,0},{0,0});
+        editor.InsertText("-- GRE\n");
+        refresh();
+        return dirty();
+    }
+};
+}

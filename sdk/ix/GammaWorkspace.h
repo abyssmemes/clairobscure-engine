@@ -2,6 +2,7 @@
 #include "Viewports/ViewportMesh.h"
 #include "GammaModel.h"
 #include "GammaProject.h"
+#include "GammaText.h"
 #include "GammaPrefabCheck.h"
 #include "GammaCompiler.h"
 #include "GammaGameMaterials.h"
@@ -34,6 +35,33 @@ class Workspace {
     Asset* releaseAfterFrame=nullptr;
     bool promptShown=false;
     bool choosingVisual=false;
+    bool newText=false;
+    int textKind=0;
+    char textName[64]{};
+    void textDialog() {
+        if (newText) {
+            ImGui::OpenPopup("New source");
+            newText=false;
+            textName[0]=0;
+        }
+        if (!ImGui::BeginPopupModal("New source",nullptr,ImGuiWindowFlags_AlwaysAutoResize)) return;
+        ImGui::Combo("Type",&textKind,"Lua script (.script)\0Configuration (.ltx)\0");
+        if (ImGui::IsWindowAppearing()) ImGui::SetKeyboardFocusHere();
+        const bool enter=ImGui::InputTextWithHint("Name","lowercase_name",textName,sizeof(textName),ImGuiInputTextFlags_EnterReturnsTrue);
+        const bool ok=TextDocument::destination(textName,textKind==0)!=fs::path{};
+        ImGui::BeginDisabled(!ok);
+        if ((ImGui::Button("Create") || enter) && ok) {
+            const auto path=TextDocument::create(textName,textKind==0);
+            if (!path.empty()) {
+                open(path.string().c_str());
+                ImGui::CloseCurrentPopup();
+            } else Msg("! GRE cannot create source %s",textName);
+        }
+        ImGui::EndDisabled();
+        ImGui::SameLine();
+        if (ImGui::Button("Cancel") || ImGui::IsKeyPressed(ImGuiKey_Escape)) ImGui::CloseCurrentPopup();
+        ImGui::EndPopup();
+    }
     enum class Choice { Wait, Save, Discard, Cancel };
     Choice closeChoice=Choice::Wait;
 
@@ -203,6 +231,7 @@ public:
         if (releaseAfterFrame) remove(releaseAfterFrame);
         releaseAfterFrame=nullptr;
     }
+    bool usesViewport() { return viewFor(active)!=nullptr; }
     bool hasAsset() const { return active != nullptr; }
     void toolbar() {
         auto* asset=active;
@@ -265,6 +294,28 @@ public:
     // Opt-in integration check. Exercise real tabs across successive ImGui frames.
     int verifyStep(unsigned frame, const char* object) {
         const bool writing=strstr(Core.Params,"-gamma-verify-save")!=nullptr;
+        if (strstr(Core.Params,"-gamma-verify-text")) {
+            if (frame==3) {
+                std::error_code ec;
+                const auto dir=fs::current_path(ec);
+                const auto allowed=std::getenv("GRE_SAVE_CHECK");
+                const auto file=dir/"gamedata"/"scripts"/"loadscreen.script";
+                if (ec || !allowed || dir!=fs::path(allowed) || fs::canonical(file,ec)!=file || ec ||
+                    dir.filename()!="project" || dir.parent_path().filename()!="work" ||
+                    dir.parent_path().parent_path().filename()!="gre-check-sdk") return 68;
+                if (!TextDocument::create("loadscreen",true).empty() ||
+                    !TextDocument::create("../outside",false).empty() ||
+                    !TextDocument::destination("con",false).empty()) return 79;
+                if (!fs::exists(dir/"gamedata"/"configs"/"loadscreen.ltx") &&
+                    TextDocument::create("loadscreen",false).empty()) return 79;
+                open(file.string().c_str());
+                open(file.string().c_str());
+                if (documents.size()!=1) return 77;
+            }
+            if (frame==6 && (!active || usesViewport() || !active->verifyEdit() || !active->dirty() ||
+                !active->save() || active->dirty())) return 78;
+            return frame==10 ? 0 : -1;
+        }
         static size_t originalViews;
         static int firstId;
         static Fvector modelEye, sceneEye;
@@ -471,6 +522,7 @@ public:
         IXSetDocumentTabs(nullptr);
         while (!documents.empty()) remove(documents.back().asset);
     }
+    void createText() { newText=true; }
     void chooseVisual() {
         if (UI->IsPlayInEditor() || choosingVisual) return;
         UIChooseForm::SelectItem(smVisual,1);
@@ -502,6 +554,7 @@ public:
     void draw(UIRenderForm& scene) {
         drawGame();
         if (playing()) return;
+        textDialog();
         if (choosingVisual) {
             bool ok=false;
             shared_str name;
@@ -567,6 +620,18 @@ public:
                 pending = doc.asset;
                 return;
             }
+        }
+        if (TextDocument::accepts(path)) {
+            auto* editor=new TextDocument;
+            if (!editor->load(path)) {
+                xr_delete(editor);
+                Msg("! GRE cannot open text %s",key.c_str());
+                return;
+            }
+            xr_string title=path.xfilename()+"###gre-text-"+key;
+            documents.push_back({key,title,nullptr,editor});
+            pending=editor;
+            return;
         }
         IViewport* view = nullptr;
         Asset* asset = nullptr;

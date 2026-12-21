@@ -187,7 +187,10 @@ hook('LevelEditor.cpp', [
   ['#include "../../../../../sdk/ix/GammaWorkspace.h"','$&\n#include "../../../../../sdk/ix/GammaPlayView.h"'],
   ['switch (Event.type)','if (GammaSDK::game.event(Event)) continue;\n\t\t\t$&'],
   ['if (!NeedExit) GammaSDK::Project::get().dispatch();','GammaSDK::game.pump();\n\t\tif (!NeedExit && !GammaSDK::playing()) GammaSDK::Project::get().dispatch();'],
-  ['if (s.joinable()) s.join();\n\txr_delete(g_FontManager);','GammaSDK::shutdownGame();\n\t$&']
+  ['if (s.joinable()) s.join();\n\txr_delete(g_FontManager);','GammaSDK::shutdownGame();\n\t$&'],
+  null,
+  ['else UI->CurrentView().m_Camera.KeyDown','else if (GammaSDK::Workspace::get().usesViewport()) UI->CurrentView().m_Camera.KeyDown'],
+  ['if (GammaSDK::Workspace::get().hasAsset()) UI->CurrentView().m_Camera.KeyUp(Event.key.scancode, UI->GetShiftState());','if (GammaSDK::Workspace::get().hasAsset()) { if (GammaSDK::Workspace::get().usesViewport()) UI->CurrentView().m_Camera.KeyUp(Event.key.scancode, UI->GetShiftState()); }']
 ]);
 hook('UI/UIMainMenuForm.cpp', [
   ['#include "IconsFontAwesome6.h"','$&\n'+include],
@@ -218,7 +221,9 @@ hook('UI/UIMainMenuForm.cpp', [
   ,null,
   ['GammaSDK::menu();','$&\n\t\t\tif (ImGui::MenuItem("Game materials")) GammaSDK::Workspace::get().openMaterials();']
   ,null,
-  ['GammaSDK::menu();','$&\n\t\t\tif (ImGui::MenuItem("Shaders")) GammaSDK::Workspace::get().openShaders();']
+  ['GammaSDK::menu();','$&\n\t\t\tif (ImGui::MenuItem("Shaders")) GammaSDK::Workspace::get().openShaders();'],
+  null,
+  ['if (ImGui::BeginMenu("File")){','$&\n\t\t\tif (ImGui::MenuItem("New source...")) GammaSDK::Workspace::get().createText();']
 ]);
 source('src/Editors/xrECore/Editor/EditObjectProps.cpp',[[/^\s*PHelper\(\).CreateCaption\(items, PrepareKey\(pref, "Face Count"\)[^\n]*/m,'']]);
 hook('Nodes/UIMacroView.cpp', [
@@ -316,7 +321,11 @@ hook('Editor/Utils/ContentView.cpp',[
   [/"(pe|pg)", \(\*P[eg]\)/g,'"$1"']
   ,null,
   ['if (FilePath.File.extension() == ".object") GammaSDK','if (FilePath.File.extension() == ".object" || FilePath.File.extension() == ".level") GammaSDK'],
-  [/UI->SetStatus\("Level loading\.\.\."\);\s*ExecCommand\(COMMAND_CLEAR\);[\s\S]*?Scene->Load\(Path.xstring\(\).c_str\(\), false\);/,'GammaSDK::Workspace::get().open(Path);']
+  [/UI->SetStatus\("Level loading\.\.\."\);\s*ExecCommand\(COMMAND_CLEAR\);[\s\S]*?Scene->Load\(Path.xstring\(\).c_str\(\), false\);/,'GammaSDK::Workspace::get().open(Path);'],
+  null,
+  ['|| FilePath.File.extension() == ".level") GammaSDK','|| FilePath.File.extension() == ".level" || (FilePath.File.extension() != ".xml" && GammaSDK::TextDocument::accepts(FilePath.File))) GammaSDK'],
+  [/CUIDialogView::OpenFile\(FilePath.File.xfilename\(\)\);\s*\}/,'$& else GammaSDK::Workspace::get().open(FilePath.File);'],
+  [/else if \(Path.extension\(\).string\(\) == ".ltx"[\s\S]*?(?=else if \(Path.extension\(\).string\(\) == ".pg")/,'else if (GammaSDK::TextDocument::accepts(Path)) {\n\t\t\tif (ImGui::MenuItem("Open text")) GammaSDK::Workspace::get().open(Path);\n\t\t}\n\t\t']
 ]);
 
 const art=resolve('branding').replaceAll('\\','/');
@@ -374,7 +383,12 @@ core('device.cpp',[
   ,null,
   ['if (frame==7 || frame==9 || play','const bool hierarchy=frame==31 && strstr(Core.Params,"-gamma-verify-hierarchy");\n        if (hierarchy || frame==7 || frame==9 || play'],
   ['D3DXSaveSurfaceToFileA(frame==7','D3DXSaveSurfaceToFileA(hierarchy ? "screenshots\\\\GRE-hierarchy.png" : frame==7'],
-  ['Msg(frame==7 ? "GRE shader','Msg(hierarchy ? "GRE hierarchy capture: %08x" : frame==7 ? "GRE shader']
+  ['Msg(frame==7 ? "GRE shader','Msg(hierarchy ? "GRE hierarchy capture: %08x" : frame==7 ? "GRE shader'],
+  null,
+  ['const bool hierarchy=frame==31','const bool textCheck=strstr(Core.Params,"-gamma-verify-text")!=nullptr;\n        $&'],
+  ['if (hierarchy || frame==7 || frame==9 || play','if (hierarchy || frame==7 || (frame==9 && !textCheck) || play'],
+  ['D3DXSaveSurfaceToFileA(hierarchy','D3DXSaveSurfaceToFileA(textCheck ? "screenshots\\\\GRE-text.png" : hierarchy'],
+  ['Msg(hierarchy ? "GRE hierarchy','Msg(textCheck ? "GRE text capture: %08x" : hierarchy ? "GRE hierarchy']
 ]);
 source('src/Editors/xrEUI/XrUIManager.cpp',[
   ['io.ConfigFlags |= ImGuiConfigFlags_ViewportsEnable;','io.ConfigFlags &= ~ImGuiConfigFlags_ViewportsEnable;'],null,

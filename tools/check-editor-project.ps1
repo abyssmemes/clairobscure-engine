@@ -1,7 +1,7 @@
 #requires -Version 7.0
 [CmdletBinding()]
-param([switch]$CookAndPlay,[switch]$Prefab)
-if ($Prefab -and $CookAndPlay) {throw 'Choose a single integration check'}
+param([switch]$CookAndPlay,[switch]$Prefab,[switch]$Text)
+if (($Prefab -and $CookAndPlay) -or ($Text -and ($Prefab -or $CookAndPlay))) {throw 'Choose a single integration check'}
 $ErrorActionPreference='Stop'
 . "$PSScriptRoot/gre-test-workspace.ps1"
 
@@ -40,6 +40,28 @@ Invoke-GreTestWorkspace sdk {
         $spawn="$root/rawdata/levels/zaton/spawn.part"
         $originalSpawn=(Get-FileHash -LiteralPath $spawn).Hash
         $env:GRE_SAVE_CHECK=$root
+        if ($Text) {
+            $null=[IO.Directory]::CreateDirectory("$root/gamedata/scripts")
+            $file="$root/gamedata/scripts/loadscreen.script"
+            $source=[IO.File]::ReadAllText("$PSScriptRoot/../Advanced-X-Ray/Game/CallOfPripyat/gamedata/scripts/loadscreen.script")
+            $source=$source.Replace("`r`n","`n")
+            foreach ($format in 'windows-1251','utf-8') {
+                $encoding=if ($format -eq 'utf-8') {[Text.UTF8Encoding]::new($true)} else {[Text.Encoding]::GetEncoding(1251)}
+                $newline=if ($format -eq 'utf-8') {"`n"} else {"`r`n"}
+                $expected=$source.Replace("`n",$newline)
+                [IO.File]::WriteAllText($file,$expected,$encoding)
+                foreach ($pass in 1,2) {
+                    $capture=$format -eq 'utf-8' -and $pass -eq 1
+                    & $editor -Project $root -VerifyTabs $opts.VerifyTabs -VerifyText -Capture:$capture | Out-Host
+                    $expected="-- GRE$newline$expected"
+                    [byte[]]$bytes=$encoding.GetPreamble()+$encoding.GetBytes($expected)
+                    if (![Linq.Enumerable]::SequenceEqual[byte]($bytes,[IO.File]::ReadAllBytes($file))) {throw "Text roundtrip failed $format pass $pass"}
+                    if ($capture) {Move-Item -LiteralPath "$root/screenshots/GRE-text.png" -Destination "$logs/GRE-text.png" -Force}
+                    "Text pass $pass - $format exact bytes"
+                }
+            }
+            return
+        }
         $expect=@{}
         $pass=0
         foreach($write in $true,$true,$false) {

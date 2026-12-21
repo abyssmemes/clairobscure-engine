@@ -4,7 +4,7 @@ param([string]$Project="$PSScriptRoot/../.build/gre-sdk",
       [string]$Resources="$PSScriptRoot/../.build/gre-cop/resources",
       [ValidatePattern('^[a-z0-9_-]{1,63}$')][string]$Initialize,
       [ValidatePattern('^[a-z][a-z0-9_-]{0,62}$')][string]$Import,
-      [switch]$Open,[switch]$LoadStart,[switch]$VerifyActor,[switch]$VerifyPlay,[switch]$VerifyBuild,[switch]$VerifySave,[switch]$VerifyNative,[switch]$VerifyHierarchy,
+      [switch]$Open,[switch]$LoadStart,[switch]$VerifyActor,[switch]$VerifyPlay,[switch]$VerifyBuild,[switch]$VerifySave,[switch]$VerifyNative,[switch]$VerifyHierarchy,[switch]$VerifyText,
       [ValidateSet('create','update','reopen')][string]$VerifyPrefab,
       [ValidatePattern('^[\w.-]+(?:[\\/][\w.-]+)*\.object$')][string]$VerifyTabs, [switch]$Capture)
 $ErrorActionPreference='Stop'
@@ -16,6 +16,9 @@ $projectDir=(Get-Item -LiteralPath $Project).FullName
 $ix=(Get-Item -LiteralPath "$PSScriptRoot/../.build/ix").FullName
 if ($VerifyPrefab -and (!$VerifyTabs -or !$LoadStart -or $projectDir -cne $env:GRE_SAVE_CHECK -or
     [bool]$VerifySave -ne ($VerifyPrefab -ne 'reopen'))) {throw 'Prefab check requires a private save test'}
+if ($VerifyText -and (!$VerifyTabs -or $LoadStart -or $VerifyActor -or $VerifySave -or
+    $projectDir -cne [IO.Path]::GetFullPath("$PSScriptRoot/../.build/gre-check-sdk/work/project") -or
+    $projectDir -cne $env:GRE_SAVE_CHECK)) {throw 'Text check requires a private project'}
 if ($VerifySave -and (!$VerifyTabs -or !$LoadStart -or $VerifyPlay -or $VerifyBuild -or
     $projectDir -cne [IO.Path]::GetFullPath("$PSScriptRoot/../.build/gre-check-sdk/work/project") -or
     $projectDir -cne $env:GRE_SAVE_CHECK)) {throw 'Save check requires an isolated, newly imported level'}
@@ -139,6 +142,7 @@ if($Capture){
     $captureFlag='-gamma-capture-tabs '
 }
 $frames=31
+if ($VerifyText) { $captureFlag+='-gamma-verify-text '; $frames=10 }
 if ($VerifySave) { $captureFlag+='-gamma-verify-save ' }
 if ($VerifyPrefab) { $captureFlag+="-gamma-$VerifyPrefab-group " }
 if ($VerifyHierarchy) { $captureFlag+='-gamma-verify-hierarchy ' }
@@ -261,6 +265,10 @@ if(Select-String -LiteralPath $log.FullName -Pattern "FATAL ERROR|Can't find mod
 if(((Get-FileHash -LiteralPath $model.FullName).Hash -ne $hash) -ne [bool]$VerifySave){throw 'Unexpected model write state'}
 if ($LoadStart -and (((Get-FileHash -LiteralPath $part.FullName).Hash -ne $before) -ne [bool]$VerifySave -or
     !(Select-String -LiteralPath $log.FullName -SimpleMatch "GRE level: static=$placements " -Quiet))) {throw 'Start level missing placements or source changed'}
+if ($VerifyText) {
+    if ($Capture -and !(Test-Path -LiteralPath "$projectDir/screenshots/GRE-text.png")) {throw 'Cannot capture text editor'}
+    return
+}
 if($Capture -and !(Select-String -LiteralPath $log.FullName -SimpleMatch 'GRE capture result: 00000000' -Quiet)){ throw 'Cannot capture GRE frame' }
 if(!(Select-String -LiteralPath $log.FullName -SimpleMatch 'GRE engine shaders: entries=' -Quiet)){throw 'Shader library missing'}
 if($Capture -and !(Select-String -LiteralPath $log.FullName -SimpleMatch 'GRE shader capture: 00000000' -Quiet)){throw 'Cannot capture shaders'}
