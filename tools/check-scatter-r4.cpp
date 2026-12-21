@@ -192,7 +192,7 @@ int main(int argc,char** argv){
     bodyForInclude=body;
     ComPtr<ID3D11Device> dev;ComPtr<ID3D11DeviceContext> ctx;
     assert(SUCCEEDED(D3D11CreateDevice(nullptr,D3D_DRIVER_TYPE_HARDWARE,nullptr,0,nullptr,0,D3D11_SDK_VERSION,&dev,nullptr,&ctx)));
-    if(requested("terrain")){terrainTest(dev.Get(),ctx.Get());return 0;}
+    if(requested("terrain")){assert(argc==3||argc==7);terrainTest(dev.Get(),ctx.Get(),argc==7?argv+3:nullptr);return 0;}
     skyTest(dev.Get(),ctx.Get());
     fieldTest(dev.Get(),ctx.Get());
     std::string untouched="custom source",expanded;

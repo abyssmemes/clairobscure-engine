@@ -1492,7 +1492,8 @@ patch(r4+'r4_R_render.cpp',[
         if(measure)GammaRainTiming::begin();
         ${s}
         if(measure)GammaRainTiming::finish();
-        if(GammaRainTiming::inspectGloss && currentViewPort==MAIN_VIEWPORT)GammaRainTiming::sampleGloss(Target->rt_Color->pSurface);`],
+        if(GammaRainTiming::inspectGloss && currentViewPort==MAIN_VIEWPORT)GammaRainTiming::sampleGloss(Target->rt_Color->pSurface);
+        if(GammaRainTiming::inspectPools && currentViewPort==MAIN_VIEWPORT)GammaRainTiming::samplePools(Target->rt_Color->pSurface,Target->rt_Position->pSurface);`],
   [/\/\/ Sync point\s*Device\.Statistic->RenderDUMP_Wait_S\.Begin\s*\(\);\s*if \(currentViewPort == MAIN_VIEWPORT\)\s*\{/,s=>s+'\n        GammaLevelResidency::ensureEvents(*this);'],
   [/void CRender::render_menu\s*\(\)\s*\{/,s=>s+'\n    if(!Target->GammaEnsureTargets())return;'],
   [/void CRender::RenderToTarget\(RRT target\)\s*\{/,s=>s+'\n    if(!Target->GammaEnsureTargets())return;'],

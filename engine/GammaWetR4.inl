@@ -118,6 +118,9 @@ Texture2D s_puddles_perlin;
     && replace("if (p.position.z >= ssfx_terrain_pom.y)","if (p.position.z >= ssfx_terrain_pom.y || !any(tc_step))")
     && replace("rcp(lerp(ssfx_terrain_pom.x, TERRAIN_POM_STEPS_MIN, view_angle))",
                "rcp(max(1.0f, lerp(ssfx_terrain_pom.x, TERRAIN_POM_STEPS_MIN, view_angle)))")
+    && replace("float ratio = currentDiff / (currentDiff - saturate(prev_Height - curr_step + _step));",R"wet(
+    float span = currentDiff - saturate(prev_Height - curr_step + _step);
+    float ratio = abs(span) > 1e-7f ? saturate(currentDiff / span) : 0.0f;)wet")
     && replace("float PuddlesMask = 1.0f - s_puddles_mask.Sample(smp_base, I.tcdh).r;", "")
     && replace("float2 tc_step = _step * viewdir * ssfx_terrain_pom.z * dist_att;",R"wet(
     float relief = wetProfile ? gammaWetResponse.w : 1.0f;
@@ -125,8 +128,11 @@ Texture2D s_puddles_perlin;
     float puddles = 0;
     float3 ripplesNormal = float3(0,0,0);)wet")
     && replace("float wetness_f = saturate(rain_params.y)",R"wet(
+    bool gammaPools = gammaWetShape.z > 0 && rain_params.y > 0 && ssfx_terrain_pom.w > 0;
 #ifdef GAMMA_PROFILE_PUDDLES
-    [branch] if (wetProfile) {
+    [branch] if (wetProfile && gammaPools) {
+#else
+    [branch] if (!wetProfile || gammaPools) {
 #endif
     float wetness_f = saturate(rain_params.y))wet")
     && replace("float puddles = saturate(height_str","puddles = saturate(height_str")
@@ -141,29 +147,43 @@ Texture2D s_puddles_perlin;
     } else {
         puddles *= SlopeMask * PuddlesMask;
     })wet")
+    && replace("float rain_int = saturate(rain_params.x * 1.5f);",R"wet(
+    // Uniform branch: don't access either ripple map at zero strength.
+    [branch] if (!wetProfile || gammaWetResponse.z > 0) {
+        float rain_int = saturate(rain_params.x * 1.5f);)wet")
+    && replace("float2 rainRipples = ssfx_rain_ripples(",R"wet(
+        float2 rainRipples = 0;
+        [branch] if (!wetProfile || rain_params.x > 0)
+            rainRipples = ssfx_rain_ripples()wet")
     && replace("float3 ripplesNormal = normalize(float3(WN0.xy + WN1.xy, WN0.z * WN1.z)) * 2.0f - 1.0f;",R"wet(
     float3 wave = float3(WN0.xy + WN1.xy, WN0.z * WN1.z);
     float waveEnergy = dot(wave,wave);
     ripplesNormal = waveEnergy > 1e-8f ? wave * rsqrt(max(1e-8f,waveEnergy)) * 2.0f - 1.0f : 0;
     )wet")
+    && replace("float3(rainRipples * 0.333f, 0);","float3(rainRipples * 0.333f, 0);\n    }")
     && replace("float3 ripplesNormal = 0;", "ripplesNormal = 0;")
     && replace("N_refra = ripplesNormal.xy;",R"wet(
     if (wetProfile) ripplesNormal *= gammaWetResponse.z;
     N_refra = ripplesNormal.xy;)wet")
     && replace(" * G_PUDDLES_REFRACTION_INTENSITY;",R"wet( * G_PUDDLES_REFRACTION_INTENSITY;
-#ifdef GAMMA_PROFILE_PUDDLES
     }
-#endif
 )wet")
     && replace("G = max(G, puddles * 0.4f);",R"wet(
     G = max(G, wetProfile ? max(film, puddles * gammaWetResponse.x) : puddles * 0.4f);)wet")
     && replace("eyeVec * (d1 / min(d2, -0.3f))","eyeVec * (relief * d1 / min(d2, -0.3f))")
     && replace("// Send Pack",R"wet(
     if (fade > 0) {
-        Ne = normalize(lerp(Ne,Nw,fade));
+        Ne = lerp(Ne,Nw,fade);
         offset_pos = lerp(offset_pos,farPos,fade);
         C.rgb = lerp(C.rgb,farBase,fade);
         G = lerp(G,max(0.001f,film),fade);
+    }
+    // gbuf_unpack_normal uses sqrt(1 - z*z). The ripple offset can put
+    // a near-vertical view outside the unit sphere, even in half precision.
+    if (wetProfile && (puddles > 0 || fade > 0)) {
+        float norm2 = dot(Ne,Ne);
+        Ne = norm2 > 1e-8f ? Ne * rsqrt(max(1e-8f,norm2)) : Nw;
+        Ne.z = clamp(Ne.z,-1.0f,1.0f);
     }
     // Send Pack)wet");
 }

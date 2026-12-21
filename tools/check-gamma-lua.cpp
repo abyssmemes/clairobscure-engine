@@ -156,7 +156,7 @@ static auto runScript(GammaR4::Session* session,const char* scenario)
 // surfaces are stacked metal decks. The road at (-120,-348) is asphalt.
 // Compare the final image without rain, then isolate the gloss channel in
 // the G-buffer during precipitation. Keep splash normals off for that pass.
-static int checkShelter(GammaR4::Session* session)
+static int checkShelter(GammaR4::Session* session,bool pools)
 {
     WeatherProfile weather;
     weather.preset(0);
@@ -167,12 +167,12 @@ static int checkShelter(GammaR4::Session* session)
     std::copy_n(weather.values,WeatherProfile::Count,packet+1);
     auto setRain=[&](bool rain){
         packet[WeatherProfile::Rain+1]=rain?100:0;
-        packet[WeatherProfile::Wet+1]=rain?80:100;
+        packet[WeatherProfile::Wet+1]=rain&&!pools?80:100;
         packet[WeatherProfile::ObjectDrops+1]=packet[WeatherProfile::ObjectRunoff+1]=rain?0:100;
         return GammaR4::profile(session,reinterpret_cast<const unsigned char*>(packet),sizeof(packet));
     };
-    if(!setRain(false))return 25;
-    auto run=runScript(session,"shelter");
+    if(!setRain(pools))return 25;
+    auto run=runScript(session,pools?"puddles":"shelter");
     GammaPlay::Camera camera{};
     unsigned dims[3]{};
     std::vector<unsigned char> pixels;
@@ -196,6 +196,28 @@ static int checkShelter(GammaR4::Session* session)
     for(auto site:sites){
         char code[256];
         std::snprintf(code,sizeof code,"db.actor:set_actor_position(vector():set(%.3f,%.3f,%.3f)) return 1",site.x,site.y+.08f,site.z);
+        if(pools){
+            if(!run(code)||!frames(90)||std::abs(camera.x-site.x)>.3f||std::abs(camera.z+site.z)>.3f||
+               std::abs(camera.y-site.y-1.65f)>.15f)return 34;
+            // Remove the film and all object contributions. Keep rain at 100%
+            // and the camera still for the complete ripple bracket.
+            if(!run(R"(
+                for _,name in ipairs({"GroundFilm","ObjectGloss","PuddleRipples","PuddleSize"}) do
+                    assert(level.gamma_set_surface(name,0))
+                end
+                assert(level.gamma_set_surface("PuddleGloss",100))
+                return level.rain_wetness()
+            )")||!frames(10))return 35;
+            for(const auto* command:{
+                "assert(level.gamma_set_surface('PuddleSize',100)) return 1",
+                "assert(level.gamma_set_surface('PuddleRipples',100)) return 1",
+                "assert(level.gamma_set_surface('PuddleRipples',200)) return 1",
+                "assert(level.gamma_set_surface('PuddleRipples',0)) return 1",
+                "assert(level.gamma_set_surface('PuddleSize',0)) return 1"})
+                if(!run(command)||!frames(14))return 36;
+            fprintf(stderr,"R4 pools at %.3f %.3f %.3f pitch %.3f\n",camera.x,camera.y,-camera.z,camera.dy);
+            return 0;
+        }
         const char* reset="level.gamma_reset_surface() assert(level.gamma_set_surface('PuddleGloss',0)) return 1";
         if(!setRain(false)||!run(reset)||!run(code)||!frames(75))return 27;
         std::vector<unsigned char> shots[4];
@@ -741,7 +763,8 @@ int wmain(int argc,wchar_t** argv)
         if(argc>3&&!wcscmp(argv[3],L"--disarm"))return checkDisarm(session);
         if(argc>3&&!wcscmp(argv[3],L"--state"))return checkState(session);
         if(argc>3&&!wcscmp(argv[3],L"--events"))return checkEvents(session);
-        if(argc>3&&!wcscmp(argv[3],L"--gre-wet-shelter"))return checkShelter(session);
+        if(argc>3&&!wcscmp(argv[3],L"--gre-wet-shelter"))return checkShelter(session,false);
+        if(argc>3&&!wcscmp(argv[3],L"--gre-puddles"))return checkShelter(session,true);
         if(argc>3&&!wcscmp(argv[3],L"--hands"))return checkHands(session);
         if(argc>3&&!wcscmp(argv[3],L"--gre-rain-timing"))return checkRainTiming(session);
         return argc>3&&!wcscmp(argv[3],L"--surfaces") ? checkSurface(session) : 0;

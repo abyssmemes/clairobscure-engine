@@ -13,32 +13,68 @@ namespace GammaRainTiming {
     // Test-only readback before lighting. A dark floor alone cannot establish
     // whether the rain shadow actually blocked the G-buffer gloss contribution.
     static const bool inspectGloss=wcsstr(GetCommandLineW(),L"--gre-wet-shelter")!=nullptr;
-    static void sampleGloss(ID3D11Texture2D* color){
-        if(!color || ps_gamma_wet_shape.x<.5f)return;
-        static float priorFilm=-1,priorGloss=-1;
-        const float film=ps_gamma_wet_response.y, gloss=ps_gamma_wet_objects.x;
-        if(film==priorFilm && gloss==priorGloss)return;
+    static const bool inspectPools=wcsstr(GetCommandLineW(),L"--gre-puddles")!=nullptr;
+    constexpr unsigned cropW=240,cropH=160;
+    template<class Read>
+    static bool readCrop(ID3D11Texture2D* color,DXGI_FORMAT format,Read read){
+        if(!color)return false;
         D3D11_TEXTURE2D_DESC desc{};
         color->GetDesc(&desc);
         if(desc.Width!=1280 || desc.Height!=720 || desc.SampleDesc.Count!=1 ||
-            desc.Format!=DXGI_FORMAT_R8G8B8A8_UNORM)return;
-        desc.Width=240;desc.Height=160;
+            desc.Format!=format)return false;
+        desc.Width=cropW;desc.Height=cropH;
         desc.Usage=D3D11_USAGE_STAGING;desc.BindFlags=desc.MiscFlags=0;
         desc.CPUAccessFlags=D3D11_CPU_ACCESS_READ;
         ComPtr<ID3D11Texture2D> crop;
-        if(FAILED(HW.pDevice->CreateTexture2D(&desc,nullptr,&crop)))return;
+        if(FAILED(HW.pDevice->CreateTexture2D(&desc,nullptr,&crop)))return false;
         D3D11_BOX box{520,200,0,760,360,1};
         HW.pContext->CopySubresourceRegion(crop.Get(),0,0,0,0,color,0,&box);
         D3D11_MAPPED_SUBRESOURCE pixels{};
-        if(FAILED(HW.pContext->Map(crop.Get(),0,D3D11_MAP_READ,0,&pixels)))return;
-        unsigned sum=0;
-        for(unsigned y=0;y<desc.Height;++y){
-            auto row=static_cast<const unsigned char*>(pixels.pData)+y*pixels.RowPitch;
-            for(unsigned x=0;x<desc.Width;++x)sum+=row[x*4+3];
-        }
+        if(FAILED(HW.pContext->Map(crop.Get(),0,D3D11_MAP_READ,0,&pixels)))return false;
+        for(unsigned y=0;y<desc.Height;++y)
+            read(static_cast<const unsigned char*>(pixels.pData)+y*pixels.RowPitch,y);
         HW.pContext->Unmap(crop.Get(),0);
-        Msg("* GRE wet buffer film=%.2f object=%.2f gloss=%.4f",film,gloss,float(sum)/(desc.Width*desc.Height));
+        return true;
+    }
+    static void sampleGloss(ID3D11Texture2D* color){
+        if(ps_gamma_wet_shape.x<.5f)return;
+        static float priorFilm=-1,priorGloss=-1;
+        const float film=ps_gamma_wet_response.y, gloss=ps_gamma_wet_objects.x;
+        if(film==priorFilm && gloss==priorGloss)return;
+        unsigned sum=0;
+        if(!readCrop(color,DXGI_FORMAT_R8G8B8A8_UNORM,[&](const unsigned char* row,unsigned){
+            for(unsigned x=0;x<cropW;++x)sum+=row[x*4+3];
+        }))return;
+        Msg("* GRE wet buffer film=%.2f object=%.2f gloss=%.4f",film,gloss,float(sum)/(cropW*cropH));
         priorFilm=film;priorGloss=gloss;
+    }
+    // Compare packed normal changes only where gloss confirms a pool.
+    // No readback or history allocation on the regular Play path.
+    static void samplePools(ID3D11Texture2D* color,ID3D11Texture2D* position){
+        if(ps_gamma_wet_shape.x<.5f || ps_gamma_wet_response.x!=1.f || ps_gamma_wet_response.y!=0.f)return;
+        struct Pixel {unsigned normal; bool wet;};
+        static std::vector<Pixel> history(cropW*cropH);
+        bool wet[cropH][cropW];
+        if(!readCrop(color,DXGI_FORMAT_R8G8B8A8_UNORM,[&](const unsigned char* row,unsigned y){
+            for(unsigned x=0;x<cropW;++x)wet[y][x]=row[x*4+3]>=128;
+        }))return;
+        unsigned count=0,changed=0,invalid=0;
+        if(!readCrop(position,DXGI_FORMAT_R16G16B16A16_FLOAT,[&](const unsigned char* row,unsigned y){
+            for(unsigned x=0;x<cropW;++x){
+                unsigned packed;
+                memcpy(&packed,row+8*x,sizeof(packed));
+                auto& old=history[y*cropW+x];
+                if(wet[y][x]){
+                    ++count;
+                    // 0x3c00 is half-float 1. Includes NaNs and infinities.
+                    if((packed&0x7fff)>0x3c00 || ((packed>>16)&0x7fff)>0x3c00)++invalid;
+                    if(old.wet && old.normal!=packed)++changed;
+                }
+                old={packed,wet[y][x]};
+            }
+        }))return;
+        Msg("* GRE pools size=%.2f ripple=%.2f count=%u changed=%u invalid=%u",
+            ps_gamma_wet_shape.z,ps_gamma_wet_response.z,count,changed,invalid);
     }
     static GpuBudget timer;
     struct Tag {u32 frame; float rain,wet; int normals;};

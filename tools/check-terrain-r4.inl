@@ -2,9 +2,31 @@
 #include <array>
 #include <cmath>
 
+// Compile the local profile's Terrain High against the same R4 packing ABI.
+// Only Monolith's motion-vector output is excluded from this two-MRT test.
+static std::string poolReference(char** paths){
+    auto read=[](const char* path){
+        std::ifstream input(path,std::ios::binary);
+        assert(input);
+        return std::string(std::istreambuf_iterator<char>(input),{});
+    };
+    std::string text=read(paths[0]);
+    auto replace=[&](const std::string& token,const std::string& value){
+        auto p=text.find(token);
+        assert(p!=std::string::npos && text.find(token,p+token.size())==std::string::npos);
+        text.replace(p,token.size(),value);
+    };
+    replace("#include \"screenspace_mvectors.h\"","");
+    replace("O.velocity = ssfx_mv_calc(I.vel_curr, I.vel_prev, 0, 0);","");
+    replace("#include \"screenspace_common_ripples.h\"",read(paths[1]));
+    replace("#include \"settings_screenspace_PUDDLES.h\"",read(paths[2]));
+    replace("#include \"settings_screenspace_TERRAIN.h\"",read(paths[3]));
+    return text;
+}
+
 // Render both AXR pixel shaders on the adapter. Each column advances by one
 // metre. Compare both MRTs where the two materials must be interchangeable.
-static void terrainTest(ID3D11Device* d,ID3D11DeviceContext* ctx){
+static void terrainTest(ID3D11Device* d,ID3D11DeviceContext* ctx,char** reference){
     for(bool msaa:{false,true}){
         const std::string file=shaderPath+(msaa?"rain_patch_normal_msaa.ps":"rain_patch_normal_nomsaa.ps");
         std::ifstream input(file,std::ios::binary);
@@ -39,16 +61,23 @@ static void terrainTest(ID3D11Device* d,ID3D11DeviceContext* ctx){
         return srv;
     };
     auto base=tex({.32f,.26f,.15f,.7f}),bump=tex({.75f,1.f,.5f,.5f});
+    auto matte=tex({.04f,1.f,.5f,.5f});
+    auto drop=tex({.95f,1.f,.1f,.125f});
     auto mask=tex({1,0,0,0}),open=tex({0,0,0,0});
     D3D11_SAMPLER_DESC sd{};sd.AddressU=sd.AddressV=sd.AddressW=D3D11_TEXTURE_ADDRESS_CLAMP;
     sd.ComparisonFunc=D3D11_COMPARISON_NEVER;sd.MaxAnisotropy=1;
     ComPtr<ID3D11SamplerState> sampler;
     assert(SUCCEEDED(d->CreateSamplerState(&sd,&sampler)));
-    auto draw=[&](bool distant,bool enabled,float wet,bool covered,float range){
+    struct Pool {float size=0,gloss=0,film=.4f,ripple=0,rain=0,time=0;bool overhead=false,splash=false;};
+    enum class Source { Profile, Disabled, Stock, Gamma };
+    auto draw=[&](bool distant,bool enabled,float wet,bool covered,float range,Pool pool=Pool{},Source mode=Source::Profile){
         const std::string file=shaderPath+(distant?"deffer_impl_flat.ps":"deffer_terrain_high_flat_d.ps");
         std::ifstream input(file,std::ios::binary);
         std::string original(std::istreambuf_iterator<char>(input),{}),source;
-        assert(GammaWetR4::terrain((const DWORD*)original.data(),UINT(original.size()),source,distant));
+        if(mode==Source::Gamma)source=poolReference(reference);
+        else if(mode==Source::Stock)source=original;
+        else assert(GammaWetR4::terrain((const DWORD*)original.data(),UINT(original.size()),source,distant));
+        if(mode!=Source::Profile)source="#define SSFX_PUDDLES\n"+source;
         if(enabled && !covered && wet>0 && range==100){
             // Compile with AXR's own puddle switch as well as the profile-only path.
             auto msaa=compile("#define SSFX_PUDDLES\n"+source,file.c_str(),"ps_5_0",true);
@@ -70,8 +99,8 @@ static void terrainTest(ID3D11Device* d,ID3D11DeviceContext* ctx){
             if(binding.Type==D3D_SIT_TEXTURE){
                 if(distant)assert(name=="s_base"||name=="s_puddles_mask");
                 foundMask|=name=="s_puddles_mask";
-                auto srv=name=="s_puddles_mask"?(covered?mask:open):name=="s_mask"?mask:
-                    name=="s_dn_r"||(name=="s_puddles_normal"&&range==100)?bump:name=="s_base"||name=="s_dt_r"?base:open;
+                auto srv=name=="s_rainsplash" && pool.splash?drop:name=="s_puddles_mask"?(covered?mask:open):name=="s_mask"?mask:
+                    name=="s_dn_r"||(name=="s_puddles_normal"&&range==100)?(name=="s_dn_r"&&pool.splash?matte:bump):name=="s_base"||name=="s_dt_r"?base:open;
                 ctx->PSSetShaderResources(binding.BindPoint,1,srv.GetAddressOf());
             }
             if(binding.Type!=D3D_SIT_CBUFFER)continue;
@@ -84,13 +113,17 @@ static void terrainTest(ID3D11Device* d,ID3D11DeviceContext* ctx){
                 assert(v.Size>=4*values.size());
                 std::copy(values.begin(),values.end(),data.begin()+v.StartOffset/4);
             };
-            set("gammaWetShape",{enabled?1.f:0.f,1,0,.5f});
-            set("gammaWetResponse",{.5f,.4f,0,1});
-            set("rain_params",{0,wet,0,0});
+            set("gammaWetShape",{enabled?1.f:0.f,1,pool.size,.5f});
+            set("gammaWetResponse",{pool.gloss,pool.film,pool.ripple,1});
+            set("rain_params",{pool.rain,wet,0,0});
+            set("timers",{pool.time,0,0,0});
             set("parallax",{0,0,1/range,1/range});
             set("normal_strength_params",{1,1,1,1});
             set("ssfx_terrain_pom",{8,20,.01f,1});
-            for(auto matrix:{"m_inv_V","m_V"})set(matrix,{1,0,0,0,0,1,0,0,0,0,1,0});
+            if(pool.overhead){
+                set("m_V",{1,0,0,0,0,-.05f,.9987492f,0,0,-.9987492f,-.05f,0});
+                set("m_inv_V",{1,0,0,0,0,-.05f,-.9987492f,0,0,.9987492f,-.05f,0});
+            }else for(auto matrix:{"m_inv_V","m_V"})set(matrix,{1,0,0,0,0,1,0,0,0,0,1,0});
             D3D11_BUFFER_DESC b{};b.ByteWidth=layout.Size;b.BindFlags=D3D11_BIND_CONSTANT_BUFFER;
             D3D11_SUBRESOURCE_DATA initial{data.data()};
             ComPtr<ID3D11Buffer> buffer;
@@ -112,6 +145,9 @@ static void terrainTest(ID3D11Device* d,ID3D11DeviceContext* ctx){
                 o.tcdh=float2(x,0);
             #ifdef USE_TDETAIL
                 o.M1=float3(1,0,0);o.M2=float3(0,0,1);o.M3=float3(0,1,0);
+                #ifdef OVERHEAD
+                o.M2=float3(0,.9987492,-.05);o.M3=float3(0,-.05,-.9987492);
+                #endif
                 o.tcdbump=o.tcdh;
             #else
                 o.N=float3(0,1,0);
@@ -119,7 +155,7 @@ static void terrainTest(ID3D11Device* d,ID3D11DeviceContext* ctx){
                 o.hpos=float4(x*2-1,i==1?3:-1,0,1);
                 return o;
             })";
-        auto vsCode=compile(vertex,file.c_str(),"vs_5_0");
+        auto vsCode=compile((pool.overhead?"#define OVERHEAD\n":"")+vertex,file.c_str(),"vs_5_0");
         ComPtr<ID3D11VertexShader> vs;
         assert(SUCCEEDED(d->CreateVertexShader(vsCode->GetBufferPointer(),vsCode->GetBufferSize(),nullptr,&vs)));
         D3D11_VIEWPORT vp{0,0,float(width),1,0,1};ctx->RSSetViewports(1,&vp);
@@ -137,6 +173,60 @@ static void terrainTest(ID3D11Device* d,ID3D11DeviceContext* ctx){
         }
         return results;
     };
+    Pool pool{1,1,0,2,1,0,true,true};
+    auto above=draw(false,true,1,false,100,pool);
+    fprintf(stderr,"R4 overhead packed z %.7f, gloss %.4f\n",above[0][12][1],above[1][12][3]);
+    assert(above[1][12][3]>.99f);
+    float maxZ=0;
+    for(const auto& p:above[0]){
+        assert(std::isfinite(p[0])&&std::isfinite(p[1]));
+        maxZ=std::max(maxZ,std::abs(p[1]));
+    }
+    fprintf(stderr,"R4 max abs packed z %.7f\n",maxZ);
+    assert(maxZ<=1);
+    // A constant base-wave texture isolates the time-varying rain term.
+    pool.overhead=false;
+    pool.ripple=1;
+    pool.gloss=.5f;
+    auto series=[&](Source mode,bool on,float rain,float strength){
+        auto cfg=pool;
+        cfg.rain=rain;cfg.ripple=strength;
+        auto a=draw(false,on,1,false,100,cfg,mode);
+        cfg.time=.25f;
+        auto b=draw(false,on,1,false,100,cfg,mode);
+        float nearDelta=0,farDelta=0;
+        for(int x=0;x<32;++x)for(int k=0;k<2;++k){
+            float delta=std::abs(a[0][x][k]-b[0][x][k]);
+            assert(std::isfinite(delta));
+            (x<15?nearDelta:farDelta)+=delta;
+        }
+        const char* label=mode==Source::Stock?"AXR":mode==Source::Gamma?"GAMMA":
+            mode==Source::Disabled?"R4 profile off":"R4 profile on";
+        fprintf(stderr,"R4 terrain %s rain %.1f ripple %.1f near %.6f far %.6f gloss %.4f\n",
+            label,rain,strength,nearDelta,farDelta,a[1][1][3]);
+        // Stock slope compensation multiplies a flat surface by 1.3,
+        // while the profile caps coverage before applying PuddleGloss.
+        assert(std::abs(a[1][1][3]-(on?.5f:.52f))<.0001f);
+        assert(farDelta<1.e-5f);
+        if(rain && strength)assert(nearDelta>.001f);
+        else assert(nearDelta<1.e-5f);
+        return a;
+    };
+    auto stock=series(Source::Stock,false,1,1);
+    auto disabled=series(Source::Disabled,false,1,1);
+    auto profile=series(Source::Profile,true,1,1);
+    auto match=[&](const Targets& ref){
+        for(int t=0;t<2;++t)for(int x=0;x<32;++x)for(int k=0;k<4;++k)
+            assert(std::abs(stock[t][x][k]-ref[t][x][k])<.0001f);
+    };
+    match(disabled);
+    if(reference)match(series(Source::Gamma,false,1,1));
+    // Normalization changes magnitude but preserves azimuth.
+    for(int x=0;x<32;++x)assert(std::abs(stock[0][x][0]-profile[0][x][0])<.0001f);
+    series(Source::Profile,true,0,1);
+    series(Source::Profile,true,1,0);
+    for(auto noPool:{draw(false,true,0,false,100,pool),draw(false,true,1,true,100,pool)})
+        assert(std::abs(noPool[1][4][3]-.04f)<.0001f);
     auto distant=draw(true,true,.75f,false,100);
     assert(std::abs(distant[1][100][3]-.3f)<.0001f);
     for(auto test:{draw(true,false,1,false,100),draw(true,true,1,true,100),draw(true,true,0,false,100)})

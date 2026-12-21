@@ -129,6 +129,7 @@ struct Environment {
             apply(2);
             selected->profile.wetPreset();
             selected->profile.values[WeatherProfile::PuddleGloss]=58;
+            selected->profile.values[WeatherProfile::PuddleRipples]=84;
             selected->profile.values[WeatherProfile::ObjectGloss]=67;
             selected->profile.values[WeatherProfile::ObjectDrops]=42;
             selected->profile.values[WeatherProfile::ObjectRunoff]=81;
@@ -138,6 +139,7 @@ struct Environment {
         apply(0);
         if (!selected->importFrom(sample) || selected->profile.values[WeatherProfile::Mist]!=173 ||
             !selected->profile.values[WeatherProfile::WetMaterials] || selected->profile.values[WeatherProfile::PuddleGloss]!=58 ||
+            selected->profile.values[WeatherProfile::PuddleRipples]!=84 ||
             selected->profile.values[WeatherProfile::ObjectGloss]!=67 || selected->profile.values[WeatherProfile::ObjectDrops]!=42 ||
             selected->profile.values[WeatherProfile::ObjectRunoff]!=81) return false;
         const auto original=selected->profile;

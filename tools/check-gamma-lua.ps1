@@ -1,6 +1,6 @@
 #requires -Version 7.0
-param([switch]$Shelter,[switch]$RainTiming,[switch]$Surfaces,[switch]$Hands,[switch]$Events,[switch]$State,[switch]$Disarm)
-if(([int]$Shelter.IsPresent+[int]$RainTiming.IsPresent+[int]$Hands.IsPresent+[int]$Surfaces.IsPresent+[int]$Events.IsPresent+[int]$State.IsPresent+[int]$Disarm.IsPresent) -gt 1){throw 'Select one test path'}
+param([switch]$Puddles,[switch]$Shelter,[switch]$RainTiming,[switch]$Surfaces,[switch]$Hands,[switch]$Events,[switch]$State,[switch]$Disarm)
+if(([int]$Puddles.IsPresent+[int]$Shelter.IsPresent+[int]$RainTiming.IsPresent+[int]$Hands.IsPresent+[int]$Surfaces.IsPresent+[int]$Events.IsPresent+[int]$State.IsPresent+[int]$Disarm.IsPresent) -gt 1){throw 'Select one test path'}
 $ErrorActionPreference='Stop'
 $root=[IO.Path]::GetFullPath("$PSScriptRoot/..")
 $runtime="$root\.build\gre-source\bin\GammaXR"
@@ -38,6 +38,7 @@ Invoke-GreTestWorkspace sdk {
         }
         $log="$logs/lua-compat.log"
         $options=@("$runtime\GammaXR.dll",'--gre-basic-r4')
+        if($Puddles){$options+='--gre-puddles'}
         if($Shelter){$options+='--gre-wet-shelter'}
         if($RainTiming){$options+='--gre-rain-timing'}
         if($Surfaces){$options+='--surfaces'}
@@ -65,6 +66,41 @@ Invoke-GreTestWorkspace sdk {
         if($probe.ExitCode -or !(Select-String -LiteralPath $log -SimpleMatch 'direct=1 status=0 zaton:')){
             Get-ChildItem "$scratch/mfs_userdata/logs" -File -Filter '*.log' -ErrorAction SilentlyContinue |ForEach-Object {Get-Content $_.FullName -Tail 14}
             throw "GRE Lua exited $($probe.ExitCode)"
+        }
+        if($Puddles){
+            $phases=@('0.00/0.00','1.00/0.00','1.00/1.00','1.00/2.00','1.00/0.00','0.00/0.00')
+            $samples=@()
+            $key=''
+            $phase=-1
+            Get-ChildItem "$scratch/mfs_userdata/logs" -File -Filter '*.log' | ForEach-Object {
+                foreach($line in [IO.File]::ReadLines($_.FullName)){
+                    if($line -notmatch 'GRE pools size=([\d.]+) ripple=([\d.]+) count=(\d+) changed=(\d+) invalid=(\d+)'){continue}
+                    $current=$Matches[1]+'/'+$Matches[2]
+                    if($current -ne $key){
+                        $phase++
+                        if($phases[$phase] -ne $current){throw "Unexpected pool controls $current at $phase"}
+                        $key=$current
+                    }
+                    if([int]$Matches[5]){throw "Invalid pool normal in $line"}
+                    $samples+=[pscustomobject]@{phase=$phase;wet=[int]$Matches[3];changed=[int]$Matches[4]}
+                }
+            }
+            for($i=0;$i -lt $phases.Length;$i++){
+                # Exclude the first two frames after changing a control. Actor
+                # sway can move the sample by a fraction of a pixel, use medians.
+                $part=@($samples | Where-Object phase -eq $i | Select-Object -Skip 2)
+                if($part.Count -lt 5){throw "Missing pool samples at $i"}
+                $mid=[int][Math]::Floor($part.Count/2)
+                $wet=($part.wet | Sort-Object)[$mid]
+                $changed=($part.changed | Sort-Object)[$mid]
+                Write-Host "R4 puddle size/ripple $($phases[$i]) wet=$wet moving=$changed invalid=0"
+                if($i -in 0,5){
+                    if($wet){throw 'Puddles remained after disabling coverage'}
+                }elseif($wet -lt 100){throw 'No measurable pool on Zaton asphalt'}
+                elseif($i -in 2,3){
+                    if($changed -lt .5*$wet){throw 'Ripple normals static in rain'}
+                }elseif($changed -gt .1*$wet){throw 'Ripple normals moving at zero strength'}
+            }
         }
         if($Shelter){
             $wet=@(Get-ChildItem "$scratch/mfs_userdata/logs" -File -Filter '*.log' |
