@@ -21,6 +21,15 @@ int play(Channel& link,const wchar_t* dll) {
     if (link.weather[0] && !GammaR4::profile(game,reinterpret_cast<const unsigned char*>(link.weather),sizeof(link.weather)))
         return ERROR_INVALID_DATA;
     bool checked=false;
+    unsigned steps=0,saveRequest=0;
+    constexpr char slot[]="gre_0123456789abcdef_01_0";
+    auto run=[&](const char* code,GammaPlay::Reply& reply) {
+        if (!GammaR4::direct(game,code,reply) || reply.status) {
+            strncpy_s(link.graphError,reply.text,_TRUNCATE);
+            return false;
+        }
+        return true;
+    };
     LARGE_INTEGER frequency,last;
     QueryPerformanceFrequency(&frequency);
     QueryPerformanceCounter(&last);
@@ -48,13 +57,72 @@ int play(Channel& link,const wchar_t* dll) {
                 const char* code="local m=60*level.get_time_hours()+level.get_time_minutes() "
                     "local n=gre_blueprints.start() return n..' '..m";
                 unsigned ran=0;
-                if (!GammaR4::direct(game,code,result) || result.status ||
+                if (!run(code,result) ||
                     sscanf_s(result.text,"%u %d",&ran,&link.clockBefore)!=2 || ran!=link.graphs) return ERROR_INVALID_DATA;
             }
             checked=true;
         }
         if (set(link.ready)) { Sleep(1); continue; }
-        if (link.graphs && link.serial==14) {
+        // Only the private graph integration project requests a checkpoint.
+        if (link.checkpointTest && link.serial==8 && link.graphStep!=5) {
+            GammaPlay::Reply result{};
+            if (++steps>600) return ERROR_TIMEOUT;
+            switch (link.graphStep) {
+            case 0: {
+                char project[MAX_PATH]{},current[MAX_PATH]{};
+                if (!GetEnvironmentVariableA("GRE_SAVE_CHECK",project,MAX_PATH) ||
+                    !GetCurrentDirectoryA(MAX_PATH,current) || _stricmp(project,current) ||
+                    !strstr(current,"\\gre-check-sdk\\run-")) return ERROR_BAD_PATHNAME;
+                if (!run("return level.get_time_hours()*60+level.get_time_minutes()",result) ||
+                    sscanf_s(result.text,"%d",&link.clockAfter)!=1) return ERROR_INVALID_DATA;
+                saveRequest=GammaR4::submit(game,-1,"assert(not game.get_saves_lock_status()) "
+                    "get_console():execute('save gre_0123456789abcdef_01_0') return 'ok'");
+                if (!saveRequest) return ERROR_INVALID_DATA;
+                link.graphStep=1;
+                break;
+            }
+            case 1: {
+                if (saveRequest) {
+                    if (!GammaR4::poll(game,result)) break;
+                    if (result.status || strcmp(result.text,"ok")) {
+                        strncpy_s(link.graphError,result.text,_TRUNCATE);
+                        return ERROR_INVALID_DATA;
+                    }
+                    saveRequest=0;
+                }
+                wchar_t path[1024]{};
+                if (!GammaR4::checkpoint_path(game,slot,path,1024)) break;
+                if (!GammaR4::leave_world(game) ||
+                    !GammaR4::start_world(game,slot)) return ERROR_INVALID_DATA;
+                link.graphStep=2;
+                break;
+            }
+            case 2:
+                if (!run("assert(gre_blueprints.start()==2) level.change_game_time(0,0,21) return 'ok'",result))
+                    return ERROR_INVALID_DATA;
+                link.graphStep=3;
+                steps=0;
+                break;
+            case 3:
+                if (steps<12) break;
+                if (!run("return level.get_time_hours()*60+level.get_time_minutes()",result)) return ERROR_INVALID_DATA;
+                if ((atoi(result.text)-link.clockAfter+1440)%1440!=27) {
+                    strncpy_s(link.graphError,result.text,_TRUNCATE);
+                    return ERROR_INVALID_DATA;
+                }
+                link.graphStep=4;
+                steps=0;
+                break;
+            case 4:
+                if (steps<12) break;
+                if (!run("return level.get_time_hours()*60+level.get_time_minutes()",result) ||
+                    (atoi(result.text)-link.clockAfter+1440)%1440!=27) return ERROR_INVALID_DATA;
+                link.graphStep=5;
+                break;
+            }
+            continue;
+        }
+        if (link.graphs && link.serial==14 && !link.checkpointTest) {
             GammaPlay::Reply result{};
             if (!GammaR4::direct(game,"return level.get_time_hours()*60+level.get_time_minutes()",result) ||
                 result.status || sscanf_s(result.text,"%d",&link.clockAfter)!=1) return ERROR_INVALID_DATA;

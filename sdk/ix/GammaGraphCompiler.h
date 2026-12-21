@@ -8,6 +8,38 @@ class Compiler {
     const Graph& g;
     std::map<int,int> inputs,outputs;
     std::set<int> used;
+    std::map<int,int> functions;
+    bool checkCalls() const {
+        // Expand only control edges. Reject indirect recursive calls as well.
+        std::map<int,int> states,cost;
+        std::function<bool(int)> visit=[&](int id) {
+            int& state=states[id];
+            if (state==1) return fail(id,"recursive function call");
+            if (state==2) return true;
+            state=1;
+            auto& n=g.nodes.at(id);
+            int steps=1,tail=0;
+            if (!strcmp(n.op->id,"call")) {
+                auto it=functions.find(n.value);
+                if (it==functions.end()) return fail(id,"undefined function");
+                if (!visit(it->second)) return false;
+                steps+=cost[it->second];
+            }
+            for (auto& pin:n.op->pins) if (pin.out && pin.type==Type::Flow) {
+                auto it=outputs.find(n.pin(pin.key));
+                if (it==outputs.end()) continue;
+                if (!visit(it->second/16)) return false;
+                tail=(std::max)(tail,cost[it->second/16]);
+            }
+            // An acyclic function DAG can still double its work at every call depth.
+            if (steps+tail>4096) return fail(id,"event exceeds 4096 actions");
+            cost[id]=steps+tail;
+            state=2;
+            return true;
+        };
+        for (auto& [id,n]:g.nodes) if (!visit(id)) return false;
+        return true;
+    }
     std::string& lua;
     int line;
     bool fail(int id,const char* why) const {
@@ -28,6 +60,7 @@ class Compiler {
         used.insert(n.id);
         const std::string op=n.op->id;
         if (op=="hour") return "level.get_time_hours()";
+        if (op=="get") return "(vars[key..'v"+std::to_string(n.value)+"'] or 0)";
         if (op=="number") return std::to_string(n.value);
         if (op=="flag") return n.value?"true":"false";
         if (op=="less") {
@@ -38,8 +71,8 @@ class Compiler {
     }
     std::string call(int pin) const {
         auto it=outputs.find(pin);
-        if (it==outputs.end()) return "return";
-        return "return f["+std::to_string(it->second/16)+"]()";
+        if (it==outputs.end()) return "return finish(f,stack)";
+        return "return f["+std::to_string(it->second/16)+"](stack)";
     }
 public:
     Compiler(const Graph& graph,std::string& result):g(graph),lua(result),
@@ -50,20 +83,41 @@ public:
             inputs[dst]=src;
             if (g.find(src)->type==Type::Flow) outputs[src]=dst;
         }
-        emit("do local f={}");
+        for (const auto& [id,n]:g.nodes)
+            if (!strcmp(n.op->id,"function") && !functions.emplace(n.value,id).second)
+                return fail(id,"duplicate function");
+        if (!checkCalls()) return false;
+        auto semantic=g;
+        semantic.serial=0;
+        for (auto& [id,n]:semantic.nodes) n.x=n.y=0;
+        std::sort(semantic.edges.begin(),semantic.edges.end());
+        const auto bytes=semantic.encode();
+        const auto revision=std::to_string(crc32(bytes.data(),bytes.size()));
+        emit("do local f={} local key='gre1:"+g.guid+":'");
         for (const auto& [id,n]:g.nodes) {
             const std::string op=n.op->id;
             if (op=="start") {
                 if (start) return fail(id,"duplicate start");
                 start=id;
+            } else if (op=="function") {
+                if (!outputs.count(n.pin(2))) return fail(id,"missing function body");
             } else if (!n.op->pin(1) || n.op->pin(1)->type!=Type::Flow) continue;
             else if (!inputs.count(n.pin(1))) return fail(id,"unconnected flow");
             used.insert(id);
-            emit("f["+std::to_string(id)+"]=function()",id);
+            emit("f["+std::to_string(id)+"]=function(stack)",id);
             if (op=="branch") {
                 auto test=value(n.pin(3));
                 if (test.empty()) return fail(id,"missing boolean or comparison operand");
                 emit("if "+test+" then "+call(n.pin(2))+" else "+call(n.pin(4))+" end",id);
+            } else if (op=="set") {
+                auto number=value(n.pin(3));
+                if (number.empty()) return fail(id,"missing integer");
+                emit("vars[key..'v"+std::to_string(n.value)+"']="+number,id);
+                emit(call(n.pin(2)));
+            } else if (op=="call") {
+                auto it=outputs.find(n.pin(2));
+                if (it!=outputs.end()) emit("stack='"+std::to_string(it->second/16)+":'..stack");
+                emit("return f["+std::to_string(functions.at(n.value))+"](stack)",id);
             } else if (op=="advance" || op=="delay") {
                 auto parameter=value(n.pin(3));
                 if (parameter.empty()) parameter=std::to_string(n.value);
@@ -77,17 +131,15 @@ public:
                     emit(call(n.pin(2)));
                 } else {
                     if (!outputs.count(n.pin(2))) return fail(id,"delay needs a continuation");
-                    emit("local due=time_global()+1000*math.max(1,"+parameter+")",id);
-                    emit("level.add_call(function() return time_global()>=due end,function() "+
-                        call(n.pin(2))+" end)");
+                    emit("return delay(key,f,"+std::to_string(outputs.at(n.pin(2))/16)+",stack,"+parameter+")",id);
                 }
-            } else if (op=="start") emit(call(n.pin(2)));
+            } else if (op=="start" || op=="function") emit(call(n.pin(2)));
             else return fail(id,"unknown action");
             emit("end");
         }
         if (!start) return fail(0,"missing start");
         for (auto& [id,n]:g.nodes) if (!used.count(id)) return fail(id,"unused value");
-        emit("entries[#entries+1]=f["+std::to_string(start)+"] end");
+        emit("entries[#entries+1]=function() launch(key,'"+revision+"',f,"+std::to_string(start)+") end end");
         return true;
     }
 };
@@ -113,8 +165,47 @@ inline bool build(unsigned& count) {
     std::string output=header+R"BP(
 local entries={}
 local running=false
+local vars
 local function advance(minutes)
+    assert(minutes>=0 and minutes<=1440,"invalid game time advance")
     level.change_game_time(0,0,minutes)
+end
+local function finish(f,stack)
+    if stack=="" then return end
+    local addr,rest=stack:match("^(%d+):(.*)$")
+    return f[tonumber(addr)](rest)
+end
+local function schedule(key,f,record)
+    local y,m,d,h,mi,s,ms,addr,stack=record:match("^(%d+)/(%d+)/(%d+)/(%d+)/(%d+)/(%d+)/(%d+)/(%d+)/(.*)$")
+    local due=game.CTime()
+    due:set(tonumber(y),tonumber(m),tonumber(d),tonumber(h),tonumber(mi),tonumber(s),tonumber(ms))
+    local resume=assert(f[tonumber(addr)],"missing continuation")
+    level.add_call(function() return game.get_game_time()>=due end,function()
+        if vars[key.."wait"]~=record then return end
+        vars[key.."wait"]=nil
+        resume(stack)
+    end)
+end
+local function delay(key,f,addr,stack,seconds)
+    assert(seconds>=1 and seconds<=86400,"invalid delay")
+    local span=game.CTime()
+    span:setHMS(0,0,seconds)
+    local due=game.get_game_time()+span
+    local y,m,d,h,mi,s,ms=due:get(0,0,0,0,0,0,0)
+    local record=table.concat({y,m,d,h,mi,s,ms,addr,stack},"/")
+    vars[key.."wait"]=record
+    schedule(key,f,record)
+end
+local function launch(key,version,f,entry)
+    local prior=vars[key.."version"]
+    if prior then
+        assert(prior==version,"incompatible Blueprint "..key)
+        local pending=vars[key.."wait"]
+        if pending then schedule(key,f,pending) end
+        return
+    end
+    vars[key.."version"]=version
+    f[entry]("")
 end
 )BP";
     std::set<std::string> ids;
@@ -129,6 +220,7 @@ end
     output+=R"BP(
 function start()
     if running then return 0 end
+    vars=get_stored_vars()
     running=true
     for i=1,#entries do entries[i]() end
     return #entries

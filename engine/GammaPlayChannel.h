@@ -5,7 +5,7 @@
 // One fresh mapping per Play, named by the editor's session GUID. No pointers,
 // handles, STL data or engine objects cross the process boundary.
 namespace GammaIPC {
-constexpr unsigned protocol=3;
+constexpr unsigned protocol=4;
 constexpr unsigned pixelBytes=4096*2160*4;
 struct Channel {
     unsigned version,abi;
@@ -14,6 +14,9 @@ struct Channel {
     int weather[97]; // Immutable GRW3 at Play start. A zero header selects AXR weather.
     unsigned graphs;
     int clockBefore,clockAfter;
+    unsigned checkpointTest;
+    LONG graphStep;
+    char graphError[256];
     LONG stopping,inputLock,ready;
     GammaPlay::Input input;
     unsigned width,height,serial,frame,owner,population;

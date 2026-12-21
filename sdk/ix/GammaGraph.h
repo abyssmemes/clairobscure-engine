@@ -31,7 +31,11 @@ inline const std::vector<Op> catalog={
     {"hour","Game hour",{{2,"Hour",Type::Number,true}}},
     {"less","Less than",{{1,"A",Type::Number,false},{3,"B",Type::Number,false},{2,"A < B",Type::Flag,true}}},
     {"advance","Advance time",{enter,next,{3,"Minutes",Type::Number,false}},"Minutes",60,0,1440},
-    {"delay","Delay",{enter,next,{3,"Seconds",Type::Number,false}},"Seconds",3,1,86400}
+    {"delay","Delay",{enter,next,{3,"Game seconds",Type::Number,false}},"Game seconds",30,1,86400},
+    {"get","Get integer",{{2,"Value",Type::Number,true}},"Slot",1,1,64},
+    {"set","Set integer",{enter,next,{3,"Value",Type::Number,false}},"Slot",1,1,64},
+    {"function","Function",{{2,"Body",Type::Flow,true}},"Function",1,1,64},
+    {"call","Call function",{enter,next},"Function",1,1,64}
 };
 struct Node {
     int id;

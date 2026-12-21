@@ -216,6 +216,11 @@ Invoke-GreTestWorkspace sdk {
         if (Get-ChildItem -LiteralPath $root -Filter '*.writing' -File -Recurse) { throw 'Unpublished resource' }
     } finally {
         $env:GRE_SAVE_CHECK=$old
+        if ($Graph -and (Test-Path -LiteralPath "$root/mfs_userdata/logs")) {
+            Get-ChildItem -LiteralPath "$root/mfs_userdata/logs" -File -Filter 'xray_*.log' |
+                Sort-Object LastWriteTime -Descending | Select-Object -First 1 |
+                Copy-Item -Destination "$logs/graph-play.log" -Force
+        }
         if (Test-Path -LiteralPath "$root/logs") {
             Get-ChildItem -LiteralPath "$root/logs" -File -Filter 'leveleditor*.log' |
                 Sort-Object LastWriteTime -Descending | Select-Object -First 1 |

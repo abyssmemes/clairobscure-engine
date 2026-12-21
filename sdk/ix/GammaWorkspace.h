@@ -419,6 +419,22 @@ public:
             if (strstr(Core.Params,"-gamma-invalid-graph") && frame==3) {
                 unsigned count=0;
                 if (BP::build(count) || count) return 102;
+                BP::Graph stress=BP::Graph::create();
+                int tail=1;
+                for (int slot=1;slot<=13;++slot) {
+                    for (int i=0;i<2;++i) {
+                        int call=stress.add("call",0,0);
+                        stress.nodes.at(call).value=slot;
+                        if (!stress.connect(tail*16+2,call*16+1)) return 103;
+                        tail=call;
+                    }
+                    tail=stress.add("function",0,0);
+                    stress.nodes.at(tail).value=slot;
+                }
+                int end=stress.add("advance",0,0);
+                if (!stress.connect(tail*16+2,end*16+1)) return 104;
+                std::string rejected;
+                if (BP::Compiler(stress,rejected).compile()) return 105;
                 Msg("GRE Blueprint: rejected incompatible edge before publication");
                 return 0;
             }
@@ -438,7 +454,7 @@ public:
                 const int i=frame==13?1:0;
                 if (!active || documents[i].asset!=active || !static_cast<Blueprint*>(active)->verifyFile()) return 99;
                 if (frame==16) {
-                    Msg("GRE graph: two documents, five nodes and four typed links each");
+                    Msg("GRE graph: two documents, branch and delayed function");
                     if (!strstr(Core.Params,"-gamma-load-start")) {
                         unsigned count=0;
                         return BP::build(count) && count==2 ? 0 : 100;

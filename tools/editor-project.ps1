@@ -194,7 +194,7 @@ try {
 } finally { $env:PATH=$systemPath }
 try {
     $editorId=$p.Id
-    $limit=if($VerifyPlay){155000}elseif($LoadStart){90000}else{30000}
+    $limit=if($VerifyPlay -or ($VerifyGraph -and $LoadStart)){155000}elseif($LoadStart){90000}else{30000}
     if ($VerifyNative) {
         $clock=[Diagnostics.Stopwatch]::StartNew()
         while ($clock.ElapsedMilliseconds -lt $limit -and !$p.WaitForExit(400)) {
@@ -292,6 +292,7 @@ if ($VerifyGraph -and $LoadStart) {
         throw "Graph clock mismatch $time"
     }
     $frames=[int]$end.Matches[0].Groups[1].Value
+    if (!(Select-String -LiteralPath $log.FullName -SimpleMatch 'GRE Blueprint checkpoint: stage 5' -Quiet)) {throw 'Graph timer did not resume'}
     $time.Line
 }
 if(!$log -or !(Select-String -LiteralPath $log.FullName -SimpleMatch "GRE documents: result=0 frame=$frames" -Quiet)){
@@ -314,6 +315,7 @@ if ($VerifyCommands) {
     return
 }
 if ($InvalidGraph) {
+    if (!(Select-String -LiteralPath $log.FullName -SimpleMatch 'event exceeds 4096 actions' -Quiet)) {throw 'Missing expanded call limit'}
     if (!(Select-String -LiteralPath $log.FullName -SimpleMatch 'rejected incompatible edge before publication' -Quiet)) {throw 'Invalid graph accepted'}
     return
 }

@@ -217,14 +217,31 @@ public:
             !connect(start,branch*16+1) || !connect(branch*16+3,flag*16+2) ||
             !connect(branch*16+2,advance*16+1) || !connect(amount*16+2,advance*16+3) ||
             connect(flag*16+2,advance*16+3) || connect(branch*16+4,branch*16+1)) return false;
-        return history.command(false) && graph.edges.size()==3 && history.command(true) &&
-            graph.edges.size()==4 && save();
+        if (!history.command(false) || graph.edges.size()!=3 || !history.command(true) ||
+            graph.edges.size()!=4) return false;
+        if (second) {
+            auto invoke=insert("call",630,96);
+            auto sub=insert("function",48,520);
+            auto set=insert("set",240,520);
+            auto wait=insert("delay",436,520);
+            auto ret=insert("advance",630,520);
+            auto read=insert("get",630,696);
+            auto after=insert("advance",828,96);
+            graph.nodes.at(wait).value=1200;
+            graph.nodes.at(after).value=5;
+            if (!connect(advance*16+2,invoke*16+1) || !connect(sub*16+2,set*16+1) ||
+                !connect(amount*16+2,set*16+3) || !connect(set*16+2,wait*16+1) ||
+                !connect(wait*16+2,ret*16+1) || !connect(read*16+2,ret*16+3) ||
+                !connect(invoke*16+2,after*16+1)) return false;
+        }
+        return save();
     }
     bool verifyFile() const {
         BP::Graph disk;
         return BP::Graph::read(file,disk) && disk.encode()==graph.encode() &&
-            graph.nodes.size()==5 && graph.edges.size()==4 && tiles.size()==5 && Links.size()==4 &&
-            graph.nodes.rbegin()->second.y==(file.stem()=="storm"?385:290);
+            graph.nodes.size()==(file.stem()=="storm"?12:5) && graph.edges.size()==(file.stem()=="storm"?11:4) &&
+            tiles.size()==graph.nodes.size() && Links.size()==graph.edges.size() &&
+            graph.nodes.at(5).y==(file.stem()=="storm"?385:290);
     }
 };
 }

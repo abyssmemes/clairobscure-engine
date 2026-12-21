@@ -27,6 +27,8 @@ class PlayView {
         releaseInput();
         if (texture) texture->Release();
         texture=nullptr;
+        if (link && link->checkpointTest)
+            Msg("GRE Blueprint checkpoint: stage %ld %.255s",link->graphStep,link->graphError);
         if (link) UnmapViewOfFile(link);
         link=nullptr;
         for (auto* handle:{&child,&mapping,&job}) {
@@ -106,6 +108,7 @@ public:
         link=static_cast<GammaIPC::Channel*>(MapViewOfFile(mapping,FILE_MAP_WRITE,0,0,sizeof(GammaIPC::Channel)));
         if (!link) return fail("view");
         link->graphs=graphs;
+        link->checkpointTest=strstr(Core.Params,"-gamma-verify-graph")?1:0;
         link->session=id;
         link->abi=GammaPlay::version;
         link->version=GammaIPC::protocol;
