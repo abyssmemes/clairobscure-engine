@@ -68,11 +68,15 @@ class TextDocument final: public Asset {
         return false;
     }
 public:
-    static fs::path destination(const char* name,bool script) {
+    static bool validName(const char* name) {
         const std::string base(name);
-        if (base.empty() || base.size()>63 || base.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789_")!=std::string::npos ||
+        return !(base.empty() || base.size()>63 || base.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789_")!=std::string::npos ||
             isdigit((unsigned char)base[0]) || base=="con" || base=="aux" || base=="nul" || base=="prn" ||
-            (base.size()==4 && (base.substr(0,3)=="com" || base.substr(0,3)=="lpt") && isdigit((unsigned char)base.back()))) return {};
+            (base.size()==4 && (base.substr(0,3)=="com" || base.substr(0,3)=="lpt") && isdigit((unsigned char)base.back())));
+    }
+    static fs::path destination(const char* name,bool script) {
+        if (!validName(name)) return {};
+        const std::string base(name);
         std::error_code ec;
         auto dir=fs::current_path(ec);
         if (ec) return {};

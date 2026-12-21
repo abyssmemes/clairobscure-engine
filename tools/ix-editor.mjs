@@ -278,7 +278,9 @@ hook('UI/UIMainMenuForm.cpp', [
   ['GammaSDK::menu();','if (ImGui::MenuItem("Gamma Ray Weather")) GammaSDK::Workspace::get().showWeather();'],
   ['GammaSDK::draw();',''],
   [/bool selected = !MainForm->GetWorldPropertiesFrom\(\)->IsClosed\(\);[\s\S]*?MainForm->GetWorldPropertiesFrom\(\)->Close\(\);\s*\}/,
-   'if (ImGui::MenuItemI("World Properties", ICON_FA_EARTH_EUROPE)) GammaSDK::Workspace::get().showWorld();']
+   'if (ImGui::MenuItemI("World Properties", ICON_FA_EARTH_EUROPE)) GammaSDK::Workspace::get().showWorld();'],
+  null,
+  ['GammaSDK::Workspace::get().createText();','$&\n\t\t\tif (ImGui::MenuItem("New Blueprint...")) GammaSDK::Workspace::get().createText(2);']
 ]);
 source('src/Editors/xrECore/Editor/EditObjectProps.cpp',[[/^\s*PHelper\(\).CreateCaption\(items, PrepareKey\(pref, "Face Count"\)[^\n]*/m,'']]);
 hook('Nodes/UIMacroView.cpp', [
@@ -387,7 +389,10 @@ hook('Editor/Utils/ContentView.cpp',[
   null,
   ['|| FilePath.File.extension() == ".level") GammaSDK','|| FilePath.File.extension() == ".level" || (FilePath.File.extension() != ".xml" && GammaSDK::TextDocument::accepts(FilePath.File))) GammaSDK'],
   [/CUIDialogView::OpenFile\(FilePath.File.xfilename\(\)\);\s*\}/,'$& else GammaSDK::Workspace::get().open(FilePath.File);'],
-  [/else if \(Path.extension\(\).string\(\) == ".ltx"[\s\S]*?(?=else if \(Path.extension\(\).string\(\) == ".pg")/,'else if (GammaSDK::TextDocument::accepts(Path)) {\n\t\t\tif (ImGui::MenuItem("Open text")) GammaSDK::Workspace::get().open(Path);\n\t\t}\n\t\t']
+  [/else if \(Path.extension\(\).string\(\) == ".ltx"[\s\S]*?(?=else if \(Path.extension\(\).string\(\) == ".pg")/,'else if (GammaSDK::TextDocument::accepts(Path)) {\n\t\t\tif (ImGui::MenuItem("Open text")) GammaSDK::Workspace::get().open(Path);\n\t\t}\n\t\t'],
+  null,
+  ['|| FilePath.File.extension() == ".level"','|| FilePath.File.extension() == ".grbp" $&'],
+  ['else if (GammaSDK::TextDocument::accepts(Path))','else if (Path.extension()==".grbp") { if (ImGui::MenuItem("Open Blueprint")) GammaSDK::Workspace::get().open(Path); }\n\t\t$&']
 ]);
 
 const art=resolve('branding').replaceAll('\\','/');
@@ -460,7 +465,12 @@ core('device.cpp',[
   ['const bool commandCheck=strstr','const bool inspectorCheck=strstr(Core.Params,"-gamma-verify-inspector")!=nullptr;\n        $&'],
   ['if (commandCheck ? frame==9','if (inspectorCheck ? frame==9 : commandCheck ? frame==9'],
   ['D3DXSaveSurfaceToFileA(commandCheck','D3DXSaveSurfaceToFileA(inspectorCheck ? "screenshots\\\\GRE-inspector.png" : commandCheck'],
-  ['Msg(commandCheck ? "GRE command','Msg(inspectorCheck ? "GRE inspector capture: %08x" : commandCheck ? "GRE command']
+  ['Msg(commandCheck ? "GRE command','Msg(inspectorCheck ? "GRE inspector capture: %08x" : commandCheck ? "GRE command'],
+  null,
+  ['const bool inspectorCheck=strstr','const bool graphCheck=strstr(Core.Params,"-gamma-verify-graph")!=nullptr;\n        $&'],
+  ['if (inspectorCheck ? frame==9','if (graphCheck ? frame==15 : inspectorCheck ? frame==9'],
+  ['D3DXSaveSurfaceToFileA(inspectorCheck','D3DXSaveSurfaceToFileA(graphCheck ? "screenshots\\\\GRE-blueprint.png" : inspectorCheck'],
+  ['Msg(inspectorCheck ? "GRE inspector','Msg(graphCheck ? "GRE graph capture: %08x" : inspectorCheck ? "GRE inspector']
 ]);
 source('src/Editors/xrEUI/XrUIManager.cpp',[
   ['io.ConfigFlags |= ImGuiConfigFlags_ViewportsEnable;','io.ConfigFlags &= ~ImGuiConfigFlags_ViewportsEnable;'],null,
@@ -692,6 +702,23 @@ hook('Editor/Entry/Sector/sector.cpp', [
 source('gamedata/scripts/se_smart_cover.script', [
   [/\tlocal n = 0\n\tfor k,v in pairs \(self.loopholes\) do[\s\S]*?packet:w_bool\(v\)\n\tend/,
    '\tlocal ids = {}\n\tfor k in pairs(self.loopholes) do ids[#ids+1] = k end\n\ttable.sort(ids)\n\tpacket:w_u8(#ids)\n\tfor _,k in ipairs(ids) do\n\t\tpacket:w_stringZ(k)\n\t\tpacket:w_bool(self.loopholes[k])\n\tend'],
+]);
+// A gameplay graph has its own ImNodes context, including pan and selection.
+// Route link creation before legacy macro contact handling.
+source('src/Editors/xrEUI/ImNodeEditor/imnodes.h',[
+  [/^    (?=(?:ImNodesContext\* GetCurrentContext|void\s+SetCurrentContext|void SetNodeGridSpacePos|ImVec2 GetNodeGridSpacePos|int NumSelectedLinks|void GetSelectedLinks|void ClearLinkSelection|void ClearNodeSelection|ImVec2\s+EditorContextGetPanning)\()/gm,'    XREUI_API '],
+]);
+source('src/Editors/xrEProps/NodeBuilder/Builder.h',[
+  ['virtual void DrawEnd();', '$&\nprotected:\n    void* GraphContext() const { return Context; }\n    virtual bool RouteLink(int, int) { return false; }'],
+  null, ['void* GraphContext()', 'void DrawGraph(bool gameplay);\n    $&'],
+]);
+source('src/Editors/xrEProps/NodeBuilder/Builder.cpp',[
+  ['if (CanCreateLink(start_attr, end_attr))','if (RouteLink(start_attr,end_attr)) return;\n        $&'],
+  ['ImNodes::DestroyContext((ImNodesContext*)Context);','if (CurrentViewport==this) CurrentViewport=nullptr;\n    $&'],
+  null,
+  ['void CNodeViewport::Draw()', '$& { DrawGraph(false); }\nvoid CNodeViewport::DrawGraph(bool gameplay)'],
+  ['ImGui::SetWindowFontScale(0.9f);','if (!gameplay) $&'],
+  ['ImNodes::MiniMap();','if (!gameplay) $&\n    else if (Nodes.size()>8) ImNodes::MiniMap(0.16f,ImNodesMiniMapLocation_BottomRight);'],
 ]);
 for(const name of git('diff','HEAD','--name-only','-z').split('\0')){
   if(name && !hooks.has(name)) throw Error('Unexpected IX-Ray source changes: '+name);

@@ -1,0 +1,142 @@
+#pragma once
+#include "GammaIdentity.h"
+#include "GammaPublication.h"
+#include <map>
+#include <set>
+#include <fstream>
+
+namespace GammaSDK::BP {
+// Pin keys are part of the format. Array order affects layout only.
+// Pin ids in ImNodes are encoded per document, never exported as object IDs.
+enum class Type { Flow, Number, Flag };
+struct Port { int key; const char* title; Type type; bool out; };
+struct Op {
+    const char* id;
+    const char* title;
+    std::vector<Port> pins;
+    const char* parameter=nullptr;
+    int initial=0,low=0,high=0;
+    const Port* pin(int key) const {
+        for (const auto& p:pins) if (p.key==key) return &p;
+        return nullptr;
+    }
+};
+inline const Port enter{1,"In",Type::Flow,false},next{2,"Next",Type::Flow,true};
+inline const std::vector<Op> catalog={
+    {"start","On start",{{2,"Start",Type::Flow,true}}},
+    {"branch","Branch",{enter,{3,"Condition",Type::Flag,false},
+        {2,"True",Type::Flow,true},{4,"False",Type::Flow,true}}},
+    {"number","Integer",{{2,"Value",Type::Number,true}},"Value",1,-86400,86400},
+    {"flag","Boolean",{{2,"Value",Type::Flag,true}},"Value",1,0,1},
+    {"hour","Game hour",{{2,"Hour",Type::Number,true}}},
+    {"less","Less than",{{1,"A",Type::Number,false},{3,"B",Type::Number,false},{2,"A < B",Type::Flag,true}}},
+    {"advance","Advance time",{enter,next,{3,"Minutes",Type::Number,false}},"Minutes",60,0,1440},
+    {"delay","Delay",{enter,next,{3,"Seconds",Type::Number,false}},"Seconds",3,1,86400}
+};
+struct Node {
+    int id;
+    const Op* op;
+    int x,y,value;
+    int pin(int key) const { return id*16+key; }
+};
+using Edge=std::pair<int,int>;
+using Json=nlohmann::json;
+struct Graph {
+    std::string guid;
+    int serial=0;
+    std::map<int,Node> nodes;
+    std::vector<Edge> edges;
+    static constexpr int capacity=512;
+    static const Op* lookup(const std::string& id) {
+        for (const auto& op:catalog) if (op.id==id) return &op;
+        return nullptr;
+    }
+    static Graph create() {
+        Graph graph;
+        char buf[40];
+        auto id=generate_guid();
+        graph.guid=generate_guid(id,buf,sizeof(buf));
+        graph.add("start",48,96);
+        return graph;
+    }
+    int add(const std::string& name,int x,int y) {
+        const auto* op=lookup(name);
+        if (!op || nodes.size()>=capacity || serial>=1000000) return 0;
+        if (name=="start") for (auto& [i,n]:nodes) if (op==n.op) return 0;
+        const int id=++serial;
+        nodes.emplace(id,Node{id,op,x,y,op->initial});
+        return id;
+    }
+    const Port* find(int id) const {
+        const auto it=nodes.find(id/16);
+        return it==nodes.end()?nullptr:it->second.op->pin(id%16);
+    }
+    bool path(int from,int to) const {
+        std::set<int> seen;
+        std::vector<int> queue{from};
+        while (!queue.empty()) {
+            int id=queue.back(); queue.pop_back();
+            if (id==to) return true;
+            if (!seen.insert(id).second) continue;
+            for (auto [a,b]:edges) if (a/16==id) queue.push_back(b/16);
+        }
+        return false;
+    }
+    bool connect(int a,int b) {
+        auto* out=find(a);
+        auto* in=find(b);
+        if (!out || !in || out->out==in->out || out->type!=in->type) return false;
+        if (!out->out) std::swap(a,b);
+        for (auto [src,dst]:edges)
+            if (b==dst || (src==a && out->type==Type::Flow)) return false;
+        if (path(b/16,a/16)) return false;
+        edges.emplace_back(a,b);
+        return true;
+    }
+    void erase(int id) {
+        nodes.erase(id);
+        edges.erase(std::remove_if(edges.begin(),edges.end(),[id](Edge e){
+            return e.first/16==id || e.second/16==id;
+        }),edges.end());
+    }
+    std::string encode() const {
+        Json records=Json::array();
+        for (auto& [id,n]:nodes)
+            records.push_back({{"id",id},{"op",n.op->id},{"x",n.x},{"y",n.y},{"value",n.value}});
+        return Json({{"format",1},{"id",guid},{"serial",serial},{"nodes",records},{"edges",edges}}).dump(2)+"\n";
+    }
+    static bool read(const fs::path& path,Graph& dst) {
+        std::error_code ec;
+        if (fs::file_size(path,ec)>1024*1024 || ec) return false;
+        std::ifstream input(path,std::ios::binary);
+        if (!input) return false;
+        auto j=Json::parse(input,nullptr,false);
+        if (!j.is_object() || j.size()!=5 || j["format"]!=1 || !j["id"].is_string() ||
+            !j["serial"].is_number_integer() || j["serial"]<0 || j["serial"]>1000000 ||
+            !j["nodes"].is_array() || j["nodes"].size()>capacity ||
+            !j["edges"].is_array() || j["edges"].size()>capacity*3) return false;
+        Graph g;
+        g.guid=j["id"].get<std::string>();
+        xrGUID uuid{};
+        if (!parseId(uuid,g.guid.c_str()) || g.guid.size()!=36) return false;
+        g.serial=j["serial"].get<int>();
+        for (auto& v:j["nodes"]) {
+            if (!v.is_object() || v.size()!=5 || !v["op"].is_string()) return false;
+            auto op=lookup(v["op"].get<std::string>());
+            if (!op) return false;
+            for (auto key:{"id","x","y","value"})
+                if (!v[key].is_number_integer() || v[key]<-1000000 || v[key]>1000000) return false;
+            int id=v["id"].get<int>(),value=v["value"].get<int>();
+            if (id<=0 || id>g.serial || value<op->low || value>op->high ||
+                !g.nodes.emplace(id,Node{id,op,v["x"].get<int>(),v["y"].get<int>(),value}).second) return false;
+        }
+        for (auto& e:j["edges"]) {
+            if (!e.is_array() || e.size()!=2) return false;
+            for (auto& pin:e) if (!pin.is_number_integer() || pin<1 || pin>16000015) return false;
+            if (!g.connect(e[0].get<int>(),e[1].get<int>())) return false;
+        }
+        dst=std::move(g);
+        return true;
+    }
+};
+}

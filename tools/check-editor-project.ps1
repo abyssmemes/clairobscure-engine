@@ -1,6 +1,7 @@
 #requires -Version 7.0
 [CmdletBinding()]
-param([switch]$CookAndPlay,[switch]$Prefab,[switch]$Text,[switch]$Weather)
+param([switch]$CookAndPlay,[switch]$Prefab,[switch]$Text,[switch]$Weather,[switch]$Graph)
+if ($Graph -and ($Text -or $CookAndPlay -or $Weather -or $Prefab)) { throw 'Choose a single integration check' }
 if (($Prefab -and $CookAndPlay) -or ($Text -and ($Prefab -or $CookAndPlay))) {throw 'Choose a single integration check'}
 $ErrorActionPreference='Stop'
 . "$PSScriptRoot/gre-test-workspace.ps1"
@@ -56,6 +57,21 @@ Invoke-GreTestWorkspace sdk {
         $spawn="$root/rawdata/levels/zaton/spawn.part"
         $originalSpawn=(Get-FileHash -LiteralPath $spawn).Hash
         $env:GRE_SAVE_CHECK=$root
+        if ($Graph) {
+            $snapshot=''
+            foreach ($pass in 1,2) {
+                & $editor -Project $root -VerifyTabs $opts.VerifyTabs -VerifyGraph -Capture | Out-Host
+                $files=@(Get-ChildItem -LiteralPath "$root/rawdata/blueprints" -Filter '*.grbp'|Sort-Object Name)
+                if ($files.Count -ne 2) {throw 'Unexpected graph count'}
+                $hashes=($files |Get-FileHash).Hash
+                if ($hashes[0] -eq $hashes[1]) {throw 'Duplicate graph'}
+                if ($pass -eq 2 -and $snapshot -cne ($hashes -join '|')) {throw 'Graph changed on reopen'}
+                $snapshot=$hashes -join '|'
+                Move-Item -LiteralPath "$root/screenshots/GRE-blueprint.png" -Destination "$logs/GRE-blueprint.png" -Force
+                "Blueprint pass $pass - two native graph tabs"
+            }
+            return
+        }
         if ($Text) {
             $null=[IO.Directory]::CreateDirectory("$root/gamedata/scripts")
             $file="$root/gamedata/scripts/loadscreen.script"

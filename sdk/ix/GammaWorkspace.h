@@ -3,6 +3,7 @@
 #include "GammaModel.h"
 #include "GammaProject.h"
 #include "GammaText.h"
+#include "GammaBlueprint.h"
 #include "GammaCommands.h"
 #include "GammaWeatherFields.h"
 #include "GammaReimport.h"
@@ -77,13 +78,13 @@ class Workspace {
             textName[0]=0;
         }
         if (!ImGui::BeginPopupModal("New source",nullptr,ImGuiWindowFlags_AlwaysAutoResize)) return;
-        ImGui::Combo("Type",&textKind,"Lua script (.script)\0Configuration (.ltx)\0");
+        ImGui::Combo("Type",&textKind,"Lua script (.script)\0Configuration (.ltx)\0Gameplay Blueprint (.grbp)\0");
         if (ImGui::IsWindowAppearing()) ImGui::SetKeyboardFocusHere();
         const bool enter=ImGui::InputTextWithHint("Name","lowercase_name",textName,sizeof(textName),ImGuiInputTextFlags_EnterReturnsTrue);
-        const bool ok=TextDocument::destination(textName,textKind==0)!=fs::path{};
+        const bool ok=!(textKind==2?Blueprint::destination(textName):TextDocument::destination(textName,textKind==0)).empty();
         ImGui::BeginDisabled(!ok);
         if ((ImGui::Button("Create") || enter) && ok) {
-            const auto path=TextDocument::create(textName,textKind==0);
+            const auto path=textKind==2?Blueprint::create(textName):TextDocument::create(textName,textKind==0);
             if (!path.empty()) {
                 open(path.string().c_str());
                 ImGui::CloseCurrentPopup();
@@ -399,6 +400,36 @@ public:
                     documents.front().key!=GAMEMTL_FILENAME || active!=documents.front().asset) return 82;
                 Msg("GRE commands: opened Game materials from search");
                 return 0;
+            }
+            return -1;
+        }
+        if (strstr(Core.Params,"-gamma-verify-graph")) {
+            const auto folder=fs::current_path();
+            auto* allowed=std::getenv("GRE_SAVE_CHECK");
+            if (!allowed || folder!=fs::path(allowed) || folder.filename()!="project" ||
+                !sdkTestFolder(folder.parent_path())) return 94;
+            auto first=folder/"rawdata"/"blueprints"/"morning.grbp";
+            auto second=first.parent_path()/"storm.grbp";
+            if (frame==3) {
+                if (!fs::exists(first) && (Blueprint::create("morning")!=first ||
+                    Blueprint::create("storm")!=second)) return 95;
+                if (!Blueprint::create("morning").empty() || !Blueprint::destination("../escape").empty()) return 96;
+                open(first.string().c_str());
+            }
+            if (frame==6 || frame==11) {
+                const int i=frame==6?0:1;
+                if (documents.size()!=i+1 || !active || documents[i].asset!=active) return 97;
+                auto& bp=*static_cast<Blueprint*>(active);
+                if (!bp.verifyFile() && !bp.verifyEdit()) return 98;
+            }
+            if (frame==8 || frame==13 || frame==16) {
+                const int i=frame==13?1:0;
+                if (!active || documents[i].asset!=active || !static_cast<Blueprint*>(active)->verifyFile()) return 99;
+                if (frame==16) {
+                    Msg("GRE graph: two documents, five nodes and four typed links each");
+                    return 0;
+                }
+                open((i?first:second).string().c_str());
             }
             return -1;
         }
@@ -720,7 +751,7 @@ public:
         }
         return !active && ImGui::GetIO().WantTextInput;
     }
-    void createText() { newText=true; }
+    void createText(int kind=0) { textKind=kind; newText=true; }
     void chooseVisual() {
         if (UI->IsPlayInEditor() || choosingVisual) return;
         UIChooseForm::SelectItem(smVisual,1);
@@ -819,6 +850,18 @@ public:
                 pending = doc.asset;
                 return;
             }
+        }
+        if (path.extension()==".grbp") {
+            auto* editor=new Blueprint;
+            if (!editor->load(path)) {
+                xr_delete(editor);
+                Msg("! GRE cannot open graph %s",key.c_str());
+                return;
+            }
+            xr_string title=path.xfilename()+"###gre-graph-"+key;
+            documents.push_back({key,title,nullptr,editor});
+            pending=editor;
+            return;
         }
         if (TextDocument::accepts(path)) {
             auto* editor=new TextDocument;
