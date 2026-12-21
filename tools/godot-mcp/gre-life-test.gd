@@ -217,6 +217,51 @@ func test_actor(world:GammaWorld3D,routes:GammaLifeRoutes3D,anchor:Node3D,save:D
     if events!=[[id,true],[id,false]] or not routes.set_actor_scene(id,null):return false
     return await test_navigation(world,routes,anchor,id,scene)
 
+func test_path_batches(routes:GammaLifeRoutes3D) -> bool:
+    var batches:={}
+    var answers:={}
+    var on_path:=func(region,start,end,found):
+        var frame:=Engine.get_physics_frames()
+        batches[frame]=batches.get(frame,0)+1
+        answers[Vector2i(start,end)]=found
+    routes.path_search_finished.connect(on_path)
+    routes.paths_per_batch=2
+    routes.time_scale=.01
+    var records:={}
+    var keys:={}
+    for id in routes.find_spawns("","zaton"):
+        var v:=routes.get_vertex(routes.spawn_state(id).vertex)
+        if v.id==292 or keys.has(v.node):continue
+        for next in v.targets:
+            var target:=routes.get_vertex(next)
+            if target.region!="zaton" or target.node==v.node:continue
+            var edge:=routes.find_route(v.id,next)
+            if edge.size()!=2 or not routes.send_to(id,next,1):continue
+            records[id]=Vector2i(v.node,target.node)
+            keys[v.node]=true
+            break
+        if records.size()>=16:break
+    if records.size()!=16 or routes.pending_path_count()!=16:return false
+    for i in 450:
+        await get_tree().physics_frame
+        if routes.pending_path_count()==0:break
+        OS.delay_msec(2)
+    routes.path_search_finished.disconnect(on_path)
+    routes.time_scale=0
+    if answers.size()!=16 or batches.size()<8 or batches.values().max()>2:return false
+    # Flush one offline tick after the last completed job.
+    if not routes.advance(.001):return false
+    var found:=0
+    for id in records:
+        var cells:=routes.path_cells(id)
+        if not answers[records[id]]:
+            if not cells.is_empty():return false
+            continue
+        if cells.is_empty() or Vector2i(cells[0],cells[-1])!=records[id]:return false
+        found+=1
+    print("NAV BATCHES ",batches.size()," max ",batches.values().max()," solved ",found," of ",answers.size())
+    return found>0
+
 func test_navigation(world:GammaWorld3D,routes:GammaLifeRoutes3D,anchor:Node3D,id:int,scene:PackedScene) -> bool:
     routes.time_scale=0
     routes.navigation_regions=PackedStringArray(["zaton"])
@@ -231,8 +276,30 @@ func test_navigation(world:GammaWorld3D,routes:GammaLifeRoutes3D,anchor:Node3D,i
     var cells:PackedInt32Array=path.cells
     if cells[0]!=a or cells[-1]!=b or cells.size()<25:return false
     print("NAV ",nav.get_cell_count()," cells, route ",cells.size()," search ",path.visited," length ",path.length)
+    # Two requests on the same edge share a job. Cancel across an in-flight
+    # unload, then ensure only the newly mounted grid can publish a result.
+    var empty_routes:=routes.capture_state()
+    if not await test_path_batches(routes) or not routes.restore_state(empty_routes):return false
+    var completed:=[]
+    var on_path:=func(r,u,v,ok):completed.append([r,u,v,ok])
+    routes.path_search_finished.connect(on_path)
+    routes.time_scale=1
+    routes.paths_per_batch=1
+    if not routes.send_to(id,6,1) or not routes.send_to(id,6,1):return false
+    if routes.pending_path_count()!=1 or not routes.path_cells(id).is_empty():return false
+    await get_tree().physics_frame
+    if not routes.release_navigation("zaton") or routes.pending_path_count()!=0:return false
+    if not routes.mount_navigation("zaton") or not routes.send_to(id,6,1):return false
+    for i in 300:
+        OS.delay_msec(2)
+        await get_tree().physics_frame
+        if not routes.path_cells(id).is_empty():break
+    routes.time_scale=0
+    routes.path_search_finished.disconnect(on_path)
+    print("ASYNC NAV ",completed," pending ",routes.pending_path_count())
+    if completed!=[["zaton",a,b,true]] or routes.pending_path_count()!=0 or routes.path_cells(id)!=cells:return false
+    if not routes.restore_state(empty_routes):return false
     if not routes.send_to(id,6,1.0) or routes.path_cells(id)!=cells:return false
-    if routes.release_navigation("zaton"):return false
     var start:=anchor.to_global(path.points[0])
     if routes.nearest_cell("zaton",start)!=a:return false
     routes.observer.global_position=start
@@ -252,9 +319,15 @@ func test_navigation(world:GammaWorld3D,routes:GammaLifeRoutes3D,anchor:Node3D,i
     for i in 3:await get_tree().physics_frame
     if not routes.advance(path.offsets[11]+.18):return false
     var initial:=routes.actor_body(id)
-    if not initial:return false
+    if not initial or routes.release_navigation("zaton"):return false
     var before:=initial.global_position
-    if not routes.advance(1):return false
+    routes.time_scale=1
+    for i in 300:
+        before=initial.global_position
+        OS.delay_msec(2)
+        await get_tree().physics_frame
+        if not reroutes.is_empty():break
+    routes.time_scale=0
     var state:=routes.spawn_state(id)
     print("DETOUR ",reroutes," distance ",before.distance_to(state.world_position)," blocked ",routes.is_obstructed(id))
     if reroutes!=[id] or before.distance_to(state.world_position)>.01:return false
@@ -263,7 +336,22 @@ func test_navigation(world:GammaWorld3D,routes:GammaLifeRoutes3D,anchor:Node3D,i
     corrupt.agents[id].cells[2]=a+99
     if routes.restore_state(corrupt) or not routes.restore_state(save):return false
     if routes.spawn_state(id).world_position.distance_to(before)>.01:return false
+    var grid_ref:WeakRef=weakref(routes.navigation("zaton"))
+    if not routes.release_navigation("zaton") or routes.navigation("zaton"):return false
+    nav=null
+    if grid_ref.get_ref()!=null:return false
+    if not routes.advance(2.0) or routes.actor_body(id):return false
+    var detached:=routes.capture_state()
+    var point:Vector3=routes.spawn_state(id).world_position
+    if point.distance_to(before)<.1 or routes.restore_state(corrupt) or routes.capture_state()!=detached:return false
+    if not routes.advance(1) or not routes.restore_state(bytes_to_var(var_to_bytes(detached))):return false
+    if routes.navigation("zaton") or not routes.spawn_state(id).world_position.is_equal_approx(point):return false
+    if not routes.mount_navigation("zaton"):return false
     for i in 2:await get_tree().physics_frame
+    if not routes.advance(.001) or not routes.actor_body(id):return false
+    var error:=routes.actor_body(id).global_position.distance_to(point)
+    print("DETACHED NAV ",routes.path_cells(id).size()," cells, resumed error ",error)
+    if error>.005:return false
     if not routes.advance(200.0):return false
     var body:=routes.actor_body(id)
     if not body or routes.is_obstructed(id) or routes.spawn_state(id).vertex!=6:return false

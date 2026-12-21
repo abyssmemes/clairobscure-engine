@@ -12,7 +12,7 @@ class_name GammaLifeRoutes3D
 @export var blocked_vertices:=PackedInt32Array()
 @export_group("Local navigation")
 @export var navigation_regions:=PackedStringArray()
-## Follow loaded GammaRegion3D anchors and defer release while a local path is in use.
+## Follow GammaRegion3D residency. Offline routes retain just the current polyline.
 @export var stream_navigation:=false
 ## Requires a CharacterBody3D with its origin at the feet and a walkable collision mask.
 @export var follow_floor:=false
@@ -20,6 +20,8 @@ class_name GammaLifeRoutes3D
 @export_range(0.0,0.6,0.01,"suffix:m") var step_height:=0.32
 @export_range(128,262144,1) var search_budget:=32768
 @export_range(0,32,1) var max_detours:=8
+## Automatic ticks share one A* worker. Explicit advance() remains synchronous.
+@export_range(1,16,1) var paths_per_batch:=4
 @export_group("Online actors")
 @export var actor_scenes:Dictionary[int,PackedScene]={}
 @export var observer:Node3D
@@ -36,6 +38,7 @@ signal actor_fell(id:int,model:GammaSkeletalModel3D)
 signal fall_released(id:int)
 signal navigation_ready(region:String,cells:int)
 signal navigation_failed(region:String)
+signal path_search_finished(region:String,start:int,finish:int,found:bool)
 signal rerouted(id:int)
 signal actor_online(id:int,body:CharacterBody3D)
 signal actor_offline(id:int)
@@ -68,6 +71,12 @@ var _loading_ticket:=0
 var _database:RefCounted
 var _settings:GammaSettings
 var _grids:Dictionary={}
+var _loose_grids:Dictionary={}
+enum PathStatus { READY, PENDING, BLOCKED }
+var _solver:=Thread.new()
+var _queue:Array=[]
+var _batch:Array=[]
+var _searches:Dictionary={}
 var _paths:Dictionary={}
 var _rerouted:Array[int]=[]
 
@@ -112,7 +121,9 @@ func _load(data:PackedByteArray,db:RefCounted) -> bool:
     _streamed.clear()
     _settings=null
     _database=db
+    _cancel_paths()
     _paths.clear()
+    _loose_grids.clear()
     _grids=grids
     _active.clear()
     _elapsed=0.0
@@ -210,7 +221,7 @@ func send_to(id:int,destination:int,speed_mps:float) -> bool:
     if path.is_empty():return false
     _dirty=true
     var travel:={"path":path,"index":0,"distance":0.0,"speed":speed_mps,"blocked":false,"obstructed":false,"at_time":_clock}
-    if not _prepare_edge(travel):return false
+    if _prepare_edge(travel,time_scale>0)==PathStatus.BLOCKED:return false
     if _active.has(id) and _active[id].has("injury"):travel.injury=_active[id].injury
     _active[id]=travel
     if path.size()==1:arrived.emit(id,destination)
@@ -219,6 +230,7 @@ func send_to(id:int,destination:int,speed_mps:float) -> bool:
 func _physics_process(delta:float):
     if stream_navigation or not _streamed.is_empty() or not _retiring.is_empty():_stream()
     if _worker.is_started() or not _requests.is_empty():_pump()
+    if _solver.is_started() or not _queue.is_empty():_pump_paths()
     if not _fallen.is_empty():_update_fallen(delta)
     if _active.is_empty() or time_scale<=0:return
     var frame:=delta*time_scale
@@ -239,10 +251,11 @@ func advance(seconds:float) -> bool:
 
 func _step(all_agents:bool,manual_seconds:=0.0):
     _advancing=true
+    var background:=manual_seconds==0.0
     if all_agents or _dirty:
         _dirty=false
         _pending.clear()
-        if not actor_scenes.is_empty() or not _bodies.is_empty():_sync_bodies()
+        if not actor_scenes.is_empty() or not _bodies.is_empty():_sync_bodies(background)
     _rerouted.clear()
     var events:Array=[]
     var ids:=_active.keys() if all_agents else _bodies.keys()
@@ -272,7 +285,9 @@ func _step(all_agents:bool,manual_seconds:=0.0):
         while travel.index+1<path.size():
             var a:=path[travel.index]
             var b:=path[travel.index+1]
-            if blocked_vertices.has(b) or not _prepare_edge(travel):
+            var status:=PathStatus.BLOCKED if blocked_vertices.has(b) else _prepare_edge(travel,background)
+            if status==PathStatus.PENDING:break
+            if status==PathStatus.BLOCKED:
                 if not travel.blocked:events.append([route_blocked,id,b])
                 travel.blocked=true
                 break
@@ -283,7 +298,12 @@ func _step(all_agents:bool,manual_seconds:=0.0):
             var stop:=minf(length,travel.distance+remaining)
             if _bodies.has(id):
                 var fraction:=1.0 if remaining>=needed else stop/length
-                var obstacle:=not _walk_cells(id,travel,stop) if fine else not _sweep(id,a,b,fraction)
+                var obstacle:=false
+                if fine:
+                    var movement:=_walk_cells(id,travel,stop,background)
+                    if movement==PathStatus.PENDING:break
+                    obstacle=movement==PathStatus.BLOCKED
+                else:obstacle=not _sweep(id,a,b,fraction)
                 if _rerouted.has(id):
                     travel.obstructed=false
                     break
@@ -319,11 +339,13 @@ func _step(all_agents:bool,manual_seconds:=0.0):
 
 func capture_state() -> Dictionary:
     if not graph:return {}
-    var agents:=_active.duplicate(true)
-    for t in agents.values():
-        if not t.has("corridor"):continue
-        t.cells=t.corridor.cells
-        t.erase("corridor")
+    var agents:={}
+    for id in _active:
+        var t:Dictionary=_active[id].duplicate()
+        if t.has("corridor"):
+            t.cells=t.corridor.cells
+            t.erase("corridor")
+        agents[id]=t.duplicate(true)
     return {"version":1,"guid":graph.get_spawn_guid(),"elapsed":_elapsed,"clock":_clock,"agents":agents,"closed":blocked_vertices.duplicate()}
 
 func restore_state(data:Dictionary) -> bool:
@@ -335,6 +357,7 @@ func restore_state(data:Dictionary) -> bool:
     for v in data.closed:
         if v<0 or v>=graph.get_vertex_count():return false
     var agents:Dictionary=data.agents.duplicate(true)
+    var corridors:Dictionary={}
     for id in agents:
         if not id is int or id<0 or id>=graph.get_spawn_count():return false
         var t:Variant=agents[id]
@@ -360,16 +383,19 @@ func restore_state(data:Dictionary) -> bool:
             if not t.get("avoided") is PackedInt32Array or t.avoided.size()>32:return false
             var a:=get_vertex(path[t.index])
             var b:=get_vertex(path[t.index+1])
-            if a.region!=b.region or a.region!=t.get("region") or not _grids.has(a.region):return false
+            if a.region!=b.region or a.region!=t.get("region"):return false
             if t.cells[0]!=a.node or t.cells[-1]!=b.node:return false
-            var corridor:Dictionary=_grids[a.region].describe_path(t.cells)
-            if corridor.is_empty() or (t.distance>0 and t.distance>=corridor.length):return false
-            t.corridor=corridor
-            t.erase("cells")
-        elif t.distance>0 and (t.index+1>=path.size() or t.distance>=graph.edge_cost(path[t.index],path[t.index+1])):return false
+            if not corridors.has(a.region):corridors[a.region]=[]
+            corridors[a.region].append(t)
+        elif t.has("region") or t.has("avoided") or (t.distance>0 and (t.index+1>=path.size() or t.distance>=graph.edge_cost(path[t.index],path[t.index+1]))):return false
+    # Validate even unloaded edges against the archive, one grid per region.
+    # Temporary validation must never publish a grid or change live residency.
+    for region in corridors:
+        if not _restore_corridors(region,corridors[region]):return false
     _advancing=true
     _detach_all()
     _advancing=false
+    _cancel_paths()
     _active=agents
     _clock=clock
     for travel in _active.values():
@@ -378,6 +404,22 @@ func restore_state(data:Dictionary) -> bool:
     _dirty=true
     _elapsed=data.elapsed
     blocked_vertices=data.closed.duplicate()
+    return true
+
+func _restore_corridors(region:String,records:Array) -> bool:
+    var grid:RefCounted=_grids.get(region)
+    if not grid:
+        if not _database or not region.is_valid_ascii_identifier():return false
+        grid=_read_grid(_database,ClassDB.instantiate(&"GammaLevelNavigation"),
+            "levels/"+region+"/level.ai",graph.navigation_guid(region))
+        if not grid:return false
+    for t in records:
+        var corridor:Dictionary=grid.describe_path(t.cells)
+        if corridor.is_empty() or (t.distance>0 and t.distance>=corridor.length):return false
+        for cell in t.avoided:
+            if cell<0 or cell>=grid.get_cell_count():return false
+        t.corridor=corridor
+        t.erase("cells")
     return true
 
 ## A single active body owns collision response. Only the graph owns elapsed
@@ -422,6 +464,9 @@ func _exit_tree():
     _requests.clear()
     _streamed.clear()
     if _worker.is_started():_worker.wait_to_finish()
+    _cancel_paths()
+    if _solver.is_started():_solver.wait_to_finish()
+    _batch=[]
     _bodies.clear()
     _world=null
 
@@ -432,7 +477,7 @@ func _can_stand(anchor:Node3D,p:Vector3) -> bool:
         if not tiles or not tiles.covers_point(p):return false
     return true
 
-func _sync_bodies():
+func _sync_bodies(background:bool):
     if not is_instance_valid(_world) or not graph:return
     var focus:=observer if is_instance_valid(observer) else _world.get_observer()
     if not focus or not focus.is_inside_tree():
@@ -448,7 +493,8 @@ func _sync_bodies():
     for id in actor_scenes:
         if _bodies.has(id) or not _active.has(id) or not actor_scenes[id]:continue
         if _active[id].has("injury") and _active[id].injury.health<=0:continue
-        if not _prepare_edge(_active[id]):continue
+        if _active[id].has("corridor") and not _grids.has(_active[id].region):continue
+        if _prepare_edge(_active[id],background)!=PathStatus.READY:continue
         var state:=spawn_state(id)
         if not state.has("world_position") or not _online_allowed(state.region):continue
         var d:=eye.distance_squared_to(state.world_position)
@@ -517,13 +563,16 @@ func mount_navigation(region:String) -> bool:
     if not _database or not region.is_valid_ascii_identifier():return false
     if _grids.has(region):return true
     if _requests.has(region):return false
-    return load_navigation(region,_database.read_file("levels/"+region+"/level.ai",184<<20))
+    if not load_navigation(region,_database.read_file("levels/"+region+"/level.ai",184<<20)):return false
+    _loose_grids.erase(region)
+    return true
 
 func load_navigation(region:String,bytes:PackedByteArray) -> bool:
     if _advancing or not graph or _requests.has(region) or _grids.has(region) or not ClassDB.class_exists(&"GammaLevelNavigation"):return false
     var nav:RefCounted=ClassDB.instantiate(&"GammaLevelNavigation")
     if not nav.load_cells(bytes,graph.navigation_guid(region)):return false
     _grids[region]=nav
+    _loose_grids[region]=true
     _dirty=true
     return true
 
@@ -533,10 +582,13 @@ func release_navigation(region:String) -> bool:
         _dirty=true
         return true
     if not _grids.has(region):return false
-    # A saved corridor must be reproducible from the same level and cells.
-    for travel in _active.values():
-        if travel.get("region","")==region:return false
+    # A corridor contains packed points, distances and IDs, never a grid reference.
+    # Only bodies making collision detours and loose files without a reload source pin it.
+    for id in _active:
+        if _active[id].get("region","")==region and (_bodies.has(id) or _loose_grids.has(region)):return false
+    _cancel_paths(region)
     _paths.erase(region)
+    _loose_grids.erase(region)
     _grids.erase(region)
     return true
 
@@ -556,29 +608,91 @@ func path_cells(id:int) -> PackedInt32Array:
     if not _active.has(id) or not _active[id].has("corridor"):return PackedInt32Array()
     return _active[id].corridor.cells.duplicate()
 
-func _prepare_edge(t:Dictionary) -> bool:
-    if t.index+1>=t.path.size() or t.has("corridor"):return true
+# Jobs own immutable grid references. A worker never reads the scene tree,
+# the live route dictionaries, or their caches. Results are applied between ticks.
+static func _solve_batch(batch:Array) -> Array:
+    var results:=[]
+    for job in batch:
+        results.append(job.grid.find_path(job.start,job.finish,job.denied,job.budget))
+    return results
+
+func pending_path_count() -> int:
+    return _searches.size()
+
+func _cache_path(region:String,key:String,path:Dictionary):
+    if not _paths.has(region):_paths[region]={}
+    var cache:Dictionary=_paths[region]
+    if cache.size()>=128 and not cache.has(key):cache.erase(cache.keys()[0])
+    cache[key]=path
+
+func _pump_paths():
+    if _solver.is_started():
+        if _solver.is_alive():return
+        var results:Array=_solver.wait_to_finish()
+        var completed:=_batch
+        _batch=[]
+        for i in completed.size():
+            var job:Dictionary=completed[i]
+            if _searches.get(job.key,-1)!=job.ticket:continue
+            _searches.erase(job.key)
+            if _grids.get(job.region)!=job.grid:continue
+            var path:Dictionary=results[i]
+            _cache_path(job.region,job.key,path)
+            _dirty=true
+            path_search_finished.emit(job.region,job.start,job.finish,not path.is_empty())
+    if _queue.is_empty():return
+    var count:=mini(clampi(paths_per_batch,1,16),_queue.size())
+    _batch=_queue.slice(0,count)
+    if _solver.start(_solve_batch.bind(_batch),Thread.PRIORITY_LOW)==OK:
+        _queue=_queue.slice(count)
+    else:
+        _batch=[]
+        push_error("GRE navigation worker could not start")
+
+func _cancel_paths(region:String=""):
+    if region.is_empty():
+        _searches.clear()
+        _queue.clear()
+        return
+    for i in range(_queue.size()-1,-1,-1):
+        if _queue[i].region==region:
+            _searches.erase(_queue[i].key)
+            _queue.remove_at(i)
+    for job in _batch:
+        if job.region==region:_searches.erase(job.key)
+
+# null denotes a pending search. Only a completed empty path means failure.
+func _query_path(region:String,start:int,finish:int,denied:PackedInt32Array,background:bool) -> Variant:
+    var key:=str(region,"/",start,"/",finish,"/",search_budget,"/",denied)
+    if _paths.has(region) and _paths[region].has(key):return _paths[region][key]
+    if not background:
+        var path:=find_cell_path(region,start,finish,denied)
+        _cache_path(region,key,path)
+        return path
+    if not _searches.has(key) and _searches.size()<128:
+        _ticket+=1
+        _searches[key]=_ticket
+        _queue.append({"grid":_grids[region],"region":region,"start":start,"finish":finish,
+            "budget":search_budget,"denied":denied.duplicate(),"key":key,"ticket":_ticket})
+    return null
+
+func _prepare_edge(t:Dictionary,background:bool) -> PathStatus:
+    if t.index+1>=t.path.size() or t.has("corridor"):return PathStatus.READY
     var a:=get_vertex(t.path[t.index])
     var b:=get_vertex(t.path[t.index+1])
-    if a.region!=b.region or not _grids.has(a.region) or _retiring.has(a.region):return true
-    # Share immutable path buffers across residents on the same directed edge.
-    if not _paths.has(a.region):_paths[a.region]={}
-    var cache:Dictionary=_paths[a.region]
-    var key:=Vector3i(a.node,b.node,search_budget)
-    if not cache.has(key):
-        if cache.size()>=128:cache.erase(cache.keys()[0])
-        cache[key]=find_cell_path(a.region,a.node,b.node)
-    var corridor:Dictionary=cache[key]
-    if corridor.is_empty():return false
+    if a.region!=b.region or not _grids.has(a.region) or _retiring.has(a.region):return PathStatus.READY
+    var corridor:Variant=_query_path(a.region,a.node,b.node,PackedInt32Array(),background)
+    if corridor==null:return PathStatus.PENDING
+    if corridor.is_empty():return PathStatus.BLOCKED
     if t.distance>0:
         # Refine an in-flight offline edge before materialising the character.
         var length:float=graph.edge_cost(a.id,b.id)
-        if length<=0:return false
+        if length<=0:return PathStatus.BLOCKED
         t.distance=clampf(t.distance/length,0.0,1.0)*corridor.length
     t.region=a.region
     t.corridor=corridor
     t.avoided=PackedInt32Array()
-    return true
+    return PathStatus.READY
 
 func _segment(corridor:Dictionary,meters:float) -> int:
     var offsets:PackedFloat64Array=corridor.offsets
@@ -593,16 +707,17 @@ func _position(corridor:Dictionary,segment:int,meters:float) -> Vector3:
 
 # Keep the traversed prefix. If partway across the obstructed link, reverse
 # only along an existing reverse link and preserve the exact world position.
-func _detour(t:Dictionary,segment:int) -> bool:
+func _detour(t:Dictionary,segment:int,background:bool) -> PathStatus:
     var c:Dictionary=t.corridor
     var cells:PackedInt32Array=c.cells
-    if segment+2>=cells.size() or t.avoided.size()>=max_detours:return false
+    if segment+2>=cells.size() or t.avoided.size()>=max_detours:return PathStatus.BLOCKED
     var denied:PackedInt32Array=t.avoided.duplicate()
     var obstacle:=cells[segment+1]
-    if denied.has(obstacle):return false
+    if denied.has(obstacle):return PathStatus.BLOCKED
     denied.append(obstacle)
-    var alternate:=find_cell_path(t.region,cells[segment],cells[-1],denied)
-    if alternate.is_empty():return false
+    var alternate:Variant=_query_path(t.region,cells[segment],cells[-1],denied,background)
+    if alternate==null:return PathStatus.PENDING
+    if alternate.is_empty():return PathStatus.BLOCKED
     var prefix:=cells.slice(0,segment)
     var distance:float=t.distance
     if distance>c.offsets[segment]:
@@ -611,37 +726,38 @@ func _detour(t:Dictionary,segment:int) -> bool:
         distance=c.offsets[segment+1]+(c.offsets[segment+1]-distance)
     prefix.append_array(alternate.cells)
     var replacement:Dictionary=_grids[t.region].describe_path(prefix)
-    if replacement.is_empty():return false
+    if replacement.is_empty():return PathStatus.BLOCKED
     t.corridor=replacement
     t.distance=distance
     t.avoided=denied
-    return true
+    return PathStatus.READY
 
 # Sweep every crossed segment, never a chord across a turn. The last
 # successful substep is committed even if a later one hits an obstacle.
-func _walk_cells(id:int,t:Dictionary,end_distance:float) -> bool:
+func _walk_cells(id:int,t:Dictionary,end_distance:float,background:bool) -> PathStatus:
     var body:=actor_body(id)
     var root:=_anchor(t.region)
-    if not body or not root:return false
+    if not body or not root:return PathStatus.BLOCKED
     var c:Dictionary=t.corridor
     var from:=_segment(c,t.distance)
     for i in range(from,c.cells.size()-1):
         var stop:=minf(c.offsets[i+1],end_distance)
         var target:=root.to_global(_position(c,i,stop))
-        if not _can_stand(root,target):return false
+        if not _can_stand(root,target):return PathStatus.BLOCKED
         if follow_floor:
             target=_support(body,target)
         var clear:=target.is_finite()
         if clear and target.distance_squared_to(body.global_position)>1e-12:
-            if not _world.is_body_path_ready(body,target):return false
+            if not _world.is_body_path_ready(body,target):return PathStatus.BLOCKED
             clear=_sweep_ground(body,target) if follow_floor else not body.test_move(body.global_transform,target-body.global_position,null,body.safe_margin)
         if not clear:
-            if _detour(t,i):_rerouted.append(id)
-            return false
+            var result:=_detour(t,i,background)
+            if result==PathStatus.READY:_rerouted.append(id)
+            return result
         body.global_position=target
         t.distance=stop
         if stop>=end_distance:break
-    return true
+    return PathStatus.READY
 
 # Probe with the actual character shape. A vertical centre ray alone misses
 # contacts on the uphill side of a capsule. The root is at the feet.
@@ -725,6 +841,12 @@ func _stream():
         _retiring[region]=true
         _dirty=true
     _streamed=wanted
+    if _retiring.is_empty():return
+    # Unloading must release bodies even when an external clock is stopped.
+    _advancing=true
+    for id in _bodies.keys():
+        if _retiring.has(spawn_state(id).region):_retire(id)
+    _advancing=false
     for region in _retiring.keys():
         if not _grids.has(region) or release_navigation(region):
             _retiring.erase(region)
