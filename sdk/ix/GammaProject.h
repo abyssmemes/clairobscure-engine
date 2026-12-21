@@ -93,6 +93,34 @@ public:
         }
         ImGui::EndMenu();
     }
+    const char* playRegion() const {
+        namespace fs=std::filesystem;
+        std::error_code ec;
+        auto scene=fs::path("rawdata/levels")/(start+".level");
+        if (LTools->m_LastFileName.empty() || !fs::equivalent(scene,LTools->m_LastFileName.c_str(),ec) || ec) {
+            Msg("! GRE Play: select the start level %s",start.c_str());
+            return nullptr;
+        }
+        const auto output=fs::path("gamedata/levels")/start;
+        const auto source=fs::path("rawdata/levels")/start;
+        auto stamp=fs::last_write_time(scene,ec);
+        if (ec) return nullptr;
+        for (const auto& item:fs::directory_iterator(source,ec)) {
+            if (item.path().extension()!=".part") continue;
+            stamp=(std::max)(stamp,item.last_write_time(ec));
+            if (ec) return nullptr;
+        }
+        if (ec) return nullptr;
+        for (auto file:{"level","level.geom","level.cform","level.ai","level.ltx"}) {
+            const auto path=output/file;
+            if (!fs::is_regular_file(path,ec) || !fs::file_size(path,ec) || ec ||
+                fs::last_write_time(path,ec)<stamp || ec) {
+                Msg("! GRE Play: missing or stale %s",file);
+                return nullptr;
+            }
+        }
+        return start.c_str();
+    }
     void openStart() { requested=start; }
     bool request(const xr_path& path) {
         const auto key=path.stem().string();

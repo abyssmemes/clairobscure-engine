@@ -1,0 +1,25 @@
+#pragma once
+#include "GammaPlay.h"
+#include <type_traits>
+
+// One fresh mapping per Play, named by the editor's session GUID. No pointers,
+// handles, STL data or engine objects cross the process boundary.
+namespace GammaIPC {
+constexpr unsigned protocol=1;
+constexpr unsigned pixelBytes=4096*2160*4;
+struct Channel {
+    unsigned version,abi;
+    GUID session;
+    char region[64];
+    LONG stopping,inputLock,ready;
+    GammaPlay::Input input;
+    unsigned width,height,serial,frame,owner,population;
+    GammaPlay::Camera camera;
+    unsigned char pixels[pixelBytes];
+};
+static_assert(std::is_trivially_copyable_v<Channel> && sizeof(LONG)==4);
+inline bool lock(LONG& word) { return InterlockedCompareExchange(&word,1,0)==0; }
+inline void unlock(LONG& word) { InterlockedExchange(&word,0); }
+inline bool set(LONG& word) { return InterlockedCompareExchange(&word,0,0)!=0; }
+inline void signal(LONG& word) { InterlockedExchange(&word,1); }
+}

@@ -3,7 +3,7 @@
 param([string]$Project="$PSScriptRoot/../.build/gre-sdk",
       [string]$Resources="$PSScriptRoot/../.build/gre-cop/resources",
       [ValidatePattern('^[a-z0-9_-]{1,63}$')][string]$Initialize,
-      [switch]$Open,[switch]$LoadStart,[switch]$VerifyActor,
+      [switch]$Open,[switch]$LoadStart,[switch]$VerifyActor,[switch]$VerifyPlay,
       [ValidatePattern('^[\w.-]+(?:[\\/][\w.-]+)*\.object$')][string]$VerifyTabs, [switch]$Capture)
 $ErrorActionPreference='Stop'
 $projectDir=(Get-Item -LiteralPath $Project).FullName
@@ -11,6 +11,9 @@ $ix=(Get-Item -LiteralPath "$PSScriptRoot/../.build/ix").FullName
 if ($Open -and $VerifyTabs) {throw 'Choose either -Open or -VerifyTabs'}
 if ($VerifyActor -and !$VerifyTabs) {throw '-VerifyActor requires -VerifyTabs'}
 if ($Capture -and !$VerifyTabs) {throw '-Capture requires -VerifyTabs'}
+if ($VerifyPlay -and (!$VerifyTabs -or !$LoadStart)) {throw '-VerifyPlay requires -VerifyTabs and -LoadStart'}
+$runtime=[IO.Path]::GetFullPath("$PSScriptRoot/../.build/gre-source/bin/GammaXR")
+$base=(Get-Item -LiteralPath "$PSScriptRoot/../Advanced-X-Ray/Game/CallOfPripyat").FullName
 $marker=Join-Path $projectDir 'project.gamma.json'
 if ($Initialize) {
     if(Test-Path -LiteralPath $marker){throw "Project already exists at $marker"}
@@ -55,6 +58,7 @@ $lines=foreach($line in Get-Content -LiteralPath "$ix/fs.ltx"){
         if($path.IndexOfAny([char[]]"|;") -ge 0 -or $path -match '[^\x20-\x7e]'){throw "Unsupported IX mount path $path"}
         if($Matches[2] -eq 'game_data'){
             if($archives -match '[^\x20-\x7e]|[|;]'){throw "Unsupported archive mount path $archives"}
+            '$gre_runtime$ = false| false| '+$runtime+'\'
             '$gre_editor_textures$ = true| false| '+$ix+'\gamedata\textures\'
             if(Test-Path -LiteralPath "$projectDir/source/gamedata/textures" -PathType Container){
                 '$gre_source_textures$ = true| false| '+$projectDir+'\source\gamedata\textures\'
@@ -77,6 +81,24 @@ if ($Initialize) {
 if(!(Test-Path -LiteralPath $marker -PathType Leaf)){throw 'Missing project.gamma.json. For an existing rawdata tree use -Initialize <start-level> once.'}
 $dest=Join-Path $projectDir 'gre.generated.ltx'
 $lines | Set-Content -LiteralPath $dest -Encoding ascii
+# Play uses a separate AXR VFS rooted in the same project. Keep AXR's
+# archive order. Loose game data overrides the shared engine base.
+$mounts=@{game_arch_mp='mp';arch_dir_levels='levels';arch_dir_resources='resources';arch_dir_localization='localization';arch_dir_patches='patches'}
+$play=foreach($row in Get-Content -LiteralPath "$base/fsgame.ltx") {
+    if ($row -match '^(\$([a-z_]+)\$\s*=\s*[^|]+\|[^|]+\|)' -and $mounts.ContainsKey($Matches[2])) {
+        $Matches[1]+' '+(Join-Path $installation $mounts[$Matches[2]])+'\|'
+        continue
+    }
+    if ($row.StartsWith('$game_data$')) { '$gre_base$ = true| false| '+$base+'\gamedata\|' }
+    $row
+}
+$play | Set-Content -LiteralPath "$projectDir/gre.play.ltx" -Encoding ascii
+$user=Join-Path $projectDir 'mfs_userdata'
+$null=New-Item -ItemType Directory -Force -Path $user
+if (!(Test-Path -LiteralPath "$user/gamma-gre.ltx")) {
+    @('renderer renderer_r4','rs_fullscreen off','vid_mode 1280x720','rs_v_sync off','keypress_on_start 0','default_controls') |
+        Set-Content -LiteralPath "$user/gamma-gre.ltx" -Encoding ascii
+}
 if(!$Open -and !$VerifyTabs){return Get-Item -LiteralPath $dest}
 $exe=Get-Item -LiteralPath "$PSScriptRoot/../.build/ix-out/bin/RelWithDebInfo/GammaRayEditor.exe"
 if($Open){
@@ -96,6 +118,7 @@ if ($VerifyActor) {
     $captureFlag+='-gamma-verify-actor '
     $frames=40
 }
+if ($VerifyPlay) { $captureFlag+='-gamma-verify-play ' }
 if ($LoadStart) {
     $captureFlag+='-gamma-load-start '
     $initial=(Get-Content -LiteralPath $marker -Raw | ConvertFrom-Json).start
@@ -107,7 +130,7 @@ if ($LoadStart) {
 $start=Get-Date
 $p=Start-Process -FilePath $exe.FullName -WorkingDirectory $projectDir -ArgumentList "-fsltx gre.generated.ltx ${captureFlag}-gamma-verify-tabs $VerifyTabs" -WindowStyle Hidden -PassThru
 try {
-    if(!$p.WaitForExit($(if($LoadStart){90000}else{30000}))){
+    if(!$p.WaitForExit($(if($VerifyPlay){155000}elseif($LoadStart){90000}else{30000}))){
         $p.Kill()
         throw "Timeout during editor check. See $projectDir/logs"
     }
@@ -115,6 +138,25 @@ try {
 }finally{$p.Dispose()}
 $log=Get-ChildItem -LiteralPath "$projectDir/logs" -Filter '*.log' -File |
     Where-Object LastWriteTime -ge $start | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+if ($VerifyPlay -and $log) {
+    $final=Select-String -LiteralPath $log.FullName -Pattern 'GRE documents: result=0 frame=(\d+)'
+    if (!$final -or @(Select-String -LiteralPath $log.FullName -Pattern 'GRE Play stopped: exit=0 frames=').Count -ne 2) {throw 'Play restart test failed'}
+    $frames=[int]$final.Matches[0].Groups[1].Value
+    foreach ($key in @('GRE Play frame: level=','GRE Play input: camera') + $(if($Capture){@('GRE Play capture: 00000000')}else{@()})) {
+        if (!$key) {continue}
+        if (@(Select-String -LiteralPath $log.FullName -SimpleMatch $key).Count -ne 2) {throw "Play check failed for $key"}
+    }
+    $runs=@(Get-ChildItem -LiteralPath "$projectDir/mfs_userdata/logs" -Filter 'xray_*.log' -File | Where-Object LastWriteTime -ge $start)
+    if ($runs.Count -ne 2) {throw 'Expected two fresh AXR sessions'}
+    foreach ($run in $runs) {
+        foreach ($file in 'level','level.geom','level.cform') {
+            $size=(Get-Item -LiteralPath "$projectDir/gamedata/levels/$initial/$file").Length
+            if (!(Select-String -LiteralPath $run.FullName -SimpleMatch "GRE level input: $file source=project bytes=$size" -Quiet)) {
+                throw "AXR did not open the compiled project file $file"
+            }
+        }
+    }
+}
 if(!$log -or !(Select-String -LiteralPath $log.FullName -SimpleMatch "GRE documents: result=0 frame=$frames" -Quiet)){
     throw 'No completion record from the editor'
 }

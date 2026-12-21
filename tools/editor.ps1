@@ -58,6 +58,7 @@ try {
     if(!$ConfigureOnly){
         & $cm --build $out --target @targets --config RelWithDebInfo -- /m:1 /nr:false "/p:CL_MPCount=$Jobs" /v:minimal *> .build/ix-build.log
         if($LASTEXITCODE){throw 'IX-Ray build failed. See .build/ix-build.log'}
+        if ($targets -contains 'LevelEditor') { & "$PSScriptRoot/build-editor-host.ps1" }
         foreach($name in $targets){
             $product=if($name -eq 'LevelEditor'){'GammaRayEditor'}else{$name}
             Get-Item "$out/bin/RelWithDebInfo/$product.exe"

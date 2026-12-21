@@ -99,6 +99,11 @@ hook('LevelEditor.cpp', [
   ['MainForm->Frame();','if (!NeedExit) GammaSDK::Project::get().dispatch();\n\t\t$&']
   ,null,
   ['MainForm->Frame();','$&\n\t\tGammaSDK::Workspace::get().finishFrame();']
+  ,null,
+  ['#include "../../../../../sdk/ix/GammaWorkspace.h"','$&\n#include "../../../../../sdk/ix/GammaPlayView.h"'],
+  ['switch (Event.type)','if (GammaSDK::game.event(Event)) continue;\n\t\t\t$&'],
+  ['if (!NeedExit) GammaSDK::Project::get().dispatch();','GammaSDK::game.pump();\n\t\tif (!NeedExit && !GammaSDK::playing()) GammaSDK::Project::get().dispatch();'],
+  ['if (s.joinable()) s.join();\n\txr_delete(g_FontManager);','GammaSDK::shutdownGame();\n\t$&']
 ]);
 hook('UI/UIMainMenuForm.cpp', [
   ['#include "IconsFontAwesome6.h"','$&\n'+include],
@@ -193,6 +198,10 @@ hook('UI/UITopBarForm.cpp',[
   ['#include "UITopBarForm.h"','$&\n#include "../../../../../../sdk/ix/GammaWorkspace.h"'],
   ['if (ImGui::BeginTable("##ToolbarTable"','if (GammaSDK::Workspace::get().hasAsset()) GammaSDK::Workspace::get().toolbar();\n\t\telse $&'],
   [/\}\s*ImGui::EndTable\(\);/,'\tImGui::EndTable();\n\t\t}']
+  ,null,
+  ['Scene->Play();','GammaSDK::Workspace::get().play();'],
+  [/Icons\["play_in_editor_settings"\]->Load\(\);[\s\S]*?ImGui::EndPopup\(\);\s*\}/,''],
+  [/ImGui::BeginDisabled\(LTools->IsCompilerRunning\(\) \|\| LTools->IsGameRunning\(\)\);\s*IMGUI_HINT_BUTTON\("PlayPC"[\s\S]*?ImGui::EndDisabled\(\);/,'']
 ]);
 hook('Editor/Utils/ContentView.h',[
   [/\s*xr_hash_map<xr_string, void\*> ParticlesCache;/,'']
@@ -253,6 +262,11 @@ core('device.cpp',[
   ['if (frame==13 || frame==24','if (frame==37 || frame==13 || frame==24'],
   ['D3DXSaveSurfaceToFileA(frame==13','D3DXSaveSurfaceToFileA(frame==37 ? "screenshots\\\\GRE-actor.png" : frame==13'],
   ['Msg(frame==13 ? "GRE compiler','Msg(frame==37 ? "GRE actor capture: %08x" : frame==13 ? "GRE compiler']
+  ,null,
+  ['#include <d3dx9.h>','$&\nstatic bool capturePlay=false;\nECORE_API void IXCapturePlayFrame() { capturePlay=true; }'],
+  ['if (frame==37 || frame==13','const bool play=capturePlay; capturePlay=false;\n        if (play || (frame==37 && strstr(Core.Params,"-gamma-verify-actor")) || frame==13'],
+  ['D3DXSaveSurfaceToFileA(frame==37','D3DXSaveSurfaceToFileA(play ? "screenshots\\\\GRE-play.png" : frame==37'],
+  ['Msg(frame==37 ? "GRE actor','Msg(play ? "GRE Play capture: %08x" : frame==37 ? "GRE actor']
 ]);
 source('src/Editors/xrEUI/XrUIManager.cpp',[
   ['io.ConfigFlags |= ImGuiConfigFlags_ViewportsEnable;','io.ConfigFlags &= ~ImGuiConfigFlags_ViewportsEnable;'],null,

@@ -536,6 +536,29 @@ patch('../xrGame/alife_update_manager.cpp',[airHeader,
   [/new_game\s*\(game_name\);/,s=>'GammaAirApi::loading(nullptr,0);\n        if(strstr(Core.Params,"-gamma_yanov"))GammaSave::newGame();if(strstr(Core.Params,"-gamma_yanov")||strstr(Core.Params,"-gamma_gre"))GammaRegistry::newGame();\n        '+s]
 ]);
 patch('../xrCore/LocatorAPI.cpp',[
+  [/if \(!check_for_file\(path,_fname,fname,desc\)\)\s*return\s*\(0\);/,s=>s+[
+    '',
+    '    if (path && !strcmp(path,"$level$") && path_exist("$gre_base$") &&',
+    '        (!strcmp(_fname,"level") || !strcmp(_fname,"level.geom") || !strcmp(_fname,"level.cform") || !strcmp(_fname,"level.ai"))) {',
+    '        Msg("* GRE level input: %s source=%s bytes=%u",_fname,desc->vfs!=0xffffffff?"archive":',
+    '            desc->real_file_path.size()?"overlay":"project",desc->size_real);',
+    '    }'
+  ].join('\n')],
+  // GRE mounts AXR assets between the archives and loose project files.
+  // Use the same physical path redirection as ProcessExternalAddons.
+  [/Recurse\s*\(P->m_Path, bNoRecurse\);(?=\s*I\s*=\s*pathes\.insert)/,s=>[
+    'if (!xr_strcmp(id,"$gre_base$")) {',
+    '                addon_base_path=P->m_Path;',
+    '                target_base_path=get_path("$fs_root$")->m_Path;',
+    '                target_base_path+="gamedata\\\\";',
+    '                m_Flags.set(flLoadingAddons,TRUE);',
+    '                const bool loaded=Recurse(P->m_Path,false);',
+    '                m_Flags.set(flLoadingAddons,FALSE);',
+    '                addon_base_path=""; target_base_path="";',
+    '                CHECK_OR_EXIT(loaded,"Missing Gamma Ray engine data");',
+    '                Msg("* GRE base mounted through AXR VFS");',
+    '            } else '+s
+  ].join('\n')],
   [/while \(!hdr->eof\(\)\)\s*\{\s*archive_file_header header/,s=>"// Only mounted when the optional visual profile is selected. The two HUD\n// skeletons use different clip sets. Keep Gunslinger hand data addressable\n// without replacing AXR's native active player_hud bindings.\nconst bool gammaVisual=strstr(Core.Params,\"-gamma_guns_assets\")&&strstr(A.path.c_str(),\"guns_data_\");\nunsigned gammaShared=0,gammaPrivate=0;\n"+s],
   [/strconcat\(full, fs_entry_point, header.name\);/,()=>readFileSync('engine/GammaPackEntry.inl','utf8').trim()],
   [/hdr->close\(\);\s*\}\s*void CLocatorAPI::archive::open/,s=>'if(gammaVisual)Msg("* Gamma visual pack: %s shared %u private %u",A.path.c_str(),gammaShared,gammaPrivate);\n    '+s]

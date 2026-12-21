@@ -9,6 +9,11 @@
 #include "../xrECore/Editor/imgui_EditorEx.h"
 
 namespace GammaSDK {
+bool playing();
+bool startGame(const char* level);
+void drawGame();
+void shutdownGame();
+int verifyGame();
 // One host, one selected document. IX owns the camera and rendering resources
 // for each viewport. Only the selected form is drawn into the central dock.
 class Workspace {
@@ -146,6 +151,17 @@ class Workspace {
     }
 
 public:
+    bool play() {
+        if (playing() || UI->IsPlayInEditor() || Scene->locked() || active || closing ||
+            LTools->IsCompilerRunning() || LTools->IsGameRunning()) return false;
+        if (Scene->IsUnsaved()) { Msg("! GRE Play: unsaved level"); return false; }
+        for (const auto& doc:documents) if (doc.asset->dirty()) {
+            Msg("! GRE Play: unsaved asset %s",doc.title.c_str());
+            return false;
+        }
+        const auto* region=Project::get().playRegion();
+        return region && startGame(region);
+    }
     void finishFrame() {
         // ImGui draw commands retain the viewport texture until Present.
         if (releaseAfterFrame) remove(releaseAfterFrame);
@@ -193,6 +209,21 @@ public:
         static size_t originalViews;
         static int firstId;
         static Fvector modelEye, sceneEye;
+        const bool checkPlay=strstr(Core.Params,"-gamma-verify-play")!=nullptr;
+        const unsigned last=strstr(Core.Params,"-gamma-verify-actor")?40:31;
+        if (checkPlay && frame>last) {
+            static unsigned passes=0;
+            if (passes==0 || passes==2) {
+                if (playing() || UI->IsPlayInEditor() || !play() || play()) return 62;
+                ++passes;
+                return -1;
+            }
+            if (UI->IsPlayInEditor()) return 63;
+            const int result=verifyGame();
+            if (result!=0) return result;
+            if (++passes==2) return -1;
+            return sceneEye.similar(UI->CurrentView().m_Camera.GetPosition()) ? 0 : 65;
+        }
         if (frame == 3) {
             if (strstr(Core.Params,"-gamma-load-start")) {
                 Msg("GRE level: static=%u objects=%d",unsigned(Scene->ObjCount(OBJCLASS_SCENEOBJECT)),Scene->ObjCount());
@@ -264,7 +295,7 @@ public:
             if (documents.size()!=1 || !documents.front().asset->dirty()) return 58;
             remove(documents.front().asset);
             if (UI->Views.size()!=originalViews || !documents.empty()) return 40;
-            if (!strstr(Core.Params,"-gamma-verify-actor")) return 0;
+            if (!strstr(Core.Params,"-gamma-verify-actor")) return checkPlay ? -1 : 0;
             openVisual("actors\\stalker_neutral\\stalker_neutral_1");
             if (documents.size()!=1 || UI->Views.size()!=originalViews+1) return 59;
         }
@@ -274,7 +305,7 @@ public:
         }
         if (frame==40) {
             if (active || !documents.empty() || UI->Views.size()!=originalViews) return 61;
-            return 0;
+            return checkPlay ? -1 : 0;
         }
         return -1;
     }
@@ -323,6 +354,7 @@ public:
         IXSetDocumentTabs([](){ get().tabs(); });
     }
     void detach() {
+        shutdownGame();
         IXSetDocumentTabs(nullptr);
         while (!documents.empty()) remove(documents.back().asset);
     }
@@ -355,6 +387,8 @@ public:
         pending=asset;
     }
     void draw(UIRenderForm& scene) {
+        drawGame();
+        if (playing()) return;
         if (choosingVisual) {
             bool ok=false;
             shared_str name;
