@@ -87,6 +87,7 @@ func exercise() -> bool:
         if game.get_motion(direct) and game.get_motion(other):break
     print("NPC READOPT ",backend(direct)," ",backend(other))
     if backend(direct)!="direct" or backend(other)!="direct" or not game.get_motion(0):return false
+    if not await check_recovery(direct,true):return false
     if not await suspend_walkers(direct,other):return false
     return await preload("res://step-test.gd").check_dormant_death(game,other,true)
 
@@ -96,6 +97,31 @@ func wait_navigation(marker:GammaR4Spawn) -> bool:
         var kind:=backend(marker.spawned_id)
         if kind=="navigation":return not game.get_motion(marker.spawned_id)
         if kind!="" and kind!="nil":return false
+    return false
+
+func check_recovery(id:int,active:bool) -> bool:
+    var key:=game.persistent_id(id)
+    if key<=0 or backend(id)!=("direct" if active else "navigation"):return false
+    # A wound destroys xrGame's movement controller. Heal within the same
+    # step so an outgoing capsule can still hold the previous ownership token.
+    var result:=game.invoke_lua("""local id=%d
+local npc=level.object_by_id(id)
+if not npc or not npc:alive() or npc:wounded() then return 'invalid' end
+npc:wounded(true)
+if not npc:wounded() or gre_character_backend(id) then return 'still-owned' end
+npc:wounded(false)
+if npc:wounded() then return 'still-wounded' end
+return gre_character_backend(id) or 'missing'"""%id)
+    print("NPC RECOVERY ",id," active ",active," after heal ",result.get("text",""))
+    if result.get("text","")!="navigation":return false
+    for i in 90:
+        await get_tree().physics_frame
+        var owner:=backend(id)
+        if game.persistent_id(id)!=key or owner not in ["navigation","direct"]:return false
+        if active and owner=="direct" and game.get_motion(id):return true
+        if not active:
+            if owner!="navigation" or game.get_motion(id):return false
+            if i>=3:return true
     return false
 
 func suspend_walkers(a:int,b:int) -> bool:
@@ -109,6 +135,7 @@ func suspend_walkers(a:int,b:int) -> bool:
     if not game.get_motion(0) or game.get_motion(a) or game.get_motion(b):return false
     if backend(a)!="navigation" or backend(b)!="navigation":return false
     if not game.configure_motion(0,3,6.0,4,8):return false
+    if not await check_recovery(b,false):return false
     var last_tick:int=game.last_step.tick
     var held:=0
     var until:=Time.get_ticks_msec()+10000

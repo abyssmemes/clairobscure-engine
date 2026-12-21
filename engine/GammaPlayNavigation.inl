@@ -28,6 +28,9 @@ static bool useNavigation(Loan& loan){
         loan.control->PHCharacter()->get_body()||loan.control->PHCharacter()->b_exist)return false;
     loan.grip.Release();
     loan.clearExposure();
+    // Keep the owner across temporary controller destruction (e.g. wounds).
+    // Closing the Jolt admission window only suspends physical simulation.
+    loan.control->gammaWalker=true;
     loan.navigation=true;
     loan.ballistic=loan.grounded=false;loan.airAcceleration=0.f;
     loan.gravity=loan.stepSeconds=0.f;

@@ -495,7 +495,7 @@ bool GammaSpawnPlayer(CActor* actor,CPHMovementControl* m){
 }
 bool GammaSpawnNPC(CEntityAlive* npc,CPHMovementControl* m){
     if(!GammaPlayActive||!g_pGameLevel||!npc->ID()||npc->ID()==u16(-1)||npc->getDestroy()||
-       npc->H_Parent()||!npc->g_Alive()||GammaPlayActive->spawnRadius<=0.f)return false;
+       npc->H_Parent()||!npc->g_Alive()||!m||(!m->gammaWalker&&GammaPlayActive->spawnRadius<=0.f))return false;
     if((npc->cast_stalker()||GammaMotion::mobileMonster(npc))&&ai().get_level_graph()){
         if(!GammaReserveCharacter(npc,m))return false;
         auto* loan=GammaMotion::managed(m);
@@ -510,6 +510,16 @@ bool GammaSpawnNPC(CEntityAlive* npc,CPHMovementControl* m){
         if(reserved>=GammaPlayActive->spawnSlots||!GammaReserveCharacter(npc,m))return false;
     }
     m->SetPhysicsRefObject(npc);
+    return true;
+}
+bool GammaResumeCharacter(CPHMovementControl* m){
+    if(!GammaPlayActive||!m||GammaPlayActive->stopping(GammaPlayActive->self))return false;
+    auto* npc=smart_cast<CEntityAlive*>(m->ParentObject());
+    if(!npc||npc->getDestroy()||npc->H_Parent()||!npc->g_Alive())return false;
+    if(npc->ID())return GammaSpawnNPC(npc,m);
+    auto* player=smart_cast<CActor*>(npc);
+    if(!player||!GammaSpawnPlayer(player,m))return false;
+    m->SetPhysicsRefObject(player);
     return true;
 }
 IPHCapture* GammaMotionGrip(CPHMovementControl* m){

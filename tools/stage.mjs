@@ -610,10 +610,17 @@ patch('../xrGame/CharacterPhysicsSupport.cpp',[
     '\n    extern bool GammaRagdollHit(CPhysicsShellHolder*,const SHit&);\n    if(GammaRagdollHit(&m_EntityAlife,H))return;'],
   [/void CCharacterPhysicsSupport::ActivateShell\s*\(\s*CObject\* who\s*\)\s*\{/,s=>s+'\n'+gammaRagdollStart('nullptr')],
   [/void CCharacterPhysicsSupport::KillHit\s*\(\s*SHit\s*&H\s*\)\s*\{/,s=>s+'\n'+gammaRagdollStart('&H')],
-  [/HACK_TERRIBLE_DONOT_COLLIDE_ON_SPAWN\( m_EntityAlife \)[^\n]*\n\s*return;\s*CreateCharacterSafe\(\);/,
-    s=>s.replace('CreateCharacterSafe();','extern bool GammaSpawnNPC(CEntityAlive*,CPHMovementControl*);\n    if(m_eType!=etActor&&GammaSpawnNPC(&m_EntityAlife,get_movement()))return;\n    CreateCharacterSafe();')],
+  // Spawn and recovery after wounded(false) must choose the same owner before
+  // CollisionCorrectObjPos creates a temporary ODE activation shape.
+  [/void CCharacterPhysicsSupport::CreateCharacterSafe\s*\(\s*\)\s*\{\s*if\(\s*m_PhysicMovementControl->CharacterExist\(\s*\)\s*\)return;/,
+    s=>s+'\n    extern bool GammaResumeCharacter(CPHMovementControl*);\n    if(GammaResumeCharacter(get_movement()))return;'],
+  [/void CCharacterPhysicsSupport::in_NetDestroy\s*\(\s*\)\s*\{/,s=>s+'\n    get_movement()->gammaWalker=false;'],
   [/void CCharacterPhysicsSupport::ForceTransform\s*\([^}]+?VERIFY\(_valid\(m\)\);/,s=>s+
     '\n    extern bool GammaMotionReposition(CPHMovementControl*,const Fmatrix&);\n    if(GammaMotionReposition(get_movement(),m))return;']
+]);
+patch('../xrGame/ActivatingCharCollisionDelay.cpp',[
+  [/if\(\s*do_position_correct\(\)\s*\)/,s=>
+    'extern bool GammaResumeCharacter(CPHMovementControl*);\n    if(GammaResumeCharacter(char_support.get_movement()))return;\n    '+s]
 ]);
 patch('../xrGame/ClimableObject.cpp',[
   [/m_pStaticShell\s*=\s*P_BuildLeaderGeomShell\([^;]+;/,s=>
@@ -659,6 +666,7 @@ patch('../xrGame/PHMovementDynamicActivate.cpp',[
 ]);
 patch('../xrGame/PHMovementControl.h',[
   [/void\s+AllocateCharacterObject\s*\(CharacterType type\)/,s=>
+    'bool gammaWalker=false;\n    '+
     'bool GammaUsesGravity()const{return bIsAffectedByGravity!=FALSE;}\n    '+
     'void GammaPublishPose(const Fvector& p,const Fvector& v,bool grounded,float speed){\n'+
     '        vPosition=p;vVelocity=v;fActualVelocity=v.magnitude();fContactSpeed=speed;\n'+
