@@ -196,6 +196,8 @@ if(((Get-FileHash -LiteralPath $model.FullName).Hash -ne $hash) -ne [bool]$Verif
 if ($LoadStart -and (((Get-FileHash -LiteralPath $part.FullName).Hash -ne $before) -ne [bool]$VerifySave -or
     !(Select-String -LiteralPath $log.FullName -SimpleMatch "GRE level: static=$placements " -Quiet))) {throw 'Start level missing placements or source changed'}
 if($Capture -and !(Select-String -LiteralPath $log.FullName -SimpleMatch 'GRE capture result: 00000000' -Quiet)){ throw 'Cannot capture GRE frame' }
+if(!(Select-String -LiteralPath $log.FullName -SimpleMatch 'GRE engine shaders: entries=' -Quiet)){throw 'Shader library missing'}
+if($Capture -and !(Select-String -LiteralPath $log.FullName -SimpleMatch 'GRE shader capture: 00000000' -Quiet)){throw 'Cannot capture shaders'}
 if(!(Select-String -LiteralPath $log.FullName -SimpleMatch 'GRE game materials: entries=' -Quiet)){throw 'Game materials missing'}
 if($Capture -and !(Select-String -LiteralPath $log.FullName -SimpleMatch 'GRE game materials capture: 00000000' -Quiet)){throw 'Cannot capture game materials library'}
 if(!(Select-String -LiteralPath $log.FullName -SimpleMatch 'GRE compiler materials: entries=' -Quiet)){throw 'Compiler materials missing'}

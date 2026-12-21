@@ -133,6 +133,8 @@ hook('UI/UIMainMenuForm.cpp', [
   [/ImGui::BeginMenu\("Compile"\)\) \{/, '$&\n\t\t\tGammaSDK::Workspace::get().compileMenu();']
   ,null,
   ['GammaSDK::menu();','$&\n\t\t\tif (ImGui::MenuItem("Game materials")) GammaSDK::Workspace::get().openMaterials();']
+  ,null,
+  ['GammaSDK::menu();','$&\n\t\t\tif (ImGui::MenuItem("Shaders")) GammaSDK::Workspace::get().openShaders();']
 ]);
 source('src/Editors/xrECore/Editor/EditObjectProps.cpp',[[/^\s*PHelper\(\).CreateCaption\(items, PrepareKey\(pref, "Face Count"\)[^\n]*/m,'']]);
 hook('Nodes/UIMacroView.cpp', [
@@ -281,6 +283,10 @@ core('device.cpp',[
   ['if (play || (frame==37','if (frame==8 || play || (frame==37'],
   ['D3DXSaveSurfaceToFileA(play ?','D3DXSaveSurfaceToFileA(frame==8 ? "screenshots\\\\GRE-game-materials.png" : play ?'],
   ['Msg(play ? "GRE Play capture','Msg(frame==8 ? "GRE game materials capture: %08x" : play ? "GRE Play capture']
+  ,null,
+  ['if (frame==8 || play','if (frame==7 || frame==9 || play'],
+  ['D3DXSaveSurfaceToFileA(frame==8','D3DXSaveSurfaceToFileA(frame==7 ? "screenshots\\\\GRE-shaders.png" : frame==9'],
+  ['Msg(frame==8 ? "GRE game materials','Msg(frame==7 ? "GRE shader capture: %08x" : frame==9 ? "GRE game materials']
 ]);
 source('src/Editors/xrEUI/XrUIManager.cpp',[
   ['io.ConfigFlags |= ImGuiConfigFlags_ViewportsEnable;','io.ConfigFlags &= ~ImGuiConfigFlags_ViewportsEnable;'],null,

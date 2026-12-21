@@ -4,6 +4,7 @@
 #include "GammaProject.h"
 #include "GammaCompiler.h"
 #include "GammaGameMaterials.h"
+#include "GammaShaders.h"
 #include "GammaActor.h"
 #include "GammaParticles.h"
 #include "Viewports/ViewportParticle.h"
@@ -181,6 +182,23 @@ public:
     }
     void finishFrame() {
         // ImGui draw commands retain the viewport texture until Present.
+        if (!changedShaders.empty()) {
+            auto refresh=[](auto& surfaces) {
+                for (auto* surface:surfaces) {
+                    auto* name=surface->_ShaderName();
+                    if (name && changedShaders.count(name)) surface->OnDeviceDestroy();
+                }
+            };
+            std::set<CEditableObject*> references;
+            for (auto* base:Scene->ListObj(OBJCLASS_SCENEOBJECT)) {
+                auto* object=static_cast<CSceneObject*>(base)->GetReference();
+                if (object && references.insert(object).second) refresh(object->Surfaces());
+            }
+            for (auto& doc:documents) if (doc.asset->compilerShader())
+                refresh(static_cast<Model*>(doc.asset)->surfaces());
+            changedShaders.clear();
+            UI->RedrawScene();
+        }
         if (releaseAfterFrame) remove(releaseAfterFrame);
         releaseAfterFrame=nullptr;
     }
@@ -194,6 +212,17 @@ public:
         ImGui::SameLine();
         asset->tools();
         if (asset->compilerShader()) {
+            ImGui::SameLine();
+            if (ImGui::Button("Shaders")) ImGui::OpenPopup("##surface-shader");
+            if (ImGui::BeginPopup("##surface-shader")) {
+                for (auto* surface:static_cast<Model*>(asset)->surfaces()) {
+                    ImGui::PushID(surface);
+                    const char* name=surface->_ShaderName();
+                    if (ImGui::MenuItem(surface->_Name(),name)) openShaders(name);
+                    ImGui::PopID();
+                }
+                ImGui::EndPopup();
+            }
             ImGui::SameLine();
             if (ImGui::Button("Game materials")) ImGui::OpenPopup("##surface-game");
             if (ImGui::BeginPopup("##surface-game")) {
@@ -293,30 +322,36 @@ public:
             if (active!=documents.front().asset || !active->compilerShader()) return 71;
             auto& surfaces=static_cast<Model*>(active)->surfaces();
             if (surfaces.empty()) return 72;
-            const auto* material=surfaces.front()->_GameMtlName();
-            openMaterials(material);
-            openMaterials(material);
-            if (documents.size()!=2 || UI->Views.size()!=originalViews+1) return 73;
+            openShaders(surfaces.front()->_ShaderName());
+            openShaders(surfaces.front()->_ShaderName());
+            if (documents.size()!=2 || UI->Views.size()!=originalViews+1) return 75;
         }
-        if (frame==8) {
+        if (frame==7) {
+            if (active!=documents.back().asset || !active->verifyEdit()) return 76;
+            const auto* material=static_cast<Model*>(documents.front().asset)->surfaces().front()->_GameMtlName();
+            openMaterials(material);
+            openMaterials(material);
+            if (documents.size()!=3 || UI->Views.size()!=originalViews+1) return 73;
+        }
+        if (frame==9) {
             if (active!=documents.back().asset || !active->verifyEdit()) return 74;
             pending=documents.front().asset;
         }
-        if (frame == 10) {
+        if (frame == 11) {
             if (!active || UI->ViewID!=firstId || UI->GetEState()!=esEditCustom) return 34;
             modelEye=UI->CurrentView().m_Camera.GetPosition();
             if (!modelEye.similar(EDevice->vCameraPosition)) return 47;
             if (!active || !active->verifyEdit()) return 41;
             openCompiler(active->compilerShader());
             openCompiler(active->compilerShader());
-            if (documents.size()!=3 || UI->Views.size()!=originalViews+1) return 56;
+            if (documents.size()!=4 || UI->Views.size()!=originalViews+1) return 56;
         }
         if (frame==13) {
             if (active!=documents.back().asset || viewFor(active) || !active->verifyEdit()) return 57;
             auto& lib=RImplementation.PSLibrary;
             if (lib.FirstPED()==lib.LastPED()) return 35;
             open((xr_string(*(*lib.FirstPED())->m_Name)+".pe").c_str());
-            if (documents.size()!=4 || UI->Views.size()!=originalViews+2) return 36;
+            if (documents.size()!=5 || UI->Views.size()!=originalViews+2) return 36;
         }
         if (frame == 17) {
             if (active!=documents.back().asset || UI->ViewID==firstId) return 37;
@@ -324,7 +359,7 @@ public:
             auto& lib=RImplementation.PSLibrary;
             if (lib.FirstPGD()==lib.LastPGD()) return 44;
             open((xr_string(*(*lib.FirstPGD())->m_Name)+".pg").c_str());
-            if (documents.size()!=5 || UI->Views.size()!=originalViews+3) return 45;
+            if (documents.size()!=6 || UI->Views.size()!=originalViews+3) return 45;
         }
         if (frame == 21) {
             if (active!=documents.back().asset || !active->verifyEdit()) return 46;
@@ -351,7 +386,7 @@ public:
         if (frame == 31) {
             if (active || UI->ViewID!=0 || UI->GetEState()!=esEditScene) return 39;
             if (!sceneEye.similar(EDevice->vCameraPosition)) return 49;
-            if (documents.size()!=4) return 69;
+            if (documents.size()!=5) return 69;
             if (writing) for (auto& doc:documents) {
                 if (!doc.asset->dirty() || !doc.asset->save() || doc.asset->dirty()) return 70;
             }
@@ -501,6 +536,9 @@ public:
         editor->focus(name);
         documents.push_back({key,title,nullptr,editor});
         pending=editor;
+    }
+    void openShaders(const char* name=nullptr) {
+        openLibrary<EngineShaders>("shaders.xr","Shaders###gre-shaders",name);
     }
     void openMaterials(const char* name=nullptr) {
         openLibrary<GameMaterials>(GAMEMTL_FILENAME,"Game materials###gre-game",name);

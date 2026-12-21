@@ -8,6 +8,7 @@ class GameMaterials final : public Asset {
     std::vector<SGameMtlEditor> draft;
     UIPropertiesForm properties;
     ImGuiTextFilter filter;
+    bool reveal=false;
     int index=-1;
 
     static auto& live(int i) { return *GameMaterialLibraryEditors->GetMaterialByIdx(u16(i)); }
@@ -77,6 +78,7 @@ public:
         if (!name || !*name) return;
         for (int i=0;i<int(draft.size());++i) if (!_stricmp(*draft[i].m_Name,name)) {
             filter.Clear();
+            reveal=true;
             select(i);
             break;
         }
@@ -123,6 +125,10 @@ public:
             ImGui::PushID(i);
             const auto label=std::string(*item.m_Name)+(changed(i) ? " *" : "")+"###material";
             if (ImGui::Selectable(label.c_str(),i==index,ImGuiSelectableFlags_SpanAllColumns)) select(i);
+            if (reveal && i==index) {
+                ImGui::SetScrollHereY(0.35f);
+                reveal=false;
+            }
             ImGui::PopID();
             ImGui::TableSetColumnIndex(1); ImGui::Text("%.3f",item.fPHFriction);
             ImGui::TableSetColumnIndex(2); ImGui::Text("%.3f",item.fPHBouncing);

@@ -9,6 +9,7 @@ class CompilerMaterials final : public Asset {
     Shader_xrLCVec draft;
     UIPropertiesForm properties;
     ImGuiTextFilter filter;
+    bool reveal=false;
     int index=-1;
     fs::path file;
     fs::file_time_type loaded;
@@ -84,6 +85,7 @@ public:
         const auto id=EDevice->ShaderXRLC.GetID(shader);
         if (id>=draft.size()) return;
         filter.Clear();
+        reveal=true;
         select(int(id));
     }
     bool dirty() override {
@@ -130,6 +132,10 @@ public:
             ImGui::PushID(i);
             const std::string label=std::string(item.Name)+(changed(i) ? " *" : "")+"###row";
             if (ImGui::Selectable(label.c_str(),i==index,ImGuiSelectableFlags_SpanAllColumns)) select(i);
+            if (reveal && i==index) {
+                ImGui::SetScrollHereY(0.35f);
+                reveal=false;
+            }
             ImGui::PopID();
             int col=1;
             for (auto flag:{Shader_xrLC::flCollision,Shader_xrLC::flRendering,Shader_xrLC::flLIGHT_CastShadow,Shader_xrLC::flLIGHT_Vertex}) {

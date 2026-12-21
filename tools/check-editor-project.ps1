@@ -44,11 +44,15 @@ Invoke-GreTestWorkspace sdk {
                 }
                 if ($write) { $expect[$key]=$next }
             }
-            foreach ($key in 'model','compiler','effect','group','placement','friction') {
+            foreach ($key in 'model','compiler','effect','group','placement','friction','priority') {
                 if (!$found.ContainsKey($key)) { throw "Missing $key in pass save=$write" }
             }
             if ((Get-GreSectionHash "$root/gamedata/gamemtl.xr" 0x1003) -cne
                 (Get-GreSectionHash "$root/source/gamedata/gamemtl.xr" 0x1003)) { throw 'Material pair data changed' }
+            foreach($section in 0,1,3) {
+                if ((Get-GreSectionHash "$root/gamedata/shaders.xr" $section) -cne
+                    (Get-GreSectionHash "$root/source/gamedata/shaders.xr" $section)) { throw "Shader section $section changed" }
+            }
             $found
         }
         foreach ($file in 'particles.xr','shaders_xrlc.xr') {
