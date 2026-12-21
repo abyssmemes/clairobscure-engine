@@ -106,10 +106,10 @@ index 0000000..d22f945
 +    pass
 diff --git a/modules/gamma_ray/register_types.cpp b/modules/gamma_ray/register_types.cpp
 new file mode 100644
-index 0000000..323fc59
+index 0000000..894a0d7
 --- /dev/null
 +++ b/modules/gamma_ray/register_types.cpp
-@@ -0,0 +1,1174 @@
+@@ -0,0 +1,1178 @@
 +#include "register_types.h"
 +#include "core/object/class_db.h"
 +#include "core/object/ref_counted.h"
@@ -338,6 +338,7 @@ index 0000000..323fc59
 +        ClassDB::bind_method(D_METHOD("inspect_body","id"),&GammaR4Runtime::inspect_body);
 +        ClassDB::bind_method(D_METHOD("adopt_body","id","root","layer","mask"),&GammaR4Runtime::adopt_body);
 +        ClassDB::bind_method(D_METHOD("get_body","id"),&GammaR4Runtime::get_body);
++        ClassDB::bind_method(D_METHOD("water_column","root","point","mask","volumes_only"),&GammaR4Runtime::water_column);
 +        ClassDB::bind_method(D_METHOD("release_body","id"),&GammaR4Runtime::release_body);
 +        ClassDB::bind_method(D_METHOD("pop_event"), &GammaR4Runtime::pop_event);
 +        ClassDB::bind_method(D_METHOD("_boot_menu"), &GammaR4Runtime::boot_menu);
@@ -681,7 +682,7 @@ index 0000000..323fc59
 +        if(last_step==tick)return d;
 +        if(!Math::is_finite(delta)||delta<=0||delta>1)return d;
 +        locomotion.sync(session,delta,false);
-+        bodies.sync(session,false);
++        bodies.sync(session,false,delta);
 +        GammaR4::Tick result{};
 +        const auto* scene=is_simulation_only()?nullptr:GammaNative12::shared_scene(geometry);
 +        if(scene&&!update_geometry())scene=nullptr;
@@ -755,6 +756,9 @@ index 0000000..323fc59
 +    bool request_relocation(int id,Vector3 destination){return locomotion.request_relocation(id,destination);}
 +    bool drive_character(int id,Vector3 v,bool jump,float jump_speed){return locomotion.command(id,v,jump,jump_speed);}
 +    bool release_motion(int id){return locomotion.release(session,id);}
++    Dictionary water_column(Node3D *root,Vector3 point,uint32_t mask,bool volumes_only){
++        return GammaBuoyancy::query(session,root,point,mask,volumes_only);
++    }
 +    Dictionary inspect_body(int id){return bodies.inspect(session,id);}
 +    RigidBody3D *adopt_body(int id,Node3D *root,uint32_t layer,uint32_t mask){return bodies.take(session,id,root,layer,mask);}
 +    RigidBody3D *get_body(int id)const{return bodies.get(id);}
@@ -1295,6 +1299,77 @@ index 0000000..908e75b
 +
 +void initialize_gamma_ray_module(ModuleInitializationLevel p_level);
 +void uninitialize_gamma_ray_module(ModuleInitializationLevel p_level);
+diff --git a/modules/jolt_physics/gamma_buoyancy.cpp b/modules/jolt_physics/gamma_buoyancy.cpp
+new file mode 100644
+index 0000000..603ee4e
+--- /dev/null
++++ b/modules/jolt_physics/gamma_buoyancy.cpp
+@@ -0,0 +1,65 @@
++// Compiled with the Jolt module's vector precision and debug renderer ABI.
++// Called only at the synchronized physics step for shapes created by GRE.
++#include "jolt_physics_server_3d.h"
++#include "misc/jolt_type_conversions.h"
++#include "objects/jolt_body_3d.h"
++
++static JoltBody3D *gamma_dynamic_body(RID p_rid) {
++    auto *server = JoltPhysicsServer3D::get_singleton();
++    if (!server || server->is_flushing_queries()) {
++        return nullptr;
++    }
++    auto *body = server->get_body(p_rid);
++    return body && body->in_space() && body->is_rigid() && !body->has_custom_integrator() ? body : nullptr;
++}
++
++bool gamma_jolt_water_probe(RID p_rid, const Vector3 &p_up, Vector3 &r_point) {
++    auto *body = gamma_dynamic_body(p_rid);
++    if (!body) {
++        return false;
++    }
++    const auto &box = body->get_jolt_body()->GetWorldSpaceBounds();
++    const Vector3 extent = to_godot(box.GetExtent());
++    r_point = to_godot(box.GetCenter()) - p_up * MAX(real_t(0), p_up.abs().dot(extent) - real_t(0.001));
++    return r_point.is_finite();
++}
++
++Vector2 gamma_jolt_buoyancy(RID p_rid, const Vector3 &p_surface, const Vector3 &p_up, const Vector3 &p_fluid, float p_delta, bool p_changed) {
++    auto *body = gamma_dynamic_body(p_rid);
++    if (!body) {
++        return {};
++    }
++    JPH::Body *rigid = body->get_jolt_body();
++    float total = 0;
++    float immersed = 0;
++    JPH::Vec3 center = JPH::Vec3::sZero();
++    rigid->GetSubmergedVolume(JPH::RVec3(to_jolt(p_surface)), to_jolt(p_up), total, immersed, center);
++    if (!(total > 1.e-9f && immersed > 1.e-10f) || !Math::is_finite(total) || !Math::is_finite(immersed) || center.IsNaN()) {
++        return {};
++    }
++    // Jolt's generic convex submersion uses the local bounding box (e.g.
++    // cylinders). Keep the immersed fraction and center, but use the solid's
++    // volume for mass displacement, including scaled and compound shapes.
++    const float fraction = MIN(immersed / total, 1.f);
++    total = rigid->GetShape()->GetVolume();
++    if (!(total > 1.e-9f) || !Math::is_finite(total)) {
++        return {};
++    }
++    immersed = fraction * total;
++    const float inverse_mass = rigid->GetMotionProperties()->GetInverseMass();
++    const float scale = body->get_gravity_scale();
++    if (inverse_mass > 0 && Math::abs(scale) > 1.e-6f && (!body->is_sleeping() || p_changed)) {
++        // Godot includes the body scale in total_gravity. Jolt multiplies it
++        // back in. Bound the initial acceleration of very light hollow props
++        // without changing the equilibrium draft at the surface.
++        const float ratio = MIN(float(p_fluid.x) * total * inverse_mass, 4.f * total / immersed);
++        const Vector3 gravity = body->get_total_gravity() / scale;
++        if (gravity.is_finite() && rigid->ApplyBuoyancyImpulse(total, immersed, center, ratio, p_fluid.y, p_fluid.z,
++                JPH::Vec3::sZero(), to_jolt(gravity), p_delta)) {
++            if (body->is_sleeping()) {
++                body->wake_up();
++            }
++        }
++    }
++    return Vector2(immersed / total, immersed);
++}
 diff --git a/platform/windows/gamma_ray.ico b/platform/windows/gamma_ray.ico
 new file mode 100644
 index 0000000..61f60c0

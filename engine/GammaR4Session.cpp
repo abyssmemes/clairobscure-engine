@@ -397,6 +397,11 @@ unsigned residents(Session* s,unsigned first,GammaPlay::Resident* out,unsigned l
 bool body(Session* s,unsigned id,GammaPlay::Body& info,float x,float y,float z) noexcept{
     return service_ready(s)&&s->host.body&&s->host.body(id,&info,x,y,z);
 }
+GammaPlay::Water water_at(Session* s,float x,float y,float z,float* bed) noexcept{
+    if(!service_ready(s)||s->host.loading||!s->host.waterAt||
+       !(std::abs(x)<=1.e6f&&std::abs(y)<=1.e6f&&std::abs(z)<=1.e6f))return {};
+    return s->host.waterAt(x,y,z,bed);
+}
 bool controller(Session* s,unsigned id,GammaPlay::Ownership mode,GammaPlay::Controller& c) noexcept{
     return service_ready(s)&&s->host.controller&&s->host.controller(id,mode,&c);
 }

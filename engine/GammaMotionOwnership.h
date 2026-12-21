@@ -892,6 +892,11 @@ public:
             }
             bool ok=valid&&
                 (l->rig?project(session,id,*l,root,closing):move(session,id,*l,root,delta,closing));
+            if(ok&&!closing&&l->rig&&!l->rig->fracture){
+                for(unsigned part=0;part<l->rig->count;++part){
+                    if(!l->rig->fixed[part])GammaBuoyancy::apply(session,root,lookup<RigidBody3D>(l->parts[part]),delta);
+                }
+            }
             if(ok&&!closing)report_floor(id,*l,previous_floor);
             const bool broken=ok&&l->rig&&l->rig->fracture;
             if(ok&&!closing&&events.size()<128&&(broken||(!l->rig&&l->control.impact>=.5f))){

@@ -43,6 +43,7 @@ unsigned long long identity(Session*,unsigned slot) noexcept;
 int resolve(Session*,unsigned long long id) noexcept;
 unsigned residents(Session*,unsigned,GammaPlay::Resident*,unsigned) noexcept;
 bool body(Session*,unsigned,GammaPlay::Body&,float,float,float) noexcept;
+GammaPlay::Water water_at(Session*,float,float,float,float* bed=nullptr) noexcept;
 bool controller(Session*,unsigned,GammaPlay::Ownership,GammaPlay::Controller&) noexcept;
 bool rig(Session*,unsigned,GammaPlay::Ownership,GammaPlay::Rig&) noexcept;
 bool entity(Session*,unsigned,unsigned,GammaPlay::Entity&) noexcept;

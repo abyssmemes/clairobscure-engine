@@ -5,7 +5,7 @@ if(auto *host=GammaPlayActive){
     bool closing=false;
     while(!host->exiting){
         host->residents=nullptr;host->script=nullptr;host->body=nullptr;host->dynamics=nullptr;host->entity=nullptr;
-        host->controller=nullptr;host->rig=nullptr;
+        host->controller=nullptr;host->rig=nullptr;host->waterAt=nullptr;
         host->identity=nullptr;host->resolve=nullptr;host->objects=nullptr;
         using Phase=GammaPlay::WorldPhase;
         // Leave at the same join point as shutdown, with the XR core and

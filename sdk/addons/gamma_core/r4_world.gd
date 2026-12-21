@@ -95,8 +95,26 @@ var _sent_stance:=-1
         ladder_speed=clampf(value,0.0,6.0)
         set_meta(&"gamma_ladder_speed",ladder_speed)
 ## Collision layers queried for GammaWater3D volumes.
-@export_flags_3d_physics var water_mask:int=1<<30
-var _water_query:PhysicsPointQueryParameters3D
+@export_flags_3d_physics var water_mask:int=1<<30:
+    set(value):
+        water_mask=value&0xffffffff
+        set_meta(&"gamma_water_mask",water_mask)
+## Fluid density in kg per cubic metre. Zero disables buoyancy on rigid bodies.
+@export_range(0,5000,1,"suffix:kg/m³") var fluid_density:=1000.0:
+    set(value):
+        if not is_finite(value):return
+        fluid_density=clampf(value,0.0,5000.0)
+        _update_buoyancy()
+@export_range(0,10,0.01) var fluid_linear_drag:=0.7:
+    set(value):
+        if not is_finite(value):return
+        fluid_linear_drag=clampf(value,0.0,10.0)
+        _update_buoyancy()
+@export_range(0,10,0.01) var fluid_angular_drag:=0.25:
+    set(value):
+        if not is_finite(value):return
+        fluid_angular_drag=clampf(value,0.0,10.0)
+        _update_buoyancy()
 @export_range(1,64,1) var motion_limit := 12
 @export_range(1.0,12.0,0.5,"suffix:m") var motion_radius := 10.0
 @export_flags_3d_physics var motion_layer := 4
@@ -1053,29 +1071,29 @@ func drive_character(id: int, velocity: Vector3, jump: bool=false, jump_speed: f
     velocity.y=0
     return runtime.drive_character(id,velocity,jump,jump_speed)
 
-func _volume_column(point:Vector3) -> Dictionary:
-    if not water_mask or not is_inside_tree() or not get_tree().has_group(&"gamma_water_volumes"):return {}
-    if not Engine.is_in_physics_frame():return {}
-    if not _water_query:
-        _water_query=PhysicsPointQueryParameters3D.new()
-        _water_query.collide_with_bodies=false
-        _water_query.collide_with_areas=true
-    _water_query.collision_mask=water_mask
-    _water_query.position=point
-    var best:={}
-    var up:=global_basis.y.normalized()
-    for hit in get_world_3d().direct_space_state.intersect_point(_water_query,32):
-        var area:=hit.collider as GammaWater3D
-        if not area:continue
-        var sample:=area.sample_column(point,up,hit.shape)
-        if sample.is_empty():continue
-        if best.is_empty() or up.dot(sample.surface-best.surface)>0.0:best=sample
-    return best
+func _update_buoyancy():
+    set_meta(&"gamma_buoyancy",Vector3(fluid_density,fluid_linear_drag,fluid_angular_drag))
+
+func configure_buoyancy(density:float,linear_drag:float,angular_drag:float) -> bool:
+    if not Vector3(density,linear_drag,angular_drag).is_finite():return false
+    if density<0 or density>5000 or linear_drag<0 or linear_drag>10 or angular_drag<0 or angular_drag>10:return false
+    fluid_density=density
+    fluid_linear_drag=linear_drag
+    fluid_angular_drag=angular_drag
+    return true
+
+## Active Jolt prop or indexed rig bone. Dry or unavailable bodies return {}.
+func body_immersion(id:int,bone_id:int=-1) -> Dictionary:
+    if not runtime or _resuming or id<0 or id>=65535 or bone_id< -1:return {}
+    var body:=get_body(id) if bone_id<0 else rig_bone(id,bone_id)
+    if not body or not body.has_meta(&"gamma_displacement"):return {}
+    var state:Vector3=body.get_meta(&"gamma_displacement")
+    return {"fraction":state.x,"volume_m3":state.y,"material":int(state.z)}
 
 func _sync_water():
     var body:=get_motion(0) as CharacterBody3D
     if body and not _resuming:
-        var column:=_volume_column(body.global_position)
+        var column:Dictionary=runtime.water_column(self,body.global_position,water_mask,true)
         if not column.is_empty():
             set_meta(&"gamma_liquid_column",Vector2(to_local(column.surface).y,column.material))
             return
@@ -1085,14 +1103,7 @@ func _sync_water():
 ## a boundary, while an X-Ray bed is an actual CFORM hit below the point.
 func water_column(point:Vector3) -> Dictionary:
     if not runtime or _resuming or not point.is_finite():return {}
-    var volume:=_volume_column(point)
-    var p:=to_local(point)
-    var reply:=invoke_lua("return table.concat({gre_water_column(%f,%f,%f)},',')"%[p.x,p.y,-p.z])
-    var values:=str(reply.get("text","")).split_floats(",")
-    if values.size()<2 or (not volume.is_empty() and to_local(volume.surface).y>values[0]):return volume
-    var sample:={"surface":to_global(Vector3(p.x,values[0],p.z)),"material":int(values[1])}
-    if values.size()==3:sample.bed=to_global(Vector3(p.x,values[2],p.z))
-    return sample
+    return runtime.water_column(self,point,water_mask,false)
 
 func set_swim_speed(speed:float) -> bool:
     if not is_finite(speed) or speed<0.1 or speed>10.0:return false

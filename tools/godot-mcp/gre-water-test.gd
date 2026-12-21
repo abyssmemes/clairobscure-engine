@@ -59,6 +59,7 @@ func exercise() -> bool:
         if i%30==0:print("DEPTH ",player.immersion_depth()," pos ",actor.global_position," ground ",actor.is_on_floor()," events ",changes)
     if player.water_state()!=1 or changes!=[1] or not actor.is_on_floor():return false
     if player.water_material()!=sample.material or player.immersion_depth()<.12:return false
+    if not await buoyancy(sample):return false
     # Flood the existing bank with an authored Jolt volume. The box must
     # never act as a floor, and releasing it must expose the level water.
     var area:=GammaWater3D.new()
@@ -125,3 +126,67 @@ func exercise() -> bool:
         if player.water_state()==0 and actor.is_on_floor():break
     print("SHORE ",actor.global_position," floor ",actor.is_on_floor()," events ",changes)
     return player.water_state()==0 and actor.is_on_floor() and player.water_material()==-1 and changes.back()==0
+
+func buoyancy(sample:Dictionary) -> bool:
+    var id:=-1
+    var part:Dictionary
+    var volume:=0.0
+    var density:=0.0
+    for key in game.objects:
+        var info:=game.inspect_body(key)
+        if not info.get("native_prop",false):continue
+        if info.shapes.size()!=1:continue
+        part=info.shapes[0]
+        if part.shape!="cylinder" or part.size.y<.12 or part.size.length()>2:continue
+        volume=PI*.25*part.size.x*part.size.y*part.size.z
+        density=info.mass/volume
+        if density<3 or density>1000:continue
+        id=key
+        break
+    if id<0:
+        print("NO WATER PROP ",game.objects.size())
+        return false
+    var body:=game.adopt_body(id,128,0)
+    if not body or game.configure_buoyancy(NAN,.7,.25) or not game.configure_buoyancy(1,.7,.25):return false
+    body.global_transform=Transform3D(Basis.IDENTITY,sample.surface)*part.transform.affine_inverse()
+    body.linear_velocity=Vector3.ZERO
+    body.angular_velocity=Vector3.ZERO
+    body.sleeping=false
+    for i in 5:await get_tree().physics_frame
+    var wet:=game.body_immersion(id)
+    print("PROP ",id," volume ",volume," density ",density," wet ",wet," v ",body.linear_velocity)
+    if wet.get("material",-1)!=sample.material or body.linear_velocity.y>=0:return false
+    if wet.fraction<.45 or wet.fraction>.95 or absf(wet.volume_m3/volume-wet.fraction)>.01:return false
+    var graph:=Node.new()
+    graph.set_script(load("res://buoyancy-test.torch"))
+    game.add_child(graph)
+    graph.queue_free()
+    if game.fluid_density!=3000 or not is_equal_approx(game.fluid_linear_drag,.7) or game.fluid_angular_drag!=.25:return false
+    body.linear_velocity=Vector3.ZERO
+    body.sleeping=true
+    for i in 6:await get_tree().physics_frame
+    print("FLOAT PROP ",game.body_immersion(id)," v ",body.linear_velocity)
+    if body.sleeping or body.linear_velocity.y<=0:return false
+    var pool:=GammaWater3D.new()
+    var bounds:=CollisionShape3D.new()
+    var box:=BoxShape3D.new()
+    box.size=Vector3(6,5,6)
+    bounds.shape=box
+    pool.add_child(bounds)
+    pool.material_index=17
+    scene.add_child(pool)
+    pool.global_position=sample.surface+Vector3(-5,4,0)
+    body.global_transform=Transform3D(Basis.IDENTITY,pool.global_position)*part.transform.affine_inverse()
+    body.linear_velocity=Vector3.ZERO
+    body.angular_velocity=Vector3.ZERO
+    for i in 10:await get_tree().physics_frame
+    wet=game.body_immersion(id)
+    print("POOL ",wet," v ",body.linear_velocity)
+    if wet.get("material",-1)!=17 or wet.fraction<.99 or body.linear_velocity.y<=0:return false
+    pool.enabled=false
+    body.sleeping=true
+    for i in 5:await get_tree().physics_frame
+    pool.queue_free()
+    if not game.body_immersion(id).is_empty() or body.sleeping or body.linear_velocity.y>=0:return false
+    if not game.release_body(id) or not game.body_immersion(id).is_empty():return false
+    return game.configure_buoyancy(1000,.7,.25)

@@ -5,6 +5,7 @@
 #include "scene/resources/3d/sphere_shape_3d.h"
 #include "scene/resources/3d/cylinder_shape_3d.h"
 #include "GammaR4Session.h"
+#include "GammaBuoyancy.h"
 
 // The native GRE physics space owns adopted bodies. No external pointers
 // survive a step. The X-Ray side checks a generation for every state write.
@@ -154,7 +155,7 @@ public:
         remove(id);
         return ok;
     }
-    void sync(GammaR4::Session *session,bool closing){
+    void sync(GammaR4::Session *session,bool closing,double delta=0){
         if(dynamic.is_empty()||(!closing&&!GammaR4::service_ready(session)))return;
         LocalVector<int> retired;
         for(const auto& pair:dynamic){
@@ -162,6 +163,7 @@ public:
             bool release=closing||!node||node->is_queued_for_deletion();
             if(!send(session,pair.key,pair.value,release?GammaPlay::Return:GammaPlay::Commit)||release)
                 retired.push_back(pair.key);
+            else GammaBuoyancy::apply(session,Object::cast_to<Node3D>(ObjectDB::get_instance(pair.value.level)),node,delta);
         }
         for(int id:retired)remove(id);
     }

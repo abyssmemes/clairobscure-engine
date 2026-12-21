@@ -340,6 +340,11 @@ static void GammaPlayPublish(CLevel& level){
     GammaPlayActive->entity=GammaPlayEntity;
     GammaPlayActive->rig=GammaDynamics::rig;
     GammaPlayActive->controller=GammaMotion::transfer;
+    GammaPlayActive->waterAt=[](float x,float y,float z,float* bed){
+        Fvector point;point.set(x,y,-z);
+        if(bed)*bed=-FLT_MAX;
+        return GammaMotion::sampleWater(point,bed);
+    };
     GammaPlayActive->script=[](const GammaPlay::Command* c,GammaPlay::Reply* r){
         if(!g_pGameLevel){r->status=-2;return;}
         GammaPlayCommand(*c,ai().get_alife(),ai().script_engine().lua(),r);
