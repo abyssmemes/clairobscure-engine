@@ -2,13 +2,36 @@
 [CmdletBinding()]
 param([string]$Project="$PSScriptRoot/../.build/gre-sdk",
       [string]$Resources="$PSScriptRoot/../.build/gre-cop/resources",
+      [ValidatePattern('^[a-z0-9_-]{1,63}$')][string]$Initialize,
+      [switch]$Open,[switch]$LoadStart,
       [ValidatePattern('^[\w.-]+(?:[\\/][\w.-]+)*\.object$')][string]$VerifyTabs, [switch]$Capture)
 $ErrorActionPreference='Stop'
 $projectDir=(Get-Item -LiteralPath $Project).FullName
 $ix=(Get-Item -LiteralPath "$PSScriptRoot/../.build/ix").FullName
+if ($Open -and $VerifyTabs) {throw 'Choose either -Open or -VerifyTabs'}
+if ($Capture -and !$VerifyTabs) {throw '-Capture requires -VerifyTabs'}
+$marker=Join-Path $projectDir 'project.gamma.json'
+if ($Initialize) {
+    if(Test-Path -LiteralPath $marker){throw "Project already exists at $marker"}
+    $regions=@(Get-ChildItem -LiteralPath "$projectDir/rawdata/levels" -File -Filter '*.level' |
+        Sort-Object Name | ForEach-Object { $_.BaseName })
+    if($regions -cnotcontains $Initialize -or @($regions | Where-Object {$_ -cnotmatch '^[a-z0-9_-]{1,63}$'}).Count) {throw 'Invalid region name or missing start level'}
+    $metadata=[ordered]@{
+        version=2
+        id="p_$([Guid]::NewGuid().ToString('N'))"
+        name=(Split-Path $projectDir -Leaf)
+        tags=@()
+        libraries=[ordered]@{objects='rawdata/objects';levels='rawdata/levels';game='gamedata'}
+        regions=$regions
+        start=$Initialize
+    }
+}
 $game=Join-Path $projectDir 'gamedata'
 $archives=(Get-Item -LiteralPath $Resources).FullName
-foreach($required in "$ix/gamedata/configs/system.ltx","$ix/gamedata/shaders/editor","$ix/gamedata/textures/ed","$projectDir/rawdata","$archives/resources.db0","$archives/configs.db"){
+$installation=Split-Path $archives
+$levels=Join-Path $installation 'levels'
+$patches=Join-Path $installation 'patches'
+foreach($required in "$levels/levels.db0","$ix/gamedata/configs/system.ltx","$ix/gamedata/shaders/editor","$ix/gamedata/textures/ed","$projectDir/rawdata/objects","$projectDir/rawdata/levels",$game,"$archives/resources.db0","$archives/configs.db"){
     if(!(Test-Path -LiteralPath $required)){throw "Missing editor input $required"}
 }
 # Derive IX filesystem aliases from the pinned SDK. All project outputs stay
@@ -21,7 +44,7 @@ $paths=@{
     game_scripts="$ix\gamedata\scripts"
     game_fonts="$ix\gamedata\fonts"
     game_shaders="$ix\gamedata\shaders"
-    game_anims="$ix\gamedata\anims"
+    game_anims="$game\anims"
     game_sounds="$game\sounds"
     server_data_root="$projectDir\rawdata"
 }
@@ -32,15 +55,32 @@ $lines=foreach($line in Get-Content -LiteralPath "$ix/fs.ltx"){
         if($Matches[2] -eq 'game_data'){
             if($archives -match '[^\x20-\x7e]|[|;]'){throw "Unsupported archive mount path $archives"}
             '$gre_editor_textures$ = true| false| '+$ix+'\gamedata\textures\'
+            if(Test-Path -LiteralPath "$projectDir/source/gamedata/textures" -PathType Container){
+                '$gre_source_textures$ = true| false| '+$projectDir+'\source\gamedata\textures\'
+            }
+            '$gre_level_archives$ = true| false| '+$levels+'\'
             '$gre_archives$ = true| false| '+$archives+'\'
+            if(Test-Path -LiteralPath $patches -PathType Container){'$gre_patches$ = true| false| '+$patches+'\'}
         }
         "$($Matches[1]) $path\|$($Matches[5])"
     }else{$line}
 }
+if ($Initialize) {
+    $json=$metadata | ConvertTo-Json -Depth 5
+    $output=[IO.File]::Open($marker,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write)
+    try {
+        $bytes=[Text.Encoding]::UTF8.GetBytes($json)
+        $output.Write($bytes,0,$bytes.Length)
+    } finally { $output.Dispose() }
+}
+if(!(Test-Path -LiteralPath $marker -PathType Leaf)){throw 'Missing project.gamma.json. For an existing rawdata tree use -Initialize <start-level> once.'}
 $dest=Join-Path $projectDir 'gre.generated.ltx'
 $lines | Set-Content -LiteralPath $dest -Encoding ascii
-if(!$VerifyTabs){return Get-Item -LiteralPath $dest}
+if(!$Open -and !$VerifyTabs){return Get-Item -LiteralPath $dest}
 $exe=Get-Item -LiteralPath "$PSScriptRoot/../.build/ix-out/bin/RelWithDebInfo/GammaRayEditor.exe"
+if($Open){
+    return Start-Process -FilePath $exe.FullName -WorkingDirectory $projectDir -ArgumentList '-fsltx gre.generated.ltx -gamma-load-start' -PassThru
+}
 $objects=Join-Path $projectDir 'rawdata/objects'
 $model=Get-Item -LiteralPath "$objects/$VerifyTabs"
 if(!$model.FullName.StartsWith("$objects\",[StringComparison]::OrdinalIgnoreCase)){throw 'Object must be in the project'}
@@ -50,10 +90,18 @@ if($Capture){
     $null=New-Item -ItemType Directory -Force -Path "$projectDir/screenshots"
     $captureFlag='-gamma-capture-tabs '
 }
+if ($LoadStart) {
+    $captureFlag+='-gamma-load-start '
+    $initial=(Get-Content -LiteralPath $marker -Raw | ConvertFrom-Json).start
+    if($initial -cnotmatch '^[a-z0-9_-]{1,63}$'){throw 'Invalid start level'}
+    $part=Get-Item -LiteralPath "$projectDir/rawdata/levels/$initial/scene_object.part"
+    $before=(Get-FileHash -LiteralPath $part.FullName).Hash
+    $placements=(Select-String -LiteralPath $part.FullName -Pattern '^\s*objects_count\s*=\s*(\d+)' -List).Matches[0].Groups[1].Value
+}
 $start=Get-Date
 $p=Start-Process -FilePath $exe.FullName -WorkingDirectory $projectDir -ArgumentList "-fsltx gre.generated.ltx ${captureFlag}-gamma-verify-tabs $VerifyTabs" -WindowStyle Hidden -PassThru
 try {
-    if(!$p.WaitForExit(30000)){
+    if(!$p.WaitForExit($(if($LoadStart){90000}else{30000}))){
         $p.Kill()
         throw "Timeout during editor check. See $projectDir/logs"
     }
@@ -64,9 +112,12 @@ $log=Get-ChildItem -LiteralPath "$projectDir/logs" -Filter '*.log' -File |
 if(!$log -or !(Select-String -LiteralPath $log.FullName -SimpleMatch 'GRE documents: result=0 frame=31' -Quiet)){
     throw 'No completion record from the editor'
 }
-if(Select-String -LiteralPath $log.FullName -Pattern "FATAL ERROR|Can't find texture|^\[error\]" -Quiet){
+if(Select-String -LiteralPath $log.FullName -Pattern "FATAL ERROR|Can't find model file|Can't find texture|^\[error\]" -Quiet){
     throw "Editor asset or runtime error. See $log"
 }
 if((Get-FileHash -LiteralPath $model.FullName).Hash -ne $hash){throw 'Source object changed during validation'}
+if ($LoadStart -and ((Get-FileHash -LiteralPath $part.FullName).Hash -ne $before -or
+    !(Select-String -LiteralPath $log.FullName -SimpleMatch "GRE level: static=$placements " -Quiet))) {throw 'Start level missing placements or source changed'}
 if($Capture -and !(Select-String -LiteralPath $log.FullName -SimpleMatch 'GRE capture result: 00000000' -Quiet)){ throw 'Cannot capture GRE frame' }
+if($Capture -and $LoadStart -and !(Select-String -LiteralPath $log.FullName -SimpleMatch 'GRE level capture: 00000000' -Quiet)){throw 'Cannot capture GRE level frame'}
 [pscustomobject]@{Object=$VerifyTabs;Frames=31;InputSha256=$hash;Log=$log.FullName}

@@ -1,0 +1,106 @@
+#pragma once
+#include <filesystem>
+#include <fstream>
+#include <set>
+
+namespace GammaSDK {
+// Extend the metadata of ProjectCatalog. X-Ray owns each .level and its parts.
+// The SDK installation and archive locations live only in the local VFS.
+class Project {
+    using Json=nlohmann::json;
+    std::string id, name, start;
+    std::vector<std::string> regions;
+    std::string requested;
+    static bool identifier(const std::string& s) {
+        return !s.empty() && s.size()<=63 &&
+            s.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789_-")==std::string::npos;
+    }
+    static bool mounted(const char* key,const char* relative) {
+        string_path path;
+        FS.update_path(path,key,"");
+        std::error_code ec;
+        return std::filesystem::equivalent(path,relative,ec) && !ec;
+    }
+public:
+    static Project& get() {
+        static Project project;
+        return project;
+    }
+    bool read() {
+        std::ifstream file("project.gamma.json",std::ios::binary|std::ios::ate);
+        if (!file || file.tellg()<=0 || file.tellg()>1024*1024) return false;
+        file.seekg(0);
+        const Json doc=Json::parse(file,nullptr,false);
+        if (!resolve(doc)) return false;
+        if (strstr(Core.Params,"-gamma-verify-tabs")) {
+            Project check;
+            Json invalid=doc;
+            invalid["regions"].push_back(start);
+            if (check.resolve(invalid)) return false;
+            invalid=doc;
+            invalid["start"]="../"+start;
+            if (check.resolve(invalid)) return false;
+            invalid=doc;
+            invalid["libraries"]["game"]="../gamedata";
+            if (check.resolve(invalid)) return false;
+            invalid=doc;
+            invalid["version"]=1;
+            if (check.resolve(invalid)) return false;
+            Msg("GRE project: rejected duplicate region, invalid start, foreign library and legacy schema");
+        }
+        return true;
+    }
+private:
+    bool resolve(const Json& doc) {
+        if (!doc.is_object() || !doc.contains("version") || !doc["version"].is_number_integer() ||
+            doc["version"]!=2 || !doc.contains("tags") || !doc["tags"].is_array() ||
+            !doc.contains("regions") || !doc["regions"].is_array() ||
+            !doc.contains("libraries") || !doc["libraries"].is_object()) return false;
+        for (auto k: {"id","name","start"}) if (!doc.contains(k) || !doc[k].is_string()) return false;
+        id=doc["id"].get<std::string>();
+        name=doc["name"].get<std::string>();
+        start=doc["start"].get<std::string>();
+        if (id.size()!=34 || id.substr(0,2)!="p_" ||
+            id.find_first_not_of("0123456789abcdefABCDEF",2)!=std::string::npos ||
+            name.find_first_not_of(" \t\r\n")==std::string::npos || name.size()>256 ||
+            name.find_first_of("\r\n")!=std::string::npos || name.find('\0')!=std::string::npos) return false;
+        for (const auto& tag:doc["tags"]) if (!tag.is_string() || tag.get_ref<const std::string&>().empty()) return false;
+        const auto& libs=doc["libraries"];
+        for (auto key: {"objects","levels","game"}) if (!libs.contains(key)) return false;
+        if (libs["objects"]!="rawdata/objects" || libs["levels"]!="rawdata/levels" || libs["game"]!="gamedata" ||
+            !mounted("$objects$","rawdata/objects") || !mounted("$maps$","rawdata/levels") ||
+            !mounted("$game_data$","gamedata")) return false;
+        std::set<std::string> seen;
+        regions.clear();
+        for (const auto& entry:doc["regions"]) {
+            if (!entry.is_string()) return false;
+            auto region=entry.get<std::string>();
+            if (!identifier(region) || !seen.insert(region).second) return false;
+            string_path filename;
+            FS.update_path(filename,"$maps$",(region+".level").c_str());
+            if (!FS.exist(filename)) return false;
+            regions.push_back(region);
+        }
+        if (!seen.count(start)) return false;
+        Msg("GRE project: id=%s regions=%u start=%s",id.c_str(),unsigned(regions.size()),start.c_str());
+        return true;
+    }
+public:
+    void menu() {
+        if (!ImGui::BeginMenu("Project levels")) return;
+        for (const auto& region:regions) {
+            if (ImGui::MenuItem(region.c_str())) requested=region;
+        }
+        ImGui::EndMenu();
+    }
+    void openStart() { requested=start; }
+    void dispatch() {
+        if (requested.empty() || UI->ViewID!=0 || UI->IsPlayInEditor() || Scene->locked()) return;
+        string_path filename;
+        FS.update_path(filename,"$maps$",(requested+".level").c_str());
+        requested.clear();
+        if (!FS.exist(filename)) { Msg("! GRE: missing project level %s",filename); return; }
+        ExecCommand(COMMAND_LOAD,xr_string(filename));
+    }
+};
+}

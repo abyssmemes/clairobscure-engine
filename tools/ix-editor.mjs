@@ -85,6 +85,20 @@ hook('LevelEditor.cpp', [
                         UI->ApplyShortCutInput(Event.key.scancode);
                     }`],
   ['UI->KeyUp(Event.key.scancode, UI->GetShiftState());','if (GammaSDK::Workspace::get().hasAsset()) UI->CurrentView().m_Camera.KeyUp(Event.key.scancode, UI->GetShiftState()); else $&']
+  ,null,
+  ['splash::SetProgressStatus(20, "Initializing Level Tools");',`if (!GammaSDK::Project::get().read()) {
+        Msg("! GRE: cannot open project.gamma.json or resolve its libraries");
+        splash::Close();
+        if (s.joinable()) s.join();
+        Core._destroy();
+        SDL_Quit();
+        return 51;
+    }
+    $&`],
+  ['splash::Close();\n\twhile (!NeedExit)', 'splash::Close();\n\tif (strstr(pCmdLine,"-gamma-load-start")) GammaSDK::Project::get().openStart();\n\twhile (!NeedExit)'],
+  ['MainForm->Frame();','if (!NeedExit) GammaSDK::Project::get().dispatch();\n\t\t$&']
+  ,null,
+  ['MainForm->Frame();','$&\n\t\tGammaSDK::Workspace::get().finishFrame();']
 ]);
 hook('UI/UIMainMenuForm.cpp', [
   ['#include "IconsFontAwesome6.h"','$&\n'+include],
@@ -101,6 +115,11 @@ hook('UI/UIMainMenuForm.cpp', [
   [/DrawMenuItemI\("Open Selection"[\s\S]*?(?=DrawMenuItemI\("Quit")/,'if (!GammaSDK::Workspace::get().hasAsset()) {\n\t\t\t\t$&}\n\t\t\t'],
   ['ImGui::MenuItem(str.c_str(), "")','ImGui::MenuItem((xr_path(str.c_str()).xfilename() + "###" + str.c_str()).c_str(), "")'],
   [/if \(ImGui::BeginMenu\("(Scene|Compile|Objects)"\)\)/g,'if (!GammaSDK::Workspace::get().hasAsset() && ImGui::BeginMenu("$1"))']
+  ,null,
+  ['DrawMenuItemI("Open", ICON_FA_FILE_IMPORT, COMMAND_LOAD);','$&\n\t\t\t\tGammaSDK::Project::get().menu();']
+  ,null,
+  ['#include "IconsFontAwesome6.h"','$&\n#include "../../../../../../sdk/ix/GammaViewport.h"'],
+  [/\{\s*bool selected = UIObjectList::IsOpen\(\);/,'if (!GammaSDK::Workspace::get().hasAsset()) {\n\t\t\tif (ImGui::Checkbox("All helpers",&GammaSDK::allHelpers)) UI->RedrawScene();\n\t\t\tImGui::SameLine();\n\t\t\tbool selected = UIObjectList::IsOpen();']
 ]);
 source('src/Editors/xrECore/Editor/EditObjectProps.cpp',[[/^\s*PHelper\(\).CreateCaption\(items, PrepareKey\(pref, "Face Count"\)[^\n]*/m,'']]);
 hook('Nodes/UIMacroView.cpp', [
@@ -213,7 +232,10 @@ core('device.cpp',[
     GRHI->Present();`],null,
   ['#include "stdafx.h"','$&\n#include <d3dx9.h>']
   ,null,
-  ['++frame==9','++frame==24']
+  ['++frame==9','++frame==24'],null,
+  ['if (++frame==24)', '++frame;\n        if (frame==24 || (frame==30 && strstr(Core.Params,"-gamma-load-start")))'],
+  ['D3DXSaveSurfaceToFileA("screenshots\\\\GRE-materials.png",','D3DXSaveSurfaceToFileA(frame==24 ? "screenshots\\\\GRE-materials.png" : "screenshots\\\\GRE-level.png",'],
+  ['Msg("GRE capture result: %08x",hr);','Msg(frame==24 ? "GRE capture result: %08x" : "GRE level capture: %08x",hr);']
 ]);
 source('src/Editors/xrEUI/XrUIManager.cpp',[
   ['io.ConfigFlags |= ImGuiConfigFlags_ViewportsEnable;','io.ConfigFlags &= ~ImGuiConfigFlags_ViewportsEnable;'],null,
@@ -242,12 +264,47 @@ source('src/Layers/xrRenderDX9/dx9Texture.cpp',[
   [/_game_textures_, "ed\\\\ed_/g,'editorTextures, "ed\\\\ed_'],
   ['if (!FS.exist(fn, _game_textures_, fname, ".dds") && strstr(fname, "_bump"))',
    '#ifdef _EDITOR\n\tif (FS.exist(fn, editorTextures, fname, ".dds")) goto _DDS;\n#endif\n\tif (strstr(fname, "_bump"))']
+  ,null,
+  ['if (FS.exist(fn, editorTextures, fname, ".dds")) goto _DDS;',
+   'if (FS.path_exist("$gre_source_textures$") && FS.exist(fn, "$gre_source_textures$", fname, ".dds")) goto _DDS;\n\t$&']
 ]);
 core('UI_MainCommand.cpp',[
   [/(CommandQuit\(CCommandVar p1, CCommandVar p2\)\s*\{[\s\S]*?)UI->Quit\s*\(\);/,'$1SDL_Event close{};\n\tclose.type = SDL_EVENT_WINDOW_CLOSE_REQUESTED;\n\tclose.window.windowID = SDL_GetWindowID(g_AppInfo.Window);\n\tSDL_PushEvent(&close);']
 ]);
 hook('CMakeLists.txt',[
   ['add_executable(LevelEditor WIN32 ${ELE_SRC_FILES})','$&\nset_target_properties(LevelEditor PROPERTIES OUTPUT_NAME "GammaRayEditor")']
+]);
+hook('Editor/Entry/Spawn/SpawnPoint.cpp',[
+  ['void CLE_Visual::OnChangeVisual()', String.raw`static IRenderVisual* greSpawnVisual(const char* name)
+{
+    if (_strnicmp(name,"meshes\\",7)) return ::Render->model_Create(name);
+    const char* region=Scene->m_LevelOp.m_FNLevelPath.c_str();
+    if (!region || !*region || strpbrk(region,"/\\:") || strstr(region,"..") ||
+        strstr(name,"..") || strchr(name,':')) return nullptr;
+    xr_string key=xr_string(region)+"\\"+name;
+    if (!strext(key.c_str())) key+=".ogf";
+    auto* input=FS.r_open("$game_levels$",key.c_str());
+    if (!input) {
+        Msg("! Can't find model file '%s'",key.c_str());
+        return nullptr;
+    }
+    IRenderVisual* result=::Render->model_Create(key.c_str(),input);
+    FS.r_close(input);
+    return result;
+}
+
+$&`],
+  [/visual = ::Render->model_Create\(source->visual_name.c_str\(\)\);/g,'visual = greSpawnVisual(source->visual_name.c_str());'],
+  ['void CLE_Visual::OnDrawUI()', 'static IRenderVisual* greSpawnVisual(const char* name);\n\n$&']
+  ,null,
+  ['#include "stdafx.h"','$&\n#include "../../../../../../../../sdk/ix/GammaViewport.h"'],
+  ['m_Data->on_render','if (GammaSDK::spawnHelpers() || bSelected) $&'],
+  ['if (m_AttachedObject)\n\t\t\tm_AttachedObject->Render','if (m_AttachedObject && (GammaSDK::spawnHelpers() || Selected()))\n\t\t\tm_AttachedObject->Render'],
+  ['// render spawn point\n\tif (1==priority){','// render spawn point\n\tif ((GammaSDK::spawnHelpers() || Selected()) && 1==priority){']
+]);
+hook('Editor/Scene/SceneRender.cpp',[
+  ['#include "stdafx.h"','$&\n#include "../../../../../../../sdk/ix/GammaViewport.h"'],
+  ['if (t_it->second){','if (t_it->second && GammaSDK::drawLayer(t_it->first)){']
 ]);
 for(const name of git('diff','HEAD','--name-only','-z').split('\0')){
   if(name && !hooks.has(name)) throw Error('Unexpected IX-Ray source changes: '+name);
