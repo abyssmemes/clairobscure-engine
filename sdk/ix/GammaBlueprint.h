@@ -23,6 +23,7 @@ class Blueprint final: public Asset, private CNodeViewport {
             ImNodes::EndNodeTitleBar();
             for (auto& port:node.op->pins) {
                 const auto color=port.type==BP::Type::Flow?IM_COL32(228,234,241,255):
+                    port.type==BP::Type::Object?IM_COL32(125,179,255,255):
                     port.type==BP::Type::Number?IM_COL32(110,218,191,255):IM_COL32(253,119,95,255);
                 ImNodes::PushColorStyle(ImNodesCol_Pin,color);
                 if (port.out) ImNodes::BeginOutputAttribute(node.pin(port.key));
@@ -92,6 +93,30 @@ class Blueprint final: public Asset, private CNodeViewport {
         for (auto e:graph.edges) Links.push_back(e);
         rebuild=false;
     }
+    bool anomaly(const char* level,float x,float y,float z) {
+        if (!level || !*level || graph.nodes.size()!=1 || strcmp(graph.nodes.begin()->second.op->id,"start")) return false;
+        auto nextGraph=graph;
+        const auto start=nextGraph.nodes.begin()->first;
+        int actor=nextGraph.add("actor",48,294);
+        int radiusNode=nextGraph.add("near",240,96);
+        int alive=nextGraph.add("alive",240,294);
+        int branch=nextGraph.add("branch",432,96);
+        int audio=nextGraph.add("sound",624,96);
+        int fx=nextGraph.add("particle",816,96);
+        if (!actor || !radiusNode || !alive || !branch || !audio || !fx) return false;
+        auto& area=nextGraph.nodes.at(radiusNode);
+        area.reference=level;
+        area.pos[0]=x; area.pos[1]=y; area.pos[2]=z;
+        auto wire=[&](int a,int b,int input=1){return nextGraph.connect(a*16+2,b*16+input);};
+        if (!wire(start,radiusNode) || !wire(actor,radiusNode,3) || !wire(actor,alive) || !wire(alive,branch,3) ||
+            !wire(radiusNode,branch) || !wire(branch,audio) || !wire(actor,audio,3) ||
+            !wire(audio,fx) || !wire(actor,fx,3)) return false;
+        const auto before=graph;
+        restore(nextGraph);
+        record(before);
+        selected=radiusNode;
+        return true;
+    }
     void removeSelected() {
         const auto before=graph;
         for (auto* tile:Nodes) if (ImNodes::IsNodeSelected(int(tile->NodeID))) graph.erase(int(tile->NodeID));
@@ -157,6 +182,28 @@ public:
         if (it==graph.nodes.end()) return;
         const auto& op=*it->second.op;
         ImGui::TextUnformatted(op.title);
+        if (op.resource) {
+            auto& node=it->second;
+            auto before=graph;
+            char text[128];
+            strcpy_s(text,node.reference.c_str());
+            bool edited=ImGui::InputText(node.area()?"Level":"Resource",text,sizeof(text));
+            if (edited) node.reference=text;
+            if (node.area()) {
+                edited|=ImGui::DragFloat3("Position",node.pos,.05f,-1000000,1000000,"%.2f",ImGuiSliderFlags_AlwaysClamp);
+                if (ImGui::Button("Use selected spawn")) {
+                    const auto* region=Project::get().currentRegion();
+                    if (region) for (auto* obj:Scene->ListObj(OBJCLASS_SPAWNPOINT)) if (obj->Selected()) {
+                        auto p=obj->GetPosition();
+                        node.reference=region;
+                        node.pos[0]=p.x;node.pos[1]=p.y;node.pos[2]=p.z;
+                        edited=true;
+                        break;
+                    }
+                }
+            }
+            if (edited) record(before,-selected-1,ImGui::IsAnyItemActive());
+        }
         if (!op.parameter) return;
         int value=it->second.value;
         if (op.high==1 && op.low==0) {
@@ -183,6 +230,13 @@ public:
         }
         ImGui::SameLine();
         if (ImGui::Button("Delete selection") && !rebuild) removeSelected();
+        if (graph.nodes.size()==1 && Project::get().currentRegion()) {
+            ImGui::SameLine();
+            if (ImGui::Button("Electric anomaly")) {
+                auto p=UI->CurrentView().m_Camera.GetPosition();
+                anomaly(Project::get().currentRegion(),p.x,p.y,p.z);
+            }
+        }
         if (rebuild) sync();
         requested={};
         for (auto& tile:tiles) tile->node=graph.nodes.at(tile->node.id);
@@ -208,6 +262,14 @@ public:
     bool verifyEdit() override {
         if (graph.nodes.size()!=1 || !history.command) return false;
         const bool second=file.stem()=="storm";
+        if (!second) {
+            if (!anomaly("zaton",256.240051f,19.812424f,550.824280f)) return false;
+            int fx=graph.serial;
+            int tick=insert("advance",1008,96);
+            int number=insert("number",816,294);
+            if (!connect(fx*16+2,tick*16+1) || !connect(number*16+2,tick*16+3)) return false;
+            return save();
+        }
         auto start=graph.nodes.begin()->second.pin(2);
         auto branch=insert("branch",242,96);
         auto advance=insert("advance",436,96);
@@ -239,9 +301,9 @@ public:
     bool verifyFile() const {
         BP::Graph disk;
         return BP::Graph::read(file,disk) && disk.encode()==graph.encode() &&
-            graph.nodes.size()==(file.stem()=="storm"?12:5) && graph.edges.size()==(file.stem()=="storm"?11:4) &&
+            graph.nodes.size()==(file.stem()=="storm"?12:9) && graph.edges.size()==11 &&
             tiles.size()==graph.nodes.size() && Links.size()==graph.edges.size() &&
-            graph.nodes.at(5).y==(file.stem()=="storm"?385:290);
+            graph.nodes.at(5).y==(file.stem()=="storm"?385:96);
     }
 };
 }

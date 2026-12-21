@@ -8,7 +8,7 @@
 namespace GammaSDK::BP {
 // Pin keys are part of the format. Array order affects layout only.
 // Pin ids in ImNodes are encoded per document, never exported as object IDs.
-enum class Type { Flow, Number, Flag };
+enum class Type { Flow, Number, Flag, Object };
 struct Port { int key; const char* title; Type type; bool out; };
 struct Op {
     const char* id;
@@ -16,6 +16,7 @@ struct Op {
     std::vector<Port> pins;
     const char* parameter=nullptr;
     int initial=0,low=0,high=0;
+    const char* resource=nullptr;
     const Port* pin(int key) const {
         for (const auto& p:pins) if (p.key==key) return &p;
         return nullptr;
@@ -35,12 +36,22 @@ inline const std::vector<Op> catalog={
     {"get","Get integer",{{2,"Value",Type::Number,true}},"Slot",1,1,64},
     {"set","Set integer",{enter,next,{3,"Value",Type::Number,false}},"Slot",1,1,64},
     {"function","Function",{{2,"Body",Type::Flow,true}},"Function",1,1,64},
-    {"call","Call function",{enter,next},"Function",1,1,64}
+    {"call","Call function",{enter,next},"Function",1,1,64},
+    {"actor","Player",{{2,"Object",Type::Object,true}}},
+    {"story","Story object",{{2,"Object",Type::Object,true}},"Story ID",1,0,65534},
+    {"owner","Owner",{{1,"Item",Type::Object,false},{2,"Owner",Type::Object,true}}},
+    {"alive","Is alive",{{1,"Object",Type::Object,false},{2,"Alive",Type::Flag,true}}},
+    {"near","Enter radius",{enter,next,{3,"Object",Type::Object,false}},"Radius (m)",8,1,500,""},
+    {"sound","Play 3D sound",{enter,next,{3,"Object",Type::Object,false}},nullptr,0,0,0,"anomaly\\electra_blast1"},
+    {"particle","Play particles",{enter,next,{3,"Object",Type::Object,false}},nullptr,0,0,0,"anomaly2\\electra2_blast"}
 };
 struct Node {
     int id;
     const Op* op;
     int x,y,value;
+    std::string reference;
+    float pos[3]{};
+    bool area() const { return !strcmp(op->id,"near"); }
     int pin(int key) const { return id*16+key; }
 };
 using Edge=std::pair<int,int>;
@@ -68,7 +79,7 @@ struct Graph {
         if (!op || nodes.size()>=capacity || serial>=1000000) return 0;
         if (name=="start") for (auto& [i,n]:nodes) if (op==n.op) return 0;
         const int id=++serial;
-        nodes.emplace(id,Node{id,op,x,y,op->initial});
+        nodes.emplace(id,Node{id,op,x,y,op->initial,op->resource?op->resource:""});
         return id;
     }
     const Port* find(int id) const {
@@ -105,8 +116,12 @@ struct Graph {
     }
     std::string encode() const {
         Json records=Json::array();
-        for (auto& [id,n]:nodes)
-            records.push_back({{"id",id},{"op",n.op->id},{"x",n.x},{"y",n.y},{"value",n.value}});
+        for (auto& [id,n]:nodes) {
+            Json v={{"id",id},{"op",n.op->id},{"x",n.x},{"y",n.y},{"value",n.value}};
+            if (n.op->resource) v["ref"]=n.reference;
+            if (n.area()) v["origin"]={n.pos[0],n.pos[1],n.pos[2]};
+            records.push_back(std::move(v));
+        }
         return Json({{"format",1},{"id",guid},{"serial",serial},{"nodes",records},{"edges",edges}}).dump(2)+"\n";
     }
     static bool read(const fs::path& path,Graph& dst) {
@@ -125,14 +140,28 @@ struct Graph {
         if (!parseId(uuid,g.guid.c_str()) || g.guid.size()!=36) return false;
         g.serial=j["serial"].get<int>();
         for (auto& v:j["nodes"]) {
-            if (!v.is_object() || v.size()!=5 || !v["op"].is_string()) return false;
+            if (!v.is_object() || !v["op"].is_string()) return false;
             auto op=lookup(v["op"].get<std::string>());
-            if (!op) return false;
+            if (!op || v.size()!=5+(op->resource?1:0)+(!strcmp(op->id,"near")?1:0)) return false;
             for (auto key:{"id","x","y","value"})
                 if (!v[key].is_number_integer() || v[key]<-1000000 || v[key]>1000000) return false;
             int id=v["id"].get<int>(),value=v["value"].get<int>();
             if (id<=0 || id>g.serial || value<op->low || value>op->high ||
                 !g.nodes.emplace(id,Node{id,op,v["x"].get<int>(),v["y"].get<int>(),value}).second) return false;
+            auto& node=g.nodes.at(id);
+            if (op->resource) {
+                if (!v["ref"].is_string()) return false;
+                node.reference=v["ref"].get<std::string>();
+                if (node.reference.size()>127) return false;
+            }
+            if (node.area()) {
+                if (!v["origin"].is_array() || v["origin"].size()!=3) return false;
+                int index=0;
+                for (auto& axis:v["origin"]) {
+                    if (!axis.is_number() || axis< -1000000 || axis>1000000) return false;
+                    node.pos[index++]=axis.get<float>();
+                }
+            }
         }
         for (auto& e:j["edges"]) {
             if (!e.is_array() || e.size()!=2) return false;

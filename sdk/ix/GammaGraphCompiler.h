@@ -59,6 +59,13 @@ class Compiler {
         const auto& n=g.nodes.at(it->second/16);
         used.insert(n.id);
         const std::string op=n.op->id;
+        if (op=="actor") return "level.gamma_id(0)";
+        if (op=="story") return "story("+std::to_string(n.value)+")";
+        if (op=="owner" || op=="alive") {
+            auto target=value(n.pin(1));
+            if (target.empty() || target.size()>1200) return {};
+            return (op=="owner"?"level.gamma_owner(":"alive(")+target+")";
+        }
         if (op=="hour") return "level.get_time_hours()";
         if (op=="get") return "(vars[key..'v"+std::to_string(n.value)+"'] or 0)";
         if (op=="number") return std::to_string(n.value);
@@ -109,6 +116,26 @@ public:
                 auto test=value(n.pin(3));
                 if (test.empty()) return fail(id,"missing boolean or comparison operand");
                 emit("if "+test+" then "+call(n.pin(2))+" else "+call(n.pin(4))+" end",id);
+            } else if (n.op->resource) {
+                const auto object=value(n.pin(3));
+                if (object.empty()) return fail(id,"missing object");
+                const auto& ref=n.reference;
+                if (ref.empty() || ref.front()=='\\' || ref.back()=='\\' || ref.find("\\\\")!=std::string::npos ||
+                    ref.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_ -\\")!=std::string::npos)
+                    return fail(id,"invalid resource reference");
+                const auto quoted=Json(ref).dump();
+                if (op=="near") {
+                    if (ref.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789_-")!=std::string::npos)
+                        return fail(id,"invalid region");
+                    auto p=Json::array({n.pos[0],n.pos[1],n.pos[2]}).dump();
+                    emit("if not inside(key,f,"+std::to_string(id)+",stack,"+object+","+quoted+","+
+                        p.substr(1,p.size()-2)+","+std::to_string(n.value)+") then return end",id);
+                } else if (op=="particle") {
+                    if (!RImplementation.PSLibrary.FindPED(ref.c_str()) && !RImplementation.PSLibrary.FindPGD(ref.c_str()))
+                        return fail(id,"unknown particle effect");
+                    emit("particles("+object+","+quoted+")",id);
+                } else emit("sound("+object+","+quoted+")",id);
+                emit(call(n.pin(2)));
             } else if (op=="set") {
                 auto number=value(n.pin(3));
                 if (number.empty()) return fail(id,"missing integer");
@@ -175,7 +202,58 @@ local function finish(f,stack)
     local addr,rest=stack:match("^(%d+):(.*)$")
     return f[tonumber(addr)](rest)
 end
+local function story(number)
+    local entity=alife():story_object(number)
+    if entity then return level.gamma_id(entity.id) end
+end
+local function object(handle)
+    if not handle then return nil end
+    local slot=level.gamma_slot(handle)
+    if slot then return level.object_by_id(slot) end
+end
+local function alive(handle)
+    local entity=object(handle)
+    return entity~=nil and entity:alive()
+end
+local function particles(handle,path)
+    local entity=object(handle)
+    if not entity then return end
+    local effect=particles_object(path)
+    effect:play_at_pos(entity:position())
+    level.add_call(function() return not effect:playing() end,function() effect:stop() end)
+end
+local function sound(handle,path)
+    local entity=object(handle)
+    if not entity then return end
+    assert(getFS():exist("$game_sounds$",path..".ogg"),"unmounted Blueprint sound "..path)
+    local sample=sound_object(path)
+    sample:play_no_feedback(entity,sound_object.s3d,0,entity:position(),1)
+end
+local function inside(key,f,id,stack,handle,region,x,y,z,radius)
+    if not handle then return false end
+    local function near()
+        if level.name()~=region then return false end
+        local entity=object(handle)
+        if not entity then return false end
+        local p=entity:position()
+        return (x-p.x)^2+(y-p.y)^2+(z-p.z)^2<=radius^2
+    end
+    if near() then return true end
+    local record="@"..id.."/"..stack
+    vars[key.."wait"]=record
+    level.add_call(near,function()
+        if vars[key.."wait"]~=record then return end
+        vars[key.."wait"]=nil
+        f[id](stack)
+    end)
+    return false
+end
 local function schedule(key,f,record)
+    local node,rest=record:match("^@(%d+)/(.*)$")
+    if node then
+        vars[key.."wait"]=nil
+        return f[tonumber(node)](rest)
+    end
     local y,m,d,h,mi,s,ms,addr,stack=record:match("^(%d+)/(%d+)/(%d+)/(%d+)/(%d+)/(%d+)/(%d+)/(%d+)/(.*)$")
     local due=game.CTime()
     due:set(tonumber(y),tonumber(m),tonumber(d),tonumber(h),tonumber(mi),tonumber(s),tonumber(ms))

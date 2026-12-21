@@ -75,7 +75,7 @@ Invoke-GreTestWorkspace sdk {
             $source=$files[0].FullName
             $graphData=Get-Content -LiteralPath $source -Raw|ConvertFrom-Json
             # Replace the integer source of Advance time by the Boolean output.
-            $graphData.edges[3][0]=$graphData.edges[1][0]
+            $graphData.edges[-1][0]=$graphData.edges[3][0]
             [IO.File]::WriteAllText($source,($graphData|ConvertTo-Json -Depth 10))
             & $editor -Project $root -VerifyTabs $opts.VerifyTabs -VerifyGraph -InvalidGraph | Out-Host
             if ((Get-FileHash -LiteralPath $compiled).Hash -cne $hash) {throw 'Invalid graph overwrote Lua output'}
