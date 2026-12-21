@@ -89,10 +89,51 @@ hook('Editor/Entry/Group/GroupObject.cpp', [
   [/V->OnChangeEvent.bind\s*\(this,&CCustomObject::OnChangeIngroupUnique\);/,'$&\n\t\tGammaSDK::Prefab::properties(items,pref,*it->pObject);'],
   ['object->m_CO_Flags.set\t(flObjectInGroupUnique, false);','object->m_CO_Flags.set(flObjectInGroupUnique|GammaSDK::Prefab::transformMask,false);'],
   [/it->pObject->OnDetach\s*\(\);/,'{ it->pObject->m_CO_Flags.set(GammaSDK::Prefab::transformMask,false); $& }'],
+  null,
+  ['sdk/ix/GammaPrefab.h"', 'sdk/ix/GammaGroupResource.h"'],
+  ['CCustomObject::SaveLTX(ini, sect_name);','$&\n\tif (GammaSDK::Prefab::key(GammaSource)!=GammaSDK::Prefab::Key{}) GammaSource.SaveLTX(ini,sect_name,"gamma_source");'],
+  ['CCustomObject::LoadLTX(ini, sect_name);','if (!CCustomObject::LoadLTX(ini, sect_name)) return false;\n\tGammaSDK::Prefab::source(ini,sect_name,GammaSource);'],
+  ['CCustomObject::SaveStream(F);','$&\n\tif (GammaSDK::Prefab::key(GammaSource)!=GammaSDK::Prefab::Key{}) F.w_chunk(GammaSDK::Prefab::sourceChunk,&GammaSource,sizeof(GammaSource));'],
+  ['CCustomObject::LoadStream(F);','if (!CCustomObject::LoadStream(F)) return false;\n\tGammaSource={};\n\tif (auto size=F.find_chunk(GammaSDK::Prefab::sourceChunk)) {\n\t\tif (size!=sizeof(GammaSource)) return false;\n\t\tF.r(&GammaSource,sizeof(GammaSource));\n\t}'],
+  [/void CGroupObject::ReferenceChange[^]+?(?=bool CGroupObject::UpdateReference)/,String.raw`void CGroupObject::ReferenceChange(PropValue* sender)
+{
+    const auto source=GammaSource;
+    GammaSource={};
+    if (!UpdateReference(true)) {
+        GammaSource=source;
+        xr_string old=RefName();
+        if (GammaSDK::Prefab::resolve(source,old)) SetRefName(old.c_str());
+    }
+}
+
+bool CGroupObject::SetReference(const char* ref_name)
+{
+    shared_str old=m_ReferenceName_;
+    const auto source=GammaSource;
+    if (!RefCompare(ref_name)) GammaSource={};
+    SetRefName(ref_name);
+    if (UpdateReference(true)) return true;
+    GammaSource=source;
+    SetRefName(old.c_str());
+    return false;
+}
+
+`],
+  [/xr_string fn\s*= m_ReferenceName_\.c_str\(\);/,'$&\n\tif (!GammaSDK::Prefab::resolve(GammaSource,fn)) return false;\n\tconst auto resolved=fn;'],
+  ['bres=GammaApplyTemplate(*R);',String.raw`xrGUID id{};
+        if (GammaSDK::readId(id,*R) && (GammaSource==xrGUID{} || id==GammaSource)) {
+            bres=GammaApplyTemplate(*R);
+            if (bres) {
+                GammaSource=id;
+                SetRefName(resolved.c_str());
+            }
+        }`],
 ]);
 hook('Editor/Entry/Group/GroupObject.h', [
   ['CCustomObject*	pObject;', '$&\n        xrGUID gammaSlot{};'],
   [/bool\s+UpdateReference/, 'bool            GammaApplyTemplate(IReader& source);\n    $&']
+  ,null,
+  ['bool            GammaApplyTemplate', 'xrGUID GammaSource{};\n    bool            GammaSaveTemplate(const char* path);\n    $&'],
 ]);
 hook('Editor/Entry/StaticObject/SceneObjectIO.cpp', [
   [/CCustomObject::LoadLTX\s*\(ini, sect_name\);/,'if (!CCustomObject::LoadLTX(ini, sect_name)) return false;'],
@@ -480,6 +521,8 @@ hook('Editor/Tools/Group/ESceneGroupTools.cpp', [
             if (!sectorsReady || !portalsReady) Msg("! GRE group references could not be refreshed");
             Scene->UndoSave();
         }`]
+  ,null,
+  [/IWriter\* W\s*= FS.w_open\(fn.c_str\(\)\);[\s\S]*?else\s*ELog.DlgMsg\s*\(mtError, "Cant write file [^\n]+/, 'if (obj->GammaSaveTemplate(fn.c_str())) Scene->UndoSave();\n            else Msg("! GRE group save failed: %s",fn.c_str());']
 ]);
 for(const name of git('diff','HEAD','--name-only','-z').split('\0')){
   if(name && !hooks.has(name)) throw Error('Unexpected IX-Ray source changes: '+name);

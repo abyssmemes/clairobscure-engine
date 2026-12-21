@@ -5,6 +5,7 @@ param([string]$Project="$PSScriptRoot/../.build/gre-sdk",
       [ValidatePattern('^[a-z0-9_-]{1,63}$')][string]$Initialize,
       [ValidatePattern('^[a-z][a-z0-9_-]{0,62}$')][string]$Import,
       [switch]$Open,[switch]$LoadStart,[switch]$VerifyActor,[switch]$VerifyPlay,[switch]$VerifyBuild,[switch]$VerifySave,[switch]$VerifyNative,[switch]$VerifyHierarchy,
+      [ValidateSet('create','update','reopen')][string]$VerifyPrefab,
       [ValidatePattern('^[\w.-]+(?:[\\/][\w.-]+)*\.object$')][string]$VerifyTabs, [switch]$Capture)
 $ErrorActionPreference='Stop'
 if ($Import) {
@@ -13,6 +14,8 @@ if ($Import) {
 }
 $projectDir=(Get-Item -LiteralPath $Project).FullName
 $ix=(Get-Item -LiteralPath "$PSScriptRoot/../.build/ix").FullName
+if ($VerifyPrefab -and (!$VerifyTabs -or !$LoadStart -or $projectDir -cne $env:GRE_SAVE_CHECK -or
+    [bool]$VerifySave -ne ($VerifyPrefab -ne 'reopen'))) {throw 'Prefab check requires a private save test'}
 if ($VerifySave -and (!$VerifyTabs -or !$LoadStart -or $VerifyPlay -or $VerifyBuild -or
     $projectDir -cne [IO.Path]::GetFullPath("$PSScriptRoot/../.build/gre-check-sdk/work/project") -or
     $projectDir -cne $env:GRE_SAVE_CHECK)) {throw 'Save check requires an isolated, newly imported level'}
@@ -137,6 +140,7 @@ if($Capture){
 }
 $frames=31
 if ($VerifySave) { $captureFlag+='-gamma-verify-save ' }
+if ($VerifyPrefab) { $captureFlag+="-gamma-$VerifyPrefab-group " }
 if ($VerifyHierarchy) { $captureFlag+='-gamma-verify-hierarchy ' }
 if ($VerifyActor) {
     $captureFlag+='-gamma-verify-actor '
@@ -151,6 +155,10 @@ if ($LoadStart) {
     $part=Get-Item -LiteralPath "$projectDir/rawdata/levels/$initial/scene_object.part"
     $before=(Get-FileHash -LiteralPath $part.FullName).Hash
     $placements=(Select-String -LiteralPath $part.FullName -Pattern '^\s*objects_count\s*=\s*(\d+)' -List).Matches[0].Groups[1].Value
+    foreach ($group in Get-ChildItem -LiteralPath $part.DirectoryName -Filter 'group.part*' -File) {
+        if ($group.Name -notmatch '^group\.part\d*$') {continue}
+        $placements=[int]$placements+@(Select-String -LiteralPath $group.FullName -Pattern '^\s*clsid\s*=\s*2\s*$').Count
+    }
 }
 $start=Get-Date
 $systemPath=$env:PATH

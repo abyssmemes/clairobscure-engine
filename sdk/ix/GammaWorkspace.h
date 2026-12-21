@@ -2,6 +2,7 @@
 #include "Viewports/ViewportMesh.h"
 #include "GammaModel.h"
 #include "GammaProject.h"
+#include "GammaPrefabCheck.h"
 #include "GammaCompiler.h"
 #include "GammaGameMaterials.h"
 #include "GammaShaders.h"
@@ -393,6 +394,7 @@ public:
             if (writing) for (auto& doc:documents) {
                 if (!doc.asset->dirty() || !doc.asset->save() || doc.asset->dirty()) return 70;
             }
+            if (!checkPrefabFiles(writing)) return 77;
             if (strstr(Core.Params,"-gamma-load-start") && !verifyPlacement(object,writing)) return 52;
             while (documents.size()>1) remove(documents.back().asset);
             if (documents.size()!=1 || documents.front().asset->dirty()==writing) return 58;

@@ -1,6 +1,7 @@
 #requires -Version 7.0
 [CmdletBinding()]
-param([switch]$CookAndPlay)
+param([switch]$CookAndPlay,[switch]$Prefab)
+if ($Prefab -and $CookAndPlay) {throw 'Choose a single integration check'}
 $ErrorActionPreference='Stop'
 . "$PSScriptRoot/gre-test-workspace.ps1"
 
@@ -40,8 +41,24 @@ Invoke-GreTestWorkspace sdk {
         $originalSpawn=(Get-FileHash -LiteralPath $spawn).Hash
         $env:GRE_SAVE_CHECK=$root
         $expect=@{}
+        $pass=0
         foreach($write in $true,$true,$false) {
+            if ($Prefab) {
+                $opts.VerifyPrefab=@('create','update','reopen')[$pass]
+                if ($pass -eq 1) {
+                    Rename-Item -LiteralPath "$root/rawdata/groups/grove.group" -NewName 'bank.group' -ErrorAction Stop
+                }
+            }
             $result=& $editor @opts -VerifySave:$write
+            if ($Prefab) {
+                $ids=@(Select-String -LiteralPath $result.Log -Pattern '^GRE group file (\S+ (?:[0-9a-f-]{36} ){4})scale ' |
+                    ForEach-Object {$_.Matches[0].Groups[1].Value})
+                if ($ids.Count -ne 2) {throw "Expected two GRE instances on pass $pass"}
+                if (!$pass) { $original=$ids -join '|' }
+                elseif ($original -cne ($ids -join '|')) {throw "Instance IDs changed on pass $pass"}
+                "Prefab pass $pass - $original"
+                $pass++
+            }
             if (Test-Path -LiteralPath "$root/rawdata/levels/zaton/detail_object.part") {
                 throw 'Saving an untouched level created a new detail layer'
             }
