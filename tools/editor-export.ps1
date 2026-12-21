@@ -3,7 +3,7 @@ param([ValidatePattern('^[a-zA-Z0-9_-]+$')][string]$Level='zaton')
 $ErrorActionPreference='Stop'
 Push-Location (Split-Path $PSScriptRoot)
 try {
-    $exe=Get-Item -LiteralPath '.build/ix-out/bin/RelWithDebInfo/LevelEditor.exe'
+    $exe=Get-Item -LiteralPath '.build/ix-out/bin/RelWithDebInfo/GammaRayEditor.exe'
     $arg='-gamma-verify-ids'
     if(![Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($exe.FullName)).Contains($arg)){
         throw 'Build the integrated editor with tools/editor.ps1 -Target LevelEditor'

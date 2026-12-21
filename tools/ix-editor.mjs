@@ -74,6 +74,17 @@ hook('LevelEditor.cpp', [
   ['if (checkResult>=0) { GContentView->Destroy(); NeedExit=true; }',
    'if (checkResult>=0) { Msg("GRE documents: result=%d frame=%u",checkResult,checkFrame); GContentView->Destroy(); NeedExit=true; }'],
   ['#include "../../../../../sdk/ix/GammaIdentityCheck.h"', '#include "../xrECore/Editor/UILogForm.h"\n$&'],
+  null,
+  [/UI->KeyDown\(Event.key.scancode, UI->GetShiftState\(\)\);[\s\S]*?else UI->ApplyShortCutInput\(Event.key.scancode\);/,
+   `if (GammaSDK::Workspace::get().hasAsset()) {
+                        if (!Event.key.repeat && Event.key.scancode == SDL_SCANCODE_S && (Event.key.mod & SDL_KMOD_CTRL))
+                            GammaSDK::Workspace::get().saveActive();
+                        else UI->CurrentView().m_Camera.KeyDown(Event.key.scancode, UI->GetShiftState());
+                    } else {
+                        UI->KeyDown(Event.key.scancode, UI->GetShiftState());
+                        UI->ApplyShortCutInput(Event.key.scancode);
+                    }`],
+  ['UI->KeyUp(Event.key.scancode, UI->GetShiftState());','if (GammaSDK::Workspace::get().hasAsset()) UI->CurrentView().m_Camera.KeyUp(Event.key.scancode, UI->GetShiftState()); else $&']
 ]);
 hook('UI/UIMainMenuForm.cpp', [
   ['#include "IconsFontAwesome6.h"','$&\n'+include],
@@ -85,7 +96,13 @@ hook('UI/UIMainMenuForm.cpp', [
   ['#include "../../../../../../sdk/ix/GammaWeatherEditor.h"','$&\n#include "../../../../../../sdk/ix/GammaWorkspace.h"'],
   [/DrawMenuItemI\("Save", ICON_FA_FLOPPY_DISK[^\n]+\s*DrawMenuItemI\("Save As\.\.\.",[^\n]+/,
    'if (GammaSDK::Workspace::get().hasAsset()) {\n\t\t\t\tif (ImGui::MenuItem("Save Asset", "Ctrl+S")) GammaSDK::Workspace::get().saveActive();\n\t\t\t} else {\n\t\t\t\t$&\n\t\t\t}']
+  ,null,
+  [/DrawMenuItemI\("Clear"[\s\S]*?(?=if \(GammaSDK::Workspace::get\(\).hasAsset\(\)\))/,'if (!GammaSDK::Workspace::get().hasAsset()) {\n\t\t\t\t$&}\n\t\t\t'],
+  [/DrawMenuItemI\("Open Selection"[\s\S]*?(?=DrawMenuItemI\("Quit")/,'if (!GammaSDK::Workspace::get().hasAsset()) {\n\t\t\t\t$&}\n\t\t\t'],
+  ['ImGui::MenuItem(str.c_str(), "")','ImGui::MenuItem((xr_path(str.c_str()).xfilename() + "###" + str.c_str()).c_str(), "")'],
+  [/if \(ImGui::BeginMenu\("(Scene|Compile|Objects)"\)\)/g,'if (!GammaSDK::Workspace::get().hasAsset() && ImGui::BeginMenu("$1"))']
 ]);
+source('src/Editors/xrECore/Editor/EditObjectProps.cpp',[[/^\s*PHelper\(\).CreateCaption\(items, PrepareKey\(pref, "Face Count"\)[^\n]*/m,'']]);
 hook('Nodes/UIMacroView.cpp', [
   ['#include "UIMacroView.h"','$&\n'+include],
   ['std::sort(CommandsList.begin()', 'GammaSDK::registerWeather(CommandsList);\n\t$&'],
@@ -113,7 +130,20 @@ for (const type of ['Mesh','Particle']) {
   hook('Viewports/Viewport'+type+'.h',[
     [/\s*UIRenderForm View;/,''],
     ...(mesh ? [['void OpenModel','bool OpenModel'],null,
-        ['bool OpenModel(const xr_path& File);','bool OpenModel(const xr_path& File, const char* name);\n    CEditableObject& object() { return *ViewMesh; }']] : [])
+        ['bool OpenModel(const xr_path& File);','bool OpenModel(const xr_path& File, const char* name);\n    CEditableObject& object() { return *ViewMesh; }']] : [null,
+      ['void OpenModel(PS::CPGDef* Part);', `$&
+    void restart(PS::CPEDef* effect, PS::CPGDef* group) {
+        if (effect) {
+            ParticleEffectView->Stop(false);
+            ParticleEffectView->Compile(effect);
+            ParticleEffectView->Play();
+        } else {
+            ParticleGroupView->Stop(false);
+            ParticleGroupView->Compile(group);
+            ParticleGroupView->Play();
+        }
+    }`]
+    ])
   ]);
   hook('Viewports/Viewport'+type+'.cpp',[
     [/LUI->EndEState\(esEditLibrary\);\s*LUI->EndEState\(esEditScene\);\s*LUI->BeginEState\(esEditCustom\);/,
@@ -131,6 +161,13 @@ hook('UI/UIMainForm.cpp',[
   ['m_Render->Draw();','GammaSDK::Workspace::get().draw(*m_Render);'],
   [/LUI->EndEState\(esEditLibrary\);\s*LUI->BeginEState\(esEditScene\);/,
    'if (LUI->GetEState() == esEditCustom || LUI->GetEState() == esEditLibrary) {\n\t\tLUI->EndEState();\n\t\tLUI->BeginEState(esEditScene);\n\t}']
+  ,null,
+  [/m_LeftBar->Draw\(\);\s*m_Properties->Draw\(\);\s*m_WorldProperties->Draw\(\);/,'if (!GammaSDK::Workspace::get().hasAsset()) {\n\t\t$&\n\t}']
+]);
+hook('UI/UITopBarForm.cpp',[
+  ['#include "UITopBarForm.h"','$&\n#include "../../../../../../sdk/ix/GammaWorkspace.h"'],
+  ['if (ImGui::BeginTable("##ToolbarTable"','if (GammaSDK::Workspace::get().hasAsset()) GammaSDK::Workspace::get().toolbar();\n\t\telse $&'],
+  [/\}\s*ImGui::EndTable\(\);/,'\tImGui::EndTable();\n\t\t}']
 ]);
 hook('Editor/Utils/ContentView.h',[
   [/\s*xr_hash_map<xr_string, void\*> ParticlesCache;/,'']
@@ -161,6 +198,22 @@ core('device.cpp',[
   ['"IX-Ray Editor"','"Gamma Ray Editor"'],null,
   [/if \(EPrefs->start_maximized\)\s*SDL_MaximizeWindow\(g_AppInfo.Window\);[\s\S]*?SDL_RaiseWindow\(g_AppInfo.Window\);/,'if (!strstr(Core.Params, "-gamma-verify-tabs")) {\n\t\t$&\n\t}'],
   [/Set(ForegroundWindow|Focus)\(EDevice->GetHWND\(\)\);/g,'if (!strstr(Core.Params, "-gamma-verify-tabs")) $&']
+  ,null,
+  ['GRHI->Present();', String.raw`if (strstr(Core.Params,"-gamma-capture-tabs")) {
+        static int frame=0;
+        if (++frame==9) {
+            IDirect3DSurface9* surface=nullptr;
+            if (SUCCEEDED(REDevice->GetBackBuffer(0,0,D3DBACKBUFFER_TYPE_MONO,&surface))) {
+                const auto hr=D3DXSaveSurfaceToFileA("screenshots\\GRE-materials.png",D3DXIFF_PNG,surface,nullptr,nullptr);
+                surface->Release();
+                Msg("GRE capture result: %08x",hr);
+            }
+        }
+    }
+    GRHI->Present();`],null,
+  ['#include "stdafx.h"','$&\n#include <d3dx9.h>']
+  ,null,
+  ['++frame==9','++frame==24']
 ]);
 source('src/Editors/xrEUI/XrUIManager.cpp',[
   ['io.ConfigFlags |= ImGuiConfigFlags_ViewportsEnable;','io.ConfigFlags &= ~ImGuiConfigFlags_ViewportsEnable;'],null,
@@ -171,6 +224,8 @@ core('UIRenderForm.cpp',[[/\s*\/\/Statistic\s*DrawStatistics\(\);/,'']]);
 core('ui_main.cpp',[
   ['#include "imgui_EditorEx_Icons.h"','$&\n#include "../../../../../../sdk/ix/GammaBrand.h"'],
   [/chezze_svg_temporary::RasterizeSvg\(IX_RAY_LOGO[^\n]+/,'GammaSDK::headerLogo();']
+  ,null,
+  ['if (psDeviceFlags.is(rsDrawGrid))','if (ViewID==0 && psDeviceFlags.is(rsDrawGrid))']
 ]);
 source('src/Editors/xrEUI/Windows/Help.cpp',[
   ['TextCentered("IX-Ray SDK 1.0");','TextCentered("Gamma Ray Editor");\n\t\tImGui::HyperLink("IX-Ray SDK", "https://github.com/ixray-team/ixray-1.6-stcop", true);']
@@ -190,6 +245,9 @@ source('src/Layers/xrRenderDX9/dx9Texture.cpp',[
 ]);
 core('UI_MainCommand.cpp',[
   [/(CommandQuit\(CCommandVar p1, CCommandVar p2\)\s*\{[\s\S]*?)UI->Quit\s*\(\);/,'$1SDL_Event close{};\n\tclose.type = SDL_EVENT_WINDOW_CLOSE_REQUESTED;\n\tclose.window.windowID = SDL_GetWindowID(g_AppInfo.Window);\n\tSDL_PushEvent(&close);']
+]);
+hook('CMakeLists.txt',[
+  ['add_executable(LevelEditor WIN32 ${ELE_SRC_FILES})','$&\nset_target_properties(LevelEditor PROPERTIES OUTPUT_NAME "GammaRayEditor")']
 ]);
 for(const name of git('diff','HEAD','--name-only','-z').split('\0')){
   if(name && !hooks.has(name)) throw Error('Unexpected IX-Ray source changes: '+name);

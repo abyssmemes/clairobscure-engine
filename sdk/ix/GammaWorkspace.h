@@ -1,6 +1,7 @@
 #pragma once
 #include "Viewports/ViewportMesh.h"
 #include "GammaModel.h"
+#include "GammaParticles.h"
 #include "Viewports/ViewportParticle.h"
 #include "../xrECore/Editor/imgui_EditorEx.h"
 
@@ -12,25 +13,25 @@ class Workspace {
         xr_string key;
         xr_string title;
         IViewport* viewport;
-        Model* model;
+        Asset* asset;
     };
     xr_vector<Document> documents;
     IViewport* active = nullptr;
     IViewport* pending = nullptr;
     bool selectScene = false;
 
-    Model* modelFor(IViewport* target) {
-        for (auto& doc : documents) if (doc.viewport==target) return doc.model;
+    Asset* assetFor(IViewport* target) {
+        for (auto& doc : documents) if (doc.viewport==target) return doc.asset;
         return nullptr;
     }
 
     bool mayClose(Document& doc) {
-        if (!doc.model || !doc.model->dirty()) return true;
+        if (!doc.asset || !doc.asset->dirty()) return true;
         const auto title=xr_path(doc.key).xfilename();
         const int answer=ELog.DlgMsg(mtConfirmation,mbYes|mbNo|mbCancel,"Save changes to %s?",title.c_str());
         if (answer==mrNo) return true;
         if (answer!=mrYes) return false;
-        if (doc.model->save()) return true;
+        if (doc.asset->save()) return true;
         Msg("! GRE: could not save %s",doc.key.c_str());
         return false;
     }
@@ -39,6 +40,9 @@ class Workspace {
         if (target == active) return;
         active = target;
         UI->ViewID = active ? active->form().ViewportID : 0;
+        // IX stores camera transforms per view, but renders with one device.
+        UI->CurrentView().m_Camera.BuildCamera();
+        UI->RedrawScene();
         // DrawVP is called every frame. Change the editor state exactly once.
         auto state = UI->GetEState();
         if (state == esEditCustom || state == esEditScene || state == esEditLibrary) {
@@ -67,7 +71,7 @@ class Workspace {
             bool open = true;
             const bool focus = pending == doc.viewport;
             ImGuiTabItemFlags options = focus ? ImGuiTabItemFlags_SetSelected : 0;
-            if (doc.model && doc.model->dirty()) options |= ImGuiTabItemFlags_UnsavedDocument;
+            if (doc.asset && doc.asset->dirty()) options |= ImGuiTabItemFlags_UnsavedDocument;
             if (ImGui::BeginTabItem(doc.title.c_str(), &open, options)) {
                 if (!UI->IsPlayInEditor() && (!pending || focus)) {
                     select(doc.viewport);
@@ -89,17 +93,30 @@ class Workspace {
         const auto it = std::find_if(documents.begin(),documents.end(),
             [view](const Document& doc){ return doc.viewport == view; });
         if (it == documents.end()) return;
-        xr_delete(it->model);
+        auto* asset=it->asset;
+        asset->unbind();
         documents.erase(it);
         xr_delete(view);
+        xr_delete(asset);
     }
 
 public:
     bool hasAsset() const { return active != nullptr; }
+    void toolbar() {
+        auto* asset=assetFor(active);
+        if (!asset) return;
+        ImGui::BeginDisabled(!asset->dirty());
+        if (ImGui::Button("Save")) saveActive();
+        ImGui::EndDisabled();
+        ImGui::SameLine();
+        asset->tools();
+        ImGui::SameLine();
+        if (ImGui::Button("Back to level")) selectScene=true;
+    }
     bool saveActive() {
-        auto* model=modelFor(active);
-        if (!model) return false;
-        if (model->save()) return true;
+        auto* asset=assetFor(active);
+        if (!asset) return false;
+        if (asset->save()) return true;
         Msg("! GRE: could not save asset");
         return false;
     }
@@ -111,8 +128,10 @@ public:
     int verifyStep(unsigned frame, const char* object) {
         static size_t originalViews;
         static int firstId;
+        static Fvector modelEye, sceneEye;
         if (frame == 3) {
             originalViews = UI->Views.size();
+            sceneEye=UI->CurrentView().m_Camera.GetPosition();
             string_path file;
             FS.update_path(file, "$objects$", object);
             if (!FS.exist(file)) return 31;
@@ -124,7 +143,9 @@ public:
         }
         if (frame == 10) {
             if (!active || UI->ViewID!=firstId || UI->GetEState()!=esEditCustom) return 34;
-            if (!modelFor(active) || !modelFor(active)->verifyEdit()) return 41;
+            modelEye=UI->CurrentView().m_Camera.GetPosition();
+            if (!modelEye.similar(EDevice->vCameraPosition)) return 47;
+            if (!assetFor(active) || !assetFor(active)->verifyEdit()) return 41;
             auto& lib=RImplementation.PSLibrary;
             if (lib.FirstPED()==lib.LastPED()) return 35;
             open((xr_string(*(*lib.FirstPED())->m_Name)+".pe").c_str());
@@ -132,15 +153,26 @@ public:
         }
         if (frame == 17) {
             if (active!=documents.back().viewport || UI->ViewID==firstId) return 37;
+            if (!assetFor(active)->verifyEdit()) return 43;
+            auto& lib=RImplementation.PSLibrary;
+            if (lib.FirstPGD()==lib.LastPGD()) return 44;
+            open((xr_string(*(*lib.FirstPGD())->m_Name)+".pg").c_str());
+            if (documents.size()!=3 || UI->Views.size()!=originalViews+3) return 45;
+        }
+        if (frame == 21) {
+            if (active!=documents.back().viewport || !assetFor(active)->verifyEdit()) return 46;
             pending=documents.front().viewport;
         }
         if (frame == 24) {
             if (active!=documents.front().viewport || UI->ViewID!=firstId) return 38;
-            if (!modelFor(active)->dirty()) return 42;
+            if (!modelEye.similar(EDevice->vCameraPosition)) return 48;
+            if (!assetFor(active)->dirty()) return 42;
             remove(active);
         }
         if (frame == 31) {
             if (active || UI->ViewID!=0 || UI->GetEState()!=esEditScene) return 39;
+            if (!sceneEye.similar(EDevice->vCameraPosition)) return 49;
+            remove(documents.back().viewport);
             remove(documents.back().viewport);
             if (UI->Views.size()!=originalViews || !documents.empty()) return 40;
             return 0;
@@ -165,7 +197,7 @@ public:
             return;
         }
         active->form().Draw();
-        if (auto* model=modelFor(active)) model->draw();
+        if (auto* asset=assetFor(active)) asset->draw();
     }
     void open(const xr_path& path) {
         if (UI->IsPlayInEditor()) return;
@@ -178,7 +210,7 @@ public:
             }
         }
         IViewport* view = nullptr;
-        Model* model = nullptr;
+        Asset* asset = nullptr;
         const auto ext = path.extension().string();
         if (ext == ".object") {
             string_path root;
@@ -193,7 +225,11 @@ public:
                 Msg("! GRE: unable to load object %s", key.c_str());
                 return;
             }
-            model = new Model(mesh->object());
+            auto& camera=UI->Views.at(mesh->form().ViewportID).m_Camera;
+            camera.SetStyle(cs3DArcBall);
+            camera.ZoomExtents(mesh->object().GetBox());
+            UI->CurrentView().m_Camera.BuildCamera();
+            asset = new Model(mesh->object());
             view = mesh;
         } else if (ext == ".pe" || ext == ".pg") {
             xr_path particle = path;
@@ -206,14 +242,19 @@ public:
                 return;
             }
             auto* particles = new CViewportParticle;
-            if (effect) particles->OpenModel(effect);
-            else particles->OpenModel(group);
+            auto* edit = new Particles(*particles,effect,group);
+            if (!edit->initialize()) {
+                xr_delete(particles);
+                xr_delete(edit);
+                return;
+            }
+            asset=edit;
             view = particles;
         } else return;
         auto& form = view->form();
         xr_strcpy(form.ViewportName, MainForm->GetRenderForm()->ViewportName);
         xr_string title = path.xfilename() + "###gre-" + xr_string::ToString((u32)form.ViewportID);
-        documents.push_back({key,title,view,model});
+        documents.push_back({key,title,view,asset});
         pending = view;
     }
 };

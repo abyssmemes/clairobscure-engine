@@ -58,6 +58,9 @@ try {
     if(!$ConfigureOnly){
         & $cm --build $out --target @targets --config RelWithDebInfo -- /m:1 /nr:false "/p:CL_MPCount=$Jobs" /v:minimal *> .build/ix-build.log
         if($LASTEXITCODE){throw 'IX-Ray build failed. See .build/ix-build.log'}
-        foreach($name in $targets){Get-Item "$out/bin/RelWithDebInfo/$name.exe"}
+        foreach($name in $targets){
+            $product=if($name -eq 'LevelEditor'){'GammaRayEditor'}else{$name}
+            Get-Item "$out/bin/RelWithDebInfo/$product.exe"
+        }
     }
 } finally { Pop-Location }

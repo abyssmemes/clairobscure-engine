@@ -17,10 +17,14 @@ inline CTexture* headerLogo() {
     stbi_image_free(rgba);
     if (!icon) throw std::runtime_error("GRE icon conversion failed");
     SDL_SetWindowIcon(g_AppInfo.Window,icon);
+    auto* bgra=SDL_ConvertSurface(icon,SDL_PIXELFORMAT_BGRA32);
+    SDL_DestroySurface(icon);
+    if (!bgra) throw std::runtime_error("GRE icon format conversion failed");
+    icon=bgra;
     RHITextureDesc desc;
     desc.Width=icon->w;
     desc.Height=icon->h;
-    desc.Format=ERHI_FORMAT::R8G8B8A8_UNORM;
+    desc.Format=ERHI_FORMAT::B8G8R8A8_UNORM;
     RHISubResource source{};
     source.Width=icon->w;
     source.Height=icon->h;

@@ -2,7 +2,7 @@
 [CmdletBinding()]
 param([string]$Project="$PSScriptRoot/../.build/gre-sdk",
       [string]$Resources="$PSScriptRoot/../.build/gre-cop/resources",
-      [ValidatePattern('^[\w.-]+(?:[\\/][\w.-]+)*\.object$')][string]$VerifyTabs)
+      [ValidatePattern('^[\w.-]+(?:[\\/][\w.-]+)*\.object$')][string]$VerifyTabs, [switch]$Capture)
 $ErrorActionPreference='Stop'
 $projectDir=(Get-Item -LiteralPath $Project).FullName
 $ix=(Get-Item -LiteralPath "$PSScriptRoot/../.build/ix").FullName
@@ -40,13 +40,18 @@ $lines=foreach($line in Get-Content -LiteralPath "$ix/fs.ltx"){
 $dest=Join-Path $projectDir 'gre.generated.ltx'
 $lines | Set-Content -LiteralPath $dest -Encoding ascii
 if(!$VerifyTabs){return Get-Item -LiteralPath $dest}
-$exe=Get-Item -LiteralPath "$PSScriptRoot/../.build/ix-out/bin/RelWithDebInfo/LevelEditor.exe"
+$exe=Get-Item -LiteralPath "$PSScriptRoot/../.build/ix-out/bin/RelWithDebInfo/GammaRayEditor.exe"
 $objects=Join-Path $projectDir 'rawdata/objects'
 $model=Get-Item -LiteralPath "$objects/$VerifyTabs"
 if(!$model.FullName.StartsWith("$objects\",[StringComparison]::OrdinalIgnoreCase)){throw 'Object must be in the project'}
 $hash=(Get-FileHash -LiteralPath $model.FullName).Hash
+$captureFlag=''
+if($Capture){
+    $null=New-Item -ItemType Directory -Force -Path "$projectDir/screenshots"
+    $captureFlag='-gamma-capture-tabs '
+}
 $start=Get-Date
-$p=Start-Process -FilePath $exe.FullName -WorkingDirectory $projectDir -ArgumentList "-fsltx gre.generated.ltx -gamma-verify-tabs $VerifyTabs" -WindowStyle Hidden -PassThru
+$p=Start-Process -FilePath $exe.FullName -WorkingDirectory $projectDir -ArgumentList "-fsltx gre.generated.ltx ${captureFlag}-gamma-verify-tabs $VerifyTabs" -WindowStyle Hidden -PassThru
 try {
     if(!$p.WaitForExit(30000)){
         $p.Kill()
@@ -63,4 +68,5 @@ if(Select-String -LiteralPath $log.FullName -Pattern "FATAL ERROR|Can't find tex
     throw "Editor asset or runtime error. See $log"
 }
 if((Get-FileHash -LiteralPath $model.FullName).Hash -ne $hash){throw 'Source object changed during validation'}
+if($Capture -and !(Select-String -LiteralPath $log.FullName -SimpleMatch 'GRE capture result: 00000000' -Quiet)){ throw 'Cannot capture GRE frame' }
 [pscustomobject]@{Object=$VerifyTabs;Frames=31;InputSha256=$hash;Log=$log.FullName}

@@ -64,7 +64,7 @@ tool('sdk_inventory','Inspect installed editor tools and Git revisions. Presence
       repositories[dir]=await git(dir,['rev-parse','HEAD']);
     } catch {repositories[dir]=null;}
   }
-  for (const file of ['LevelEditor','ActorEditor','ShaderEditor','ParticleEditor','xrLevelBuilder']){
+  for (const file of ['GammaRayEditor','ActorEditor','ShaderEditor','ParticleEditor','xrLevelBuilder']){
     try {artifacts[file]=(await stat(await under(root,'.build/ix-out/bin/RelWithDebInfo',file+'.exe'))).size;}
     catch {artifacts[file]=null;}
   }

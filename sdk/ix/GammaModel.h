@@ -1,11 +1,11 @@
 #pragma once
 #include "../xrECore/Editor/Library.h"
-#include <filesystem>
+#include "GammaAsset.h"
 
 namespace GammaSDK {
 // Own the property tree, not a second mesh. Both renderer and inspector use
 // the viewport's CEditableObject. Release bindings before destroying it.
-class Model {
+class Model final : public Asset {
     CEditableObject& object;
     std::filesystem::path file;
     std::filesystem::file_time_type loaded;
@@ -49,23 +49,13 @@ public:
         }
         properties.AssignItems(items);
     }
-    bool dirty() { return properties.IsModified() || object.IsModified(); }
-    bool save() {
+    bool dirty() override { return properties.IsModified() || object.IsModified(); }
+    bool save() override {
         if (!dirty()) return true;
         std::error_code ec;
         CMemoryWriter bytes;
         if (!encode(bytes)) return false;
-        auto pending=file;
-        pending+=L".writing";
-        FILE* out=nullptr;
-        if (_wfopen_s(&out,pending.c_str(),L"wbx")) return false;
-        const bool written=fwrite(bytes.pointer(),1,bytes.size(),out)==bytes.size();
-        const bool closed=fclose(out)==0;
-        if (!written || !closed || std::filesystem::last_write_time(file,ec)!=loaded || ec ||
-            !MoveFileExW(pending.c_str(),file.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH)) {
-            DeleteFileW(pending.c_str());
-            return false;
-        }
+        if (!publish(file,bytes.pointer(),bytes.size(),&loaded)) return false;
         loaded=std::filesystem::last_write_time(file,ec);
         properties.setModified(false);
         object.bOnModified=false;
@@ -73,16 +63,12 @@ public:
         UI->RedrawScene();
         return true;
     }
-    void draw() {
-        if (ImGui::Begin("Asset")) {
-            ImGui::BeginDisabled(!dirty());
-            if (ImGui::Button("Save") && !save()) Msg("! GRE: could not save %s",object.GetName());
-            ImGui::EndDisabled();
-            properties.Draw();
-        }
-        ImGui::End();
+    void unbind() override { properties.ClearProperties(); }
+    void tools() override {
+        if (ImGui::Button("Frame model")) UI->CurrentView().m_Camera.ZoomExtents(object.GetBox());
     }
-    bool verifyEdit() {
+    void inspect() override { properties.Draw(); }
+    bool verifyEdit() override {
         if (!object.SurfaceCount() || properties.Empty()) return false;
         auto* surface=object.Surfaces().front();
         surface->m_Flags.set(CSurface::sf2Sided,!surface->m_Flags.test(CSurface::sf2Sided));
