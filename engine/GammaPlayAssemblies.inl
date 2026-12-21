@@ -71,26 +71,31 @@ static bool chain(Pose& p,u16 id,unsigned parent,bool anchored){
     if(id>=p.skin.size()||p.pieces.size()>=32||!k.LL_GetBoneVisible(id))return false;
     auto& bone=k.GetBoneData(id);
     if(bone.get_IK_data().ik_flags.test(SJointIKData::flBreakable))return false;
+    const auto& collider=bone.get_shape();
+    if(parent!=GammaPlay::worldAnchor&&
+       (collider.type==SBoneShape::stNone||collider.flags.test(SBoneShape::sfNoPhysics))){
+        // Light volumes and decorative bones move with the nearest solid link.
+        // Their visual bounds can overlap the entire chain.
+        auto& skin=p.skin[id];skin.part=parent;
+        Fmatrix inv;inv.invert(k.LL_GetTransform(u16(p.bones[parent])));
+        skin.local.mul_43(inv,k.LL_GetTransform(id));
+        if(!_valid(skin.local))return false;
+        for(u16 i=0;i<bone.GetNumChildren();++i)
+            if(!chain(p,bone.GetChild(i).GetSelfID(),parent,anchored))return false;
+        return true;
+    }
     const unsigned index=unsigned(p.pieces.size());
     auto& link=p.skin[id];link.part=index;link.local.identity();
     Fmatrix global;global.mul_43(p.owner->XFORM(),k.LL_GetTransform(id));
     if(!_valid(global))return false;
-    auto box=k.LL_GetBox(id);
-    if(box.m_halfsize.magnitude()<.05f)box.m_halfsize.add(.05f);
-    Fmatrix form;box.xform_get(form);
-    if(!_valid(form)||!_valid(box.m_halfsize))return false;
     p.bones.push_back(id);
     p.pieces.emplace_back(GammaPlay::Dynamics{});
     auto& d=p.pieces.back();
     pack(d.origin,global.c);axes(d.axis,global);
-    pack(d.massCenter,form.c);
-    d.shapeCount=1;
-    auto& shape=d.shapes[0];shape.kind=GammaPlay::Cuboid;
-    pack(shape.origin,form.c);axes(shape.axis,form);
-    for(unsigned i=0;i<3;++i){
-        shape.size[i]=box.m_halfsize[i]*2.f;
-        if(shape.size[i]<.001f||shape.size[i]>20.f)return false;
-    }
+    if(!shape(bone,link.local,d))return false;
+    // A chain assigns uniform mass to each primitive. The model's skeletal
+    // COM may be the suspension pivot, e.g. the top of a long cable.
+    std::copy_n(d.shapes[0].origin,3,d.massCenter);
     if(parent!=GammaPlay::worldAnchor||anchored){
         p.joints.emplace_back(GammaPlay::Articulation{});
         auto& j=p.joints.back();

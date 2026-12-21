@@ -1,8 +1,9 @@
-// GJP3 stores direct props and dead characters. Shapes, constraints and ownership
+// GJP4 adds authored twist intervals for sliding props. Shapes, constraints and ownership
 // tokens are rebuilt from the model. Bind frames are independent of the pose.
 #include <set>
 namespace GammaJoltSave {
-constexpr u32 chunk=0x474a5033;
+constexpr u32 chunk=0x474a5034;
+constexpr u32 characterChunk=0x474a5033;
 constexpr u32 driveChunk=0x474a5032;
 constexpr u32 poseChunk=0x474a5031;
 struct Motor {float speed[3],effort[3];};
@@ -17,7 +18,10 @@ static_assert(sizeof(Frame)==48&&sizeof(Part)==76,"GJP1 layout");
 struct Limits {float low[3],high[3];};
 static_assert(sizeof(Limits)==24,"GJP3 limits layout");
 constexpr unsigned maxSkin=1024;
+struct Twist {float low,high;};
+static_assert(sizeof(Twist)==8,"GJP4 twist layout");
 struct Entry {
+    xr_vector<Twist> twists;
     u32 model=0;
     xr_vector<Part> parts;
     xr_vector<Frame> rest,links;
@@ -52,6 +56,11 @@ static bool valid(const Entry& e){
         Fvector v,w;
         GammaDynamics::unpack(v,b.linear);GammaDynamics::unpack(w,b.angular);
         if(!valid(b.pose)||!_valid(v)||!_valid(w)||b.sleeping>1)return false;
+    }
+    if(!e.twists.empty()){
+        if(!e.skin.empty()||e.twists.size()!=e.links.size()||e.motors.size()!=e.links.size())return false;
+        for(const auto& v:e.twists)
+            if(!_valid(v.low)||!_valid(v.high)||v.low>0||v.high<0||v.low<-PI||v.high>PI)return false;
     }
     if(!e.skin.empty()){
         if(e.skin.size()>maxSkin||e.skin.size()<e.parts.size()||e.parts.size()<2||
@@ -104,6 +113,15 @@ void remember(CPhysicsShellHolder* object){
     const u64 key=GammaRegistry::identity(object->ID());
     if(!key)return;
     Entry& e=records[key];e.model=model(object,rig);
+    e.twists.clear();
+    if(rig&&rig->prop){
+        for(unsigned j=0;j<rig->joints.size();++j){
+            const auto& a=rig->joints[j];
+            if(a.type!=4)continue;
+            if(e.twists.empty())e.twists.resize(rig->joints.size(),Twist{});
+            e.twists[j]={a.low[1],a.high[1]};
+        }
+    }
     if(rig&&!rig->prop){
         // Copy offsets, never callback pointers, tokens, animation cycles or hits.
         GammaSkeleton::axes(e.rootInverse.axis,rig->rootInverse);
@@ -197,6 +215,7 @@ bool restore(CPhysicsShellHolder* object){
     }
     if(rig)for(unsigned j=0;j<e.links.size();++j){
         const auto type=rig->joints[j].type;
+        if(!e.twists.empty()&&type!=4&&(e.twists[j].low||e.twists[j].high))return false;
         if(type==3&&!valid(e.links[j]))return false;
         if(type==1||type==4){
             Fvector axis;GammaDynamics::unpack(axis,e.links[j].axis);
@@ -211,6 +230,10 @@ bool restore(CPhysicsShellHolder* object){
         rig->rest=e.rest;
         for(unsigned j=0;j<e.links.size();++j){
             auto& link=rig->joints[j];
+            if(link.type==4&&!e.twists.empty()){
+                link.low[1]=e.twists[j].low;
+                link.high[1]=e.twists[j].high;
+            }
             std::copy_n(e.links[j].axis,9,link.axis);
             std::copy_n(e.links[j].origin,3,link.anchor);
             if(!e.motors.empty()){
@@ -254,12 +277,13 @@ bool write(IWriter& stream,u32 registry,const std::set<u64>& saved){
         payload.w_u64(row.first);payload.w_u32(e.model);
         // A previously unloaded GJP1 object may still have no drive override.
         // Bit 15 distinguishes this from a deliberate zero-effort command.
-        payload.w_u16(u16(e.parts.size()|(e.motors.empty()?0:0x8000)|(e.skin.empty()?0:0x4000)));
+        payload.w_u16(u16(e.parts.size()|(e.motors.empty()?0:0x8000)|(e.skin.empty()?0:0x4000)|(e.twists.empty()?0:0x2000)));
         payload.w_u8(u8(e.rest.size()));payload.w_u8(u8(e.links.size()));
         payload.w(e.parts.data(),u32(e.parts.size()*sizeof(Part)));
         if(!e.rest.empty())payload.w(e.rest.data(),u32(e.rest.size()*sizeof(Frame)));
         if(!e.links.empty())payload.w(e.links.data(),u32(e.links.size()*sizeof(Frame)));
         if(!e.motors.empty())payload.w(e.motors.data(),u32(e.motors.size()*sizeof(Motor)));
+        if(!e.twists.empty())payload.w(e.twists.data(),u32(e.twists.size()*sizeof(Twist)));
         if(!e.skin.empty()){
             payload.w_u16(u16(e.skin.size()));
             payload.w(&e.rootInverse,sizeof(Frame));
@@ -278,6 +302,8 @@ bool write(IWriter& stream,u32 registry,const std::set<u64>& saved){
 }
 bool read(IReader& stream,u32 registry,const std::set<u64>& saved){
     u32 bytes=stream.find_chunk(chunk);
+    const bool withTwists=bytes!=0;
+    if(!bytes)bytes=stream.find_chunk(characterChunk);
     const bool withCharacters=bytes!=0;
     if(!bytes)bytes=stream.find_chunk(driveChunk);
     const bool withDrives=bytes!=0;
@@ -295,12 +321,14 @@ bool read(IReader& stream,u32 registry,const std::set<u64>& saved){
         Entry& e=pending[key];
         e.model=stream.r_u32();
         const unsigned raw=stream.r_u16(),r=stream.r_u8(),j=stream.r_u8();
-        const unsigned n=raw&0x3fff;
+        const unsigned n=raw&0x1fff;
+        const bool twists=(raw&0x2000)!=0;
+        if(twists&&(!withTwists||!j||(raw&0xc000)!=0x8000))return false;
         const bool character=(raw&0x4000)!=0;
         if(character&&(!withCharacters||j+1!=n||n!=r))return false;
         const bool motors=(raw&0x8000)!=0;
         if(!n||n>32||r>32||j>32||(motors&&(!withDrives||!j)))return false;
-        const u32 size=u32(n*sizeof(Part)+(r+j)*sizeof(Frame)+(motors?j*sizeof(Motor):0));
+        const u32 size=u32(n*sizeof(Part)+(r+j)*sizeof(Frame)+(motors?j*sizeof(Motor):0)+(twists?j*sizeof(Twist):0));
         if(size>left-16)return false;
         e.parts.resize(n);e.rest.resize(r);e.links.resize(j);
         stream.r(e.parts.data(),u32(n*sizeof(Part)));
@@ -309,6 +337,10 @@ bool read(IReader& stream,u32 registry,const std::set<u64>& saved){
         if(motors){
             e.motors.resize(j);
             stream.r(e.motors.data(),u32(j*sizeof(Motor)));
+        }
+        if(twists){
+            e.twists.resize(j);
+            stream.r(e.twists.data(),u32(j*sizeof(Twist)));
         }
         left-=16+size;
         if(character){

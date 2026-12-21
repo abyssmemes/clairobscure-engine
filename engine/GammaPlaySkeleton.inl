@@ -374,6 +374,8 @@ static bool transfer(Pose& pose,GammaPlay::Ownership mode,GammaPlay::Rig& state)
         const auto& src=state.links[j];
         const auto& dst=pose.joints[j];
         if(src.type!=dst.type||src.a!=dst.a||src.b!=dst.b)return false;
+        if(src.type==4&&(!_valid(src.low[1])||!_valid(src.high[1])||src.low[1]<-PI||src.low[1]>0||
+                         src.high[1]<0||src.high[1]>PI))return false;
         for(unsigned i=0;i<(src.type==4?2:src.type);++i)
             if(!_valid(src.speed[i])||!_valid(src.effort[i])||src.effort[i]<0)return false;
     }
@@ -402,6 +404,7 @@ static bool transfer(Pose& pose,GammaPlay::Ownership mode,GammaPlay::Rig& state)
     for(unsigned j=0;j<state.joints;++j){
         const auto& src=state.links[j];
         auto& dst=pose.joints[j];
+        if(src.type==4){dst.low[1]=src.low[1];dst.high[1]=src.high[1];}
         std::copy_n(src.speed,3,dst.speed);
         std::copy_n(src.effort,3,dst.effort);
     }

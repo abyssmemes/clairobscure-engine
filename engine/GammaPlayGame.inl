@@ -157,6 +157,36 @@ static int GammaPlayVertex(lua_State* vm){
 #include "../xrEngine/Fmesh.h"
 #include "HangingLamp.h"
 
+// Off-window props still have a native pose. Edit that pose only while
+// Jolt has returned its ownership token. Live commands go to the scene joint.
+static int GammaParkedJoint(lua_State* vm){
+    const int slot=luaL_checkint(vm,1),index=luaL_checkint(vm,2);
+    if(slot<=0||slot>=65535||index<0||!g_pGameLevel||!Level().bReady)return 0;
+    auto* object=smart_cast<CPhysicsShellHolder*>(Level().Objects.net_Find(u16(slot)));
+    auto* pose=GammaSkeleton::assembly(object);
+    if(!pose||pose->token||object->getDestroy()||object->H_Parent()||unsigned(index)>=pose->joints.size())return 0;
+    auto& joint=pose->joints[index];
+    if(lua_gettop(vm)==4){
+        const float low=float(luaL_checknumber(vm,3)),high=float(luaL_checknumber(vm,4));
+        if(joint.type!=4||!_valid(low)||!_valid(high)||low>0||high<0||low<-PI||high>PI)return 0;
+        joint.low[1]=low;
+        joint.high[1]=high;
+        if(low==high)joint.speed[1]=joint.effort[1]=0;
+    }else if(lua_gettop(vm)==5){
+        const int axis=luaL_checkint(vm,3);
+        const float speed=float(luaL_checknumber(vm,4)),effort=float(luaL_checknumber(vm,5));
+        if(axis<0||unsigned(axis)>=(joint.type==4?2u:joint.type)||!_valid(speed)||!_valid(effort)||effort<0)return 0;
+        if(joint.type==4&&axis==1&&effort>0&&joint.low[1]==joint.high[1])return 0;
+        joint.speed[axis]=speed;
+        joint.effort[axis]=effort;
+    }else return 0;
+    // No bodies are instantiated here. Wake the affected pieces on re-entry.
+    for(unsigned part:{joint.a,joint.b})
+        if(part<pose->pieces.size()&&!(pose->fixed&(1u<<part)))pose->pieces[part].sleeping=0;
+    lua_pushboolean(vm,1);
+    return 1;
+}
+
 static int GammaLampControl(lua_State* vm){
     const int slot=luaL_checkint(vm,1),command=luaL_checkint(vm,2);
     if(slot<=0||slot>=65535||command< -1||command>1||!g_pGameLevel||!Level().bReady)return 0;
@@ -214,8 +244,10 @@ static bool GammaRigidVisual(const char* name,size_t n,int mode,const char* lamp
     return ok;
 }
 static int GammaSpawnPhysics(lua_State* vm){
-    const bool fixture=lua_gettop(vm)==13;
-    if((!fixture&&lua_gettop(vm)!=8)||!lua_isboolean(vm,8))return luaL_error(vm,"Expected position, visual, type, mass, yaw and snap");
+    const int arity=lua_gettop(vm);
+    const bool fixture=arity==13||arity==15;
+    const bool oriented=arity==10||arity==15;
+    if((!fixture&&arity!=8&&arity!=10)||!lua_isboolean(vm,8))return luaL_error(vm,"Expected position, visual, type, mass, yaw and snap");
     if(!g_pGameLevel||!Level().bReady||!OnServer()||!IsGameTypeSingle()||!GammaPlayActive||
        !GammaPlayActive->spawnPropsInJolt||!ai().get_alife())return luaL_error(vm,"Jolt world unavailable");
     auto *game=Level().Server?smart_cast<game_sv_Single*>(Level().Server->game):nullptr;
@@ -228,7 +260,9 @@ static int GammaSpawnPhysics(lua_State* vm){
     const char* visual=luaL_checklstring(vm,4,&length);
     const int mode=luaL_checkint(vm,5);
     const float mass=float(luaL_checknumber(vm,6)),yaw=float(luaL_checknumber(vm,7));
-    if(mode<epotFixedChain||mode>epotSkeleton||!_valid(yaw)||!_valid(mass)||mass<.1f||mass>10000.f)
+    const float pitch=oriented?float(luaL_checknumber(vm,arity-1)):0.f;
+    const float bank=oriented?float(luaL_checknumber(vm,arity)):0.f;
+    if(mode<epotFixedChain||mode>epotSkeleton||!_valid(yaw)||!_valid(pitch)||!_valid(bank)||!_valid(mass)||mass<.1f||mass>10000.f)
         return luaL_error(vm,"Invalid physics parameters");
     const char* bone=nullptr;
     string64 root={};
@@ -261,7 +295,7 @@ static int GammaSpawnPhysics(lua_State* vm){
     }
     string256 path;xr_strcpy(path,visual);
     for(char* p=path;*p;++p)if(*p=='/')*p='\\';
-    item->o_Angle.set(0,yaw,0);
+    item->o_Angle.set(pitch,yaw,bank);
     if(fixture){
         using Lamp=CSE_ALifeObjectHangingLamp;
         lamp->set_visual(path);
@@ -370,6 +404,7 @@ static void GammaPlayCommand(const GammaPlay::Command& request,const CALifeSimul
         lua_register(vm,"gre_level_vertex",GammaPlayVertex);
         lua_register(vm,"gre_spawn_physics",GammaSpawnPhysics);
         lua_register(vm,"gre_lamp",GammaLampControl);
+        lua_register(vm,"gre_parked_joint",GammaParkedJoint);
         lua_register(vm,"gre_character_impulse",GammaCharacterImpulse);
         lua_register(vm,"gre_character_state",GammaCharacterState);
         lua_register(vm,"gre_character_backend",GammaCharacterBackend);

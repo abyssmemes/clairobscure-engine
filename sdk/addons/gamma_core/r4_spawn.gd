@@ -20,6 +20,11 @@ enum PhysicsMode { FIXED_CHAIN=1, FREE_CHAIN=2, SKELETON=3 }
 @export var physics_mode: PhysicsMode = PhysicsMode.SKELETON
 ## Total chain mass. Skeletal props use the mass authored on their OGF bones.
 @export_range(0.1,10000,.1,"suffix:kg") var chain_mass:=10.0
+@export_group("Sliding Guide")
+## Select a joint on a skeletal prop. -1 keeps the original OGF limits.
+@export_range(-1,31) var guide_index:=-1
+@export_range(-180,0,.1,"radians_as_degrees") var twist_lower:=0.0
+@export_range(0,180,.1,"radians_as_degrees") var twist_upper:=0.0
 @export_group("Hanging Lamp")
 ## Use lights_hanging_lamp with a rigid OGF and a non-root emissive bone.
 @export var lamp_bone:="bone_lamp"
@@ -88,7 +93,7 @@ func _reject(reason: String):
 
 const CREATE_PHYSICS := """
 if level.name() ~= '%s' then error('Wrong active level') end
-return assert(level.gamma_id(gre_spawn_physics(%.8f,%.8f,%.8f,'%s',%d,%.8f,%.8f,%s%s)))
+return assert(level.gamma_id(gre_spawn_physics(%.8f,%.8f,%.8f,'%s',%d,%.8f,%.8f,%s%s,%.10f,%.10f)))
 """
 
 func _mesh_key() -> String:
@@ -131,11 +136,14 @@ func spawn() -> void:
     if section=="physic_object" or section=="lights_hanging_lamp":
         var key:=_mesh_key()
         var facing:=world.global_basis.inverse()*global_basis
-        if key.is_empty() or not facing.is_finite() or not facing.y.is_equal_approx(Vector3.UP) or not facing.is_conformal() or facing.determinant()<=0:
-            _reject("Expected a rigid OGF path and an upright unscaled marker")
+        if key.is_empty() or not facing.is_finite() or not facing.get_scale().is_equal_approx(Vector3.ONE) or not facing.is_conformal() or facing.determinant()<=0:
+            _reject("Expected a rigid OGF path and an unscaled marker")
             return
         if not is_finite(chain_mass) or chain_mass<.1 or chain_mass>10000 or physics_mode<1 or physics_mode>3:
             _reject("Invalid chain mass or physics mode")
+            return
+        if section=="physic_object" and guide_index!=-1 and (physics_mode!=PhysicsMode.SKELETON or guide_index<0 or guide_index>=32 or not is_finite(twist_lower) or not is_finite(twist_upper) or twist_lower < -PI or twist_lower>0 or twist_upper<0 or twist_upper>PI):
+            _reject("Invalid sliding guide index, mode or twist limits")
             return
         var options:=""
         if section=="lights_hanging_lamp":
@@ -146,7 +154,9 @@ func spawn() -> void:
                 _reject("Invalid lamp color, range or brightness")
                 return
             options=",'%s',%d,%.8f,%.8f,%s"%[lamp_bone,(lamp_color.to_rgba32()>>8)&0xffffff,lamp_brightness,lamp_range,"true" if lamp_shadows else "false"]
-        _command=CREATE_PHYSICS % [level_name,p.x,p.y,-p.z,key,physics_mode,chain_mass,facing.get_euler().y,snap,options]
+        # X-Ray setXYZ uses YXZ with the opposite bank after mirroring Z.
+        var angles:=facing.get_euler(EULER_ORDER_YXZ)
+        _command=CREATE_PHYSICS % [level_name,p.x,p.y,-p.z,key,physics_mode,chain_mass,angles.y,snap,options,angles.x,-angles.z]
     else:
         _command = CREATE % [section,level_name,p.x,p.y,-p.z,snap]
     world._queue_placement(self)
@@ -168,16 +178,24 @@ func _reply(token: int, result: Dictionary):
     if not is_instance_valid(world) or not is_inside_tree():
         return
     if world.has_active_object(slot) and world.objects[slot].identity==spawned_identity:
-        activated.emit(spawned_id)
+        _activate(slot)
     else:
         world.object_entered.connect(_entered)
+
+func _activate(slot:int):
+    # Apply an inspector override once. A loaded object owns its saved limits.
+    if section=="physic_object" and guide_index>=0:
+        if not world.set_guide_twist(slot,guide_index,twist_lower,twist_upper):
+            _reject("Spawned object has no matching sliding guide")
+            return
+    activated.emit(slot)
 
 func _entered(id: int, active_section: String):
     if id!=spawned_id:
         return
     world.object_entered.disconnect(_entered)
     if active_section==section:
-        activated.emit(id)
+        _activate(id)
     else:
         _reject("A-Life ID reused before activation")
 

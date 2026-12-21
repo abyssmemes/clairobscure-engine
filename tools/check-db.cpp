@@ -235,7 +235,7 @@ static void inspect_joints(Database& db){
             ++rigs;
             if(kind==10&&count>=3&&count<=32&&name.find("dynamics/light/")!=std::string::npos)
                 std::cout<<"fixture "<<name<<" type="<<kind<<" bones="<<count<<std::endl;
-            unsigned bone=0;
+            unsigned bone=0,root_shape=0;
             while(at<end){
                 if(end-at<4)break;
                 const unsigned version=dword(&data[at]);
@@ -251,11 +251,12 @@ static void inspect_joints(Database& db){
                 if(name.find("dynamics/light/")!=std::string::npos&&kind==10&&count>=4&&bone<joints.size())
                     std::cout<<"  "<<joints[bone]<<" shape="<<word(&data[at])<<" joint="<<dword(&data[at+112])
                              <<" flags="<<dword(&data[at+172])<<std::endl;
+                if(!bone)root_shape=word(&data[at]);
                 if(dword(&data[at+112])==5){
                     float limits[6];
                     std::memcpy(limits,&data[at+116],sizeof(limits));
                     std::cout<<"guide "<<name<<" type="<<kind<<" bone="<<bone<<" travel="<<limits[0]<<","<<limits[1]
-                        <<" twist="<<limits[4]<<","<<limits[5]<<std::endl;
+                        <<" twist="<<limits[4]<<","<<limits[5]<<" rootShape="<<root_shape<<" movingShape="<<word(&data[at])<<std::endl;
                     ++sliders;
                 }
                 at+=stride;

@@ -11,6 +11,7 @@
 #include "modules/modules_enabled.gen.h"
 #ifdef MODULE_JOLT_PHYSICS_ENABLED
 #include "modules/jolt_physics/jolt_physics_server_3d.h"
+#include "modules/jolt_physics/jolt_project_settings.h"
 #endif
 
 class GammaMotionOwnership {
@@ -443,6 +444,13 @@ class GammaMotionOwnership {
             out.speed[0]=g->get_param_x(velocity);
             out.effort[0]=g->get_flag_x(enabled)?g->get_param_x(limit):0;
             if(linear){
+                // Read the current graph-authored limits as well as the motor. A
+                // re-created guide must not silently relock after leaving the window.
+                const bool constrained=g->get_flag_x(J::FLAG_ENABLE_ANGULAR_LIMIT);
+                out.low[1]=constrained?g->get_param_x(J::PARAM_ANGULAR_LOWER_LIMIT):-float(Math::PI);
+                out.high[1]=constrained?g->get_param_x(J::PARAM_ANGULAR_UPPER_LIMIT):float(Math::PI);
+                if(!Math::is_finite(out.low[1])||!Math::is_finite(out.high[1])||out.low[1]>0||out.high[1]<0||
+                   out.low[1]<-float(Math::PI)||out.high[1]>float(Math::PI))return false;
                 out.speed[1]=g->get_param_x(J::PARAM_ANGULAR_MOTOR_TARGET_VELOCITY);
                 out.effort[1]=g->get_flag_x(J::FLAG_ENABLE_ANGULAR_MOTOR)?g->get_param_x(J::PARAM_ANGULAR_DRIVE_TORQUE_LIMIT):0;
             }else{
@@ -799,6 +807,20 @@ public:
                 }
             }
             root->add_child(holder,false,Node::INTERNAL_MODE_BACK);
+#ifdef MODULE_JOLT_PHYSICS_ENABLED
+            // A chain attached to the world can pull the top link away from
+            // its anchor during self-contact. Raise the iteration floor only
+            // for its connected solver island, leaving the scene defaults alone.
+            if(r.source==GammaPlay::RigSource::Prop&&r.joints>1&&r.links[0].b==GammaPlay::worldAnchor){
+                auto* server=JoltPhysicsServer3D::get_singleton();
+                auto* anchor=lookup<Joint3D>(l.joints[0]);
+                if(server&&anchor&&server->get_joint(anchor->get_rid())){
+                    const RID rid=anchor->get_rid();
+                    if(JoltProjectSettings::simulation_velocity_steps<20)server->joint_set_solver_velocity_iterations(rid,20);
+                    if(JoltProjectSettings::simulation_position_steps<10)server->joint_set_solver_position_iterations(rid,10);
+                }
+            }
+#endif
             for(unsigned i=0;i<r.count;++i){
                 auto *body=lookup<RigidBody3D>(l.parts[i]);
                 if(!body){discard(session,id,l,true);return nullptr;}

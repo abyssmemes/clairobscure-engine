@@ -135,7 +135,15 @@ var loaded:=[]
 func live() -> bool:
     game.filesystem=OS.get_cmdline_user_args()[0]
     game.take_input=false
-    game.motion_policy=1
+    game.motion_policy=3
+    game.motion_radius=6.0
+    game.motion_entered.connect(func(_id,holder):
+        if holder.get_node_or_null("Joint_3"):
+            var top:=holder.get_node("Bone_0") as RigidBody3D
+            var bulb:=holder.get_node("Bone_3") as RigidBody3D
+            if top.global_position.y-bulb.global_position.y<1.3:
+                failures.append("Cable must hang below the suspension point")
+    )
     game.scene_body_limit=0
     var observer:=Node3D.new()
     observer.name="Observer"
@@ -161,10 +169,14 @@ func live() -> bool:
 func place(label:String,path:String,mode:GammaR4Spawn.PhysicsMode,where:Vector3) -> GammaR4Object:
     var mark:=GammaR4Spawn.new()
     mark.name=label+"Spawn"
+    if label=="AssemblyLink":
+        mark.guide_index=0
+        mark.twist_lower=-.12
+        mark.twist_upper=.2
     mark.auto_spawn=false
     mark.snap_to_ground=false
     mark.position=where
-    mark.rotation.y=.65
+    mark.rotation=Vector3(.035,.65,.09) if label=="AssemblyLink" else Vector3(0,.65,PI)
     mark.failed.connect(func(reason):failures.append(reason))
     game.add_child(mark)
     var link:=GammaR4Object.new()
@@ -181,14 +193,16 @@ func place(label:String,path:String,mode:GammaR4Spawn.PhysicsMode,where:Vector3)
         mark.spawn_physics(path,mode,12.5)
     for tick in 180:
         await get_tree().physics_frame
-        if link.online or not failures.is_empty():break
+        if (link.online and game.get_motion(mark.spawned_id)) or not failures.is_empty():break
     var id:=mark.spawned_id
     print("PHYSICS SPAWN ",label," id ",id," online ",link.online," errors ",failures)
     if not link.online:return null
     var row:=game.read_entity(id)
     var info:=game.inspect_motion(id,true)
     print("LIVE ASSEMBLY ",label," native ",link.has_native_assembly()," shell ",row.has_shell()," joints ",info.get("joints")," bones ",info.get("bones")," fixed ",info.get("fixed_bones"))
-    if not link.has_native_assembly() or row.has_shell() or not game.adopt_rig(id,0,0):return null
+    if not link.has_native_assembly() or row.has_shell() or not game.get_motion(id):return null
+    var moving:=link.rig_bone(info.bones[-1])
+    if not moving or (moving.collision_mask&game.static_layer)==0 or moving.collision_layer!=game.motion_layer:return null
     return link
 
 func assemblies() -> bool:
@@ -205,15 +219,19 @@ func assemblies() -> bool:
     for bone in ["missing","link"]:
         var result:=game.invoke_lua("local ok,err=pcall(gre_spawn_physics,253.8,20.01,550.824,'dynamics/light/light_illicha_1',3,10,0,false,'%s',1,1,8,false) return not ok and string.find(err,'rigid skeletal OGF')~=nil"%bone)
         if result.get("text")!="true":return false
-    var link:=await place("AssemblyLink","dynamics/door/stol_8_ph_door",GammaR4Spawn.PhysicsMode.SKELETON,Vector3(253.8,20.01,-550.824))
+    var link:=await place("AssemblyLink","dynamics/door/stol_8_ph_door",GammaR4Spawn.PhysicsMode.SKELETON,Vector3(253.8,21.5,-550.824))
     if not link:return false
     var state:=link.joint_state(0)
     print("LIVE GUIDE ",state)
-    if not state.has("travel") or link.drive_joint(0,1,1,10) or not link.drive_joint(0,0,-1.5,300):return false
+    if not state.has("travel") or absf(state.twist_lower+.12)>.0001 or absf(state.twist_upper-.2)>.0001:return false
+    if state.axis.dot(link.marker.global_basis.z)<.99999:return false
+    if link.set_guide_twist(0,1,2) or link.set_guide_twist(1,-.2,.3) or not link.set_guide_twist(0,0,0):return false
+    if link.drive_joint(0,1,1,10) or not link.set_guide_twist(0,-.15,.2):return false
+    if not link.drive_joint(0,1,1.2,500) or not link.drive_joint(0,0,-1.5,300):return false
     for tick in 45:await get_tree().physics_frame
     state=link.joint_state(0)
     print("LIVE OPEN ",state)
-    if absf(state.travel+.5)>.002:return false
+    if absf(state.travel+.5)>.002 or absf(state.twist-.2)>.006:return false
     if link.lamp_state()!=-1 or link.set_lamp_enabled(false):return false
     var lamp:=await place("Lamp","meshes/Dynamics/light/light_illicha_1.ogf",GammaR4Spawn.PhysicsMode.SKELETON,Vector3(254.8,21.6,-550.824))
     if not lamp:return false
@@ -228,6 +246,7 @@ func assemblies() -> bool:
     if lamp.lamp_state()!=0 or not lamp.set_lamp_enabled(false):return false
     var lamp_key:=lamp.marker.spawned_identity
     var key:=link.marker.spawned_identity
+    if not await cycle_area(link,lamp):return false
     if not saves.save_world(60):return false
     while saves.is_busy():await get_tree().process_frame
     print("GUIDE SAVED ",saved," ",failures)
@@ -245,35 +264,88 @@ func assemblies() -> bool:
     while saves.is_busy():await get_tree().process_frame
     for tick in 120:
         await get_tree().physics_frame
-        if link.online and lamp.online and link.has_native_assembly() and lamp.has_native_assembly():break
+        if link.online and lamp.online and game.get_motion(link.marker.spawned_id) and game.get_motion(lamp.marker.spawned_id):break
     var slot:=link.marker.spawned_id
     print("GUIDE LOADED ",loaded," ",failures," active ",link.online," slot ",slot)
     if loaded!=[60] or not failures.is_empty() or link.marker.spawned_identity!=key or not link.has_native_assembly():return false
     print("LAMP RESTORED ",lamp.lamp_state()," key ",lamp.marker.spawned_identity," rig ",lamp.has_native_assembly())
     if lamp.marker.spawned_identity!=lamp_key or lamp.lamp_state()!=0 or not lamp.has_native_assembly() or not lamp.set_lamp_enabled(true):return false
-    if not game.get_motion(slot) and not game.adopt_rig(slot,0,0):return false
+    if not game.get_motion(slot) or not game.get_motion(lamp.marker.spawned_id):return false
     state=link.joint_state(0)
     print("LIVE RESTORED ",state)
     if absf(state.travel+.5)>.002 or state.motor_speeds.x!=-1.5 or state.motor_limits.x!=300 or game.read_entity(slot).has_shell():return false
+    if absf(state.twist+.18)>.006 or absf(state.twist_lower+.18)>.0001 or absf(state.twist_upper-.2)>.0001:return false
+    if absf(state.motor_speeds.y+1.3)>.001 or state.motor_limits.y!=500:return false
     return await chains()
+
+func cycle_area(link:GammaR4Object,lamp:GammaR4Object) -> bool:
+    var eye:=scene.get_observer()
+    var start:=eye.global_position
+    var a:=link.marker.spawned_id
+    var b:=lamp.marker.spawned_id
+    var first:=game.get_motion(a).get_instance_id()
+    var second:=game.get_motion(b).get_instance_id()
+    var axis:Vector3=link.joint_state(0).axis
+    eye.global_position=start+Vector3(6.95,0,0)
+    for tick in 60:
+        await get_tree().physics_frame
+        if not game.get_motion(a) and not game.get_motion(b):break
+    print("AREA LEFT ",game.get_motion(a)," ",game.get_motion(b)," player ",game.get_motion(0))
+    if game.get_motion(a) or game.get_motion(b) or not game.get_motion(0):return false
+    if not link.has_native_assembly() or not lamp.has_native_assembly() or lamp.lamp_state()!=0:return false
+    if lamp.set_guide_twist(0,-.2,.2) or lamp.drive_joint(0,0,1,100):return false
+    var graph:=Node.new()
+    graph.set_script(load("res://parked-guide-test.torch"))
+    game.add_child(graph)
+    graph.queue_free()
+    if game.get_motion(a) or link.drive_joint(0,2,1,10) or link.drive_joint(5,0,1,10):return false
+    eye.global_position=start
+    for tick in 180:
+        await get_tree().physics_frame
+        if game.get_motion(a) and game.get_motion(b):break
+    if not game.get_motion(a) or not game.get_motion(b):return false
+    if first==game.get_motion(a).get_instance_id() or second==game.get_motion(b).get_instance_id():return false
+    var state:=link.joint_state(0)
+    print("AREA RETURN ",state," light ",lamp.lamp_state())
+    if not state.has("twist") or absf(state.twist_lower+.18)>.0001 or absf(state.motor_speeds.y+1.3)>.001:return false
+    for tick in 36:await get_tree().physics_frame
+    state=link.joint_state(0)
+    print("AREA TWIST ",state.twist)
+    if absf(state.twist+.18)>.006:return false
+    return state.has("travel") and absf(state.travel+.5)<.002 and axis.dot(state.axis)>.9999 and state.motor_speeds.x==-1.5 and state.motor_limits.x==300 and lamp.lamp_state()==0
 
 func chains() -> bool:
     var visual:="dynamics/light/light_illicha_1"
-    var hanging:=await place("Hanging",visual,GammaR4Spawn.PhysicsMode.FIXED_CHAIN,Vector3(253.8,21.6,-550.824))
+    var hanging:=await place("Hanging",visual,GammaR4Spawn.PhysicsMode.FIXED_CHAIN,Vector3(254.2,22.1,-552.824))
     if not hanging:return false
-    var falling:=await place("Falling",visual,GammaR4Spawn.PhysicsMode.FREE_CHAIN,Vector3(254.8,21.6,-550.824))
+    var falling:=await place("Falling",visual,GammaR4Spawn.PhysicsMode.FREE_CHAIN,Vector3(254.8,22.1,-548.824))
     if not falling:return false
     var fixed:=hanging.inspect_rig()
     var free:=falling.inspect_rig()
-    if fixed.bones.size()!=5 or free.bones!=fixed.bones or fixed.joints.size()!=5 or free.joints.size()!=4:return false
+    if fixed.bones!=PackedInt32Array([0,1,2,3]) or free.bones!=fixed.bones or fixed.joints.size()!=4 or free.joints.size()!=3:return false
     if fixed.joint_children[0]!=-1 or free.joint_children.has(-1) or absf(fixed.total_mass-12.5)>.001 or absf(free.total_mass-12.5)>.001:return false
     for i in fixed.joints.size():
         if fixed.joints[i]!=3 or absf(fixed.joint_lower[i].x+PI/2)>.001 or absf(fixed.joint_upper[i].x-PI/2)>.001:return false
     var point:Vector3=hanging.joint_state(0).anchor_b
+    if point.distance_to(hanging.marker.global_position)>.0002 or not failures.is_empty():return false
     var root:=falling.rig_bone(free.bones[0])
     var height:=root.global_position.y
     var end:=hanging.rig_bone(fixed.bones[-1])
     var start:=end.global_position
+    if hanging.rig_bone(4) or falling.rig_bone(4):return false
+    var contacts:=[]
+    for bone in fixed.bones:
+        var body:=hanging.rig_bone(bone)
+        body.max_contacts_reported=8
+        body.contact_monitor=true
+        body.body_entered.connect(func(hit):contacts.append(hit.name))
+    var floor_hits:=[]
+    for bone in free.bones:
+        var body:=falling.rig_bone(bone)
+        body.max_contacts_reported=8
+        body.contact_monitor=true
+        body.body_entered.connect(func(hit):
+            if hit is StaticBody3D:floor_hits.push_back(hit.name))
     if not hanging.apply_rig_impulse(Vector3(1.5,0,0),fixed.bones[-1]):return false
     var gap:=0.0
     var swing:=0.0
@@ -283,4 +355,9 @@ func chains() -> bool:
         gap=maxf(gap,point.distance_to(state.anchor_a))
         swing=maxf(swing,end.global_position.distance_to(start))
     print("CHAIN gap ",gap," swing ",swing," drop ",height-root.global_position.y)
-    return gap<.01 and swing>.005 and height-root.global_position.y>.3
+    var drop:=height-root.global_position.y
+    for tick in 60:
+        await get_tree().physics_frame
+        if not floor_hits.is_empty():break
+    print("CHAIN floor ",floor_hits," final ",root.global_position," suspension contacts ",contacts)
+    return floor_hits.has(&"StaticGeometry") and gap<.01 and swing>.005 and drop>.3 and failures.is_empty()

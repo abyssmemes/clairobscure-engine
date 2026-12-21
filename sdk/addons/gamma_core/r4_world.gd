@@ -1087,19 +1087,41 @@ func has_native_assembly(id:int) -> bool:
     var row:=read_entity(id)
     return row!=null and row.has_native_rig() and not row.is_living()
 
+# Only native prop assemblies keep drive settings without local Jolt bodies.
+# An absent joint on a live holder must not update the wrong component.
+func _parked_joint(id:int, index:int, arguments:String) -> bool:
+    if id<=0 or id>=65535 or index<0 or index>=32 or get_motion(id):return false
+    var result:=invoke_lua("return gre_parked_joint(%d,%d,%s)"%[id,index,arguments])
+    return result.get("status",-1)==0 and result.get("text","")=="true"
+
+## Limits in radians about the guide's travel axis. Zero on both sides locks rotation.
+func set_guide_twist(id:int,index:int,lower:float,upper:float) -> bool:
+    if not runtime or _resuming or not is_finite(lower) or not is_finite(upper):return false
+    if lower < -PI or lower>0 or upper<0 or upper>PI:return false
+    var joint:=rig_joint(id,index) as Generic6DOFJoint3D
+    if not joint:return _parked_joint(id,index,"%.10f,%.10f"%[lower,upper])
+    if not joint.get_meta(&"gamma_guide",false) or not has_native_assembly(id):return false
+    var lo:=joint.get_param_x(Generic6DOFJoint3D.PARAM_LINEAR_LOWER_LIMIT)
+    var hi:=joint.get_param_x(Generic6DOFJoint3D.PARAM_LINEAR_UPPER_LIMIT)
+    if not GammaR4Runtime.configure_guide(joint,lo,hi,lower,upper):return false
+    _wake_drive(joint)
+    return true
+
+func _wake_drive(joint:Joint3D):
+    for path in [joint.node_a,joint.node_b]:
+        if path.is_empty():continue
+        var body:=joint.get_node_or_null(path) as RigidBody3D
+        if body and not body.freeze:body.sleeping=false
+
 ## Speed in m/s for a guide or rad/s for a rotary actuator. Zero effort releases the motor.
 func drive_joint(id:int, index:int, axis:int, speed:float, effort:float) -> bool:
-    if not runtime or _resuming:return false
+    if not runtime or _resuming or axis<0 or axis>2 or not is_finite(speed) or not is_finite(effort) or effort<0:return false
     var joint:=rig_joint(id,index)
-    if not joint:return false
+    if not joint:return _parked_joint(id,index,"%d,%.10f,%.10f"%[axis,speed,effort])
     var guide:bool=joint is Generic6DOFJoint3D and joint.get_meta(&"gamma_guide",false)==true
     if guide and axis not in [0,1]:return false
     if not GammaR4Runtime.set_joint_drive(joint,0 if guide else axis,speed,effort,guide and axis==0):return false
-    if effort>0:
-        for path in [joint.node_a,joint.node_b]:
-            if path.is_empty():continue
-            var body:=joint.get_node_or_null(path) as RigidBody3D
-            if body and not body.freeze:body.sleeping=false
+    if effort>0:_wake_drive(joint)
     return true
 
 ## Pass -1 for the physical root or an OGF bone ID for a specific body.
