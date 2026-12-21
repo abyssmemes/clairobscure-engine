@@ -5,6 +5,15 @@
 // Render both AXR pixel shaders on the adapter. Each column advances by one
 // metre. Compare both MRTs where the two materials must be interchangeable.
 static void terrainTest(ID3D11Device* d,ID3D11DeviceContext* ctx){
+    for(bool msaa:{false,true}){
+        const std::string file=shaderPath+(msaa?"rain_patch_normal_msaa.ps":"rain_patch_normal_nomsaa.ps");
+        std::ifstream input(file,std::ios::binary);
+        std::string original(std::istreambuf_iterator<char>(input),{}),source;
+        assert(GammaWetR4::rain((const DWORD*)original.data(),UINT(original.size()),source));
+        auto code=compile(source,file.c_str(),"ps_5_0",msaa);
+        ComPtr<ID3D11PixelShader> rain;
+        assert(SUCCEEDED(d->CreatePixelShader(code->GetBufferPointer(),code->GetBufferSize(),nullptr,&rain)));
+    }
     constexpr unsigned width=128;
     using Pixel=std::array<float,4>;
     using Row=std::array<Pixel,width>;

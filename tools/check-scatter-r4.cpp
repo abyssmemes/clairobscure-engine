@@ -97,7 +97,7 @@ static void fieldTest(ID3D11Device* dev,ID3D11DeviceContext* ctx){
 static std::string bodyForInclude,shaderPath;
 struct includer {
     HRESULT Open(D3D_INCLUDE_TYPE,LPCSTR name,LPCVOID,LPCVOID* bytes,UINT* size){
-        if(!strncmp(name,"accum_",6)){
+        if(!strncmp(name,"accum_",6)||!strcmp(name,"rain_patch_normal.ps")){
             std::ifstream file(shaderPath+name,std::ios::binary);
             if(!file)return E_FAIL;
             bodyForInclude.assign(std::istreambuf_iterator<char>(file),{});
@@ -385,7 +385,7 @@ void main(uint id:SV_DispatchThreadID){
     const char surfaceSource[]=
 #include "GammaSurfaceR4.inc"
     ;
-    auto materialKernel=compile(std::string(surfaceSource)+R"(
+    auto materialKernel=compile(std::string(surfaceSource)+GammaWetR4::rainResponse+R"(
 RWStructuredBuffer<float> results:register(u0);
 [numthreads(8,1,1)]
 void main(uint id:SV_DispatchThreadID){
@@ -393,6 +393,9 @@ void main(uint id:SV_DispatchThreadID){
     float3 light=id==6?-axis:axis;
     results[id]=gammaSurface(.12,.25,.45,-axis,axis,light,id==0?0:1,
         id==4?0:1,id==3?1:0,id==5?0:1,id==2?.05:0).x;
+    results[8+id]=gammaRainFilm(id==6?0:1,id==7?0:1,id==1?0:1,id==2?-1:1,
+        id==3?300:5,250,.5f,id==4,id==5);
+    results[16+id]=gammaRainFilm(1,1,1,1,id==0?0.5f:5,250,.98f,false,false);
 }
 )","Direct","cs_5_0");
     cs.Reset();
@@ -406,6 +409,10 @@ void main(uint id:SV_DispatchThreadID){
     for(int i=0;i<8;i++)assert(std::isfinite(values[i])&&values[i]>=0);
     assert(values[1]>values[0]&&values[1]>values[2]&&values[0]==values[4]);
     assert(values[3]==.12f&&values[5]==values[6]);
+    assert(std::abs(values[8]-.2f)<.0001f && std::abs(values[15]-.15f)<.0001f);
+    for(int i=9;i<=14;++i)assert(values[i]==0);
+    assert(values[16]==0 && std::abs(values[17]-.025f)<.0001f);
+    printf("Rain gloss exposed %.3f sheltered %.3f drying %.3f\n",values[8],values[9],values[15]);
     printf("GGX dry %.4f wet %.4f roughened %.4f foliage %.4f\n",values[0],values[1],values[2],values[3]);
     ctx->Unmap(read.Get(),0);
     const char waterSource[]=

@@ -11,6 +11,42 @@ float gammaFilm(float3 viewNormal, float exposure) {
     return gammaWetResponse.y * saturate(rain_params.y) * saturate(exposure) * saturate(up);
 }
 )wet";
+// The AXR rain pass adds 0.8 * alpha to gloss. A shiny object must
+// still obey the rain shadow. Terrain owns its own film and ripple normals.
+static const char* rainResponse=R"wet(
+float gammaRainFilm(float wet, float rain, float visibility, float up, float distanceM,
+                    float rangeM, float gloss, bool terrain, bool foliage) {
+    if (terrain || foliage) return 0;
+    float visible = saturate(visibility) * smoothstep(1.0f,1.3f,distanceM);
+    float reach = max(1.0f,rangeM);
+    float attenuation = 1.0f - smoothstep(reach * 0.8f, reach, distanceM);
+    float film = saturate(wet) * visible * attenuation * saturate(up * 1.5f);
+    return min(film * (0.15f + 0.05f * saturate(rain)), (1.0f - saturate(gloss)) * 1.25f);
+}
+)wet";
+static bool rain(const DWORD* bytes,UINT length,std::string& source){
+    source.assign(reinterpret_cast<const char*>(bytes),length);
+    if(!GammaScatterR4::includeOne(bytes,source,"rain_patch_normal.ps"))return false;
+    auto at=source.find("float RainInt = clamp(rain_params.x * ssfx_wetsurfaces_1.y");
+    if(at==std::string::npos || source.find("float Cover = shadow_rain(")==std::string::npos ||
+       source.find("bool is_terrain =")==std::string::npos)return false;
+    at=source.find(';',at);
+    if(at==std::string::npos)return false;
+    source.insert(at+1,R"wet(
+    bool gammaProfile = gammaWetShape.x > 0.5f;
+    float objectFilm = gammaRainFilm(rain_params.y, RainInt, Cover, WorldN.y, p_len,
+        RainFallof.z, gbd.gloss, is_terrain, is_flora);
+    [branch] if (gammaProfile && (is_terrain || is_flora || RainInt <= 0 ||
+        Cover <= 0 || p_len >= RainFallof.z))
+        return float4(_N.xyz, objectFilm);
+)wet");
+    const char* output="return float4( _N.xyz, Gloss );";
+    at=source.find(output);
+    if(at==std::string::npos)return false;
+    source.replace(at,strlen(output),"return float4(_N.xyz, gammaProfile ? objectFilm : Gloss);");
+    source.insert(0,std::string("uniform float4 gammaWetShape;\n")+rainResponse);
+    return true;
+}
 static bool terrain(const DWORD* bytes,UINT length,std::string& source,bool distant){
     source.assign(reinterpret_cast<const char*>(bytes),length);
     auto replace=[&](const char* token,const char* value){

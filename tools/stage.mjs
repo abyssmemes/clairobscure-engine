@@ -1087,6 +1087,18 @@ patch('../xrPhysics/PHSimpleCharacter.cpp',[
     '        if(!face.model)return false;\n        CDB::TRI* tri=face.triangle();']
 ]);
 const r4='../Layers/xrRenderPC_R4/';
+// Keep the original rain projection, stencil and draw calls. In wet-material
+// mode its lifetime follows CEnvironment even after precipitation stops.
+patch(r4+'r4_R_rain.cpp',[
+  [/void CRender::render_rain\(\)/,s=>'extern ENGINE_API Fvector4 ps_gamma_wet_shape;\n'+s],
+  [/if \(ps_ssfx_gloss_method == 0\)\s*fRainFactor =/,s=>s.replace('== 0','== 0 && ps_gamma_wet_shape.x < 0.5f')]
+]);
+patch(r4+'r4_rendertarget_draw_rain.cpp',[
+  [/RCache.set_c\s*\("RainFallof",[^;]+;/,()=> ''],
+  ...['s_rain->E\\[1\\]','s_rain_msaa\\[0\\]->E\\[0\\]','s_rain_msaa\\[i\\]->E\\[0\\]'].map(element=>
+    [new RegExp('RCache\\.set_Element\\s*\\(\\s*'+element+'\\s*\\);'),s=>s+
+      '\n        RCache.set_c("RainFallof", ps_r3_dyn_wet_surf_near, ps_r3_dyn_wet_surf_far, fRainFar, 0.f);'])
+]);
 patch('../xrGame/Actor_Network.cpp',[
   [/#include "pch_script.h"/,s=>s+'\n#include "../xrCDB/GammaAtlas.h"\n#include "../xrEngine/GammaSave.h"'],
   [/if \(!CInventoryOwner::net_Spawn\(DC\)\)/,s=>String.raw`// Choose the initial road spawn before the actor and capsule are created.
@@ -1268,6 +1280,11 @@ patch(r4+'r4.cpp',[
     '        if(GammaWetR4::terrain(pSrcData,SrcDataLen,gammaTerrain,gammaDistant)){\n'+
     '            pSrcData=reinterpret_cast<const DWORD*>(gammaTerrain.data());SrcDataLen=UINT(gammaTerrain.size());\n'+
     '        }else Msg("! Gamma terrain: unsupported shader %s",name);\n'+
+    '    }\n'+
+    '    if(pTarget[0]==\'p\' && strstr(name,"rain_patch_normal_") && (strstr(Core.Params,"-gamma_gre")||strstr(Core.Params,"-gamma_weather"))){\n'+
+    '        if(GammaWetR4::rain(pSrcData,SrcDataLen,gammaTerrain)){\n'+
+    '            pSrcData=reinterpret_cast<const DWORD*>(gammaTerrain.data());SrcDataLen=UINT(gammaTerrain.size());\n'+
+    '        }else Msg("! Gamma rain: unsupported shader %s",name);\n'+
     '    }\n'+
     '    std::string gammaSource;\n'+
     '    const DWORD* gammaOriginal=pSrcData;const UINT gammaLength=SrcDataLen;\n'+
