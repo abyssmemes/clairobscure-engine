@@ -301,6 +301,12 @@ patch('../xrGame/ui/UIInventoryItemParams.cpp',[
     'for(auto*& text : m_textArtefacts) xr_delete(text);\n'+
     '    for(auto*& icon : m_stArtefacts) xr_delete(icon);']
 ]);
+patch('../xrGame/ActorCondition.cpp',[
+  [/#include "pch_script.h"/,s=>s+'\n#include "CharacterPhysicsSupport.h"'],
+  [/float radiation_influence\s*=\s*GetInjuriousMaterialDamage\(\);/,s=>
+    s+'\n    extern void GammaMotionExposure(const CPHMovementControl*,float&,float&,float&,float&);\n'+
+    '    GammaMotionExposure(m_object->character_physics_support()->get_movement(), radiation_influence, psy_influence, fire_influence, acid_influence);']
+]);
 patch('../xrGame/ActorInput.cpp',[
   [/if \(!GameConstants::GetMultiItemPickup\(\)\)\s*m_bPickupMode = true;/,s=>
     'if(Level().IR_GetKeyState(DIK_LSHIFT)){\n'+
@@ -626,12 +632,14 @@ const motionHooks=[
     'IPHCapture* GammaMotionGrip(CPHMovementControl*);',
     'bool GammaMotionGrab(CPHMovementControl*,CPhysicsShellHolder*,u16);',
     'bool GammaMotionHasFloor(const CPHMovementControl*);',
+    'bool GammaMotionHazardMaterial(const CPHMovementControl*,u16&);',
     'CPHSynchronize* GammaMotionSync(CPHMovementControl*);',
     'bool GammaMotionFloor(CPHMovementControl*,Fvector&);',
     'bool GammaMotionVelocity(CPHMovementControl*,const Fvector&);',
     'bool GammaMotionPosition(CPHMovementControl*,const Fvector&);',
     'bool GammaMotionSweep(CPHMovementControl*,const Fvector&,Fvector&);'
   ].join('\n')],
+  [/return m_character->InjuriousMaterialIDX\(\);/,s=>'u16 material;\n        if(GammaMotionHazardMaterial(this,material))return material;\n        '+s],
   [/m_character->update_last_material\s*\(\);/,s=>'if(!GammaMotionHasFloor(this))'+s],
   [/IPHCapture\*\s*CPHMovementControl::\s*PHCapture\s*\(\s*\)\s*\{/,s=>s+'\n    if(auto* grip=GammaMotionGrip(this))return grip;'],
   [/void CPHMovementControl::PHReleaseObject\(\)\s*\{/,s=>s+'\n    if(auto* grip=GammaMotionGrip(this)){grip->Release();return;}'],

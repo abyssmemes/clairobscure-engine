@@ -82,6 +82,7 @@ struct Loan {
     GammaPlay::FitCapsule fit=nullptr;
     int stance=-1;
     int floorMaterial=-1;
+    float exposure[4]{};
     bool returning=false;
     bool directSpawn=false;
     unsigned waitingTicks=0;
@@ -193,6 +194,7 @@ static void handBack(decltype(actors)::iterator it){
             loan.space=nullptr;loan.fit=nullptr;loan.sweep=nullptr;
             loan.desired.set(0,0,0);loan.jump=false;
             loan.stance=-1;loan.floorMaterial=-1;
+            for(auto& rate:loan.exposure)rate=0.f;
             loan.grounded=loan.ballistic=false;
             loan.gravity=loan.stepSeconds=loan.airAcceleration=0.f;
             loan.sync.floor.set(0,1,0);
@@ -379,6 +381,18 @@ static bool transfer(unsigned id,GammaPlay::Ownership mode,GammaPlay::Controller
         if(!state->grounded||state->floorMaterial<0||unsigned(state->floorMaterial)>=GMLib.CountMaterial())
             state->floorMaterial=-1;
         loan.floorMaterial=state->floorMaterial;
+        if(id==0){
+            for(int i=0;i<4;++i){
+                const float rate=state->exposure[i];
+                loan.exposure[i]=mode==GammaPlay::Commit&&_valid(rate)&&rate>0.f?_min(rate,10.f):0.f;
+            }
+            state->materialRadiation=0.f;
+            if(loan.floorMaterial>=0){
+                const auto* material=GMLib.GetMaterialByIdx(u16(loan.floorMaterial));
+                if(material->Flags.test(SGameMtl::flInjurious)&&_valid(material->fInjuriousSpeed))
+                    state->materialRadiation=_max(0.f,material->fInjuriousSpeed);
+            }
+        }
         if(loan.floorMaterial>=0)m->PHCharacter()->GammaSetFloorMaterial(u16(loan.floorMaterial));
         loan.gravity=state->gravity;
         loan.stepSeconds=state->stepSeconds;
@@ -454,6 +468,22 @@ bool GammaMotionGrab(CPHMovementControl* m,CPhysicsShellHolder* target,u16 hit){
 bool GammaMotionHasFloor(const CPHMovementControl* m){
     const auto* loan=GammaMotion::managed(m);
     return loan&&loan->floorMaterial>=0;
+}
+bool GammaMotionHazardMaterial(const CPHMovementControl* m,u16& material){
+    const auto* loan=GammaMotion::managed(m);
+    if(!loan)return false;
+    material=GAMEMTL_NONE_IDX;
+    if(loan->token&&loan->grounded&&loan->floorMaterial>=0&&unsigned(loan->floorMaterial)<GMLib.CountMaterial()){
+        const auto index=u16(loan->floorMaterial);
+        if(GMLib.GetMaterialByIdx(index)->Flags.test(SGameMtl::flInjurious))material=index;
+    }
+    return true;
+}
+void GammaMotionExposure(const CPHMovementControl* m,float& rad,float& psy,float& fire,float& acid){
+    const auto* loan=GammaMotion::managed(m);
+    if(!loan||!loan->token||loan->object->ID()!=0||loan->sync.relocating)return;
+    rad+=loan->exposure[0];psy+=loan->exposure[1];
+    fire+=loan->exposure[2];acid+=loan->exposure[3];
 }
 void GammaMotionRetire(CPHMovementControl* m){
     auto* loan=GammaMotion::managed(m);
@@ -633,6 +663,13 @@ static int GammaCharacterGravity(lua_State* vm){
         m->SetApplyGravity(lua_toboolean(vm,2));
     }
     lua_pushboolean(vm,m->GammaUsesGravity());
+    return 1;
+}
+static int GammaMaterialRadiation(lua_State* vm){
+    const int index=luaL_checkint(vm,1);
+    if(index<0||unsigned(index)>=GMLib.CountMaterial())return 0;
+    const auto* material=GMLib.GetMaterialByIdx(u16(index));
+    lua_pushnumber(vm,material->Flags.test(SGameMtl::flInjurious)?material->fInjuriousSpeed:0.f);
     return 1;
 }
 static int GammaFloorMaterial(lua_State* vm){

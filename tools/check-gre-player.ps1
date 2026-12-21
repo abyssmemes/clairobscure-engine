@@ -25,7 +25,7 @@ Copy-Item -LiteralPath "$Lab/addons/gamma_core" -Destination "$src/addons" -Recu
 if($isolated){
     $graph=if($Grip){'grip-test.torch'}elseif($Water){'swim-test.torch'}elseif($Travel){'travel-test.torch'}else{'task-target-test.torch'}
     if($Travel -or $RegistryScale -or $Water -or $Grip){Copy-Item -LiteralPath "$Lab/$graph" -Destination $src}
-    if($Water){Copy-Item -LiteralPath "$Lab/buoyancy-test.torch" -Destination $src}
+    if($Water){Copy-Item -LiteralPath "$Lab/buoyancy-test.torch","$Lab/hazard-test.torch" -Destination $src}
     if($NpcBudget -or $Grip){Copy-Item -LiteralPath "$Lab/step-test.gd" -Destination $src}
     Copy-Item -LiteralPath "$Lab/test.gd" -Destination "$src/player.gd"
     $variant=""

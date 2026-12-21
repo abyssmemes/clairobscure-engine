@@ -1188,6 +1188,15 @@ func set_step_material(index:int, surface:PhysicsBody3D) -> bool:
         surface.set_meta(&"gamma_step_material",index)
     return true
 
+## Raw player exposure per second before equipment and resistances, in the
+## order radiation (including contact), telepathy, burn and chemical burn.
+func player_exposure() -> Vector4:
+    var body:=get_motion(0) as CharacterBody3D
+    if not body or _resuming or body.is_queued_for_deletion():return Vector4.ZERO
+    var rates:Vector4=body.get_meta(&"gamma_area_rates",Vector4.ZERO)
+    rates.x+=float(body.get_meta(&"gamma_material_radiation",0.0))
+    return rates
+
 ## Runtime material index of the current Jolt support, or -1 without a mapped surface.
 func floor_material(id:int) -> int:
     return runtime.floor_material(id) if runtime and not _resuming and id>=0 and id<65535 else -1

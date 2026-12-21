@@ -314,7 +314,21 @@ class GammaMotionOwnership {
         if(!body->get_velocity().is_finite())return false;
         B::write(c.position,inverse.xform(body->get_global_position()));
         B::write(c.velocity,inverse.basis.xform(body->get_velocity()));
-        return GammaR4::controller(session,id,closing?GammaPlay::Return:GammaPlay::Commit,c);
+        // Physics overlap signals update the player's local contributions.
+        // No global area scan, script callback or damage delivery on this path.
+        Vector4 rates;
+        if(id==0&&!closing){
+            rates=body->get_meta(SNAME("gamma_area_rates"),Vector4());
+            if(!rates.is_finite())rates=Vector4();
+            for(int i=0;i<4;++i)c.exposure[i]=float(CLAMP(rates[i],0.f,10.f));
+        }
+        if(!GammaR4::controller(session,id,closing?GammaPlay::Return:GammaPlay::Commit,c))return false;
+        if(id==0&&!closing){
+            const auto key=SNAME("gamma_material_radiation");
+            if(c.materialRadiation>0)body->set_meta(key,c.materialRadiation);
+            else if(body->has_meta(key))body->remove_meta(key);
+        }
+        return true;
     }
     void apply_hits(int id,Link& l,Node3D* root){
         auto& rig=*l.rig;

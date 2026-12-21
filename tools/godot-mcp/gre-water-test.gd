@@ -39,6 +39,9 @@ func exercise() -> bool:
     if not game.configure_motion(0,1,6.0,4,7):return false
     var actor:=game.adopt_character(0)
     if not actor or game.water_material()!=-1:return false
+    for tick in 12:await get_tree().physics_frame
+    if not await moving_support(actor):return false
+    if not await hazards(actor):return false
     var start:=game.to_global(Vector3(-141,-7.22,-398))
     var sample:=game.water_column(start)
     print("COLUMN ",sample)
@@ -190,3 +193,153 @@ func buoyancy(sample:Dictionary) -> bool:
     if not game.body_immersion(id).is_empty() or body.sleeping or body.linear_velocity.y>=0:return false
     if not game.release_body(id) or not game.body_immersion(id).is_empty():return false
     return game.configure_buoyancy(1000,.7,.25)
+
+func hazard_at(point:Vector3) -> GammaHazard3D:
+    var area:=GammaHazard3D.new()
+    var shape:=CollisionShape3D.new()
+    var box:=BoxShape3D.new()
+    box.size=Vector3(3,4,3)
+    shape.shape=box
+    area.add_child(shape)
+    area.position=game.to_local(point)
+    game.add_child(area)
+    return area
+
+func radiation() -> float:
+    return float(game.invoke_lua("return tostring(db.actor.radiation)").get("text","-1"))
+
+func hazards(actor:CharacterBody3D) -> bool:
+    var floor_hit:=game.invoke_lua("for i=0,16383 do local d=gre_material_radiation(i) if not d then break end if d>0 then return tostring(i) end end return '-1'")
+    var index:=int(floor_hit.get("text","-1"))
+    print("HAZARD MATERIAL ",floor_hit)
+    if index<0:return false
+    var initial:=radiation()
+    var shape:=CollisionShape3D.new()
+    var box:=BoxShape3D.new()
+    box.size=Vector3(4,.2,4)
+    shape.shape=box
+    var floor_body:=StaticBody3D.new()
+    floor_body.collision_layer=32
+    floor_body.collision_mask=0
+    floor_body.add_child(shape)
+    var capsule:=actor.get_child(0) as CollisionShape3D
+    var height:float=(capsule.shape as CapsuleShape3D).height
+    var original:=actor.global_position
+    var old_mask:=actor.collision_mask
+    scene.add_child(floor_body)
+    floor_body.global_position=original+Vector3.UP*(capsule.position.y-height*.5-.1)
+    actor.collision_mask=32
+    if not game.set_step_material(index,floor_body):return false
+    for tick in 12:await get_tree().physics_frame
+    var dose:=float(game.invoke_lua("return gre_material_radiation(%d)"%index).text)
+    print("CONTACT ",game.floor_material(0)," dose ",dose," exposure ",game.player_exposure())
+    if initial<0 or radiation()<=initial:return false
+    if game.floor_material(0)!=index or not is_equal_approx(player.player_exposure().x,dose):return false
+    if not game.set_step_material(-1,floor_body):return false
+    for tick in 3:await get_tree().physics_frame
+    if game.player_exposure().x!=0:return false
+    actor.collision_mask=old_mask
+    floor_body.queue_free()
+    for tick in 6:await get_tree().physics_frame
+    var origin:=actor.global_position
+    var area:=hazard_at(origin)
+    area.name="Hazard"
+    var second:=hazard_at(origin)
+    second.enabled=false
+    if not second.set_exposure(Vector4(.02,.01,.015,.025)):return false
+    if second.set_exposure(Vector4(.4,.4,INF,.5)) or not is_equal_approx(second.burn,.015):return false
+    for tick in 4:await get_tree().physics_frame
+    var before:=radiation()
+    var graph:=Node.new()
+    graph.set_script(load("res://hazard-test.torch"))
+    game.add_child(graph)
+    graph.queue_free()
+    for tick in 28:await get_tree().physics_frame
+    var after:=radiation()
+    print("HAZARD GRAPH ",player.player_exposure()," radiation ",before," -> ",after)
+    if before<0 or after<=before or not is_equal_approx(game.player_exposure().x,.18):return false
+    second.enabled=true
+    if not game.player_exposure().is_equal_approx(Vector4(.2,.01,.015,.025)):return false
+    area.queue_free()
+    for tick in 3:await get_tree().physics_frame
+    if not game.player_exposure().is_equal_approx(second.exposure()):return false
+    # Check the native ActorCondition path, including the two different
+    # burn hit types. Both change health while telepathy changes psy_health.
+    for channel in [1,2,3]:
+        var property:String="psy_health" if channel==1 else "health"
+        var query:="return tostring(db.actor."+property+")"
+        var prev:=float(game.invoke_lua(query).get("text","-1"))
+        var rates:=Vector4.ZERO
+        rates[channel]=.22
+        if not second.set_exposure(rates):return false
+        for tick in 20:await get_tree().physics_frame
+        var actual:=float(game.invoke_lua(query).get("text","-1"))
+        print("HAZARD CHANNEL ",channel," ",property," ",prev," -> ",actual)
+        if actual<=0 or actual>=prev-.0001:return false
+    second.global_position+=Vector3.RIGHT*10
+    for tick in 5:await get_tree().physics_frame
+    if not game.player_exposure().is_zero_approx():return false
+    second.queue_free()
+    var released:=radiation()
+    for tick in 18:await get_tree().physics_frame
+    print("HAZARD EXIT ",player.player_exposure()," radiation ",released," -> ",radiation())
+    return radiation()<=released+.001
+
+func moving_support(actor:CharacterBody3D) -> bool:
+    var platform:=AnimatableBody3D.new()
+    platform.collision_layer=32
+    platform.collision_mask=0
+    var shape:=CollisionShape3D.new()
+    var box:=BoxShape3D.new()
+    box.size=Vector3(5,.2,4)
+    shape.shape=box
+    platform.add_child(shape)
+    var capsule:=actor.get_child(0) as CollisionShape3D
+    var bottom:float=capsule.position.y-(capsule.shape as CapsuleShape3D).height*.5
+    var origin:=actor.global_position
+    var old_mask:=actor.collision_mask
+    platform.position=scene.to_local(origin+Vector3.UP*(bottom-.1)+Vector3.LEFT)
+    scene.add_child(platform)
+    actor.collision_mask=32
+    if not game.set_step_material(7,platform):return false
+    for i in 8:await get_tree().physics_frame
+    if not actor.is_on_floor() or game.floor_material(0)!=7:return false
+    var relative:=platform.to_local(actor.global_position)
+    for i in 45:
+        platform.position+=Vector3(.012,.006,0)
+        platform.rotate_y(.012)
+        await get_tree().physics_frame
+    for i in 4:await get_tree().physics_frame
+    var distance:=platform.to_global(relative).distance_to(actor.global_position)
+    print("PLATFORM error ",distance," travel ",origin.distance_to(actor.global_position)," material ",game.floor_material(0))
+    if distance>.05 or not actor.is_on_floor() or game.floor_material(0)!=7:return false
+    var impacts:=[]
+    var record:=func(id,speed,power,_p,_n):
+        if id==0:impacts.append(Vector2(speed,power))
+    game.character_impact.connect(record)
+    var strength:=0.0
+    for scale in [0.0,.2,.4]:
+        if not player.set_impact_damage(scale):return false
+        var initial:=game.read_entity(0).health()
+        if not player.drive_character(Vector3.ZERO,true,4.0):return false
+        for i in 7:await get_tree().physics_frame
+        if actor.is_on_floor() or game.floor_material(0)!=-1:return false
+        impacts.clear()
+        actor.velocity=Vector3.DOWN*22
+        for i in 25:await get_tree().physics_frame
+        var final:=game.read_entity(0).health()
+        print("LANDING ",scale," ",initial," -> ",final," impacts ",impacts," actor ",game.invoke_lua("return tostring(db.actor.health)"))
+        if impacts.size()!=1 or impacts[0].x<21.9:return false
+        if scale==0 and (impacts[0].y!=0 or final<initial-.001):return false
+        var reported:=float(game.invoke_lua("return tostring(db.actor.health)").get("text","-1"))
+        if absf(reported-final)>.0001:return false
+        if scale>0:
+            if impacts[0].y<=strength:return false
+            strength=impacts[0].y
+        if scale==.4 and final>=initial-.005:return false
+    game.character_impact.disconnect(record)
+    if not player.set_impact_damage(1.0):return false
+    actor.collision_mask=old_mask
+    platform.queue_free()
+    for i in 28:await get_tree().physics_frame
+    return actor.is_on_floor() and game.get_motion(0)==actor

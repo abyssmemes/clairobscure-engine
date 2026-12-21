@@ -26,7 +26,7 @@ if($RegistryScale -or $Travel -or $Water -or $Grip){
     & "$PSScriptRoot/install-gre-orchestrator.ps1" -Target $lab
     $graph=if($Grip){'grip-test.torch'}elseif($Water){'swim-test.torch'}elseif($Travel){'travel-test.torch'}else{'task-target-test.torch'}
     Copy-Item -LiteralPath "$root/tools/godot-mcp/$graph" -Destination $lab
-    if($Water){Copy-Item -LiteralPath "$root/tools/godot-mcp/buoyancy-test.torch" -Destination $lab}
+    if($Water){Copy-Item -LiteralPath "$root/tools/godot-mcp/buoyancy-test.torch","$root/tools/godot-mcp/hazard-test.torch" -Destination $lab}
 }
 $scenario=if($Grip){'gre-grip-test.gd'}elseif($Water){'gre-water-test.gd'}elseif($Ladder){'gre-ladder-test.gd'}elseif($Travel){'gre-travel-test.gd'}elseif($RegistryScale){'gre-registry-scale-test.gd'}elseif($Cycle){'gre-cycle-test.gd'}elseif($NpcBudget){'gre-npc-budget-test.gd'}elseif($SpawnResume){'gre-spawn-resume-test.gd'}else{'gre-world-r4-test.gd'}
 Copy-Item -LiteralPath "$root/tools/godot-mcp/$scenario" -Destination "$lab/test.gd"

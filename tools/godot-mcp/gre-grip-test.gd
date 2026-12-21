@@ -117,7 +117,8 @@ func exercise() -> bool:
         if not game.read_entity(id) and not game.get_motion(id) and game.held_body()<0:break
     for i in 3:await get_tree().physics_frame
     print("REMOVED ",id," held ",game.held_body()," events ",events)
-    return not game.read_entity(id) and not game.get_motion(id) and game.held_body()==-1 and game.runtime.player_grip()==-1 and events==[id,-id,id,-id,id,-id]
+    if game.read_entity(id) or game.get_motion(id) or game.held_body()!=-1 or game.runtime.player_grip()!=-1 or events!=[id,-id,id,-id,id,-id]:return false
+    return await remove_prop()
 
 func use_grip():
     game.set_player_input(true,false)
@@ -130,3 +131,29 @@ func use_grip():
     for i in 5:await get_tree().physics_frame
     game.set_player_input(false,false)
     for tick in 2:await get_tree().physics_frame
+
+func remove_prop() -> bool:
+    events.clear()
+    var id:=-1
+    for key in game.objects:
+        var info:=game.inspect_body(key)
+        if not info.get("native_prop",false) or info.mass>20 or info.size.length()>1.0:continue
+        if game.alife_record(key).is_empty():continue
+        id=key
+        break
+    if id<0:return false
+    var prop:=game.adopt_body(id,128,0)
+    if not prop:return false
+    prop.global_position=game.eye_position()+game.look_direction()*1.5-prop.global_basis*prop.center_of_mass
+    prop.sleeping=false
+    if not game.grab_body(id):return false
+    for i in 3:await get_tree().physics_frame
+    if game.held_body()!=id or events!=[id]:return false
+    var remove:=game.invoke_lua("local sim=alife() local obj=sim:object(%d) if obj then sim:release(obj,true) return 'sent' end"%id)
+    if remove.get("text","")!="sent":return false
+    for i in 120:
+        await get_tree().physics_frame
+        if not game.read_entity(id) and not game.get_body(id) and game.held_body()<0:break
+    for i in 3:await get_tree().physics_frame
+    print("PROP REMOVED ",id," held ",game.held_body()," events ",events)
+    return not is_instance_valid(prop) and not game.read_entity(id) and not game.get_body(id) and game.held_body()==-1 and game.runtime.player_grip()==-1 and events==[id,-id]
