@@ -146,7 +146,10 @@ public:
                 auto it=outputs.find(n.pin(2));
                 if (it!=outputs.end()) emit("stack='"+std::to_string(it->second/16)+":'..stack");
                 emit("return f["+std::to_string(functions.at(n.value))+"](stack)",id);
-            } else if (op=="advance" || op=="delay") {
+            } else if (op=="reset_surface") {
+                emit("level.gamma_reset_surface()",id);
+                emit(call(n.pin(2)));
+            } else if (op=="advance" || op=="delay" || op.rfind("surface_",0)==0) {
                 auto parameter=value(n.pin(3));
                 if (parameter.empty()) parameter=std::to_string(n.value);
                 else {
@@ -154,7 +157,10 @@ public:
                     if (std::string(src.op->id)=="number" &&
                         (src.value<n.op->low || src.value>n.op->high)) return fail(id,"out of range");
                 }
-                if (op=="advance") {
+                if (op.rfind("surface_",0)==0) {
+                    emit("assert(level.gamma_set_surface('"+op.substr(8)+"',"+parameter+"),'invalid surface parameter')",id);
+                    emit(call(n.pin(2)));
+                } else if (op=="advance") {
                     emit("advance("+parameter+")",id);
                     emit(call(n.pin(2)));
                 } else {

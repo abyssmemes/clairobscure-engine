@@ -60,7 +60,29 @@ inline void drawWeatherProperties(){
         group("Surface and cloud layers",P::Wet,P::BeamX);
         group("Local atmosphere",P::BeamX,P::StartHour);
         group("Day cycle and fronts",P::StartHour,P::LampX);
-        group("Local lights",P::LampX,P::Count);
+        group("Local lights",P::LampX,P::WetMaterials);
+        if(ImGui::CollapsingHeader("Wet materials")){
+            auto& values=draft.profile.values;
+            if(ImGui::Button("Wet surfaces preset")){
+                draft.profile.wetPreset();
+                draft.enabled=true;
+            }
+            bool use=values[P::WetMaterials]!=0;
+            if(ImGui::Checkbox("Override surface settings",&use)){
+                values[P::WetMaterials]=use;
+                draft.enabled=true;
+            }
+            ImGui::BeginDisabled(!use);
+            static constexpr const char* labels[]={
+#define WET_FIELD(name,label) label,
+#include "../../engine/GammaWetFields.inc"
+#undef WET_FIELD
+            };
+            static_assert(std::size(labels)==P::Count-P::WetMaterials);
+            for(int i=P::PuddleScale;i<P::Count;++i)
+                if(ImGui::SliderInt(labels[i-P::WetMaterials],&values[i],P::schema[i][0],P::schema[i][1],"%d%%",ImGuiSliderFlags_AlwaysClamp))draft.enabled=true;
+            ImGui::EndDisabled();
+        }
         ImGui::EndDisabled();
     }
     if (active && !draft.invalid && (before.second!=draft.enabled ||

@@ -13,18 +13,23 @@ struct WeatherProfile {
     };
     int values[Count]{};
     void preset(int n){for(int i=0;i<Count;++i)values[i]=schema[i][2+n];}
-    bool read(const wchar_t* path){
-        FILE* f=nullptr;
-        if(_wfopen_s(&f,path,L"rb"))return false;
-        int header=0,data[Count]{};
-        bool ok=fread(&header,sizeof header,1,f)==1&&(header==0x31575247||header==0x32575247||header==0x33575247);
-        const int count=header==0x31575247?SkyX:header==0x32575247?StartHour:Count;
+    static constexpr int magic=0x34575247;
+    static constexpr int words=Count+1;
+    static_assert(WetMaterials==96 && Count==104,"Version the weather format when extending it");
+    void wetPreset(){
+        for(int i=WetMaterials;i<Count;++i)values[i]=schema[i][2];
+        values[WetMaterials]=1;
+    }
+    bool decode(int header,const void* bytes,size_t length){
+        const int count=header==0x31575247?SkyX:header==0x32575247?StartHour:
+            header==0x33575247?WetMaterials:header==magic?Count:0;
+        if(!count||!bytes||length!=sizeof(int)*count)return false;
+        int data[Count]{};
+        std::memcpy(data,bytes,length);
         for(int i=count;i<Count;++i)data[i]=schema[i][2];
-        ok=ok&&fread(data,sizeof(int),count,f)==size_t(count)&&fgetc(f)==EOF&&!ferror(f);
-        fclose(f);
-        if(!ok)return false;
         for(int i=0;i<count;++i)if(data[i]<schema[i][0]||data[i]>schema[i][1])return false;
         if(count==SkyX){
+
             // GRW1 used the shaft origin for both lights. Seed independent
             // controls on import, preserving the authored placement.
             std::copy_n(data+BeamX,3,data+SkyX);
@@ -34,5 +39,14 @@ struct WeatherProfile {
         }
         std::copy_n(data,Count,values);
         return true;
+    }
+    bool read(const wchar_t* path){
+        FILE* f=nullptr;
+        if(_wfopen_s(&f,path,L"rb"))return false;
+        int data[words]{};
+        const size_t size=fread(data,1,sizeof(data),f);
+        const bool complete=fgetc(f)==EOF&&!ferror(f);
+        fclose(f);
+        return complete&&size>=sizeof(int)&&decode(data[0],data+1,size-sizeof(int));
     }
 };

@@ -48,6 +48,7 @@ class PlayView {
                 Msg("! GRE unexpected breakpoint %.1023s",data);
                 stop(); return;
             }
+            if (pauseVisits && strstr(Core.Params,"-gamma-capture-tabs")) IXCapturePlayFrame();
             Msg("GRE graph suspended: %.1023s",data);
             command=pauseVisits++?3:2;
             pauseFrames=0;
@@ -268,7 +269,7 @@ public:
                     auto pos=ImGui::GetCursorPos();
                     ImGui::SetCursorPos({pos.x+(space.x-size.x)*.5f,pos.y+(space.y-size.y)*.5f});
                     ImGui::Image((void*)texture,size);
-                    if (serial==10 && strstr(Core.Params,"-gamma-capture-tabs")) IXCapturePlayFrame();
+                    if (serial==10 && !link->checkpointTest && strstr(Core.Params,"-gamma-capture-tabs")) IXCapturePlayFrame();
                     if (!stoppingAt && !captured && ImGui::IsItemHovered() && ImGui::IsMouseReleased(0))
                         captured=SDL_SetWindowRelativeMouseMode(g_AppInfo.Window,true);
                 }

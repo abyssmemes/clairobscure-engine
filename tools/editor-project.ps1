@@ -270,8 +270,11 @@ if ($VerifyPlay -and $log) {
     if ($runs.Count -ne 2) {throw 'Expected two fresh AXR sessions'}
     if ($VerifyWeather) {
         $values=foreach ($run in $runs) {
-            $entry=Select-String -LiteralPath $run.FullName -Pattern 'Gamma weather: GRW3 mist (\d+) haze 80 rain 95 shafts 20' -List
-            if (!$entry) {throw "Missing GRW3 in $run"}
+            $entry=Select-String -LiteralPath $run.FullName -Pattern 'Gamma weather: GRW4 mist (\d+) haze 80 rain 95 shafts 20 wetMaterials 1 gloss 58' -List
+            if (!$entry) {throw "Missing GRW4 in $run"}
+            if (!(Select-String -LiteralPath $run.FullName -SimpleMatch 'Gamma terrain: bound gloss 0.58 film 0.25 ripple 1.00 relief 1.00' -Quiet)) {
+                throw "Missing R4 terrain constants in $run"
+            }
             $entry.Matches[0].Groups[1].Value
         }
         if (($values | Sort-Object) -join ',' -ne '111,173') {throw "Unexpected mist levels $values"}
@@ -288,7 +291,7 @@ if ($VerifyPlay -and $log) {
 if ($VerifyGraph -and $LoadStart) {
     $end=Select-String -LiteralPath $log.FullName -Pattern 'GRE documents: result=0 frame=(\d+)'
     $time=Select-String -LiteralPath $log.FullName -Pattern 'GRE graph: 2 started, clock (\d+) -> (\d+)'
-    if (!$end -or !$time -or (([int]$time.Matches[0].Groups[2].Value-[int]$time.Matches[0].Groups[1].Value+1440)%1440) -ne 2) {
+    if (!$end -or !$time -or (([int]$time.Matches[0].Groups[2].Value-[int]$time.Matches[0].Groups[1].Value+1440)%1440) -ne 1) {
         throw "Graph clock mismatch $time"
     }
     $frames=[int]$end.Matches[0].Groups[1].Value
@@ -297,6 +300,10 @@ if ($VerifyGraph -and $LoadStart) {
     if ($pauses.Count -ne 2 -or $pauses[0].Matches[0].Groups[1].Value -cne $pauses[1].Matches[0].Groups[1].Value -or
         $pauses[0].Matches[0].Groups[2].Value -cne '8' -or $pauses[1].Matches[0].Groups[2].Value -cne '9 1=1') {
         throw 'Missing Set -> Delay step or incorrect variable'
+    }
+    $surfaceRuns=@(Get-ChildItem -LiteralPath "$projectDir/mfs_userdata/logs" -Filter 'xray_*.log' -File | Where-Object LastWriteTime -ge $start)
+    if (!$surfaceRuns.Count -or !(Select-String -LiteralPath $surfaceRuns.FullName -SimpleMatch 'Gamma terrain: bound gloss 0.76' -Quiet)) {
+        throw 'Blueprint did not change R4 surface constants'
     }
     $pauses.Line
     $time.Line

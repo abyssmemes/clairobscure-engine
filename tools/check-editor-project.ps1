@@ -32,7 +32,7 @@ if ($Weather) {
             [IO.File]::WriteAllText("$scratch/invalid.grw",'GRW3')
             & "$PSScriptRoot/editor-project.ps1" -VerifyTabs 'levels\zaton\zaton_tree_9.object' -VerifyPlay -VerifyWeather -LoadStart -Capture
             $bytes=[IO.File]::ReadAllBytes("$scratch/storm.grw")
-            if ($bytes.Length -ne 388 -or [BitConverter]::ToInt32($bytes,56) -ne 173) {throw 'Unexpected GRW3 export'}
+            if ($bytes.Length -ne 420 -or [BitConverter]::ToInt32($bytes,0) -ne 0x34575247 -or [BitConverter]::ToInt32($bytes,404) -ne 58 -or [BitConverter]::ToInt32($bytes,56) -ne 173) {throw 'Unexpected GRW4 export'}
         } finally { $env:GRE_PRESET_CHECK=$old }
     }
     return
@@ -68,6 +68,9 @@ Invoke-GreTestWorkspace sdk {
                 if ($pass -eq 2 -and $snapshot -cne ($hashes -join '|')) {throw 'Graph changed on reopen'}
                 $snapshot=$hashes -join '|'
                 Move-Item -LiteralPath "$root/screenshots/GRE-blueprint.png" -Destination "$logs/GRE-blueprint.png" -Force
+                if ($pass -eq 2) {
+                    Move-Item -LiteralPath "$root/screenshots/GRE-step.png" -Destination "$logs/GRE-step.png" -Force
+                }
                 "Blueprint pass $pass - two native graph tabs"
             }
             $compiled="$root/gamedata/scripts/gre_blueprints.script"

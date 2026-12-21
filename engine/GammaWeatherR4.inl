@@ -1,9 +1,44 @@
-// Optional GRW3 adapter. Called after the native weather mixer, before the
+// Optional GRW4 adapter. Called after the native weather mixer, before the
 // rain and render callbacks. No Godot dependency or per-frame file access.
+ENGINE_API Fvector4 ps_gamma_wet_shape = {0.f,1.f,1.f,0.f};
+ENGINE_API Fvector4 ps_gamma_wet_response = {0.f,0.f,1.f,1.f};
+
 namespace GammaWeatherR4 {
 #include "GammaWeatherProfile.inl"
+// Script values override only these material controls for the current level.
+// Zero denotes inheritance. Store value + 1 because zero is a valid setting.
+struct Surface {
+    using W=WeatherProfile;
+    int overrides[W::Count-W::WetMaterials]{};
+    bool set(const char* key,int value){
+        if(!key)return false;
+        int index=-1;
+#define WET_FIELD(name,label) if(!strcmp(key,#name))index=W::name;
+#include "GammaWetFields.inc"
+#undef WET_FIELD
+        if(index<W::WetMaterials || value<W::schema[index][0] || value>W::schema[index][1])return false;
+        overrides[index-W::WetMaterials]=value+1;
+        return true;
+    }
+    void publish(const WeatherProfile* profile) const {
+        auto get=[&](int i){
+            const int v=overrides[i-W::WetMaterials];
+            return v?v-1:profile?profile->values[i]:W::schema[i][2];
+        };
+        auto f=[&](int i){return .01f*float(get(i));};
+        if(!get(W::WetMaterials)){ps_gamma_wet_shape.x=0.f;return;}
+        ps_gamma_wet_shape.set(1.f,f(W::PuddleScale),f(W::PuddleSize),f(W::PuddleEdge));
+        ps_gamma_wet_response.set(f(W::PuddleGloss),f(W::GroundFilm),f(W::PuddleRipples),f(W::TerrainRelief));
+    }
+};
+static Surface surface;
+// AXR calibrated its per-frame increment at a fixed cadence. Keep that
+// cadence for legacy scenes and integrate by game time for GRW4 materials.
+static float wetnessStep(){
+    return ps_gamma_wet_shape.x>0.f ? Device.fTimeDelta*60.f : 1.f;
+}
 struct Adapter : WeatherProfile {
-    bool ready=false,logged=false;
+    bool ready=false,logged=false,seedWetness=true;
     float start=0;
     Adapter(bool live=false){
         if(live)return;
@@ -53,14 +88,16 @@ struct Adapter : WeatherProfile {
         // distance * height below the ceiling, so its coefficient is per m².
         const float column=(std::max)(1.f,std::abs(e.lowland_fog_height));
         e.lowland_fog_density=(.00255f*mist+.00115f*f(Bank))/column;
+        surface.publish(this);
         if(!logged){
-            wetness=f(Wet);
-            Msg("* Gamma weather: GRW3 mist %d haze %d rain %d shafts %d",values[Mist],values[Haze],values[Rain],values[Shafts]);
+            if(seedWetness)wetness=f(Wet);
+            Msg("* Gamma weather: GRW4 mist %d haze %d rain %d shafts %d wetMaterials %d gloss %d",values[Mist],values[Haze],values[Rain],values[Shafts],values[WetMaterials],values[PuddleGloss]);
             logged=true;
         }
     }
 };
 static void update(CEnvDescriptorMixer* env,float& wetness){
+    surface.publish(nullptr);
     if(GammaPlayActive&&env&&g_pGameLevel){
         static Adapter live(true);
         int next[WeatherProfile::Count]{};
@@ -74,6 +111,7 @@ static void update(CEnvDescriptorMixer* env,float& wetness){
         if(!live.ready||memcmp(live.values,next,sizeof(next))){
             if(!live.ready||live.values[WeatherProfile::StartHour]!=next[WeatherProfile::StartHour])
                 live.start=Device.fTimeGlobal;
+            live.seedWetness=!live.ready || live.values[WeatherProfile::Wet]!=next[WeatherProfile::Wet];
             live.ready=true;
             live.logged=false;
             std::copy_n(next,WeatherProfile::Count,live.values);
@@ -81,10 +119,18 @@ static void update(CEnvDescriptorMixer* env,float& wetness){
         live.apply(*env,wetness);
         return;
     }
-    static const bool enabled=strstr(Core.Params,"-gamma_godot_weather")!=nullptr;
+    static const bool enabled=strstr(Core.Params,"-gamma_weather")||strstr(Core.Params,"-gamma_godot_weather");
     if(enabled&&env&&g_pGameLevel){
         static Adapter profile;
         profile.apply(*env,wetness);
     }
 }
+}
+ENGINE_API bool GammaSetSurface(const char* field,int value){
+    if(!GammaPlayActive&&!strstr(Core.Params,"-gamma_weather"))return false;
+    return GammaWeatherR4::surface.set(field,value);
+}
+ENGINE_API void GammaResetSurface(){
+    GammaWeatherR4::surface={};
+    ps_gamma_wet_shape.x=0.f;
 }

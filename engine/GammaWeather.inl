@@ -407,7 +407,7 @@ struct Weather:WeatherProfile {
             data.skyScale={sky*(.46f+.54f*day+.78f*dusk),sky*(.67f+.33f*day-.12f*dusk),
                 sky*(1.10f-.10f*day-.20f*dusk),moon?1.f:0.f};
         }
-        static_assert(Count-LampX==4*8,"lamp table");
+        static_assert(WetMaterials-LampX==4*8,"lamp table");
         std::fill_n(data.localShadow,4,0.f);
         int active=0;
         for(int j=0;j<4;++j){

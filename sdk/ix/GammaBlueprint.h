@@ -49,6 +49,12 @@ class Blueprint final: public Asset, private CNodeViewport {
     std::vector<std::unique_ptr<Tile>> tiles;
     fs::path file;
     std::set<int> stops;
+    char search[64]{};
+    static bool matches(const char* name,const char* part) {
+        const auto size=strlen(part);
+        for (;*name;++name) if (!_strnicmp(name,part,size)) return true;
+        return false;
+    }
     inline static std::set<Blueprint*> opened;
     static bool executable(const BP::Node& n) {
         for (auto& pin:n.op->pins) if (pin.type==BP::Type::Flow) return true;
@@ -114,15 +120,17 @@ class Blueprint final: public Asset, private CNodeViewport {
         int alive=nextGraph.add("alive",240,294);
         int branch=nextGraph.add("branch",432,96);
         int audio=nextGraph.add("sound",624,96);
-        int fx=nextGraph.add("particle",816,96);
-        if (!actor || !radiusNode || !alive || !branch || !audio || !fx) return false;
+        int wait=nextGraph.add("delay",816,96);
+        int fx=nextGraph.add("particle",1008,96);
+        if (!actor || !radiusNode || !alive || !branch || !audio || !wait || !fx) return false;
+        nextGraph.nodes.at(wait).value=2;
         auto& area=nextGraph.nodes.at(radiusNode);
         area.reference=level;
         area.pos[0]=x; area.pos[1]=y; area.pos[2]=z;
         auto wire=[&](int a,int b,int input=1){return nextGraph.connect(a*16+2,b*16+input);};
         if (!wire(start,radiusNode) || !wire(actor,radiusNode,3) || !wire(actor,alive) || !wire(alive,branch,3) ||
             !wire(radiusNode,branch) || !wire(branch,audio) || !wire(actor,audio,3) ||
-            !wire(audio,fx) || !wire(actor,fx,3)) return false;
+            !wire(audio,wait) || !wire(wait,fx) || !wire(actor,fx,3)) return false;
         const auto before=graph;
         restore(nextGraph);
         record(before);
@@ -281,9 +289,25 @@ public:
     void tools() override {}
     void center() override {
         ContextScope scope(GraphContext());
-        ImGui::SetNextItemWidth(175);
-        if (ImGui::BeginCombo("##add","Add node")) {
-            for (const auto& op:BP::catalog) if (ImGui::Selectable(op.title)) {
+        ImGui::SetNextItemWidth(184);
+        if (ImGui::BeginCombo("##add","Add node",ImGuiComboFlags_HeightLarge)) {
+            if (ImGui::IsWindowAppearing()) {
+                search[0]=0;
+                ImGui::SetKeyboardFocusHere();
+            }
+            ImGui::SetNextItemWidth(-1.f);
+            ImGui::InputTextWithHint("##filter","Find node",search,sizeof(search));
+            const char* previous=nullptr;
+            for (auto& op:BP::catalog) {
+                if (!strcmp(op.id,"start") && std::any_of(graph.nodes.begin(),graph.nodes.end(),
+                    [&](const auto& entry){return entry.second.op==&op;})) continue;
+                if (*search && !matches(op.title,search) && !matches(op.id,search) && !matches(op.category,search)) continue;
+                if (!previous || strcmp(previous,op.category)) {
+                    ImGui::Separator();
+                    ImGui::TextDisabled("%s",op.category);
+                    previous=op.category;
+                }
+                if (!ImGui::Selectable(op.title)) continue;
                 const auto offset=ImNodes::EditorContextGetPanning();
                 int index=int(graph.nodes.size())%9;
                 insert(op.id,int(48+190*(index%3)-offset.x),int(96+152*(index/3)-offset.y));
@@ -330,7 +354,8 @@ public:
         if (!second) {
             if (!anomaly("zaton",256.240051f,19.812424f,550.824280f)) return false;
             int fx=graph.serial;
-            int tick=insert("advance",1008,96);
+            graph.nodes.at(fx-1).value=1200;
+            int tick=insert("advance",1200,96);
             int number=insert("number",816,294);
             if (!connect(fx*16+2,tick*16+1) || !connect(number*16+2,tick*16+3)) return false;
             return save();
@@ -356,7 +381,11 @@ public:
             auto after=insert("advance",828,96);
             graph.nodes.at(wait).value=1200;
             graph.nodes.at(after).value=5;
-            if (!connect(advance*16+2,invoke*16+1) || !connect(sub*16+2,set*16+1) ||
+            auto wet=insert("surface_WetMaterials",436,264);
+            auto gloss=insert("surface_PuddleGloss",630,264);
+            graph.nodes.at(gloss).value=76;
+            if (!connect(advance*16+2,wet*16+1) || !connect(wet*16+2,gloss*16+1) ||
+                !connect(gloss*16+2,invoke*16+1) || !connect(sub*16+2,set*16+1) ||
                 !connect(amount*16+2,set*16+3) || !connect(set*16+2,wait*16+1) ||
                 !connect(wait*16+2,ret*16+1) || !connect(read*16+2,ret*16+3) ||
                 !connect(invoke*16+2,after*16+1)) return false;
@@ -366,7 +395,7 @@ public:
     bool verifyFile() const {
         BP::Graph disk;
         return BP::Graph::read(file,disk) && disk.encode()==graph.encode() &&
-            graph.nodes.size()==(file.stem()=="storm"?12:9) && graph.edges.size()==11 &&
+            graph.nodes.size()==(file.stem()=="storm"?14:10) && graph.edges.size()==(file.stem()=="storm"?13:12) &&
             tiles.size()==graph.nodes.size() && Links.size()==graph.edges.size() &&
             graph.nodes.at(5).y==(file.stem()=="storm"?385:96);
     }

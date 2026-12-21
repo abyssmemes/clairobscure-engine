@@ -137,7 +137,7 @@ int play(Channel& link,const wchar_t* dll) {
             case 3:
                 if (steps<12) break;
                 if (!run("return level.get_time_hours()*60+level.get_time_minutes()",result)) return ERROR_INVALID_DATA;
-                if ((atoi(result.text)-link.clockAfter+1440)%1440!=27) {
+                if ((atoi(result.text)-link.clockAfter+1440)%1440!=28) {
                     strncpy_s(link.graphError,result.text,_TRUNCATE);
                     return ERROR_INVALID_DATA;
                 }
@@ -147,7 +147,7 @@ int play(Channel& link,const wchar_t* dll) {
             case 4:
                 if (steps<12) break;
                 if (!run("return level.get_time_hours()*60+level.get_time_minutes()",result) ||
-                    (atoi(result.text)-link.clockAfter+1440)%1440!=27) return ERROR_INVALID_DATA;
+                    (atoi(result.text)-link.clockAfter+1440)%1440!=28) return ERROR_INVALID_DATA;
                 link.graphStep=5;
                 break;
             }

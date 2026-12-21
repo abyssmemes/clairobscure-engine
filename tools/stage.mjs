@@ -63,7 +63,7 @@ function patch(name,edits) {
       // Both jobs read the game-thread A-Life identity index. Run in order in GRE.
       [/if \(g_mt_config.test\(mtMap\)\)\s*Device.seqParallel.push_back\s*\(fastdelegate::FastDelegate0<>\(m_map_manager,/,s=>s.replace('if (','if (!GammaPlayActive && ')],
       [/if \(g_mt_config.test\(mtMap\)\)\s*Device.seqParallel.push_back\s*\(fastdelegate::FastDelegate0<>\(m_game_task_manager,/,s=>s.replace('if (','if (!GammaPlayActive && ')],
-      [/CLevel::~CLevel\(\)\s*\{/,s=>s+'\n    extern void GammaPlayReleaseLights();GammaPlayReleaseLights();\n    extern void GammaPlayReleaseLadders();GammaPlayReleaseLadders();\n    extern void GammaPlayResetTrigger();GammaPlayResetTrigger();\n    extern void GammaReportRelease();GammaReportRelease();'+
+      [/CLevel::~CLevel\(\)\s*\{/,s=>s+'\n    extern ENGINE_API void GammaResetSurface();GammaResetSurface();\n    extern void GammaPlayReleaseLights();GammaPlayReleaseLights();\n    extern void GammaPlayReleaseLadders();GammaPlayReleaseLadders();\n    extern void GammaPlayResetTrigger();GammaPlayResetTrigger();\n    extern void GammaReportRelease();GammaReportRelease();'+
         '\n    extern void GammaReportSounds();GammaReportSounds();'],
       [/#include "pch_script.h"/,s=>s+'\n#include "../xrEngine/GammaFrameProfile.h"'],
       [/void CLevel::ProcessGameEvents\s*\(\s*\)\s*\{/,s=>'#include "GammaSpawnStacks.inl"\n#include "../xrScripts/GammaBindTrace.h"\n'+s+
@@ -99,6 +99,7 @@ for(const file of ['GammaPlay.h','GammaRigGroups.h','GammaPlayEngine.inl','Gamma
 const r4Only=code=>'\n#if defined(R_R4) && RENDER == R_R4\n'+code+'\n#endif\n';
 for(const file of ['GammaRasterResources.inl','GammaRasterStreams.h'])
   put('../Layers/xrRender/'+file,readFileSync('engine/'+file));
+put('../Layers/xrRender/GammaWetBinding.inl',readFileSync('engine/GammaWetBinding.inl'));
 function streamBindings(count){
   return [
     [/#include "stdafx.h"/i,s=>s+r4Only('#include "GammaRasterStreams.h"')],
@@ -166,8 +167,10 @@ patch('EngineAPI.cpp',[
   [/#include "EngineAPI.h"/,s=>s+'\n#include "GammaPlay.h"\nstatic HMODULE GammaPlayLoad(const char* file){\n    if(!GammaPlayActive)return LoadLibraryA(file);\n    wchar_t path[MAX_PATH];\n    DWORD n=GetModuleFileNameW(GetModuleHandleW(L"GammaXR.dll"),path,MAX_PATH);\n    if(!n||n>=MAX_PATH)return nullptr;\n    auto* leaf=wcsrchr(path,L\'\\\\\');\n    if(!leaf)return nullptr;\n    leaf[1]=0;\n    for(;*file&&n<MAX_PATH-1;++file,++n){*++leaf=wchar_t(*file);leaf[1]=0;}\n    return *file?nullptr:LoadLibraryExW(path,nullptr,LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR|LOAD_LIBRARY_SEARCH_DEFAULT_DIRS);\n}\n#undef LoadLibrary\n#define LoadLibrary GammaPlayLoad']
 ]);
 put('GammaDiagnostics.cpp',readFileSync('engine/GammaDiagnostics.cpp'));
-for(const name of ['GammaWeatherProfile.inl','GammaWeatherR4.inl'])put(name,readFileSync('engine/'+name));
+for(const name of ['GammaWeatherProfile.inl','GammaWeatherR4.inl','GammaWetFields.inc'])put(name,readFileSync('engine/'+name));
 patch('Environment.cpp',[
+  [/wetness_accum \+= 0\.000775f \* rain_density;/,()=> 'wetness_accum += 0.000775f * rain_density * GammaWeatherR4::wetnessStep();'],
+  [/wetness_accum -= 0\.000425f;/,()=> 'wetness_accum -= 0.000425f * GammaWeatherR4::wetnessStep();'],
   [/#include "stdafx.h"/,s=>s+'\n#include "GammaPlay.h"'],
   [/void CEnvironment::OnFrame\s*\(\)/,s=>'#include "GammaWeatherR4.inl"\n'+s],
   [/calculate_dynamic_sun_dir\s*\(\s*\);/,s=>s+'\n    GammaWeatherR4::update(CurrentEnv,wetness_accum);\n    if(GammaPlayActive&&CurrentEnv){\n        const float prior=CurrentEnv->fog_density;\n        GammaPlayActive->lighting(GammaPlayActive->self,&CurrentEnv->sun_color.x,&CurrentEnv->fog_density,&CurrentEnv->ambient.x,&CurrentEnv->fog_color.x);\n        if(CurrentEnv->fog_density!=prior){\n            if(prior>0.f)CurrentEnv->lowland_fog_density*=CurrentEnv->fog_density/prior;\n            CurrentEnv->fog_near=(1.f-CurrentEnv->fog_density)*.85f*CurrentEnv->fog_distance;\n        }\n    }']
@@ -317,10 +320,12 @@ patch('../xrGame/key_binding_registrator_script.cpp',[
     '\n        def("bind_to_dik", &GammaBinding),\n        def("bind_to_dik", &GammaPrimaryBinding),']
 ]);
 patch('../xrGame/level_script.cpp',[
-  [/void CLevel::script_register\(lua_State \*L\)/,s=>'#include "GammaLevelLua.inl"\nextern void GammaSetNightFactor(float);\n'+s],
+  [/void CLevel::script_register\(lua_State \*L\)/,s=>'#include "GammaLevelLua.inl"\nextern ENGINE_API bool GammaSetSurface(const char*,int);\nextern ENGINE_API void GammaResetSurface();\nextern void GammaSetNightFactor(float);\n'+s],
   [/def\("send_event_key_press",/,s=>
     'def("press_action", &GammaLevelLua::press),\n'+
     '        def("release_action", &GammaLevelLua::release),\n'+
+    '        def("gamma_set_surface", &GammaSetSurface),\n'+
+    '        def("gamma_reset_surface", &GammaResetSurface),\n'+
     '        def("actor_moving_state", &GammaLevelLua::movement),\n'+
     '        def("get_env_rads", &GammaLevelLua::radiation),\n'+
     '        def("iterate_nearest", &GammaLevelLua::nearest),\n        '+s],
@@ -1217,9 +1222,15 @@ patch(r4+'r4.cpp',[
     return s.replace(pattern,'if (b_loaded && !GammaLevelResidency::deferred() && ((dm_current_size');
   }],
   [/void\s+CRender::add_Visual\s*\(IRenderVisual\* V, bool ignore_opt\)\s*\{/,s=>'namespace GammaFrame12 {bool captureVisual(IRenderVisual*,const Fmatrix*,BOOL,BOOL);}\n'+s+'\n    if(GammaFrame12::captureVisual(V,val_pTransform,val_bHUD,val_bInvisible))return;\n    '],
-  [/HRESULT\s+CRender::shader_compile\s*\(/,s=>'#include "GammaScatterR4.inl"\n'+s],
+  [/HRESULT\s+CRender::shader_compile\s*\(/,s=>'#include "GammaScatterR4.inl"\n#include "GammaWetR4.inl"\n'+s],
   [/u32 const file_crc = crc32\(pSrcData, SrcDataLen\);/,s=>
-    'std::string gammaSource;\n'+
+    'std::string gammaTerrain;\n'+
+    '    if(pTarget[0]==\'p\' && strstr(name,"deffer_terrain_high") && (strstr(Core.Params,"-gamma_gre")||strstr(Core.Params,"-gamma_weather"))){\n'+
+    '        if(GammaWetR4::terrain(pSrcData,SrcDataLen,gammaTerrain)){\n'+
+    '            pSrcData=reinterpret_cast<const DWORD*>(gammaTerrain.data());SrcDataLen=UINT(gammaTerrain.size());\n'+
+    '        }else Msg("! Gamma terrain: unsupported shader %s",name);\n'+
+    '    }\n'+
+    '    std::string gammaSource;\n'+
     '    const DWORD* gammaOriginal=pSrcData;const UINT gammaLength=SrcDataLen;\n'+
     '    if(pTarget[0]==\'p\' && (strstr(name,"combine_1")||strstr(name,"water")||strstr(name,"accum_")||strstr(name,"clouds")||strstr(name,"effects_rain")) && strstr(Core.Params,"-gamma_scatter") &&\n'+
     '       GammaScatterR4::prepare(pSrcData,SrcDataLen,gammaSource)){\n'+
@@ -1295,7 +1306,7 @@ patch('../Layers/xrRenderDX10/dx10Texture.cpp',[
 put(r4+'GammaPortals.inl',readFileSync('engine/GammaPortals.inl'));
 put(r4+'GammaBridge.inc',bridgeShaders());
 put(r4+'GammaScatterR4.inc',scatterR4Shaders());
-for(const name of ['GammaScattering.h','GammaScatterR4.h','GammaScatterR4.inl'])
+for(const name of ['GammaScattering.h','GammaScatterR4.h','GammaScatterR4.inl','GammaWetR4.inl'])
   put(r4+name,readFileSync('engine/'+name));
 for(const file of ['GammaAirApi.h','GammaAirRuntime.h','GammaAirHost.inl','GammaAirConfig.cpp','GammaLightsR4.h','GammaLightsR4.inl'])
   put(file,readFileSync('engine/'+file));

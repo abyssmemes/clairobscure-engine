@@ -12,7 +12,9 @@
 #include <cmath>
 #include "GammaR4Session.h"
 
+#include <cstdio>
 namespace GammaR4 {
+#include "GammaWeatherProfile.inl"
 using Run=int(*)(GammaPlay::Host*,const char*);
 // One XR core per process. Level sessions can end and restart inside it.
 static std::atomic_flag claimed=ATOMIC_FLAG_INIT;
@@ -102,14 +104,14 @@ struct Session {
     std::vector<unsigned short> depth;
     std::atomic<bool> wantsZ{false};
     GammaPlay::Camera camera{};
-    int weather[96]{};
+    WeatherProfile weather{};
     bool hasWeather=false;
     static bool needsDepth(void* raw){return static_cast<Session*>(raw)->wantsZ.load();}
     static bool readProfile(void* raw,int* dest,unsigned count){
         auto& s=*static_cast<Session*>(raw);
         std::lock_guard<std::mutex> guard(s.control);
-        if(!s.hasWeather||count!=96)return false;
-        memcpy(dest,s.weather,sizeof(s.weather));
+        if(!s.hasWeather||count!=WeatherProfile::Count)return false;
+        memcpy(dest,s.weather.values,sizeof(s.weather.values));
         return true;
     }
     unsigned width=0,height=0;
@@ -542,8 +544,10 @@ bool profile(Session* s,const unsigned char* data,unsigned length) noexcept{
     if(!s)return false;
     std::lock_guard<std::mutex> guard(s->control);
     if(!length){s->hasWeather=false;return true;}
-    if(length!=sizeof(s->weather)+4||memcmp(data,"GRW3",4))return false;
-    memcpy(s->weather,data+4,sizeof(s->weather));
+    if(!data||length<4)return false;
+    int header=0;
+    memcpy(&header,data,4);
+    if(!s->weather.decode(header,data+4,length-4))return false;
     s->hasWeather=true;
     return true;
 }

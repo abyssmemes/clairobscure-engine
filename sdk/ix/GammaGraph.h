@@ -1,6 +1,7 @@
 #pragma once
 #include "GammaIdentity.h"
 #include "GammaPublication.h"
+#include "GammaWeatherPreset.h"
 #include <map>
 #include <set>
 #include <fstream>
@@ -11,6 +12,7 @@ namespace GammaSDK::BP {
 enum class Type { Flow, Number, Flag, Object };
 struct Port { int key; const char* title; Type type; bool out; };
 struct Op {
+    const char* category;
     const char* id;
     const char* title;
     std::vector<Port> pins;
@@ -24,26 +26,34 @@ struct Op {
 };
 inline const Port enter{1,"In",Type::Flow,false},next{2,"Next",Type::Flow,true};
 inline const std::vector<Op> catalog={
-    {"start","On start",{{2,"Start",Type::Flow,true}}},
-    {"branch","Branch",{enter,{3,"Condition",Type::Flag,false},
+    {"Flow","start","On start",{{2,"Start",Type::Flow,true}}},
+    {"Flow","branch","Branch",{enter,{3,"Condition",Type::Flag,false},
         {2,"True",Type::Flow,true},{4,"False",Type::Flow,true}}},
-    {"number","Integer",{{2,"Value",Type::Number,true}},"Value",1,-86400,86400},
-    {"flag","Boolean",{{2,"Value",Type::Flag,true}},"Value",1,0,1},
-    {"hour","Game hour",{{2,"Hour",Type::Number,true}}},
-    {"less","Less than",{{1,"A",Type::Number,false},{3,"B",Type::Number,false},{2,"A < B",Type::Flag,true}}},
-    {"advance","Advance time",{enter,next,{3,"Minutes",Type::Number,false}},"Minutes",60,0,1440},
-    {"delay","Delay",{enter,next,{3,"Game seconds",Type::Number,false}},"Game seconds",30,1,86400},
-    {"get","Get integer",{{2,"Value",Type::Number,true}},"Slot",1,1,64},
-    {"set","Set integer",{enter,next,{3,"Value",Type::Number,false}},"Slot",1,1,64},
-    {"function","Function",{{2,"Body",Type::Flow,true}},"Function",1,1,64},
-    {"call","Call function",{enter,next},"Function",1,1,64},
-    {"actor","Player",{{2,"Object",Type::Object,true}}},
-    {"story","Story object",{{2,"Object",Type::Object,true}},"Story ID",1,0,65534},
-    {"owner","Owner",{{1,"Item",Type::Object,false},{2,"Owner",Type::Object,true}}},
-    {"alive","Is alive",{{1,"Object",Type::Object,false},{2,"Alive",Type::Flag,true}}},
-    {"near","Enter radius",{enter,next,{3,"Object",Type::Object,false}},"Radius (m)",8,1,500,""},
-    {"sound","Play 3D sound",{enter,next,{3,"Object",Type::Object,false}},nullptr,0,0,0,"anomaly\\electra_blast1"},
-    {"particle","Play particles",{enter,next,{3,"Object",Type::Object,false}},nullptr,0,0,0,"anomaly2\\electra2_blast"}
+    {"Values","number","Integer",{{2,"Value",Type::Number,true}},"Value",1,-86400,86400},
+    {"Values","flag","Boolean",{{2,"Value",Type::Flag,true}},"Value",1,0,1},
+    {"Values","less","Less than",{{1,"A",Type::Number,false},{3,"B",Type::Number,false},{2,"A < B",Type::Flag,true}}},
+    {"Time","hour","Game hour",{{2,"Hour",Type::Number,true}}},
+    {"Time","advance","Advance time",{enter,next,{3,"Minutes",Type::Number,false}},"Minutes",60,0,1440},
+    {"Time","delay","Delay",{enter,next,{3,"Game seconds",Type::Number,false}},"Game seconds",30,1,86400},
+    {"Variables","get","Get integer",{{2,"Value",Type::Number,true}},"Slot",1,1,64},
+    {"Variables","set","Set integer",{enter,next,{3,"Value",Type::Number,false}},"Slot",1,1,64},
+    {"Functions","function","Function",{{2,"Body",Type::Flow,true}},"Function",1,1,64},
+    {"Functions","call","Call function",{enter,next},"Function",1,1,64},
+    {"Objects","actor","Player",{{2,"Object",Type::Object,true}}},
+    {"Objects","story","Story object",{{2,"Object",Type::Object,true}},"Story ID",1,0,65534},
+    {"Objects","owner","Owner",{{1,"Item",Type::Object,false},{2,"Owner",Type::Object,true}}},
+    {"Objects","alive","Is alive",{{1,"Object",Type::Object,false},{2,"Alive",Type::Flag,true}}},
+    {"Objects","near","Enter radius",{enter,next,{3,"Object",Type::Object,false}},"Radius (m)",8,1,500,""},
+#define WET_FIELD(name,label) \
+    {"Ground","surface_" #name,label,{enter,next,{3,"Value",Type::Number,false}}, \
+        WeatherProfile::schema[WeatherProfile::name][1]==1?"Enabled":"Percent", \
+        WeatherProfile::name==WeatherProfile::WetMaterials?1:WeatherProfile::schema[WeatherProfile::name][2], \
+        WeatherProfile::schema[WeatherProfile::name][0],WeatherProfile::schema[WeatherProfile::name][1]},
+#include "../../engine/GammaWetFields.inc"
+#undef WET_FIELD
+    {"Ground","reset_surface","Restore surface settings",{enter,next}},
+    {"Effects","sound","Play 3D sound",{enter,next,{3,"Object",Type::Object,false}},nullptr,0,0,0,"anomaly\\electra_blast1"},
+    {"Effects","particle","Play particles",{enter,next,{3,"Object",Type::Object,false}},nullptr,0,0,0,"anomaly2\\electra2_blast"}
 };
 struct Node {
     int id;

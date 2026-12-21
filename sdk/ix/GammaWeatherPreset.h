@@ -41,9 +41,8 @@ struct WeatherDraft {
     bool modified() const {
         return enabled && (!exists || memcmp(profile.values,baseline.values,sizeof(profile.values)));
     }
-    bool encode(int (&data)[97]) const {
-        static_assert(WeatherProfile::Count==96);
-        data[0]=0x33575247;
+    bool encode(int (&data)[WeatherProfile::words]) const {
+        data[0]=WeatherProfile::magic;
         for (int i=0;i<WeatherProfile::Count;++i) {
             const int value=profile.values[i];
             if (value<WeatherProfile::schema[i][0] || value>WeatherProfile::schema[i][1]) return false;
@@ -52,7 +51,7 @@ struct WeatherDraft {
         return true;
     }
     bool write(const fs::path& path,bool scene) {
-        int data[97];
+        int data[WeatherProfile::words];
         if (invalid || path.empty() || _wcsicmp(path.extension().c_str(),L".grw") || !encode(data)) return false;
         std::error_code ec;
         auto time=stamp;
@@ -128,11 +127,14 @@ struct Environment {
         if (!again) {
             if (fs::exists(sample,ec) || ec) return false;
             apply(2);
+            selected->profile.wetPreset();
+            selected->profile.values[WeatherProfile::PuddleGloss]=58;
             selected->profile.values[WeatherProfile::Mist]=173;
             if (!selected->write(sample,false)) return false;
         }
         apply(0);
-        if (!selected->importFrom(sample) || selected->profile.values[WeatherProfile::Mist]!=173) return false;
+        if (!selected->importFrom(sample) || selected->profile.values[WeatherProfile::Mist]!=173 ||
+            !selected->profile.values[WeatherProfile::WetMaterials] || selected->profile.values[WeatherProfile::PuddleGloss]!=58) return false;
         const auto original=selected->profile;
         if (selected->importFrom(folder/"invalid.grw") ||
             memcmp(original.values,selected->profile.values,sizeof(original.values))) return false;

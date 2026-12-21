@@ -470,7 +470,10 @@ core('device.cpp',[
   ['const bool inspectorCheck=strstr','const bool graphCheck=strstr(Core.Params,"-gamma-verify-graph")!=nullptr;\n        $&'],
   ['if (inspectorCheck ? frame==9','if (graphCheck ? frame==15 : inspectorCheck ? frame==9'],
   ['D3DXSaveSurfaceToFileA(inspectorCheck','D3DXSaveSurfaceToFileA(graphCheck ? "screenshots\\\\GRE-blueprint.png" : inspectorCheck'],
-  ['Msg(inspectorCheck ? "GRE inspector','Msg(graphCheck ? "GRE graph capture: %08x" : inspectorCheck ? "GRE inspector']
+  ['Msg(inspectorCheck ? "GRE inspector','Msg(graphCheck ? "GRE graph capture: %08x" : inspectorCheck ? "GRE inspector'],
+  null,
+  ['if (graphCheck ? frame==15','if (graphCheck ? (frame==15 || play)'],
+  ['D3DXSaveSurfaceToFileA(graphCheck','D3DXSaveSurfaceToFileA(graphCheck && play ? "screenshots\\\\GRE-step.png" : graphCheck']
 ]);
 source('src/Editors/xrEUI/XrUIManager.cpp',[
   ['io.ConfigFlags |= ImGuiConfigFlags_ViewportsEnable;','io.ConfigFlags &= ~ImGuiConfigFlags_ViewportsEnable;'],null,

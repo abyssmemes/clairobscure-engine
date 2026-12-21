@@ -1,0 +1,8 @@
+WET_FIELD(WetMaterials, "Wet materials")
+WET_FIELD(PuddleScale, "Puddle scale")
+WET_FIELD(PuddleSize, "Puddle coverage")
+WET_FIELD(PuddleEdge, "Edge hardness")
+WET_FIELD(PuddleGloss, "Puddle gloss")
+WET_FIELD(GroundFilm, "Water film")
+WET_FIELD(PuddleRipples, "Ripple strength")
+WET_FIELD(TerrainRelief, "Terrain relief")

@@ -2,7 +2,92 @@
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <cstdio>
+#include <algorithm>
+#include <cstring>
+#include <vector>
+#include <cmath>
+#include <cstdlib>
+#include "../engine/GammaWeatherProfile.inl"
 #include "../engine/GammaR4Session.h"
+
+// Render two identical controls and a reversible surface change on Zaton.
+// Only count pixels whose response exceeds temporal noise in both directions.
+static int checkSurface(GammaR4::Session* session)
+{
+    WeatherProfile weather;
+    weather.preset(0);
+    weather.values[WeatherProfile::Wet]=100;
+    weather.values[WeatherProfile::Rain]=0;
+    int packet[WeatherProfile::words]={WeatherProfile::magic};
+    std::copy_n(weather.values,WeatherProfile::Count,packet+1);
+    if(!GammaR4::profile(session,reinterpret_cast<const unsigned char*>(packet),sizeof(packet)))return 9;
+    unsigned dims[3]{};
+    GammaPlay::Camera camera{};
+    std::vector<unsigned char> rgba;
+    auto frames=[&](int count){
+        for(int i=0;i<count;++i){
+            GammaPlay::Input input{};
+            if(camera.dy>-.72f)input.dy=60;
+            GammaR4::input(session,input);
+            GammaR4::Tick tick{};
+            if(!GammaR4::step(session,1./60,tick))return false;
+            if(!GammaR4::image(session,dims,nullptr,0,&camera,nullptr))continue;
+            if(!dims[0]||!dims[1]||camera.rgba16f)return false;
+            rgba.resize(dims[0]*dims[1]*4);
+            if(!GammaR4::image(session,dims,rgba.data(),unsigned(rgba.size()),&camera,nullptr))return false;
+        }
+        return !rgba.empty();
+    };
+    if(!frames(72))return 10;
+    std::vector<unsigned char> shots[4];
+    for(int i=0;i<4;++i){
+        GammaPlay::Reply reply{};
+        if(i>=2 && (!GammaR4::direct(session,i==2?
+            "assert(level.gamma_set_surface('WetMaterials',1)) assert(level.gamma_set_surface('GroundFilm',100)) assert(level.gamma_set_surface('PuddleGloss',100)) return 1":
+            "level.gamma_reset_surface() return 1",reply)||reply.status))return 11;
+        if(!frames(8))return 12;
+        shots[i]=rgba;
+        fprintf(stderr,"R4 sample %d %ux%u pitch %.4f\n",i,dims[0],dims[1],camera.dy);
+        if(shots[i].size()!=shots[0].size())return 13;
+    }
+    unsigned changed=0,area=0;
+    for(unsigned y=dims[1]/4;y<dims[1]*3/4;++y)
+        for(unsigned x=dims[0]/4;x<dims[0]*3/4;++x){
+            const unsigned off=4*(y*dims[0]+x);
+            auto luma=[&](int i){auto p=shots[i].data()+off;return (p[0]+2*p[1]+p[2])/4;};
+            int a=luma(0),b=luma(1),c=luma(2),d=luma(3);
+            if(abs(a-b)<=2 && abs(b-d)<=2 && abs(b-c)>=10 && abs(d-c)>=10)++changed;
+            ++area;
+        }
+    fprintf(stderr,"R4 reversible surface response %u/%u\n",changed,area);
+    if(camera.dy>=-.6f||changed<=area/1000)return 14;
+    // Compare one second of the real AXR accumulator at different tick rates.
+    // Prime the mixer before sampling and avoid both saturation bounds.
+    auto wetness=[&](){
+        GammaPlay::Reply reply{};
+        if(!GammaR4::direct(session,"return level.rain_wetness()",reply)||reply.status)return -1.;
+        return std::strtod(reply.text,nullptr);
+    };
+    weather.wetPreset();
+    for(int rain:{0,100}){
+        weather.values[WeatherProfile::Rain]=rain;
+        weather.values[WeatherProfile::Wet]=rain?40:60;
+        std::copy_n(weather.values,WeatherProfile::Count,packet+1);
+        if(!GammaR4::profile(session,reinterpret_cast<const unsigned char*>(packet),sizeof(packet)))return 15;
+        for(int hz:{30,60,120}){
+            if(!frames(3))return 16;
+            const double before=wetness();
+            for(int i=0;i<hz;++i){
+                GammaR4::Tick tick{};
+                if(!GammaR4::step(session,1./hz,tick))return 17;
+            }
+            const double delta=wetness()-before;
+            fprintf(stderr,"R4 rain %d at %d Hz wetness delta %.6f\n",rain,hz,delta);
+            if(before<.1||!std::isfinite(delta)||std::abs(delta-(rain?.0465:-.0255))>.0001)return 18;
+        }
+    }
+    return 0;
+}
 
 int wmain(int argc,wchar_t** argv)
 {
@@ -14,6 +99,25 @@ int wmain(int argc,wchar_t** argv)
         GammaR4::Session* s;
         ~Guard(){GammaR4::close(s);}
     } guard{session};
+    // Feed the actual session the original prefix lengths. Older scenes
+    // must not silently enable the new surface overrides.
+    WeatherProfile p;
+    p.preset(2);
+    int packet[WeatherProfile::words+1]{};
+    std::copy_n(p.values,WeatherProfile::Count,packet+1);
+    const auto* bytes=reinterpret_cast<const unsigned char*>(packet);
+    const int lengths[]={WeatherProfile::SkyX,WeatherProfile::StartHour,WeatherProfile::WetMaterials,WeatherProfile::Count};
+    for(int version=0;version!=4;++version){
+        packet[0]=0x31575247+(version<<24);
+        const unsigned size=(1+lengths[version])*sizeof(int);
+        WeatherProfile imported;
+        if(!imported.decode(packet[0],packet+1,size-sizeof(int)) ||
+            imported.values[WeatherProfile::WetMaterials] ||
+            !GammaR4::profile(session,bytes,size) || GammaR4::profile(session,bytes,size-1) ||
+            GammaR4::profile(session,bytes,size+1))return 7;
+    }
+    packet[WeatherProfile::PuddleEdge+1]=100;
+    if(GammaR4::profile(session,bytes,WeatherProfile::words*sizeof(int)) || !GammaR4::profile(session,nullptr,0))return 8;
     const auto deadline=GetTickCount64()+120000;
     while(GetTickCount64()<deadline){
         GammaR4::Tick tick{};
@@ -23,6 +127,11 @@ int wmain(int argc,wchar_t** argv)
         const char* check=R"LUA(
             local actor=db.actor
             assert(actor and level.name()=="zaton","expected player on Zaton")
+            assert(not level.gamma_set_surface("Rain",12),"material keys only")
+            assert(not level.gamma_set_surface("PuddleEdge",100),"out of range")
+            assert(level.gamma_set_surface("PuddleGloss",0),"zero gloss")
+            assert(level.gamma_set_surface("WetMaterials",1),"enable wet materials")
+            level.gamma_reset_surface()
             assert(type(level.actor_moving_state())=="number","movement")
             assert(type(level.get_env_rads())=="number","sensor")
             local key=bind_to_dik(key_bindings.kCROUCH)
@@ -58,7 +167,8 @@ int wmain(int argc,wchar_t** argv)
         )LUA";
         const bool ran=GammaR4::direct(session,check,result);
         fprintf(stderr,"GRE Lua direct=%d status=%d %s\n",int(ran),result.status,result.text);
-        return ran && !result.status ? 0 : 5;
+        if(!ran||result.status)return 5;
+        return argc>3&&!wcscmp(argv[3],L"--surfaces") ? checkSurface(session) : 0;
     }
     return 6;
 }

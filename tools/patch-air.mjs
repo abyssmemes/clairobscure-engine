@@ -68,6 +68,7 @@ export function patchAir(patch,r4){
     [/class cl_wind_params : public R_constant_setup/,s=>`
 #ifdef USE_DX11
 #include "../xrRenderPC_R4/GammaPostR4.h"
+#include "GammaWetBinding.inl"
 static struct GammaOpticsBinder : public R_constant_setup {
     void setup(R_constant* C) override {
         const auto settings=GammaPostR4::environment();
@@ -76,7 +77,7 @@ static struct GammaOpticsBinder : public R_constant_setup {
 } gammaOptics;
 #endif
 `+s],
-    [/r_Constant\("wind_params", &binder_wind_params\);/,s=>s+'\n#ifdef USE_DX11\n    r_Constant("gammaWeatherOptics", &gammaOptics);\n#endif']
+    [/r_Constant\("wind_params", &binder_wind_params\);/,s=>s+'\n#ifdef USE_DX11\n    r_Constant("gammaWeatherOptics", &gammaOptics);\n    r_Constant("gammaWetShape", &binder_gamma_wet_shape);\n    r_Constant("gammaWetResponse", &binder_gamma_wet_response);\n#endif']
   ]);
   patch(r4+'xrRender_R4.vcxproj',[
     [/[\s\S]+/,s=>s.replaceAll('d3dx11.lib;','')],
