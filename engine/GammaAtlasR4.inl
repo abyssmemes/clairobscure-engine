@@ -3,7 +3,7 @@
 #include "../xrRender/FLOD.h"
 #include "../xrRender/FVisual.h"
 #include "../../xrEngine/Environment.h"
-extern "C" __declspec(dllimport) void GammaIdentifyGpu(ID3D11Device*);
+extern "C" __declspec(dllimport) void GammaIdentifyGpu(IUnknown*);
 
 #include <map>
 #include <tuple>
@@ -282,7 +282,7 @@ template<class Loader> void mount(CRender& r,Loader load){
             if(!shadows->worker.open(1))xr_delete(shadows);
         }
     }
-    if(strstr(Core.Params,"-gamma_cycles ")||strstr(Core.Params,"-gamma_zone_timing"))GammaIdentifyGpu(HW.pDevice);
+    if(HW.pDevice&&(strstr(Core.Params,"-gamma_cycles ")||strstr(Core.Params,"-gamma_zone_timing")))GammaIdentifyGpu(HW.pDevice);
     report(r,0);
     for(mounting=1;mounting<w->count;++mounting){
     loading=&w->zones[mounting];

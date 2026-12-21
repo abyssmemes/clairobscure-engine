@@ -1,6 +1,7 @@
 // Standalone R4 owns its swap chain. Inside GRE only the host presents.
 #include "../../xrEngine/GammaPlay.h"
 HRESULT GammaHostLevel(void*,D3D_FEATURE_LEVEL*);
+extern "C" __declspec(dllimport) void GammaIdentifyGpu(IUnknown*);
 static bool GammaStartNative(DXGI_SWAP_CHAIN_DESC& desc,D3D_FEATURE_LEVEL& level){
     auto* host=GammaPlayActive;
     void* queue=nullptr;
@@ -8,9 +9,11 @@ static bool GammaStartNative(DXGI_SWAP_CHAIN_DESC& desc,D3D_FEATURE_LEVEL& level
     if(host->surface&&host->surface(host->self,&queue,nullptr,nullptr,0,nullptr)&&queue){
         const HRESULT hr=GammaHostLevel(queue,&level);
         R_ASSERT2(SUCCEEDED(hr),"GRE requires a direct queue supporting R4");
+        GammaIdentifyGpu(static_cast<IUnknown*>(queue));
     }else{
         // The offscreen Device12 enforces the same baseline on the selected
         // adapter when the first level is submitted. No swap chain is needed.
+        GammaIdentifyGpu(nullptr);
         level=D3D_FEATURE_LEVEL_11_0;
         Msg("* GRE Frame12: offscreen readback");
     }

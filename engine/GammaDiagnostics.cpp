@@ -1,13 +1,13 @@
 // Compiled into the engine, without the AXR precompiled header.
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
-#include <d3d11.h>
+#include <d3d12.h>
 #include <dxgi1_4.h>
 #include <wrl/client.h>
 #include <cstdio>
 #include <cstring>
 #include <share.h>
-#pragma comment(lib, "d3d11.lib")
+#pragma comment(lib, "d3d12.lib")
 #pragma comment(lib, "dxgi.lib")
 
 namespace {
@@ -53,7 +53,15 @@ void GammaEndFrame(unsigned tick, const char* world, unsigned objects, int rende
 
 // Remember the adapter used by the R4 renderer, never a second test device.
 // Do not retain any COM references across level teardown or device reset.
-extern "C" __declspec(dllexport) void GammaIdentifyGpu(ID3D11Device* device) {
+extern "C" __declspec(dllexport) void GammaIdentifyGpu(IUnknown* device) {
+    ComPtr<ID3D12Device> native;
+    ComPtr<ID3D12CommandQueue> queue;
+    if(device && SUCCEEDED(device->QueryInterface(IID_PPV_ARGS(&queue))) &&
+       SUCCEEDED(queue->GetDevice(IID_PPV_ARGS(&native)))){
+        adapterId=native->GetAdapterLuid();
+        haveAdapter=true;
+        return;
+    }
     ComPtr<IDXGIDevice> dx;
     ComPtr<IDXGIAdapter> adapter;
     DXGI_ADAPTER_DESC info{};
@@ -88,38 +96,8 @@ int GammaProbe() {
     static_assert(sizeof(void*) == 8,"Gamma-Ray needs x64");
     Trace trace("gamma-probe.csv");
     if (!trace.out) return 10;
-    ComPtr<ID3D11Device> dev;
-    ComPtr<ID3D11DeviceContext> ctx;
-    D3D_FEATURE_LEVEL level = D3D_FEATURE_LEVEL_11_0;
-    if (FAILED(D3D11CreateDevice(nullptr,D3D_DRIVER_TYPE_HARDWARE,nullptr,0,&level,1,
-              D3D11_SDK_VERSION,dev.GetAddressOf(),nullptr,ctx.GetAddressOf()))) return 11;
-    D3D11_TEXTURE2D_DESC desc{};
-    desc.Width=desc.Height=16;
-    desc.MipLevels=desc.ArraySize=desc.SampleDesc.Count=1;
-    desc.Format=DXGI_FORMAT_R8G8B8A8_UNORM;
-    desc.BindFlags=D3D11_BIND_RENDER_TARGET;
-    ComPtr<ID3D11Texture2D> target,staging;
-    ComPtr<ID3D11RenderTargetView> view;
-    if (FAILED(dev->CreateTexture2D(&desc,nullptr,target.GetAddressOf()))) return 12;
-    if (FAILED(dev->CreateRenderTargetView(target.Get(),nullptr,view.GetAddressOf()))) return 13;
-    desc.Usage=D3D11_USAGE_STAGING;
-    desc.BindFlags=0;
-    desc.CPUAccessFlags=D3D11_CPU_ACCESS_READ;
-    if (FAILED(dev->CreateTexture2D(&desc,nullptr,staging.GetAddressOf()))) return 14;
-    for (unsigned i=0;i<3;++i) {
-        trace.begin();
-        const float rgba[]={float(i==0),float(i==1),float(i==2),1.f};
-        ctx->ClearRenderTargetView(view.Get(),rgba);
-        ctx->CopyResource(staging.Get(),target.Get());
-        D3D11_MAPPED_SUBRESOURCE mapped{};
-        if (FAILED(ctx->Map(staging.Get(),0,D3D11_MAP_READ,0,&mapped))) return 15;
-        const auto* pixel=static_cast<const unsigned char*>(mapped.pData);
-        bool ok=true;
-        for (unsigned c=0;c<4;++c) ok &= pixel[c]==(c==i || c==3 ? 255 : 0);
-        ctx->Unmap(staging.Get(),0);
-        if (!ok) return 16;
-        trace.finish(i+1,"dx11-probe",0,0,false);
-    }
-    if(ferror(trace.out)||fflush(trace.out))return 17;
-    return GammaResourceProbe::test(dev.Get(),ctx.Get());
+    GammaResourceProbe::Probe gpu;
+    if(!gpu.open())return 11;
+    if(const int error=gpu.colors(trace))return error;
+    return GammaResourceProbe::test(gpu);
 }

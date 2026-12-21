@@ -1,4 +1,4 @@
-import {readFileSync,writeFileSync} from 'node:fs';
+import {existsSync,readFileSync,writeFileSync} from 'node:fs';
 import {pathToFileURL} from 'node:url';
 
 export function materialShader(name){
@@ -49,7 +49,8 @@ export function bridgeShaders(){
   return Buffer.from('R"gr(\n'+materialShader('GammaBridge')+'\n)gr"\n');
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
-  writeFileSync(process.argv[2],horizonShaders());
+  const dest=process.argv[2],data=horizonShaders();
+  if(!existsSync(dest)||!readFileSync(dest).equals(data))writeFileSync(dest,data);
   if(process.argv[3])writeFileSync(process.argv[3],bridgeShaders());
   if(process.argv[4])writeFileSync(process.argv[4],scatterR4Shaders());
   if(process.argv[5])writeFileSync(process.argv[5],volumeR4Shaders());

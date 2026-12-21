@@ -7,19 +7,19 @@ $start=[datetime]::UtcNow
 $proc=Start-Process -FilePath $exe -ArgumentList '-gamma_probe' -WorkingDirectory $bin -PassThru -WindowStyle Hidden
 if(!$proc.WaitForExit(30000)){
     $proc.Kill()
-    throw 'DX11 diagnostic timed out'
+    throw 'DX12 diagnostic timed out'
 }
-if ($proc.ExitCode -ne 0){throw "DX11 diagnostic failed with code $($proc.ExitCode)"}
-if ((Get-Item -LiteralPath $report).LastWriteTimeUtc -lt $start){throw 'Missing fresh DX11 report'}
+if ($proc.ExitCode -ne 0){throw "DX12 diagnostic failed with code $($proc.ExitCode)"}
+if ((Get-Item -LiteralPath $report).LastWriteTimeUtc -lt $start){throw 'Missing fresh DX12 report'}
 $rows=@(Import-Csv $report)
 if ($rows.Count -ne 3){throw 'Expected three GPU readbacks'}
 for ($i=0;$i -lt 3;$i++){
     $row=$rows[$i]
-    if ($row.world -ne 'dx11-probe' -or [int]$row.tick -ne ($i+1) -or $row.frame_us -notmatch '^\d+$'){
-        throw "Invalid DX11 report row $i"
+    if ($row.world -ne 'dx12-probe' -or [int]$row.tick -ne ($i+1) -or $row.frame_us -notmatch '^\d+$'){
+        throw "Invalid DX12 report row $i"
     }
 }
-Write-Host "DX11 probe passed, 3 frame readbacks plus RAM/VRAM denial, cancellation and replacement. $report"
+Write-Host "DX12 probe passed, 3 frame readbacks plus RAM/VRAM denial, cancellation and replacement. $report"
 foreach($source in 'file','embedded'){
     $proc=Start-Process -FilePath $exe -ArgumentList "-gamma_splash_$source" -WorkingDirectory $bin -PassThru -WindowStyle Hidden
     if(!$proc.WaitForExit(15000)){

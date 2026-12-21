@@ -494,3 +494,12 @@ GRE checks the shared D3D12 queue type and GPU feature level. R4 registers mater
 The first compatibility draw creates an offscreen D3D11 device, binds the stream buffers and compiles the remaining live materials. This can cause a hitch. Later switches reuse that device until shutdown. Legacy menus, secondary views and multi-map configurations that edit geometry at load time may need this path. Embedded R4 no longer uses D3D11On12. GRE owns presentation. Standalone X-Ray retains its swap chain.
 
 For offscreen rendering, choose **Render** and leave **Native Level** enabled. When GRE supplies no shared queue, R4 creates its own D3D12 queue on the selected adapter. Each frame copies color and any requested depth to system memory. Call ``request_world_frame()`` from a graph and wait for ``world_frame_captured``. The image and scene revision belong to the same completed frame. Delivery can lag by several frames. This mode requires a D3D12 GPU. Select **Simulation Only** to run without rendering.
+
+Incremental Windows builds
+--------------------------
+
+After a full Release build, use ``./tools/build.ps1 -GreModule xrRender_R4`` for a change confined to existing sources in R4. The same command accepts ``xrEngine`` and ``xrGame``. It compiles the selected project and links its GRE DLL using the last full object list. Run a full build after changing the shared ABI, source list or dependencies across projects.
+
+Run ``./tools/build-gre-core.ps1`` for GammaCore. It checks the source and transitive headers reported by MSVC. Use ``-Rebuild`` after changing Windows SDK or include search paths. Relink the editor or player to pick up a changed static library. Verify both targets before accepting a milestone.
+
+The standalone startup check ``./tools/probe.ps1`` verifies D3D12 texture readback and buffer replacement under memory pressure. GRE separately checks the import tables of GammaXR, xrRender_R4 and xrGame at link time. Runtime loading by the R4 compatibility path and Horizon preview remains possible.

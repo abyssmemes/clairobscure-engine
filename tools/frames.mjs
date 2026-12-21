@@ -17,7 +17,7 @@ export function summarize(csv, window=120) {
     if(+tick<=last) throw Error('Non-monotonic tick at line '+(i+2));
     last=+tick;
     const world=raw.replaceAll('""','"').replace(/[\\/]+$/,'');
-    if(!world || ['menu','unknown','dx11-probe'].includes(world) || +paused || !+objects) {
+    if(!world || ['menu','unknown','dx11-probe','dx12-probe'].includes(world) || +paused || !+objects) {
       group=null;
       continue;
     }

@@ -14,7 +14,8 @@ test('Separate gameplay from warm-up, menu and paused frames',()=>{
   assert.equal(other.world,'test,zone');
 });
 test('Reject incomplete or invalid traces and diagnostics without a level',()=>{
-  assert.throws(()=>summarize(header+'1,"dx11-probe",0,23,0,0'),/No active/);
+  for(const name of ['dx11-probe','dx12-probe'])
+    assert.throws(()=>summarize(header+'1,"'+name+'",1,23,0,0'),/No active/);
   assert.throws(()=>summarize(header+'2,"menu",0,2,4,0\n1,"z",1,3,4,0'),/tick/);
   assert.throws(()=>summarize(header+'1,"z",10,4'),/CSV/);
   assert.throws(()=>summarize(header,0),/sample/);
