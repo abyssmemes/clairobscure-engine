@@ -880,13 +880,14 @@ void GammaDetachMotion(CPhysicsShellHolder* o){GammaSkeleton::retire(o);GammaMot
 
 namespace GammaDynamics {
 static bool readDrive(CPhysicsJoint* joint,GammaPlay::Articulation& link,bool fixedFirst){
-    const unsigned count=link.type==4?1:link.type;
+    const unsigned count=link.type==4?2:link.type;
     for(unsigned j=0;j<count;++j){
         float force,speed;
         joint->GetMaxForceAndVelocity(force,speed,j);
         if(!_valid(force)||!_valid(speed))return false;
         link.effort[j]=_max(0.f,force);
-        link.speed[j]=fixedFirst&&link.type!=4?-speed:speed;
+        const bool reverse=link.type==4?(j==1&&!fixedFirst):fixedFirst;
+        link.speed[j]=reverse?-speed:speed;
     }
     return true;
 }
@@ -976,6 +977,13 @@ static bool rig(unsigned id,GammaPlay::Ownership mode,GammaPlay::Rig* state){
                 // before handing finite distances to the scene solver.
                 link.low[0]=low>high?1.f:_max(-1.e6f,_min(0.f,low-travel));
                 link.high[0]=low>high?0.f:_min(1.e6f,_max(0.f,high-travel));
+                // Channel 1 is the coaxial AMotor. GetLimits already swaps
+                // fixed-first limits, while GetAxisAngle returns the raw angle.
+                joint->GetLimits(low,high,1);
+                const float angle=joint->GetAxisAngle(1)*(fixedFirst?1.f:-1.f);
+                if(!_valid(angle)||low!=low||high!=high)return false;
+                link.low[1]=low>high?-PI:_max(-PI,_min(0.f,-high-angle));
+                link.high[1]=low>high?PI:_min(PI,_max(0.f,-low-angle));
                 continue;
             }
             joint->GetAnchorDynamic(v);

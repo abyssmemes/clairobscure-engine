@@ -52,27 +52,44 @@ static func _joint(b:Dictionary) -> Joint3D:
     if b.joint==1:return PinJoint3D.new()
     var joint:=Generic6DOFJoint3D.new()
     var limits:PackedFloat32Array=b.limits
+    if b.joint==5:
+        var free:=limits[4]>limits[5] or limits[5]-limits[4]>=TAU-.001
+        var locked:=is_equal_approx(limits[4],limits[5])
+        var lo:= -PI if free else (0.0 if locked else clampf(limits[4],-PI,0.0))
+        var hi:= PI if free else (0.0 if locked else clampf(limits[5],0.0,PI))
+        if not is_finite(limits[4]) or not is_finite(limits[5]) or not GammaR4Runtime.configure_guide(joint,limits[0],limits[1],lo,hi):
+            joint.free()
+            return null
+        return joint
     for axis in 3:
-        var linear:bool=b.joint==5 and axis==0
-        var slot:=4 if linear else axis*4
+        var slot:=axis*4
         var lo:=limits[slot]
         var hi:=limits[slot+1]
         # OGF stores negated, exchanged ODE endpoints. Mirroring Z reverses X and Y angles.
         if axis==2:
             lo=-limits[slot+1]
             hi=-limits[slot]
-        if b.joint==5 and not linear:
-            lo=0
-            hi=0
         var suffix:=["x","y","z"][axis] as String
         joint.set("linear_limit_"+suffix+"/enabled",true)
-        joint.set("linear_limit_"+suffix+"/lower_distance",limits[0] if linear else 0.0)
-        joint.set("linear_limit_"+suffix+"/upper_distance",limits[1] if linear else 0.0)
+        joint.set("linear_limit_"+suffix+"/lower_distance",0.0)
+        joint.set("linear_limit_"+suffix+"/upper_distance",0.0)
         joint.set("angular_limit_"+suffix+"/enabled",hi-lo<TAU-.0001)
         joint.set("angular_limit_"+suffix+"/lower_angle",clampf(lo,-PI,PI))
         joint.set("angular_limit_"+suffix+"/upper_angle",clampf(hi,-PI,PI))
-    if b.joint==5:joint.set_meta(&"gamma_guide",true)
     return joint
+
+# Standalone drawers and sliding doors can have a bare root called "link".
+# Keep its bind frame as a fixed body, without inventing a collider or moving
+# the whole model with the first sliding part.
+static func _guide_root(skel:Skeleton3D,i:int) -> bool:
+    if skel.get_bone_parent(i)>=0:return false
+    var children:=skel.get_bone_children(i)
+    if children.is_empty():return false
+    for child in children:
+        if not skel.has_bone_meta(child,&"gamma_joint"):return false
+        var b:Dictionary=skel.get_bone_meta(child,&"gamma_joint")
+        if b.joint!=5 or b.shape==0 or (int(b.flags)&4)!=0:return false
+    return true
 
 func _build(skel:Skeleton3D,layer:int,mask:int) -> bool:
     var ancestor:Dictionary={}
@@ -90,6 +107,18 @@ func _build(skel:Skeleton3D,layer:int,mask:int) -> bool:
         ancestor[i]=upstream
         if not skel.has_bone_meta(i,&"gamma_joint"):continue
         var b:Dictionary=skel.get_bone_meta(i,&"gamma_joint")
+        if b.shape==0 and _guide_root(skel,i):
+            var pivot:=RigidBody3D.new()
+            pivot.name="Bone_%d"%i
+            pivot.freeze=true
+            pivot.collision_layer=0
+            pivot.collision_mask=0
+            pivot.transform=skel.get_bone_global_rest(i)
+            holder.add_child(pivot)
+            _roots[i]=pivot
+            bodies[i]=pivot
+            ancestor[i]=i
+            continue
         if b.shape==0 or (int(b.flags)&4)!=0:continue
         if b.joint not in [0,1,2,4,5] or b.mass<0 or b.limits.size()!=12:return false
         var part:=_shape(b)
@@ -119,8 +148,11 @@ func _build(skel:Skeleton3D,layer:int,mask:int) -> bool:
     if _roots.is_empty():return false
     for i in parent:
         var link:=_joint(skel.get_bone_meta(i,&"gamma_joint"))
+        if not link:return false
         link.name="Joint_%d"%i
         link.transform=skel.get_bone_global_rest(i)
+        # X-Ray slides along bone +K, which is local -Z after the GRE reflection.
+        if link.has_meta(&"gamma_guide"):link.transform*=Transform3D(Basis(Vector3.UP,PI/2),Vector3.ZERO)
         link.node_a=NodePath("../Bone_%d"%parent[i])
         link.node_b=NodePath("../Bone_%d"%i)
         holder.add_child(link)
@@ -150,7 +182,7 @@ func start(skel:Skeleton3D,player:AnimationPlayer,velocity:Vector3,layer:int,mas
     for i in _roots:
         var body:RigidBody3D=_roots[i]
         body.global_transform=frame*skel.get_bone_global_pose(i)
-        body.linear_velocity=velocity
+        if not body.freeze:body.linear_velocity=velocity
         if _controller:body.add_collision_exception_with(_controller)
         if not _anchor:
             _anchor=body

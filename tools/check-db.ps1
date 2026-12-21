@@ -1,6 +1,6 @@
 #requires -Version 7.0
-param([string[]]$Root,[switch]$MipOnly,[switch]$GeometryOnly)
-if($GeometryOnly -and $MipOnly){throw 'Choose either GeometryOnly or MipOnly'}
+param([string[]]$Root,[switch]$MipOnly,[switch]$GeometryOnly,[switch]$JointsOnly)
+if(@($GeometryOnly,$MipOnly,$JointsOnly).Where({$_}).Count -gt 1){throw 'Choose a single database check'}
 $ErrorActionPreference='Stop'
 $paths=@(foreach($item in $Root){(Resolve-Path -LiteralPath $item).Path})
 if($MipOnly){
@@ -13,17 +13,18 @@ try{
     $locator=Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
     $vs=& $locator -products '*' -version '[17.0,18.0)' -latest -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
     $vc=Join-Path $vs 'VC\Auxiliary\Build\vcvars64.bat'
-    if($GeometryOnly){
-        if(!$paths.Count){throw 'GeometryOnly requires an archive root'}
+    if($GeometryOnly -or $JointsOnly){
+        $dbCheckMode=if($GeometryOnly){'--geometry'}else{'--joints'}
+        if(!$paths.Count){throw "$dbCheckMode requires an archive root"}
         . "$PSScriptRoot/gre-test-workspace.ps1"
         Invoke-GreTestWorkspace xray {
             param($scratch,$logs)
             Push-Location $scratch
             try{
                 & $env:ComSpec /d /c "call ""$vc"" >nul && cl /nologo /std:c++17 /EHsc /O2 /UNDEBUG ""$PSScriptRoot/check-db.cpp"" /link /OPT:REF /OUT:check-db.exe"
-                if($LASTEXITCODE){throw 'Geometry test build failed'}
-                & "$scratch/check-db.exe" --geometry @paths
-                if($LASTEXITCODE){throw 'Geometry verification failed'}
+                if($LASTEXITCODE){throw "$dbCheckMode test build failed"}
+                & "$scratch/check-db.exe" $dbCheckMode @paths
+                if($LASTEXITCODE){throw "$dbCheckMode verification failed"}
             }finally{Pop-Location}
         }
         return

@@ -1,8 +1,8 @@
 #requires -Version 7.0
-param([string]$Exe, [string]$Filesystem, [switch]$Cycle, [switch]$RegistryScale, [switch]$Travel, [switch]$RunPlayer, [switch]$SpawnResume, [switch]$Ladder,[switch]$Water,[switch]$Grip,[switch]$Phantoms, [switch]$NpcBudget, [switch]$NpcDeath, [ValidatePattern('^[A-Za-z0-9_]+(,[A-Za-z0-9_]+)*$')][string]$Mutants)
-if(@($Water,$Ladder,$Grip,$Phantoms).Where({$_}).Count -gt 1){throw 'Choose only one scenario'}
-if(($Ladder -or $Water -or $Grip -or $Phantoms) -and ($SpawnResume -or $Travel -or $RegistryScale -or $Cycle -or $Mutants -or $NpcDeath -or $NpcBudget)){throw 'Choose only one world scenario'}
-if($RunPlayer -and !$RegistryScale -and !$Travel -and !$SpawnResume -and !$NpcBudget -and !$Ladder -and !$Water -and !$Grip -and !$Phantoms){throw "RunPlayer requires RegistryScale, Travel, SpawnResume, Ladder, Water, Grip, Phantoms or NpcBudget"}
+param([string]$Exe, [string]$Filesystem, [switch]$Cycle, [switch]$RegistryScale, [switch]$Travel, [switch]$RunPlayer, [switch]$SpawnResume, [switch]$Ladder,[switch]$Water,[switch]$Grip,[switch]$Guides,[switch]$Phantoms, [switch]$NpcBudget, [switch]$NpcDeath, [ValidatePattern('^[A-Za-z0-9_]+(,[A-Za-z0-9_]+)*$')][string]$Mutants)
+if(@($Water,$Ladder,$Grip,$Guides,$Phantoms).Where({$_}).Count -gt 1){throw 'Choose only one scenario'}
+if(($Ladder -or $Water -or $Grip -or $Guides -or $Phantoms) -and ($SpawnResume -or $Travel -or $RegistryScale -or $Cycle -or $Mutants -or $NpcDeath -or $NpcBudget)){throw 'Choose only one world scenario'}
+if($RunPlayer -and !$RegistryScale -and !$Travel -and !$SpawnResume -and !$NpcBudget -and !$Ladder -and !$Water -and !$Grip -and !$Guides -and !$Phantoms){throw "RunPlayer requires RegistryScale, Travel, SpawnResume, Ladder, Water, Grip, Guides, Phantoms or NpcBudget"}
 if($Travel -and ($RegistryScale -or $Cycle -or $Mutants -or $NpcDeath -or $NpcBudget -or $SpawnResume)){throw "Choose only Travel"}
 if($RegistryScale -and ($Cycle -or $Mutants -or $NpcDeath -or $NpcBudget -or $SpawnResume)){throw "Choose only RegistryScale"}
 if($Cycle -and ($Mutants -or $NpcDeath -or $NpcBudget -or $SpawnResume)){throw "Choose only Cycle"}
@@ -22,14 +22,14 @@ $null=New-Item -ItemType Directory -Path "$lab/addons/gamma_core" -Force
 "config_version=5`n[physics]`n3d/physics_engine=`"Jolt Physics`"`njolt_physics_3d/queries/enable_ray_cast_face_index=true"|Set-Content "$lab/project.godot"
 Copy-Item "$root/sdk/addons/gamma_core/*" "$lab/addons/gamma_core" -Recurse -Force
 Copy-Item -LiteralPath "$root/tools/godot-mcp/step-test.gd" -Destination $lab
-if($RegistryScale -or $Travel -or $Water -or $Grip -or $Phantoms){
+if($RegistryScale -or $Travel -or $Water -or $Grip -or $Guides -or $Phantoms){
     & "$PSScriptRoot/install-gre-orchestrator.ps1" -Target $lab
-    $graph=if($Phantoms){'phantoms-test.torch'}elseif($Grip){'grip-test.torch'}elseif($Water){'swim-test.torch'}elseif($Travel){'travel-test.torch'}else{'task-target-test.torch'}
+    $graph=if($Guides){'twist-test.torch'}elseif($Phantoms){'phantoms-test.torch'}elseif($Grip){'grip-test.torch'}elseif($Water){'swim-test.torch'}elseif($Travel){'travel-test.torch'}else{'task-target-test.torch'}
     Copy-Item -LiteralPath "$root/tools/godot-mcp/$graph" -Destination $lab
     if($Phantoms){Copy-Item -LiteralPath "$root/tools/godot-mcp/poltergeist-test.torch" -Destination $lab}
     if($Water){Copy-Item -LiteralPath "$root/tools/godot-mcp/buoyancy-test.torch","$root/tools/godot-mcp/hazard-test.torch" -Destination $lab}
 }
-$scenario=if($Phantoms){'gre-phantoms-test.gd'}elseif($Grip){'gre-grip-test.gd'}elseif($Water){'gre-water-test.gd'}elseif($Ladder){'gre-ladder-test.gd'}elseif($Travel){'gre-travel-test.gd'}elseif($RegistryScale){'gre-registry-scale-test.gd'}elseif($Cycle){'gre-cycle-test.gd'}elseif($NpcBudget){'gre-npc-budget-test.gd'}elseif($SpawnResume){'gre-spawn-resume-test.gd'}else{'gre-world-r4-test.gd'}
+$scenario=if($Guides){'gre-guides-test.gd'}elseif($Phantoms){'gre-phantoms-test.gd'}elseif($Grip){'gre-grip-test.gd'}elseif($Water){'gre-water-test.gd'}elseif($Ladder){'gre-ladder-test.gd'}elseif($Travel){'gre-travel-test.gd'}elseif($RegistryScale){'gre-registry-scale-test.gd'}elseif($Cycle){'gre-cycle-test.gd'}elseif($NpcBudget){'gre-npc-budget-test.gd'}elseif($SpawnResume){'gre-spawn-resume-test.gd'}else{'gre-world-r4-test.gd'}
 Copy-Item -LiteralPath "$root/tools/godot-mcp/$scenario" -Destination "$lab/test.gd"
 function Invoke-GreLab([string]$label,[string]$options){
     $log="$logDir/$label.log"
@@ -38,13 +38,13 @@ function Invoke-GreLab([string]$label,[string]$options){
     if(!$p.WaitForExit(160000)){$p.Kill($true);$p.WaitForExit();throw 'Timeout'}
     Get-Content $log -Tail 15
     Write-Host "Exit $($p.ExitCode)"
-    $expected=if($Phantoms){'PHANTOMS true standalone false'}elseif($Grip){'GRIP true standalone false'}elseif($Water){'WATER true standalone false'}elseif($Ladder){'LADDER true standalone false'}elseif($Travel){'TRAVEL true'}elseif($RegistryScale){'REGISTRY SCALE true'}elseif($Cycle){'WORLD CYCLE true'}elseif($Mutants){'MUTANTS true'}elseif($NpcDeath){'NPC DEATH true'}elseif($NpcBudget){'NPC BUDGET true'}elseif($SpawnResume){'SPAWN RESUME true standalone false'}else{'LIVE WORLD true'}
+    $expected=if($Guides){'GUIDES true standalone false'}elseif($Phantoms){'PHANTOMS true standalone false'}elseif($Grip){'GRIP true standalone false'}elseif($Water){'WATER true standalone false'}elseif($Ladder){'LADDER true standalone false'}elseif($Travel){'TRAVEL true'}elseif($RegistryScale){'REGISTRY SCALE true'}elseif($Cycle){'WORLD CYCLE true'}elseif($Mutants){'MUTANTS true'}elseif($NpcDeath){'NPC DEATH true'}elseif($NpcBudget){'NPC BUDGET true'}elseif($SpawnResume){'SPAWN RESUME true standalone false'}else{'LIVE WORLD true'}
     if($p.ExitCode -or (Select-String -Path $log -Pattern 'ERROR:') -or
         ($label -eq 'world-live' -and !(Select-String -Path $log -Pattern $expected))){throw "$label failed $($p.ExitCode)"}
 }
 Invoke-GreLab 'import' '--import'
 $mode=if($Mutants){" mutants $Mutants"}elseif($NpcDeath){' death'}else{''}
-if($RegistryScale -or $Travel -or $SpawnResume -or $NpcBudget -or $Ladder -or $Water -or $Grip -or $Phantoms){
+if($RegistryScale -or $Travel -or $SpawnResume -or $NpcBudget -or $Ladder -or $Water -or $Grip -or $Guides -or $Phantoms){
     @"
 [gd_scene load_steps=2 format=3]
 [ext_resource type="Script" path="res://test.gd" id="1"]
@@ -54,7 +54,7 @@ script = ExtResource("1")
     $since=[datetime]::UtcNow
     Invoke-GreLab 'world-live' ('res://registry.tscn -- "'+$Filesystem+'"'+$mode)
     if($Travel){Confirm-GreSimulation $Filesystem $since "$logDir/simulation.log"}
-    if($RunPlayer){& "$PSScriptRoot/check-gre-player.ps1" -Exe $Exe -Lab $lab -RegistryScale:$RegistryScale -Travel:$Travel -SpawnResume:$SpawnResume -NpcBudget:$NpcBudget -Ladder:$Ladder -Water:$Water -Grip:$Grip -Phantoms:$Phantoms -Filesystem $Filesystem}
+    if($RunPlayer){& "$PSScriptRoot/check-gre-player.ps1" -Exe $Exe -Lab $lab -RegistryScale:$RegistryScale -Travel:$Travel -SpawnResume:$SpawnResume -NpcBudget:$NpcBudget -Ladder:$Ladder -Water:$Water -Grip:$Grip -Guides:$Guides -Phantoms:$Phantoms -Filesystem $Filesystem}
 }else{
     Invoke-GreLab 'world-live' ('--script res://test.gd -- "'+$Filesystem+'"'+$mode)
 }

@@ -17,9 +17,10 @@ class GammaBodyOwnership {
         node->set_name("Dynamics_"+String::num_int64(id));
         node->set_meta("alife_id",id);
         node->set_transform(pose(d));
-        node->set_mass(d.mass);
-        node->set_collision_layer(layer);
-        node->set_collision_mask(mask);
+        // A frozen OGF guide pivot has no physical mass or collision layers.
+        if(d.shapeCount)node->set_mass(d.mass);
+        node->set_collision_layer(d.shapeCount?layer:0);
+        node->set_collision_mask(d.shapeCount?mask:0);
         node->set_center_of_mass_mode(RigidBody3D::CENTER_OF_MASS_MODE_CUSTOM);
         node->set_center_of_mass(read(d.massCenter));
         for(unsigned i=0;i<d.shapeCount;++i){

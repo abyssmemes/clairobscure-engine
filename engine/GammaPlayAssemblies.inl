@@ -131,6 +131,18 @@ static bool attach(CPhysicsShellHolder* object,CInifile* config,LPCSTR fixed,boo
         if(!collect(p,root,GammaPlay::worldAnchor,zero))return false;
     }
     if(p.pieces.empty()||p.joints.size()>32||(saved>=0&&unsigned(saved)!=p.pieces.size()))return false;
+    // A sliding panel can have a shape-free root ("link"). Keep the
+    // authored pivot fixed and collisionless, only for pure guide roots.
+    const bool guideRoot=!p.pieces.front().shapeCount&&p.pieces.size()>1&&
+        k->GetBoneData(root).get_shape().type==SBoneShape::stNone;
+    if(guideRoot){
+        bool slider=false;
+        for(const auto& j:p.joints)if(!j.a){
+            if(j.type!=4)return false;
+            slider=true;
+        }
+        if(!slider||!pin(p,root))return false;
+    }
     if(fixed&&*fixed){
         for(int n=_GetItemCount(fixed),i=0;i<n;++i){
             string256 name;_GetItem(fixed,i,name);
@@ -144,7 +156,7 @@ static bool attach(CPhysicsShellHolder* object,CInifile* config,LPCSTR fixed,boo
     p.rest.resize(p.pieces.size());
     for(unsigned i=0;i<p.pieces.size();++i){
         auto& d=p.pieces[i];
-        if(!(d.mass>.001f)||!d.shapeCount)return false;
+        if(!(guideRoot&&i==0)&&(!(d.mass>.001f)||!d.shapeCount))return false;
         d.sleeping=!awake;
         Fmatrix m;matrix(d,m);axes(p.rest[i].axis,m);pack(p.rest[i].origin,m.c);
     }

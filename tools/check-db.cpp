@@ -180,15 +180,66 @@ static void test_geometry(const Database& db){
     std::cout<<"R4 geometry vb="<<vb<<" ib="<<ib<<" slices="<<parts<<" bytes="<<bytes<<std::endl;
 }
 
+// Inspect the IK chunks directly, including models with unsupported render surfaces.
+// Read only from the merged archive index and leave all game data in place.
+static void inspect_joints(Database& db){
+    size_t models=0,rigs=0,sliders=0,skipped=0;
+    for(const auto& [name,entry]:db.records){
+        if(name.compare(0,7,"meshes/")!=0||name.size()<11||name.compare(name.size()-4,4,".ogf"))continue;
+        ++models;
+        Bytes data(entry.size);
+        if(!read_file(&db,name.c_str(),data.data(),entry.size)){++skipped;continue;}
+        size_t at=0;
+        while(at<data.size()){
+            if(data.size()-at<8){++skipped;break;}
+            const unsigned id=dword(&data[at]),size=dword(&data[at+4]);
+            at+=8;
+            if(size>data.size()-at||id==(0x80000000u|16u)){++skipped;break;}
+            const size_t end=at+size;
+            if(id!=16){at=end;continue;}
+            ++rigs;
+            unsigned bone=0;
+            while(at<end){
+                if(end-at<4)break;
+                const unsigned version=dword(&data[at]);
+                if(version>1)break;
+                at+=4;
+                while(at<end&&data[at])++at;
+                if(at==end)break;
+                ++at;
+                // Shape header and shape, joint kind, three limits, spring and
+                // damping, break data, optional friction, rest pose, mass and COM.
+                const size_t stride=112+4+48+20+4*version+24+16;
+                if(end-at<stride)break;
+                if(dword(&data[at+112])==5){
+                    float limits[6];
+                    std::memcpy(limits,&data[at+116],sizeof(limits));
+                    std::cout<<"guide "<<name<<" bone="<<bone<<" travel="<<limits[0]<<","<<limits[1]
+                        <<" twist="<<limits[4]<<","<<limits[5]<<std::endl;
+                    ++sliders;
+                }
+                at+=stride;
+                ++bone;
+            }
+            if(at!=end||!bone)++skipped;
+            break;
+        }
+    }
+    std::cout<<"OGF models="<<models<<" IK="<<rigs<<" guides="<<sliders<<" unreadable="<<skipped<<std::endl;
+    assert(models&&rigs&&!skipped);
+}
+
 int wmain(int argc,wchar_t** argv) {
     test_codecs();
     test_settings();
     const bool onlyMips=argc>1&&std::wstring(argv[1])==L"--mips";
     const bool onlyGeometry=argc>1&&std::wstring(argv[1])==L"--geometry";
-    if(onlyMips||onlyGeometry)assert(argc>2);
-    for (int i=(onlyMips||onlyGeometry)?2:1;i<argc;++i) {
+    const bool onlyJoints=argc>1&&std::wstring(argv[1])==L"--joints";
+    if(onlyMips||onlyGeometry||onlyJoints)assert(argc>2);
+    for (int i=(onlyMips||onlyGeometry||onlyJoints)?2:1;i<argc;++i) {
         auto db=std::unique_ptr<Database,decltype(&close_database)>(open_database(argv[i]),close_database);
         assert(db && !file_size(db.get(),"../level"));
+        if(onlyJoints){inspect_joints(*db);continue;}
         if(onlyMips){test_mips(*db);continue;}
         if(onlyGeometry){test_geometry(*db);continue;}
         auto read=[&](std::string key){

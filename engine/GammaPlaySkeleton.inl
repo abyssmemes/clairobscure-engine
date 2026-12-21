@@ -146,11 +146,27 @@ static bool propJoint(const IBoneData& bone,const Fmatrix& world,IKinematics& vi
     pack(a.anchor,world.c);
     if(ik.type==jtCloth){a.type=0;return true;}
     if(ik.type==jtSlider){
-        // A slider that also rotates is not a prismatic guide.
-        if(!fis_zero(bone.lo_limit(1))||!fis_zero(bone.hi_limit(1)))return false;
+        if(ik.ik_flags.test(SJointIKData::flBreakable))return false;
+        // Both channels use +K. Unlike the angular Z frame above, the
+        // guide uses the polar (mirrored) axis, so reverse the twist.
+        const float lo=bone.lo_limit(1),hi=bone.hi_limit(1);
+        if(!_valid(lo)||!_valid(hi))return false;
+        Fmatrix inv,local,delta;
+        inv.invert(visual.LL_GetTransform(bone.GetParentID()));
+        local.mul_43(inv,visual.LL_GetTransform(bone.GetSelfID()));
+        inv.invert(bone.get_bind_transform());
+        delta.mul_43(inv,local);
+        Fvector angle;delta.getXYZ(angle);
+        if(!_valid(angle)||!_valid(delta.c))return false;
+        if(lo>hi||hi-lo>=2.f*PI-.001f){a.low[1]=-PI;a.high[1]=PI;}
+        else if(!fsimilar(lo,hi)){
+            a.low[1]=_max(-PI,_min(0.f,angle.z-hi));
+            a.high[1]=_min(PI,_max(0.f,angle.z-lo));
+        }
         a.type=4;
         pack(a.axis,world.k);
-        a.low[0]=ik.limits[0].limit.x;a.high[0]=ik.limits[0].limit.y;
+        a.low[0]=ik.limits[0].limit.x-delta.c.z;
+        a.high[0]=ik.limits[0].limit.y-delta.c.z;
         return _valid(a.low[0])&&_valid(a.high[0]);
     }
     if(!limits(bone,world,visual,a))return false;
@@ -358,7 +374,7 @@ static bool transfer(Pose& pose,GammaPlay::Ownership mode,GammaPlay::Rig& state)
         const auto& src=state.links[j];
         const auto& dst=pose.joints[j];
         if(src.type!=dst.type||src.a!=dst.a||src.b!=dst.b)return false;
-        for(unsigned i=0;i<(src.type==4?1:src.type);++i)
+        for(unsigned i=0;i<(src.type==4?2:src.type);++i)
             if(!_valid(src.speed[i])||!_valid(src.effort[i])||src.effort[i]<0)return false;
     }
     Fmatrix world[32],model[32],object,inv;

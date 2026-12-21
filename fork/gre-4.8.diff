@@ -106,7 +106,7 @@ index 0000000..d22f945
 +    pass
 diff --git a/modules/gamma_ray/register_types.cpp b/modules/gamma_ray/register_types.cpp
 new file mode 100644
-index 0000000..ba4f493
+index 0000000..e0f9d68
 --- /dev/null
 +++ b/modules/gamma_ray/register_types.cpp
 @@ -0,0 +1,1180 @@
@@ -315,7 +315,7 @@ index 0000000..ba4f493
 +        ClassDB::bind_method(D_METHOD("read_entity","id","first"),&GammaR4Runtime::read_entity,DEFVAL(0));
 +        ClassDB::bind_static_method("GammaR4Runtime",D_METHOD("joint_load","joint"),&GammaMotionOwnership::joint_load);
 +        ClassDB::bind_static_method("GammaR4Runtime",D_METHOD("joint_drive_state","joint"),&GammaMotionOwnership::drive_state);
-+        ClassDB::bind_static_method("GammaR4Runtime",D_METHOD("configure_guide","joint","lower","upper"),&GammaMotionOwnership::set_guide);
++        ClassDB::bind_static_method("GammaR4Runtime",D_METHOD("configure_guide","joint","lower","upper","twist_lower","twist_upper"),&GammaMotionOwnership::set_guide,DEFVAL(0.f),DEFVAL(0.f));
 +        ClassDB::bind_static_method("GammaR4Runtime",D_METHOD("set_joint_drive","joint","axis","speed","effort","linear"),&GammaMotionOwnership::set_drive,DEFVAL(false));
 +        ClassDB::bind_method(D_METHOD("take_motion_events"),&GammaR4Runtime::take_motion_events);
 +        ClassDB::bind_method(D_METHOD("set_step_height","id","meters"),&GammaR4Runtime::set_step_height);

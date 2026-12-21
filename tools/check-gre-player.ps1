@@ -1,13 +1,13 @@
 #requires -Version 7.0
-param([Parameter(Mandatory)][string]$Lab,[string]$Exe,[switch]$DXR,[switch]$NativeFrame,[switch]$RegistryScale,[switch]$Travel,[switch]$SpawnResume,[switch]$Ladder,[switch]$Water,[switch]$Grip,[switch]$Phantoms,[switch]$NpcBudget,[string]$Filesystem,[switch]$Readback)
+param([Parameter(Mandatory)][string]$Lab,[string]$Exe,[switch]$DXR,[switch]$NativeFrame,[switch]$RegistryScale,[switch]$Travel,[switch]$SpawnResume,[switch]$Ladder,[switch]$Water,[switch]$Grip,[switch]$Guides,[switch]$Phantoms,[switch]$NpcBudget,[string]$Filesystem,[switch]$Readback)
 if($Readback -and !$NativeFrame){throw 'Readback requires -NativeFrame'}
 $ErrorActionPreference='Stop'
 $root=Split-Path $PSScriptRoot
 if(!$Exe){$Exe="$root/.build/gre-source/bin/godot.windows.editor.x86_64.exe"}
 if(!$Filesystem){$Filesystem="$root/.build/gre-cop/fsgame.ltx"}
-$isolated=$RegistryScale -or $Travel -or $SpawnResume -or $NpcBudget -or $Ladder -or $Water -or $Grip -or $Phantoms
-if(@($Water,$Ladder,$Grip,$Phantoms).Where({$_}).Count -gt 1){throw 'Choose only one scenario'}
-if(($Ladder -or $Water -or $Grip -or $Phantoms) -and ($Travel -or $RegistryScale -or $SpawnResume -or $NpcBudget)){throw 'Choose one scenario'}
+$isolated=$RegistryScale -or $Travel -or $SpawnResume -or $NpcBudget -or $Ladder -or $Water -or $Grip -or $Guides -or $Phantoms
+if(@($Water,$Ladder,$Grip,$Guides,$Phantoms).Where({$_}).Count -gt 1){throw 'Choose only one scenario'}
+if(($Ladder -or $Water -or $Grip -or $Guides -or $Phantoms) -and ($Travel -or $RegistryScale -or $SpawnResume -or $NpcBudget)){throw 'Choose one scenario'}
 if($NpcBudget -and ($Travel -or $RegistryScale -or $SpawnResume)){throw 'Choose one scenario'}
 if($SpawnResume -and ($Travel -or $RegistryScale)){throw 'Choose one scenario'}
 if($Travel -and $RegistryScale){throw 'Choose one scenario'}
@@ -23,8 +23,8 @@ $null=New-Item -ItemType Directory -Path "$src/addons",$dest -Force
 # Use the same scripts and resource UIDs as the project that authored the graphs.
 Copy-Item -LiteralPath "$Lab/addons/gamma_core" -Destination "$src/addons" -Recurse
 if($isolated){
-    $graph=if($Phantoms){'phantoms-test.torch'}elseif($Grip){'grip-test.torch'}elseif($Water){'swim-test.torch'}elseif($Travel){'travel-test.torch'}else{'task-target-test.torch'}
-    if($Travel -or $RegistryScale -or $Water -or $Grip -or $Phantoms){Copy-Item -LiteralPath "$Lab/$graph" -Destination $src}
+    $graph=if($Guides){'twist-test.torch'}elseif($Phantoms){'phantoms-test.torch'}elseif($Grip){'grip-test.torch'}elseif($Water){'swim-test.torch'}elseif($Travel){'travel-test.torch'}else{'task-target-test.torch'}
+    if($Travel -or $RegistryScale -or $Water -or $Grip -or $Guides -or $Phantoms){Copy-Item -LiteralPath "$Lab/$graph" -Destination $src}
     if($Phantoms){Copy-Item -LiteralPath "$Lab/poltergeist-test.torch" -Destination $src}
     if($Water){Copy-Item -LiteralPath "$Lab/buoyancy-test.torch","$Lab/hazard-test.torch" -Destination $src}
     if($NpcBudget -or $Grip){Copy-Item -LiteralPath "$Lab/step-test.gd" -Destination $src}
@@ -118,6 +118,11 @@ if(Test-Path -LiteralPath "$dest/GammaXR/d3dx11_43.dll"){throw 'Export still shi
 if((Test-Path "$dest/GammaXR/local.txt") -or (Test-Path "$dest/orchestrator.windows.64.editor.dll")){throw 'Leaked local or editor files'}
 $since=[datetime]::UtcNow
 Run-GrePlayerStep "$dest/Launch.exe" 'run' "--max-fps 60 -- `"$Filesystem`"$variant" $dest
+if($Guides){
+    if(!(Select-String -LiteralPath "$logDir/run.log" -SimpleMatch "GUIDES true standalone true")){throw "Exported guides failed"}
+    Get-Content -LiteralPath "$logDir/run.log" -Tail 8
+    return
+}
 if($Phantoms){
     if(!(Select-String -LiteralPath "$logDir/run.log" -SimpleMatch "PHANTOMS true standalone true")){throw "Exported phantoms failed"}
     Get-Content -LiteralPath "$logDir/run.log" -Tail 10

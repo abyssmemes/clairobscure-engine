@@ -1065,6 +1065,9 @@ func joint_state(id:int, index:int) -> Dictionary:
     elif joint.get_meta(&"gamma_guide",false)==true:
         result.axis=a.basis.x.normalized()
         result.travel=(b.origin-a.origin).dot(result.axis)
+        result.twist=b.basis.y.signed_angle_to(a.basis.y,result.axis)
+        result.twist_lower=joint.get_param_x(Generic6DOFJoint3D.PARAM_ANGULAR_LOWER_LIMIT)
+        result.twist_upper=joint.get_param_x(Generic6DOFJoint3D.PARAM_ANGULAR_UPPER_LIMIT)
     return result
 
 func has_native_assembly(id:int) -> bool:
@@ -1077,8 +1080,8 @@ func drive_joint(id:int, index:int, axis:int, speed:float, effort:float) -> bool
     var joint:=rig_joint(id,index)
     if not joint:return false
     var guide:bool=joint is Generic6DOFJoint3D and joint.get_meta(&"gamma_guide",false)==true
-    if guide and axis!=0:return false
-    if not GammaR4Runtime.set_joint_drive(joint,axis,speed,effort,guide):return false
+    if guide and axis not in [0,1]:return false
+    if not GammaR4Runtime.set_joint_drive(joint,0 if guide else axis,speed,effort,guide and axis==0):return false
     if effort>0:
         for path in [joint.node_a,joint.node_b]:
             if path.is_empty():continue

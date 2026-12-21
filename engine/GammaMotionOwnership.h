@@ -442,14 +442,17 @@ class GammaMotionOwnership {
             const auto enabled=linear?J::FLAG_ENABLE_LINEAR_MOTOR:J::FLAG_ENABLE_ANGULAR_MOTOR;
             out.speed[0]=g->get_param_x(velocity);
             out.effort[0]=g->get_flag_x(enabled)?g->get_param_x(limit):0;
-            if(!linear){
+            if(linear){
+                out.speed[1]=g->get_param_x(J::PARAM_ANGULAR_MOTOR_TARGET_VELOCITY);
+                out.effort[1]=g->get_flag_x(J::FLAG_ENABLE_ANGULAR_MOTOR)?g->get_param_x(J::PARAM_ANGULAR_DRIVE_TORQUE_LIMIT):0;
+            }else{
                 out.speed[1]=g->get_param_y(velocity);
                 out.speed[2]=g->get_param_z(velocity);
                 out.effort[1]=g->get_flag_y(enabled)?g->get_param_y(limit):0;
                 out.effort[2]=g->get_flag_z(enabled)?g->get_param_z(limit):0;
             }
         }
-        for(unsigned i=0;i<(out.type==4?1:out.type);++i)
+        for(unsigned i=0;i<(out.type==4?2:out.type);++i)
             if(!Math::is_finite(out.speed[i])||!Math::is_finite(out.effort[i])||out.effort[i]<0)return false;
         return true;
     }
@@ -492,9 +495,9 @@ class GammaMotionOwnership {
             apply_hits(id,l,root);
             for(unsigned i=0;i<r.joints;++i){
                 auto& link=r.links[i];
-                for(unsigned axis=0;axis<(link.type==4?1:link.type);++axis){
+                for(unsigned axis=0;axis<(link.type==4?2:link.type);++axis){
                     if(previous[i].speed[axis]==link.speed[axis]&&previous[i].effort[axis]==link.effort[axis])continue;
-                    if(!set_drive(lookup<Joint3D>(l.joints[i]),axis,link.speed[axis],link.effort[axis],link.type==4))return false;
+                    if(!apply_channel(lookup<Joint3D>(l.joints[i]),link,axis))return false;
                 }
             }
         }
@@ -540,7 +543,7 @@ class GammaMotionOwnership {
             const Vector3 y=(Math::abs(x.y)<.9?Vector3(0,1,0):Vector3(0,0,1)).cross(x).normalized();
             axes.set_column(0,x);axes.set_column(1,y);axes.set_column(2,x.cross(y));
             auto* guide=memnew(Generic6DOFJoint3D);
-            if(!set_guide(guide,a.low[0],a.high[0])){memdelete(guide);return nullptr;}
+            if(!set_guide(guide,a.low[0],a.high[0],a.low[1],a.high[1])){memdelete(guide);return nullptr;}
             node=guide;
         }else if(a.type==3){
             Vector3 x=B::read(a.axis).normalized(),z=B::read(a.axis+6).normalized();
@@ -565,21 +568,27 @@ class GammaMotionOwnership {
         }else return nullptr;
         node->set_exclude_nodes_from_collision(true);
         node->set_transform(Transform3D(axes,B::read(a.anchor)));
-        for(unsigned i=0;i<(a.type==4?1:a.type);++i){
+        for(unsigned i=0;i<(a.type==4?2:a.type);++i){
             // HingeJoint3D defaults to 1 rad/s even with the motor disabled.
             // Restore explicit zero commands just like active ones.
-            if(!set_drive(node,i,a.speed[i],a.effort[i],a.type==4)){
+            if(!apply_channel(node,a,i)){
                 memdelete(node);return nullptr;
             }
         }
         return node;
     }
+    // Guide slots 0/1 are metres/radians on the same local X axis.
+    static bool apply_channel(Joint3D* joint,const GammaPlay::Articulation& a,unsigned slot){
+        const bool guide=a.type==4;
+        if(guide&&slot==1&&a.low[1]==a.high[1])return true;
+        return set_drive(joint,guide?0:slot,a.speed[slot],a.effort[slot],guide&&slot==0);
+    }
 public:
-    // A prismatic guide only translates along local X. Use a 6DOF so
-    // the same solver provides hard stops, linear drive and reaction loads.
-    static bool set_guide(Generic6DOFJoint3D* g,float low,float high){
+    static bool set_guide(Generic6DOFJoint3D* g,float low,float high,float twist_low,float twist_high){
         if(!Thread::is_main_thread()||!g||g->is_queued_for_deletion()||
-           !Math::is_finite(low)||!Math::is_finite(high))return false;
+           !Math::is_finite(low)||!Math::is_finite(high)||
+           !Math::is_finite(twist_low)||!Math::is_finite(twist_high)||
+           twist_low<-float(Math::PI)||twist_high>float(Math::PI)||twist_low>0||twist_high<0)return false;
         using J=Generic6DOFJoint3D;
         g->set_meta("gamma_guide",true);
         g->set_param_x(J::PARAM_LINEAR_LOWER_LIMIT,low);
@@ -590,10 +599,13 @@ public:
         }
         g->set_flag_y(J::FLAG_ENABLE_LINEAR_LIMIT,true);
         g->set_flag_z(J::FLAG_ENABLE_LINEAR_LIMIT,true);
+        g->set_param_x(J::PARAM_ANGULAR_LOWER_LIMIT,twist_low);
+        g->set_param_x(J::PARAM_ANGULAR_UPPER_LIMIT,twist_high);
         for(auto param:{J::PARAM_ANGULAR_LOWER_LIMIT,J::PARAM_ANGULAR_UPPER_LIMIT}){
-            g->set_param_x(param,0);g->set_param_y(param,0);g->set_param_z(param,0);
+            g->set_param_y(param,0);g->set_param_z(param,0);
         }
-        g->set_flag_x(J::FLAG_ENABLE_ANGULAR_LIMIT,true);
+        if(twist_low==twist_high)set_drive(g,0,0,0,false);
+        g->set_flag_x(J::FLAG_ENABLE_ANGULAR_LIMIT,twist_high-twist_low<float(Math::TAU)-.0001f);
         g->set_flag_y(J::FLAG_ENABLE_ANGULAR_LIMIT,true);
         g->set_flag_z(J::FLAG_ENABLE_ANGULAR_LIMIT,true);
         return true;
@@ -616,6 +628,11 @@ public:
         using J=Generic6DOFJoint3D;
         auto* g=Object::cast_to<J>(joint);
         if(!g)return false;
+        if(g->has_meta("gamma_guide")){
+            if(axis!=0)return false;
+            if(!linear&&effort>0&&g->get_flag_x(J::FLAG_ENABLE_ANGULAR_LIMIT)&&
+               g->get_param_x(J::PARAM_ANGULAR_LOWER_LIMIT)==g->get_param_x(J::PARAM_ANGULAR_UPPER_LIMIT))return false;
+        }
         const auto velocity=linear?J::PARAM_LINEAR_MOTOR_TARGET_VELOCITY:J::PARAM_ANGULAR_MOTOR_TARGET_VELOCITY;
         const auto limit=linear?J::PARAM_LINEAR_DRIVE_FORCE_LIMIT:J::PARAM_ANGULAR_DRIVE_TORQUE_LIMIT;
         const auto enabled=linear?J::FLAG_ENABLE_LINEAR_MOTOR:J::FLAG_ENABLE_ANGULAR_MOTOR;
