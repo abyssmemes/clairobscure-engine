@@ -12,10 +12,11 @@ const ix = '.build/ix', axr = 'Advanced-X-Ray', lab = '.build/gre-sdk';
 const scopes = {
   ix: [ix, 'src/Editors', 'src/xrEngine', 'src/xrGame', 'src/utils/xrLevelBuilder'],
   axr: [axr, 'SourcesAXR/xrEngine', 'SourcesAXR/xrGame', 'SourcesAXR/xrPhysics'],
-  gamma: ['.', 'engine', 'sdk/ix', 'editor'],
+  monolith: ['.', 'monolith/src'],
+  gamma: ['.', 'engine', 'sdk/ix'],
   design: ['.', 'design']
 };
-const sources = z.enum(['ix','axr','gamma','design']);
+const sources = z.enum(['ix','monolith','axr','gamma','design']);
 const level = z.string().regex(/^[a-z][a-z0-9_]{0,63}$/);
 const server = new McpServer({name:'gamma-ray-sdk', version:'0.1.0'});
 function tool(name, description, inputSchema, operation) {

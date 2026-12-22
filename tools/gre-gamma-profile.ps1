@@ -82,6 +82,27 @@ function Get-GreGammaViewCommands($Profile){
     }
 }
 
+# Anomaly's character screen stores the choice in axr_options.ltx. The scripts
+# read it on fake_start and move the player to the chosen location. Write the
+# same choice to the workspace copy, never to the installation.
+function Set-GreGammaCharacter($Profile,[string]$Workspace,[Collections.IDictionary]$Choice){
+    $source=@($Profile.Loose | ForEach-Object {$_+'configs\axr_options.ltx'} | Where-Object {[IO.File]::Exists($_)})
+    if(!$source.Count){throw 'Missing Anomaly axr_options.ltx'}
+    $latin=[Text.Encoding]::Latin1
+    $lines=[Collections.Generic.List[string]]::new([IO.File]::ReadAllLines($source[-1],$latin))
+    $from=$lines.FindIndex({param($line) $line.Trim() -eq '[character_creation]'})
+    if($from -lt 0){$lines.Add('[character_creation]');$from=$lines.Count-1}
+    $left=[ordered]@{}
+    foreach($entry in $Choice.GetEnumerator()){$left[$entry.Key]=$entry.Value}
+    for($i=$from+1;$i -lt $lines.Count -and !$lines[$i].TrimStart().StartsWith('[');$i++){
+        $key=$lines[$i].Split('=')[0].Trim()
+        if($key -and $left.Contains($key)){$lines[$i]="        $key = $($left[$key])";$left.Remove($key)}
+    }
+    foreach($entry in $left.GetEnumerator()){$lines.Insert($from+1,"        $($entry.Key) = $($entry.Value)")}
+    $configs=[IO.Directory]::CreateDirectory("$Workspace/gamedata/configs").FullName
+    [IO.File]::WriteAllLines("$configs/axr_options.ltx",$lines,$latin)
+}
+
 function New-GreGammaFileSystem($Profile,[string]$Workspace){
     $workspaceRoot=(Resolve-Path -LiteralPath $Workspace -ErrorAction Stop).Path
     if($workspaceRoot.StartsWith($Profile.Root+'\',[StringComparison]::OrdinalIgnoreCase) -or

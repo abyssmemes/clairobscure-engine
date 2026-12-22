@@ -1,0 +1,9 @@
+<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003"><PropertyGroup>
+<IncludePath>$(IncludePath);$(MSBuildThisFileDirectory)..\.build\atl-Headers.base\Contents\VC\Tools\MSVC\14.44.35207\atlmfc\include</IncludePath>
+<LibraryPath>$(LibraryPath);$(MSBuildThisFileDirectory)..\.build\atl-X64.base\Contents\VC\Tools\MSVC\14.44.35207\atlmfc\lib\x64</LibraryPath>
+</PropertyGroup>
+<ItemDefinitionGroup Condition="'$(GammaFast)'=='1' and '$(ProjectName)'!='xrPhysics'">
+<ClCompile><WholeProgramOptimization>false</WholeProgramOptimization></ClCompile>
+<Link><LinkTimeCodeGeneration>Default</LinkTimeCodeGeneration></Link>
+<Lib><LinkTimeCodeGeneration>false</LinkTimeCodeGeneration></Lib>
+</ItemDefinitionGroup></Project>

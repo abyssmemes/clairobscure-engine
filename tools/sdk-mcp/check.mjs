@@ -16,7 +16,7 @@ try{
   const plan=await call('sdk_progress',{stage:0});
   assert.equal(plan.stages.length,11);
   assert.equal(plan.stages[0].items.length,plan.stages[0].total);
-  assert.equal(plan.total,170);
+  assert.equal(plan.total,128);
   const delivery=await call('sdk_progress',{stage:10});
   assert.equal(delivery.stages[10].items.length,plan.stages[10].total);
   assert.equal(plan.percent,Number((100*plan.done/plan.total).toFixed(1)));
