@@ -113,6 +113,12 @@ public:
         }
         const auto output=fs::path("gamedata/levels")/start;
         const auto source=fs::path("rawdata/levels")/start;
+        // An imported level can run before its first build.
+        string_path shipped;
+        if (!fs::exists(output/"level",ec) && FS.exist(shipped,"$game_levels$",(start+"\\level").c_str())) {
+            Msg("! GRE Play: %s is not built yet. The game shows the original without your edits",start.c_str());
+            return start.c_str();
+        }
         auto stamp=fs::last_write_time(scene,ec);
         if (ec) return nullptr;
         for (const auto& item:fs::directory_iterator(source,ec)) {
@@ -132,6 +138,13 @@ public:
         return start.c_str();
     }
     void openStart() { requested=start; }
+    const std::vector<std::string>& levels() const { return regions; }
+    bool open(const std::string& region) {
+        if (std::find(regions.begin(),regions.end(),region)==regions.end()) return false;
+        requested=region;
+        return true;
+    }
+    bool pending() const { return !requested.empty(); }
     bool request(const xr_path& path) {
         const auto key=path.stem().string();
         if (std::find(regions.begin(),regions.end(),key)==regions.end()) return false;

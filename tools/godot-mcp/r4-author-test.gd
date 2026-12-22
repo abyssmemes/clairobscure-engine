@@ -4,6 +4,35 @@ extends EditorPlugin
 func _enter_tree():
     check.call_deferred()
 
+func check_sdk_level(editor:EditorPlugin,root:Node,directory:String) -> bool:
+    if not editor.add_sdk_level(directory) or root.get_child_count()!=1:return false
+    var history:=get_undo_redo()
+    var undo:=history.get_history_undo_redo(history.get_object_history_id(root))
+    if not undo.undo() or root.get_child_count() or not undo.redo():return false
+    if not editor.add_sdk_level(directory) or root.get_child_count()!=1:return false
+    var preview:RefCounted=editor.get("level_preview")
+    var start:=Time.get_ticks_msec()
+    while preview._instances.is_empty() and Time.get_ticks_msec()-start<30000:
+        await get_tree().process_frame
+    var count:=0
+    for mat in preview._materials.values():
+        if mat.albedo_texture:count+=1
+    print("AUTHOR SDK batches ",preview._instances.size()," textures ",count," collision ",preview._collision_ready)
+    if not preview._loose or not preview._collision_ready or count==0:return false
+    if not preview._database.path("textures/../secret.dds").is_empty():return false
+    if not preview._database.read_file(preview._database.prefix+"level.geom",64).is_empty():return false
+    var draw:Button=editor.get("level_button")
+    draw.button_pressed=false
+    if not preview._instances.is_empty() or preview._database:return false
+    EditorInterface.save_scene_as("res://main.tscn",false)
+    var scene:=ResourceLoader.load("res://main.tscn","PackedScene",ResourceLoader.CACHE_MODE_IGNORE) as PackedScene
+    var saved:=scene.instantiate()
+    var valid:bool=saved.get_child_count()==1 and saved.get_child(0).get("level_directory")==directory and saved.get_child(0).get("level_collision")
+    saved.free()
+    if valid:print("AUTHOR SDK saved")
+    if valid:return await check_f5()
+    return false
+
 func check():
     for i in 16:await get_tree().process_frame
     while EditorInterface.get_resource_filesystem().is_scanning():await get_tree().process_frame
@@ -18,6 +47,11 @@ func check():
     if not action or not root:
         push_error("Missing editor action or root")
         get_tree().quit(1)
+        return
+    if OS.has_environment("GRE_SDK_LEVEL"):
+        var editor:=action.pressed.get_connections()[0].callable.get_object() as EditorPlugin
+        var ok:bool=await check_sdk_level(editor,root,OS.get_environment("GRE_SDK_LEVEL"))
+        get_tree().quit(0 if ok else 21)
         return
     action.pressed.emit()
     var history:=get_undo_redo()
@@ -195,7 +229,12 @@ func check():
     restored.free()
     if ok:print("AUTHOR saved")
     else:push_error(FileAccess.get_file_as_string("res://main.tscn"))
-    if ok and OS.has_environment("GRE_AUTHOR_F5"):
+    if ok:ok=await check_f5()
+    get_tree().quit(0 if ok else 4)
+
+func check_f5() -> bool:
+    var ok:=true
+    if OS.has_environment("GRE_AUTHOR_F5"):
         EditorInterface.play_main_scene()
         var start:=Time.get_ticks_msec()
         while Time.get_ticks_msec()-start<60000:
@@ -207,4 +246,4 @@ func check():
             var result:=FileAccess.get_file_as_string(OS.get_environment("GRE_AUTHOR_F5"))
             print("AUTHOR F5 ",result)
             ok=result.begins_with("passed true ") and result.ends_with("d3d12")
-    get_tree().quit(0 if ok else 4)
+    return ok

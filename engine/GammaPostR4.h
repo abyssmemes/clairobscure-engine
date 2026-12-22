@@ -15,6 +15,8 @@ void render(ID3D11Device* device, ID3D11DeviceContext* context, ID3D11RenderTarg
 ID3D11RenderTargetView* highlightTarget(ID3D11Device*,unsigned,unsigned,unsigned);
 void markWeapon(ID3D11DeviceContext*,ID3D11DepthStencilView*,unsigned frame);
 void release();
+int state(); // 1 complete, 2 without depth, negative on failure
+extern "C" __declspec(dllexport) int __cdecl GammaHorizonOptionsV1(const int* data,unsigned count,char* text,unsigned size);
 bool controlsDof();
 unsigned skyFlags(unsigned* quality=nullptr);
 void recordSky(unsigned state);

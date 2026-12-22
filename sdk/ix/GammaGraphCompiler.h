@@ -117,6 +117,18 @@ public:
                 auto test=value(n.pin(3));
                 if (test.empty()) return fail(id,"missing boolean or comparison operand");
                 emit("if "+test+" then "+call(n.pin(2))+" else "+call(n.pin(4))+" end",id);
+            } else if (op=="weather_cycle") {
+                const auto& ref=n.reference;
+                if(ref.empty() || ref.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-")!=std::string::npos)
+                    return fail(id,"invalid weather cycle");
+                auto quoted=Json(ref).dump();
+                // Leave active weather effects in charge. AXR reports an unknown
+                // cycle by keeping CurrentWeatherName unchanged.
+                emit("if level.is_wfx_playing() then "+call(n.pin(4))+" end",id);
+                emit("level.set_weather("+quoted+","+(n.value?"true":"false")+")",id);
+                emit("if level.get_weather()~="+quoted+" then "+call(n.pin(4))+" end",id);
+                emit("assert(level.gamma_set_surface('CycleWeather',1))",id);
+                emit(call(n.pin(2)));
             } else if (n.op->resource) {
                 const auto object=value(n.pin(3));
                 if (object.empty()) return fail(id,"missing object");

@@ -1,0 +1,91 @@
+-- One world: objects of far places leave memory while the player stays on the same level.
+-- The game used to do that only when the whole level was left, so a few lists must be cleaned here.
+
+-- Every anomaly of the world asked in every frame whether the player is near. Now only near ones ask.
+local function near_anomalies()
+    local mod=drx_da_main
+    if not mod or not mod.register_callback or not debug or not debug.getupvalue then return end
+    local add,remove=mod.register_callback,mod.unregister_callback
+    local list,place,near={},{},{}
+    local at=0
+    local REACH=100*100
+    local function owner(f)
+        for i=1,10 do
+            local n,v=debug.getupvalue(f,i)
+            if not n then return end
+            if n=="self" then return v end
+        end
+    end
+    local function forget(key)
+        local i=place[key]
+        if not i then return false end
+        local last=list[#list]
+        list[i]=last; place[last.key]=i
+        list[#list]=nil; place[key]=nil; near[key]=nil
+        return true
+    end
+    mod.register_callback=function(name,f,on_end,key)
+        local zone=name=="actor_on_update" and key and not on_end and owner(f)
+        if not (zone and zone.update_key==key and zone.spawn_position) then return add(name,f,on_end,key) end
+        forget(key)
+        list[#list+1]={key=key,run=f,at=zone.spawn_position}
+        place[key]=#list
+        return key
+    end
+    mod.unregister_callback=function(key) if not forget(key) then return remove(key) end end
+    RegisterScriptCallback("actor_on_update",function()
+        local count=#list
+        if count==0 then return end
+        local me=db.actor:position()
+        for i=1,math.min(count,120) do
+            at=at%count+1
+            local z=list[at]
+            if z.at:distance_to_sqr(me)<REACH then near[z.key]=z else near[z.key]=nil end
+        end
+        for _,z in pairs(near) do z.run() end
+    end)
+end
+
+-- Squads that are not near the player fight inside one location. The whole world is one level now,
+-- so squares of a kilometre take the place of locations.
+local function squads_by_place()
+    local mod=sim_offline_combat
+    if not mod then return end
+    local known={}
+    local squares={vertex=function(self,id)
+        local v=known[id]
+        if not v then
+            local p=game_graph():vertex(id):level_point()
+            local n=(math.floor(p.x/1000)+50)*100+math.floor(p.z/1000)+50
+            v={level_id=function() return n end}
+            known[id]=v
+        end
+        return v
+    end}
+    mod.game_graph=function() return squares end
+end
+
+function on_game_start()
+    near_anomalies()
+    squads_by_place()
+    -- Every person read the same settings again and again.
+    local kept,read={},ini_file
+    xr_logic.ini_file=function(name) local r=kept[name]; if not r then r=read(name); kept[name]=r end return r end
+    local del_obj=db.del_obj
+    db.del_obj=function(obj)
+        local id=obj and obj:id()
+        if id and db.level_doors then db.level_doors[id]=nil end
+        return del_obj(obj)
+    end
+    local open,close=ph_door.try_to_open_door,ph_door.try_to_close_door
+    local function clean(list)
+        local gone
+        for id in pairs(list or {}) do if not db.storage[id] then gone=gone or {}; gone[#gone+1]=id end end
+        for _,id in ipairs(gone or {}) do list[id]=nil end
+    end
+    ph_door.try_to_open_door=function(npc,doors) clean(db.level_doors); return open(npc,doors) end
+    ph_door.try_to_close_door=function(npc,doors) clean(doors); return close(npc,doors) end
+    -- An object may be gone by the time the game is saved.
+    local state=alife_storage_manager.get_game_object_state
+    alife_storage_manager.get_game_object_state=function(obj,create) if obj then return state(obj,create) end end
+end

@@ -239,6 +239,15 @@ hook('LevelEditor.cpp', [
   ['if (GammaSDK::Workspace::get().hasAsset()) UI->CurrentView().m_Camera.KeyUp(Event.key.scancode, UI->GetShiftState());','if (GammaSDK::Workspace::get().hasAsset()) { if (GammaSDK::Workspace::get().usesViewport()) UI->CurrentView().m_Camera.KeyUp(Event.key.scancode, UI->GetShiftState()); }'],
   null,
   [/case SDL_EVENT_KEY_DOWN:\s*if \(UI\)\s*\{/, '$&\n                    if (GammaSDK::Workspace::get().commandKey(Event.key)) break;']
+  ,null,
+  ['#include "../../../../../sdk/ix/GammaPlayView.h"','$&\n#include "../../../../../sdk/ix/GammaBridge.h"'],
+  ['if (strstr(pCmdLine,"-gamma-load-start"))','if (!check) GammaSDK::bridge.open();\n\t$&'],
+  ['GammaSDK::game.pump();','$&\n\t\tif (!NeedExit) GammaSDK::bridge.pump();'],
+  ['GammaSDK::shutdownGame();','GammaSDK::bridge.close();\n\t$&'],
+  null,
+  // The game runs in its own window next to the editor.
+  ['if (GammaSDK::game.event(Event)) continue;\n\t\t\t',''],
+  ['if (!NeedExit && !GammaSDK::playing()) GammaSDK::Project','if (!NeedExit) GammaSDK::Project']
 ]);
 hook('UI/UIMainMenuForm.cpp', [
   ['#include "IconsFontAwesome6.h"','$&\n'+include],
@@ -473,7 +482,18 @@ core('device.cpp',[
   ['Msg(inspectorCheck ? "GRE inspector','Msg(graphCheck ? "GRE graph capture: %08x" : inspectorCheck ? "GRE inspector'],
   null,
   ['if (graphCheck ? frame==15','if (graphCheck ? (frame==15 || play)'],
-  ['D3DXSaveSurfaceToFileA(graphCheck','D3DXSaveSurfaceToFileA(graphCheck && play ? "screenshots\\\\GRE-step.png" : graphCheck']
+  ['D3DXSaveSurfaceToFileA(graphCheck','D3DXSaveSurfaceToFileA(graphCheck && play ? "screenshots\\\\GRE-step.png" : graphCheck'],
+  null,
+  ['ECORE_API void IXCapturePlayFrame()','static xr_string captureFile;\nstatic int captureState=0;\nECORE_API void IXCaptureFrame(const char* path) { captureFile=path; captureState=1; }\nECORE_API int IXCaptureResult() { return captureState; }\n$&'],
+  ['if (strstr(Core.Params,"-gamma-capture-tabs")) {',`if (captureState==1) {
+        IDirect3DSurface9* surface=nullptr;
+        captureState=-1;
+        if (SUCCEEDED(REDevice->GetBackBuffer(0,0,D3DBACKBUFFER_TYPE_MONO,&surface))) {
+            if (SUCCEEDED(D3DXSaveSurfaceToFileA(captureFile.c_str(),D3DXIFF_PNG,surface,nullptr,nullptr))) captureState=0;
+            surface->Release();
+        }
+    }
+    $&`]
 ]);
 source('src/Editors/xrEUI/XrUIManager.cpp',[
   ['io.ConfigFlags |= ImGuiConfigFlags_ViewportsEnable;','io.ConfigFlags &= ~ImGuiConfigFlags_ViewportsEnable;'],null,
@@ -495,7 +515,10 @@ source('src/xrPlay/Splash.cpp',[
   ['SDL_CreateWindowAndRenderer("IX-Ray Engine",','SDL_CreateWindowAndRenderer(title,'],
   ['UpdatepProgressBar(progress_percent, SPLASH_STATUS);','#ifdef _EDITOR\n\t\t\tUpdatepProgressBar(progress_percent);\n#else\n\t\t\t$&\n#endif']
 ]);
-core('ELog.cpp',[['UILogForm::SetActive();','// Errors stay in the log until the user opens it.']]);
+core('ELog.cpp',[['UILogForm::SetActive();','// Errors stay in the log until the user opens it.'],null,
+  ['CLog ELog;','$&\n// A remote request must not stop on a modal box. Log it and answer Cancel.\nstatic bool quietDialogs=false;\nECORE_API void IXQuietDialogs(bool quiet) { quietDialogs=quiet; }'],
+  ['res=MessageDlg(buf, mt, btn);','res=quietDialogs ? mrCancel : MessageDlg(buf, mt, btn);'],
+  ['if (mtConfirmation==mt)	res = MessageDlg','if (quietDialogs) res=mrCancel;\n    else if (mtConfirmation==mt)	res = MessageDlg']]);
 source('src/Layers/xrRenderDX9/dx9Texture.cpp',[
   ['IReader* S = nullptr;\n\n\tif (FS.exist(fn, "$level$", fname, ".dds"))',
    'IReader* S = nullptr;\n\tconst char* editorTextures = _game_textures_;\n#ifdef _EDITOR\n\tif (FS.path_exist("$gre_editor_textures$")) {\n\t\teditorTextures = "$gre_editor_textures$";\n\t\tif (!strncmp(fname, "ed\\\\", 3) && FS.exist(fn, editorTextures, fname, ".dds")) goto _DDS;\n\t}\n#endif\n\tif (FS.exist(fn, "$level$", fname, ".dds"))'],
@@ -695,6 +718,11 @@ void ESceneGroupTool::ReloadRefsSelectedObject() {
 core('EditObjectEditor.cpp',[
   [/(xr_string CEditableObject::GetLODTextureName\(\)\s*\{)/,
    '$1\n    if (!IsDynamic() && m_objectFlags.is(eoUsingLOD) && m_LODs.size() > 8 &&\n        !strncmp(m_LODs.c_str(),"lod\\\\lod_",8) && !m_LODs.c_str()[8+strspn(m_LODs.c_str()+8,"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-")]) return m_LODs.c_str();'],
+  null,
+  // The game never draws surfaces whose compiler shader has no rendering, such
+  // as invisible walls. Show them with the other helpers.
+  ['const float tex_w','namespace GammaSDK { ECORE_API bool allHelpers=false; }\n$&'],
+  [/if \(\(priority == pr\) && \(strictB2F == strict\)\)(?=\s*\{\s*\/\/ FX)/,'const auto* compiler = EDevice->ShaderXRLC.Get((*s_it)->_ShaderXRLCName());\n\t\t\t\tif ((priority == pr) && (strictB2F == strict) &&\n\t\t\t\t\t(GammaSDK::allHelpers || !compiler || compiler->flags.bRendering))'],
 ]);
 hook('Editor/Entry/Sector/sector.cpp', [
   ['if( version!=0x0011 ){', 'if (version!=0x0011 && version!=SECTOR_VERSION) {'],
@@ -722,6 +750,55 @@ source('src/Editors/xrEProps/NodeBuilder/Builder.cpp',[
   ['void CNodeViewport::Draw()', '$& { DrawGraph(false); }\nvoid CNodeViewport::DrawGraph(bool gameplay)'],
   ['ImGui::SetWindowFontScale(0.9f);','if (!gameplay) $&'],
   ['ImNodes::MiniMap();','if (!gameplay) $&\n    else if (Nodes.size()>8) ImNodes::MiniMap(0.16f,ImNodesMiniMapLocation_BottomRight);'],
+]);
+// Save spawns in the version that our engine reads. Only weapons differ.
+source('src/xrServerEntities/xrServer_Objects.h',[
+  [/#define SPAWN_VERSION\s+u16\(135\)/,'#define SPAWN_VERSION u16(128)'],
+]);
+source('src/xrServerEntities/xrServer_Objects_ALife_Items.cpp',[
+  [/(void CSE_ALifeItemWeapon::STATE_Read[\s\S]*?)const u16 PackedAmmo = tNetPacket\.r_u16\(\);\n\s*a_elapsed\.MagazineElapsed = PackedAmmo & 0xff;\n\s*a_elapsed\.GrenadesElapsed = PackedAmmo >> 8;/,'$1tNetPacket.r_u16(a_elapsed.MagazineElapsed);\n\t\ta_elapsed.GrenadesElapsed = 0;'],
+  [/(void CSE_ALifeItemWeapon::STATE_Read[\s\S]*?if \(m_wVersion > 122\)\n\t\{\n)\t\ttNetPacket\.r_u8\(\);/,'$1\t\t// Two bits of grenade type and six of count.\n\t\tconst u8 packed = tNetPacket.r_u8();\n\t\tif (m_wVersion <= 134) a_elapsed.GrenadesElapsed = packed;'],
+  [/(void CSE_ALifeItemWeapon::STATE_Write[\s\S]*?)\ttNetPacket\.w_u16\(a_elapsed\.GrenadesElapsed\);\n([\s\S]*?)\ttNetPacket\.w_u8\(0\);\n[\s\S]*?a_chamber_elapsed\);\n/,'$1$2\ttNetPacket.w_u8(u8(a_elapsed.GrenadesElapsed));\n'],
+  ['\tP.w_u8(m_bGrenadeMode ? 1 : 0);\n',''],
+]);
+// Play runs in our engine, so the editor needs no game menu of its own.
+source('src/xrGame/GamePersistent.cpp',[
+  [/\tm_pMainMenu\s*= new CMainMenu\(\);\n/,''],
+  ['if(m_pMainMenu->IsActive())','if(m_pMainMenu && m_pMainMenu->IsActive())'],
+  null,
+  ['if (!m_pMainMenu->IsActive()) {','if (m_pMainMenu && !m_pMainMenu->IsActive()) {'],
+  ['return MainMenu()->OnRenderPPUI_query();','return MainMenu() && MainMenu()->OnRenderPPUI_query();'],
+  ['MainMenu()->OnRenderPPUI_main();','if (MainMenu()) $&'],
+  ['MainMenu()->OnRenderPPUI_PP();','if (MainMenu()) $&'],
+]);
+source('src/xrUI/UICursor.cpp',[
+  ['g_btnHint->OnRender();','if (g_btnHint) $&'],
+  ['g_statHint->OnRender();','if (g_statHint) $&'],
+]);
+source('src/xrEngine/CameraManager.cpp',[
+  ['g_pGamePersistent && g_pGamePersistent->m_pMainMenu->IsActive()','g_pGamePersistent && g_pGamePersistent->m_pMainMenu && g_pGamePersistent->m_pMainMenu->IsActive()'],
+]);
+// Some GAMMA weathers give only the sun height.
+source('src/xrEngine/Environment_misc.cpp',[
+  ['sun_longitude = config.r_float(identifier, "sun_longitude");','if (config.line_exist(identifier, "sun_longitude")) $&'],
+]);
+// GAMMA has helper sections with $spawn and without a class.
+hook('Editor/Tools/Spawn/ESceneSpawnTools.cpp',[
+  ['if (sect.line_exist\t("$spawn",&val))','if (sect.line_exist("$$spawn",&val) && sect.line_exist("class",&val))'],
+]);
+// Read an installed game in place. Packs and mod folders keep their own files,
+// lookups see them below the project's gamedata. The newest mount wins.
+source('src/xrCore/LocatorAPI.cpp',[
+  ['void CLocatorAPI::Register(','static xr_string gammaLayer, gammaTarget;\n\n$&'],
+  ['xr_string TempPath = name;\n\txr_strlwr(TempPath);\n\n\tfile desc;',
+   'xr_string TempPath = name;\n\txr_strlwr(TempPath);\n\n\tfile desc;\n\tif (!gammaLayer.empty() && 0 == strncmp(TempPath.c_str(), gammaLayer.c_str(), gammaLayer.size()))\n\t{\n\t\tdesc.wrap = xr_strdup(TempPath.c_str());\n\t\tTempPath = gammaTarget + (TempPath.c_str() + gammaLayer.size());\n\t}'],
+  [/if \(strext\(N\) (&& \(0 == strncmp\(strext\(N\), "\.db", 3\) \|\| 0 == strncmp\(strext\(N\), "\.xdb", 4\)\)\)\n\t\t\t\t\{)/,'if (gammaLayer.empty() && strext(N) $1'],
+  ['bNoRecurse = !(fl & FS_Path::flRecurse);\n','$&\t\t\tif (!strncmp(id, "$gre_pack_", 10))\n\t\t\t{\n\t\t\t\tProcessArchive(root);\n\t\t\t\txr_delete(P);\n\t\t\t\tcontinue;\n\t\t\t}\n\t\t\tif (!strncmp(id, "$gre_layer_", 11))\n\t\t\t{\n\t\t\t\tgammaLayer = P->m_Path;\n\t\t\t\tgammaTarget = pathes.find("$fs_root$")->second->m_Path;\n\t\t\t\tgammaTarget += "gamedata\\\\";\n\t\t\t\txr_strlwr(gammaTarget);\n\t\t\t\tconst bool found = Recurse(P->m_Path);\n\t\t\t\tgammaLayer.clear();\n\t\t\t\tR_ASSERT2(found, root);\n\t\t\t\txr_delete(P);\n\t\t\t\tcontinue;\n\t\t\t}\n'.replaceAll('$gre','$$$$gre').replaceAll('$fs','$$$$fs')],
+  ['if (entry.vfs != 0xFFFFFFFF)','if (entry.vfs != 0xFFFFFFFF || entry.wrap)'],
+  null,
+  // The optional fourth column is the folder below gamedata.
+  ['gammaLayer = P->m_Path;','gammaLayer = root;'],
+  ['xr_strlwr(gammaTarget);\n\t\t\t\tconst bool found = Recurse(P->m_Path);','if (lp_add) gammaTarget += lp_add;\n\t\t\t\txr_strlwr(gammaTarget);\n\t\t\t\tconst bool found = Recurse(root);'],
 ]);
 for(const name of git('diff','HEAD','--name-only','-z').split('\0')){
   if(name && !hooks.has(name)) throw Error('Unexpected IX-Ray source changes: '+name);

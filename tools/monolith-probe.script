@@ -1,0 +1,45 @@
+-- World frame check: midday in the rookie village with a shotgun. Every view is
+-- taken twice, without and with the Gamma-Ray post pass.
+local gun,index,at=nil,0,0
+local function log(text) printf("GRE probe %s",text) end
+local function run(line) get_console():execute(line) end
+local views={-0.6,1.5}
+local steps={}
+steps[#steps+1]={6000,function()
+    log("world "..level.name())
+    for _,line in ipairs{"fov 90","hud_fov 0.65","hud_crosshair off","hud_weapon on","r4_gamma_post 0,0,0,0"} do run(line) end
+    level.change_game_time(0,4,0)
+    level.set_weather("w_partly1",true)
+    gun=alife_create_item("wpn_toz34",db.actor).id
+    db.actor:set_actor_position(vector():set(-205.5,-19.4,-141))
+end}
+steps[#steps+1]={6000,function()
+    for slot=2,3 do
+        local item=db.actor:item_in_slot(slot)
+        if item and item:id()==gun then db.actor:activate_slot(slot) end
+    end
+end}
+for i,angle in ipairs(views) do
+    for pass=0,1 do
+        steps[#steps+1]={2500,function()
+            db.actor:set_actor_direction(angle)
+            run(pass==1 and "r4_gamma_post 28,2,0,12" or "r4_gamma_post 0,0,0,0")
+        end}
+        steps[#steps+1]={1000,function()
+            local item,p=db.actor:active_item(),db.actor:position()
+            log(string.format("view %d post %d %s %s %02d:%02d fov=%.1f health=%.2f at %.1f %.1f %.1f",i,pass,item and item:section() or "no weapon",
+                level.get_weather(),level.get_time_hours(),level.get_time_minutes(),device().fov,db.actor.health,p.x,p.y,p.z))
+            run("screenshot gre") -- the engine only prints the name without an argument
+        end}
+    end
+end
+steps[#steps+1]={0,function() log("done") run("quit") end}
+local function update()
+    if level.name()=="fake_start" or not db.actor or time_global()<at then return end
+    index=index+1
+    local step=steps[index]
+    if not step then return end
+    at=time_global()+step[1]
+    step[2]()
+end
+function on_game_start() RegisterScriptCallback("actor_on_update",update) end

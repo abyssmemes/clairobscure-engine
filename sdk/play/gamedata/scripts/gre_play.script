@@ -1,0 +1,53 @@
+-- Send a new game to the place that the editor chose. GAMMA always starts on
+-- the service level and then changes to the start location of the character.
+local target
+if getFS():exist("$game_config$","gre_play.ltx") then
+    local ini=ini_file("gre_play.ltx")
+    target={level=ini:r_string("start","level"),yaw=ini:r_float("start","yaw"),
+        point=vector():set(ini:r_float("start","x"),ini:r_float("start","y"),ini:r_float("start","z"))}
+end
+local function nearest()
+    local graph,best,distance=game_graph(),nil,nil
+    local i=0
+    while graph:valid_vertex_id(i) do
+        local vertex=graph:vertex(i)
+        if alife():level_name(vertex:level_id())==target.level then
+            local d=vertex:level_point():distance_to_sqr(target.point)
+            if not distance or d<distance then best,distance=i,d end
+        end
+        i=i+1
+    end
+    return best
+end
+function on_game_start()
+    if not target then return end
+    -- Tutorial windows would cover the place under test.
+    if npe_mcm then
+        local get=npe_mcm.npe_get_setting
+        npe_mcm.npe_get_setting=function(group,name)
+            if group=="general" and name=="enable" then return false end
+            return get(group,name)
+        end
+    end
+    if level.name()=="fake_start" then
+        local change=_G.ChangeLevel
+        _G.ChangeLevel=function(point,lvid,gvid,...)
+            local vertex=nearest()
+            if vertex then
+                point,lvid,gvid=target.point,game_graph():vertex(vertex):level_vertex_id(),vertex
+            else printf("! GRE Play: %s is not in the game graph",target.level) end
+            return change(point,lvid,gvid,...)
+        end
+        return
+    end
+    local function place()
+        UnregisterScriptCallback("actor_on_first_update",place)
+        local state=alife_storage_manager.get_state()
+        if state.gre_play or level.name()~=target.level then return end
+        state.gre_play=true
+        db.actor:set_actor_position(target.point)
+        db.actor:set_actor_direction(target.yaw)
+        printf("GRE Play: level %s ready",target.level)
+    end
+    RegisterScriptCallback("actor_on_first_update",place)
+end

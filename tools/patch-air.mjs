@@ -1,5 +1,6 @@
 // Hook the legacy compilation units through stage.mjs so every edit is
 // applied once to the pinned AXR sources, including in an incremental tree.
+import {targetProbes} from './patch-target-probe.mjs';
 import {eventHeader} from './patch-events.mjs';
 export const airHeader=[/#include "stdafx.h"/,s=>s+'\n#include "../xrEngine/GammaAirApi.h"'];
 export const airWorld=[
@@ -70,6 +71,15 @@ export function patchAir(patch,r4){
       '(!flags.bActive&&(flags.type==POINT||flags.type==OMNIPART))?EPS_L:'+s]
   ]);
   patch('../Layers/xrRender/r__dsgraph_build.cpp',[
+    // 3D scope lenses: the back plate is ordinary HUD geometry. Depth and
+    // reticle parts belong to a separate pass that is not ported yet, so they
+    // are skipped as Monolith does when 3D scopes are switched off.
+    [/_MatrixItem\s+item\s*=\s*\{SSA,RI\.val_pObject,pVisual,\*RI\.val_pTransform\};/,s=>s+`
+	if (sh->flags.gammaLens > 1) {
+		static bool logged = false;
+		if (!logged) { Msg("* GRE 3D scope reticle pass is not available"); logged = true; }
+		return;
+	}`],
     // The static water PS has already refracted the submerged pixels. A second
     // distortion of the composed image would also bend above-water geometry.
     [/ShaderElement\*\s+sh_d\s+= &\*pVisual->shader->E\[4\];\s*if \(RImplementation\.o\.distortion && sh_d && sh_d->flags\.bDistort && pmask\[sh_d->flags\.iPriority\/2\]\) \{(?=\s*mapSorted_Node\* N\s*= mapDistort\.insert_anyway\(distSQ\);)/,
@@ -242,6 +252,10 @@ static struct GammaOpticsBinder : public R_constant_setup {
   ]);
   patch(r4+'blender_blur.cpp',[
     [/"ssfx_ao_blur", FALSE, FALSE, FALSE\);\s*C\.r_dx10Texture\("ao_image", r2_RT_ssfx_temp3\);/,s=>s+'\n        C.r_dx10Texture("s_position",r2_RT_P);'],
+    ...['r2_RT_ssfx_temp2','r2_RT_ssfx_temp'].map(rt=>[
+      new RegExp('"ssfx_ssr_blur", FALSE, FALSE, FALSE\\);\\s*C\\.r_dx10Texture\\("ssr_image", '+rt+'\\);'),
+      s=>s+'\n        C.r_dx10Texture("s_position",r2_RT_P);'
+    ]),
     [/C\.r_dx10Texture\("ssr_image", r2_RT_ssfx\); \/\/ Prev Frame/,s=>s+'\n        C.r_dx10Texture("s_prev_pos", r2_RT_ssfx_prevPos);']
   ]);
   patch('../Layers/xrRender/rendertarget_phase_blur.cpp',[
@@ -302,6 +316,9 @@ static struct GammaOpticsBinder : public R_constant_setup {
     }`);
       replace(/if \(ps_ssfx_ssr\.y > 0\)/,'if (setup.y > 0)');
       replace(/else\s*\{\s*\/\/ NO BLUR/,'else if(!profile)\n    {\n        // NO BLUR');
+      // Only the two spatial passes read this flag. The trace still uses setup.w for ray jitter.
+      replace(/"blur_params", 1\.0, 0\.0, scale_X, scale_Y/, '"blur_params", profile?-1.f:1.f, 0.f, scale_X, scale_Y');
+      replace(/"blur_params", 0\.0, 1\.0, w, h/, '"blur_params", 0.f, profile?-1.f:1.f, w, h');
       if(s.match(/"ssr_setup", ps_ssfx_ssr/g)?.length!==4)throw Error('Unexpected SSR constants');
       return s.replaceAll('"ssr_setup", ps_ssfx_ssr','"ssr_setup", setup');
     }]
@@ -313,7 +330,7 @@ static struct GammaOpticsBinder : public R_constant_setup {
     [/Fvector3 tonemap_none, tonemap_full, tonemap_result;/,s=>
       'if(ps_gamma_eye.x>=0.f)tonemap_amount=ps_gamma_meter;\n        '+s]
   ]);
-  patch(r4+'r4_rendertarget_phase_combine.cpp',[
+  patch(r4+'r4_rendertarget_phase_combine.cpp',[...targetProbes,
     [/if\( RImplementation\.o\.ssao_hdao && RImplementation\.o\.ssao_ultra\)[\s\S]*?(?=\/\/ Save previus and current matrices)/,s=>
       'if(ps_gamma_occlusion.x<0.f || RImplementation.currentViewPort!=MAIN_VIEWPORT){\n    '+s+'}\n    '],
     [/\/\*if \(RImplementation\.o\.ssfx_ao[\s\S]*?\*\//,()=>

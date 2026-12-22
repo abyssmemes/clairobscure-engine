@@ -49,6 +49,36 @@ static bool edges(const DWORD* bytes,UINT length,std::string& source,bool blur){
     if(at==std::string::npos || source.find("uniform float4 ssr_setup")==std::string::npos)return false;
     source.replace(at,strlen(token),std::string("clamp(")+token+
         ",0.5f / screen_res.xy,(floor(screen_res.xy / ssr_setup.x + 0.499f) - 0.5f) / screen_res.xy)");
+    if(blur){
+        auto pos=source.find("float4 blur = 0;");
+        if(pos==std::string::npos)return false;
+        // The stock random-radius kernel scatters sky samples into grass.
+        // Keep both existing passes and filter only the reflecting surface.
+        source.insert(pos,R"ssr(
+    [branch] if(any(blur_params.xy < 0.f)){
+        if(base_image.a<=0.f)return 0;
+        float2 px=1.f/screen_res.xy;
+        float2 hi=(floor(screen_res.xy/ssr_setup.x+.499f)-.5f)*px;
+        float2 axis=-blur_params.xy*px;
+        float z=SSFX_get_depth(I.tc0*ssr_setup.x,0);
+        float depthScale=1.f/max(.04f,z*.025f);
+        float sigma=(.55f+3.2f*ssr_setup.y)/ssr_setup.x;
+        float falloff=.72134752f/(sigma*sigma);
+        float3 sum=base_image.rgb;
+        float weights=1.f;
+        [unroll] for(int k=-4;k<=4;++k){
+            if(k==0)continue;
+            float2 uv=clamp(I.tc0+axis*k,px*.5f,hi);
+            float4 tap=ssr_image.SampleLevel(smp_nofilter,uv,0);
+            float d=(SSFX_get_depth(uv*ssr_setup.x,0)-z)*depthScale;
+            float w=exp2(-k*k*falloff-d*d)*saturate(tap.a/max(base_image.a,.001f));
+            sum+=tap.rgb*w;
+            weights+=w;
+        }
+        return float4(lerp(base_image.rgb,sum/weights,saturate(ssr_setup.y*8.f)),base_image.a);
+    }
+    )ssr");
+    }
     return true;
 }
 static bool adapt(const DWORD* bytes,UINT length,std::string& source,std::string rays){

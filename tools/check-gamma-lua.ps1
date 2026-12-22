@@ -1,5 +1,11 @@
 #requires -Version 7.0
-param([switch]$Shafts,[switch]$HorizonShafts,[scriptblock]$InspectShafts,[switch]$Occlusion,[switch]$HorizonAo,[scriptblock]$InspectAo,[switch]$Eye,[switch]$HorizonEye,[scriptblock]$InspectEye,[switch]$Grade,[switch]$NativeLut,[scriptblock]$InspectGrade,[string]$RainReference,[switch]$Details,[switch]$Water,[switch]$HorizonWater,[scriptblock]$InspectWater,[string]$SsrReference,[scriptblock]$InspectSsr,[switch]$SsrTiming,[switch]$SsrTrees,[switch]$HorizonReflections,[switch]$Reflections,[switch]$Puddles,[switch]$Shelter,[scriptblock]$InspectShelter,[switch]$RainTiming,[switch]$Surfaces,[switch]$Hands,[switch]$Events,[switch]$State,[switch]$Disarm)
+param([string]$GammaProfile,[switch]$GammaWorld,[string]$WorldShots,[string]$GammaVisuals,[scriptblock]$InspectGrass,[switch]$Cycles,[string]$CycleShots,[switch]$HorizonCycles,[switch]$Shafts,[switch]$HorizonShafts,[scriptblock]$InspectShafts,[switch]$Occlusion,[switch]$HorizonAo,[scriptblock]$InspectAo,[switch]$Eye,[switch]$HorizonEye,[scriptblock]$InspectEye,[switch]$Grade,[switch]$NativeLut,[scriptblock]$InspectGrade,[string]$RainReference,[switch]$Details,[switch]$Water,[switch]$HorizonWater,[scriptblock]$InspectWater,[string]$SsrReference,[scriptblock]$InspectSsr,[switch]$SsrTiming,[switch]$SsrTrees,[switch]$HorizonReflections,[switch]$Reflections,[switch]$Puddles,[switch]$Shelter,[scriptblock]$InspectShelter,[switch]$RainTiming,[switch]$Surfaces,[switch]$Hands,[switch]$Events,[switch]$State,[switch]$Disarm)
+if($GammaWorld -and !$GammaProfile){throw 'Specify -GammaProfile for a GAMMA world launch'}
+if($GammaProfile -and ($PSBoundParameters.Keys | Where-Object {$_ -notin 'GammaProfile','GammaWorld','WorldShots'})){throw 'Run the full GAMMA boot separately'}
+if($WorldShots -and !$GammaWorld){throw 'Specify -GammaWorld for world frames'}
+if($InspectGrass -and !$GammaVisuals){throw 'Specify -GammaVisuals for grass inspection'}
+if($GammaVisuals -and !$CycleShots){throw 'Specify -CycleShots for the GAMMA profile'}
+if($CycleShots -or $HorizonCycles){$Cycles=$true}
 if($InspectShelter){$Shelter=$true}
 if($HorizonWater){$Water=$true}
 if($HorizonReflections){$Reflections=$true}
@@ -7,7 +13,7 @@ if($NativeLut -or $InspectGrade){$Grade=$true}
 if($InspectEye -or $HorizonEye){$Eye=$true}
 if($HorizonAo -or $InspectAo){$Occlusion=$true}
 if($HorizonShafts -or $InspectShafts){$Shafts=$true}
-if(([int]$Shafts.IsPresent+[int]$Occlusion.IsPresent+[int]$Eye.IsPresent+[int]$Grade.IsPresent+[int][bool]$RainReference+[int]$Details.IsPresent+[int]$Water.IsPresent+[int][bool]$SsrReference+[int]$SsrTiming.IsPresent+[int]$SsrTrees.IsPresent+[int]$Reflections.IsPresent+[int]$Puddles.IsPresent+[int]$Shelter.IsPresent+[int]$RainTiming.IsPresent+[int]$Hands.IsPresent+[int]$Surfaces.IsPresent+[int]$Events.IsPresent+[int]$State.IsPresent+[int]$Disarm.IsPresent) -gt 1){throw 'Select one test path'}
+if(([int]$Cycles.IsPresent+[int]$Shafts.IsPresent+[int]$Occlusion.IsPresent+[int]$Eye.IsPresent+[int]$Grade.IsPresent+[int][bool]$RainReference+[int]$Details.IsPresent+[int]$Water.IsPresent+[int][bool]$SsrReference+[int]$SsrTiming.IsPresent+[int]$SsrTrees.IsPresent+[int]$Reflections.IsPresent+[int]$Puddles.IsPresent+[int]$Shelter.IsPresent+[int]$RainTiming.IsPresent+[int]$Hands.IsPresent+[int]$Surfaces.IsPresent+[int]$Events.IsPresent+[int]$State.IsPresent+[int]$Disarm.IsPresent) -gt 1){throw 'Select one test path'}
 $ErrorActionPreference='Stop'
 $root=[IO.Path]::GetFullPath("$PSScriptRoot/..")
 $runtime="$root\.build\gre-source\bin\GammaXR"
@@ -20,37 +26,94 @@ Invoke-GreTestWorkspace sdk {
     Push-Location $scratch
     try{
         $env:PATH="$runtime;$prior"
+        if($GammaProfile){
+            $axr="$root\.build\axr"
+            & $env:ComSpec /d /c "call ""$vc"" >nul && cl /nologo /std:c++17 /utf-8 /EHsc /MD /O2 /I""$axr\SourcesAXR\xrScripts\luajit"" ""$root\tools\check-gamma-modules.cpp"" /link /LIBPATH:""$axr\OutputDirectory\Binaries\Release"" xrScripts.lib"
+            if($LASTEXITCODE){throw 'GRE Lua module check build failed'}
+            $module=Start-Process -FilePath "$scratch/check-gamma-modules.exe" -WorkingDirectory $scratch -WindowStyle Hidden -PassThru -RedirectStandardOutput "$logs/lua-modules.log" -RedirectStandardError "$logs/lua-modules-errors.log"
+            if(!$module.WaitForExit(10000)){
+                $module.Kill()
+                $module.WaitForExit()
+                throw 'GRE Lua module test timeout'
+            }
+            Get-Content "$logs/lua-modules.log","$logs/lua-modules-errors.log"
+            if($module.ExitCode){throw "GRE Lua modules exited $($module.ExitCode)"}
+        }
         & $env:ComSpec /d /c "call ""$vc"" >nul && cl /nologo /std:c++17 /utf-8 /EHsc /MT /O2 /DNDEBUG ""$root\tools\check-gamma-lua.cpp"" ""$root\engine\GammaR4Session.cpp"" /link ole32.lib"
         if($LASTEXITCODE){throw 'GRE Lua check build failed'}
-        Copy-Item -LiteralPath "$root/.build/gre-sdk/gre.play.ltx" -Destination $scratch
+        if($GammaProfile){
+            . "$PSScriptRoot/gre-gamma-profile.ps1"
+            $profileData=Get-GreGammaProfile $GammaProfile
+            New-GreGammaFileSystem $profileData $scratch |
+                Set-Content -LiteralPath "$scratch/gre.play.ltx" -Encoding ascii
+            if($env:TT_OVR){Copy-Item "$env:TT_OVR/*" $scratch -Recurse -Force}
+            if($GammaWorld){
+                Set-GreGammaCharacter $profileData $scratch ([ordered]@{
+                    new_game_difficulty=1;new_game_economy=1;new_game_economy_treasure=1;new_game_story_mode='true'
+                    new_game_faction='stalker';new_game_map='rookie_village';new_game_loadout='device_pda_1,bolt';new_game_money=1000})
+            }
+        }else{
+            $playFile="$root/.build/gre-sdk/gre.play.ltx"
+            if((Get-Content -LiteralPath $playFile -TotalCount 1) -match '^;GRE GAMMA '){
+                throw 'The configured SDK project uses GAMMA. Run -GammaProfile for a full profile boot.'
+            }
+            Copy-Item -LiteralPath $playFile -Destination $scratch
+        }
         [void][IO.Directory]::CreateDirectory("$scratch/mfs_userdata")
-        $mode=if($RainTiming -or $SsrTiming){'2560x1440'}else{'1280x720'}
+        $mode=if($GammaVisuals -or $RainTiming -or $SsrTiming){'2560x1440'}else{'1280x720'}
         @('renderer renderer_r4','rs_fullscreen off',"vid_mode $mode",'rs_v_sync off','keypress_on_start 0','default_controls') |
             Set-Content -LiteralPath "$scratch/mfs_userdata/gamma-gre.ltx" -Encoding ascii
-        $config=[IO.Directory]::CreateDirectory("$scratch/gamedata/configs").FullName
-        Set-Content -LiteralPath "$config/compat.ltx" -Value "[base]`nstatus=old`n[child]:base" -Encoding ascii
-        Set-Content -LiteralPath "$config/mod_compat_test.ltx" -Value "![base]`nstatus=active" -Encoding ascii
-        Set-Content -LiteralPath "$config/mod_system_gre_test.ltx" -Value "![actor]`ngre_check=applied" -Encoding ascii
-        if($Disarm){
-            Add-Content -LiteralPath "$config/mod_system_gre_test.ltx" -Value "![burer_normal]`nweapon_drop_stamina_k=20" -Encoding ascii
+        if($GammaProfile){
+            Get-GreGammaViewCommands $profileData | Add-Content -LiteralPath "$scratch/mfs_userdata/gamma-gre.ltx" -Encoding ascii
         }
-        if($Reflections){
-            # Exercise AXR's real zoom state machine with the Zaton starting weapon.
-            Add-Content -LiteralPath "$scratch/mfs_userdata/gamma-gre.ltx" -Value 'g_3d_scopes on' -Encoding ascii
-            Set-Content -LiteralPath "$config/mod_system_gre_scope.ltx" -Encoding ascii -Value @(
-                '![wpn_pm_actor]','scope_status=1','3d_fov=0.4','3d_zoom_factor=75','scope_texture=none')
+        # Only the capture workspace owns these settings. Do not use
+        # level.hide_indicators(), which also changes the actor's damage flags.
+        $cleanFrame=$WorldShots -or $CycleShots -or $InspectShafts -or $InspectAo -or $InspectEye -or $InspectGrade -or $InspectWater -or $InspectSsr -or $InspectShelter
+        if($cleanFrame){
+            @('hud_draw off','hud_info off','hud_crosshair off','hud_weapon on','cam_fov 90','hud_fov 0.65','r2_raindrops off','r2_hud_mask off','r2_hud_dyn_effects off') |
+                Add-Content -LiteralPath "$scratch/mfs_userdata/gamma-gre.ltx" -Encoding ascii
         }
-        if($Events){
-            Add-Content -LiteralPath "$config/mod_system_gre_test.ltx" -Value "![wpn_pm_actor]`nenable_alternative_aim=true" -Encoding ascii
-        }
-        if($Events -or $State){
-            $name=if($Events){'events'}else{'state'}
-            $scripts=[IO.Directory]::CreateDirectory("$scratch/gamedata/scripts").FullName
-            Copy-Item -LiteralPath "$root/tools/check-gamma-$name.script" -Destination "$scripts/gre_test_$name.script"
-            Set-Content -LiteralPath "$config/mod_script_gre_test.ltx" -Value "![common]`n>script=gre_test_$name" -Encoding ascii
-        }
-        $log="$logs/lua-compat.log"
+        $log=if($GammaWorld){"$logs/gamma-world-steps.log"}elseif($GammaProfile){"$logs/gamma-menu-steps.log"}else{"$logs/lua-compat.log"}
+        $bootLog=if($GammaWorld){"$logs/gamma-world.log"}else{"$logs/gamma-boot.log"}
         $options=@("$runtime\GammaXR.dll",'--gre-basic-r4')
+        if($GammaProfile){
+            $options+='--gre-gamma-boot'
+            if($GammaWorld){$options+='--gre-gamma-world'}
+        }else{
+            $config=[IO.Directory]::CreateDirectory("$scratch/gamedata/configs").FullName
+            Set-Content -LiteralPath "$config/compat.ltx" -Value "[base]`nstatus=old`n[child]:base" -Encoding ascii
+            Set-Content -LiteralPath "$config/mod_compat_test.ltx" -Value "![base]`nstatus=active" -Encoding ascii
+            Set-Content -LiteralPath "$config/mod_system_gre_test.ltx" -Value "![actor]`ngre_check=applied" -Encoding ascii
+            if($Disarm){
+                Add-Content -LiteralPath "$config/mod_system_gre_test.ltx" -Value "![burer_normal]`nweapon_drop_stamina_k=20" -Encoding ascii
+            }
+            if($Reflections){
+                # Exercise AXR's real zoom state machine with the Zaton starting weapon.
+                Add-Content -LiteralPath "$scratch/mfs_userdata/gamma-gre.ltx" -Value 'g_3d_scopes on' -Encoding ascii
+                Set-Content -LiteralPath "$config/mod_system_gre_scope.ltx" -Encoding ascii -Value @(
+                    '![wpn_pm_actor]','scope_status=1','3d_fov=0.4','3d_zoom_factor=75','scope_texture=none')
+            }
+            if($Events){
+                Add-Content -LiteralPath "$config/mod_system_gre_test.ltx" -Value "![wpn_pm_actor]`nenable_alternative_aim=true" -Encoding ascii
+            }
+            if($Events -or $State){
+                $name=if($Events){'events'}else{'state'}
+                $scripts=[IO.Directory]::CreateDirectory("$scratch/gamedata/scripts").FullName
+                Copy-Item -LiteralPath "$root/tools/check-gamma-$name.script" -Destination "$scripts/gre_test_$name.script"
+                Set-Content -LiteralPath "$config/mod_script_gre_test.ltx" -Value "![common]`n>script=gre_test_$name" -Encoding ascii
+            }
+        }
+        if($Cycles){
+            if($HorizonCycles){$options[1]='--gre-horizon-r4'}
+            $options+='--gre-cycles'
+            if($CycleShots){$options+='--cycle-shots'}
+            if($GammaVisuals){
+                . "$PSScriptRoot/gre-gamma-visuals.ps1"
+                Mount-GreGammaVisuals $GammaVisuals $scratch
+                $options+='--gamma-visuals'
+                if($InspectGrass){$options+='--inspect-grass'}
+            }
+        }
         if($Shafts){
             if($HorizonShafts){$options[1]='--gre-horizon-r4'}
             $options+='--gre-shafts'
@@ -113,16 +176,135 @@ Invoke-GreTestWorkspace sdk {
         if($Events){$options+='--events'}
         if($State){$options+='--state'}
         if($Disarm){$options+='--disarm'}
+        if($cleanFrame){$options+='--gre-clean-frame'}
+        if($WorldShots){$options+='--world-shots'}
         $probe=Start-Process -FilePath "$scratch/check-gamma-lua.exe" -WorkingDirectory $scratch -WindowStyle Hidden -PassThru -ArgumentList $options -RedirectStandardError $log
-        $deadline=[datetime]::UtcNow.AddSeconds(150)
+        $deadline=[datetime]::UtcNow.AddSeconds($(if($GammaWorld){300}else{150}))
         while(!$probe.WaitForExit(1000)){
             $probe.Refresh()
             if($probe.MainWindowTitle -in 'Fatal error','Error' -or [datetime]::UtcNow -ge $deadline){
                 $reason=if($probe.MainWindowTitle -in 'Fatal error','Error'){'fatal error'}else{'timeout'}
                 if(!$probe.HasExited){$probe.Kill();$probe.WaitForExit()}
                 Get-Content $log -Tail 8
+                if($GammaProfile){
+                    Get-ChildItem "$scratch/mfs_userdata/logs" -Filter '*.log' | Get-Content |
+                        Set-Content $bootLog
+                }
                 Get-ChildItem "$scratch/mfs_userdata/logs" -File -Filter '*.log' -ErrorAction SilentlyContinue | ForEach-Object {Get-Content $_.FullName -Tail 48}
                 throw "GRE Lua $reason"
+            }
+        }
+        if($GammaProfile){
+            Get-ChildItem "$scratch/mfs_userdata/logs" -Filter '*.log' | Get-Content |
+                Set-Content $bootLog
+            if($probe.ExitCode -or !(Select-String -LiteralPath $log -SimpleMatch 'GRE gamma menu ready' -Quiet)){
+                Get-Content $log -Tail 6
+                Get-Content $bootLog -Tail 18 -ErrorAction SilentlyContinue
+                throw "GAMMA boot exited $($probe.ExitCode)"
+            }
+            if($GammaWorld -and !(Select-String -LiteralPath $log -SimpleMatch 'GRE gamma world ready' -Quiet)){
+                throw 'GAMMA did not initialize gameplay'
+            }
+            $trace=Get-Content $bootLog
+            $saved=Get-Content -LiteralPath "$scratch/mfs_userdata/gamma-gre.ltx"
+            if(($trace -match 'Unknown command:\s+fov\s*$') -or ($saved -match '^fov\s')){
+                throw 'Unresolved or duplicate GAMMA camera command'
+            }
+            if($WorldShots){
+                Add-Type -AssemblyName System.Drawing
+                [void][IO.Directory]::CreateDirectory($WorldShots)
+                foreach($shot in Get-ChildItem $scratch -Filter 'world-*.bmp'){
+                    $image=[Drawing.Bitmap]::FromFile($shot.FullName)
+                    try{$image.Save("$WorldShots/$($shot.BaseName).png",[Drawing.Imaging.ImageFormat]::Png)}finally{$image.Dispose()}
+                }
+            }
+            # World frames are taken at a fixed 90 degree view, not the profile's.
+            if(!$WorldShots){foreach($entry in $profileData.View.GetEnumerator()){
+                $key=if($entry.Key -eq 'fov'){'cam_fov'}else{$entry.Key}
+                $setting=@($saved -match "^$key\s+")
+                if($setting.Count -ne 1 -or $setting[0] -notmatch '^\S+\s+([\d.]+)\s*$' -or
+                   [math]::Abs([double]$Matches[1]-$entry.Value) -gt .001){
+                    throw "GAMMA camera mismatch $key expected $($entry.Value) got $setting"
+                }
+                $setting[0]
+            }}
+            if(@($saved -match '^g_language\s+[\w-]+\s*$').Count -ne 1){
+                throw 'GAMMA shutdown did not serialize the active language'
+            }
+            if(!($trace -match 'GRE GAMMA Lua _G loaded=1') -or ($trace -match 'GRE GAMMA Lua _G loaded=0')){
+                throw 'GAMMA global script did not initialize'
+            }
+            if($GammaWorld){
+                # The installed GAMMA fails to load these five scripts with these
+                # errors (design/gamma-audit/script-loads.csv and its game log).
+                # Accept only the same script with the same error.
+                $reference=@{
+                    a_faction_prices="attempt to index global 'faction_stocks'"
+                    mags_patches="attempt to index global 'magazine_binder'"
+                    zz_ui_inventory_better_stats_bars="attempt to index global 'better_stats_bars_mcm'"
+                    options_modded_exes_sound_delay='attempt to compare two nil values'
+                    zzz_mspizza_godis_zoomcalc="unexpected symbol near '/'"
+                }
+                $failedModules=@($trace -match 'GRE GAMMA Lua .+ loaded=0$' | Sort-Object -Unique | Where-Object {
+                    $name=[regex]::Match($_,'GRE GAMMA Lua (\S+) loaded=0').Groups[1].Value
+                    $expected=$reference[$name]
+                    $errors=@($trace -match "^! GRE GAMMA Lua .*\\$([regex]::Escape($name))\.script \(")
+                    !$expected -or !$errors.Count -or @($errors | Where-Object {!$_.Contains($expected)}).Count
+                })
+                if($failedModules.Count){
+                    $failedModules | Write-Output
+                    throw "GAMMA world has $($failedModules.Count) failed Lua modules"
+                }
+            }
+            if(!($trace -match "files cached $($profileData.Archives.Count) archives") -or
+               !($trace -match 'GRE GAMMA sun: 24 hourly positions loaded') -or
+               ($trace -match 'FATAL ERROR|stack trace:|GRE shader failed:')){
+                throw 'GAMMA did not complete cleanly with the configured archives and sun table'
+            }
+            Get-Content $log
+            $trace | Select-String 'files cached|GRE GAMMA sun|Config-file.*saved' | ForEach-Object Line
+            return
+        }
+        if($GammaVisuals){
+            $trace=Get-ChildItem "$scratch/mfs_userdata/logs" -Filter '*.log' | Get-Content
+            $trace | Select-String 'GRE visual |error X|not found|missing texture|HUD RAINDROPS|incompatible|Gamma SSR:' |
+                ForEach-Object Line | Sort-Object -Unique | Set-Content "$logs/gamma-visuals.log"
+            if($probe.ExitCode){$trace|Select-Object -Last 24;Get-Content $log -Tail 12}
+            else {
+                $reads=Get-Content "$logs/gamma-visuals.log"
+                foreach($binding in 'terrain_zaton.dds via .*level_zaton\.db0','level.details via .*level_zaton\.db0','build_details.dds via .*289- ',
+                    'terrain_zaton_puddles_mask.dds via .*388- ','\\sky\\.+\.dds via .*290- ',
+                    'wpn_spas12_hud.ogf via .*316- ','wpn_spas_body.dds via .*317- ','wpn_spas12_new_hud_animation.omf via .*316- ',
+                    'wpn_hand_spas12_hud_animation.omf via project'){
+                    if(!($reads -match $binding)){throw "Missing GAMMA resource in R4 log: $binding"}
+                }
+                if($reads -match 'motion .+not found in section \[wpn_spas12_hud\]|error X\d+|Gamma shader incompatible|Gamma SSR: unsupported shader'){
+                    throw 'Check GAMMA animation and shader diagnostics'
+                }
+                if($InspectGrass){
+                    foreach($pass in 'raw','filtered','ssr','ao','shadow','film','smaa','fxaa'){
+                        & $InspectGrass "$scratch/$pass.bmp"
+                    }
+                    return
+                }
+                $results=Get-Content $log
+                foreach($expected in 'rain.+gre_atmo_w_rain1','clearing.+gre_atmo_w_partly1','overlook.+gre_atmo_w_partly1',
+                    'sunset.+gre_atmo_w_clear1','mist.+gre_atmo_w_foggy1','river.+gre_atmo_w_partly1','river_mist.+gre_atmo_w_foggy1'){
+                    if(!($results -match "^$expected ")){throw "Campaign changed weather before capture: $expected"}
+                }
+            }
+        }
+        if($Cycles -and !$probe.ExitCode){
+            Get-Content $log
+            if($CycleShots){
+                Add-Type -AssemblyName System.Drawing
+                $folder=[IO.Directory]::CreateDirectory($CycleShots).FullName
+                $phases=if($GammaVisuals){'rain','clearing','overlook','river','sunset','mist','river_mist'}else{'rain','scaled','deferred','transition','clear','authored','night','bright','reset'}
+                foreach($phase in $phases){
+                    $img=[Drawing.Bitmap]::FromFile("$scratch/$phase.bmp")
+                    try{$img.Save("$folder/$phase.png",[Drawing.Imaging.ImageFormat]::Png)}
+                    finally{$img.Dispose()}
+                }
             }
         }
         if($Shafts){
@@ -237,7 +419,7 @@ Invoke-GreTestWorkspace sdk {
                 throw 'Water integration or shader compilation failure'
             }
             if($InspectWater){foreach($pic in Get-ChildItem $scratch -Filter '*.bmp'){& $InspectWater $pic.FullName}}
-        }else{Get-Content $log -Tail 12}
+        }elseif(!$Cycles -or $probe.ExitCode){Get-Content $log -Tail 12}
         if($Events -or $State -or $Disarm){
             $fails=Get-ChildItem "$scratch/mfs_userdata/logs" -File -Filter '*.log' | Select-String -SimpleMatch '! Gamma callback'
             if($fails){$fails.Line;throw 'Callback execution failed'}

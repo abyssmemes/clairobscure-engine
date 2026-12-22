@@ -32,7 +32,7 @@ if ($Weather) {
             [IO.File]::WriteAllText("$scratch/invalid.grw",'GRW3')
             & "$PSScriptRoot/editor-project.ps1" -VerifyTabs 'levels\zaton\zaton_tree_9.object' -VerifyPlay -VerifyWeather -LoadStart -Capture
             $bytes=[IO.File]::ReadAllBytes("$scratch/storm.grw")
-            if ($bytes.Length -ne 588 -or [BitConverter]::ToInt32($bytes,0) -ne 0x44575247 -or [BitConverter]::ToInt32($bytes,404) -ne 58 -or [BitConverter]::ToInt32($bytes,412) -ne 84 -or [BitConverter]::ToInt32($bytes,56) -ne 173 -or
+            if ($bytes.Length -ne 604 -or [BitConverter]::ToInt32($bytes,0) -ne 0x45575247 -or [BitConverter]::ToInt32($bytes,404) -ne 58 -or [BitConverter]::ToInt32($bytes,412) -ne 84 -or [BitConverter]::ToInt32($bytes,56) -ne 173 -or
                 [BitConverter]::ToInt32($bytes,420) -ne 67 -or [BitConverter]::ToInt32($bytes,424) -ne 42 -or [BitConverter]::ToInt32($bytes,428) -ne 81 -or
                 [BitConverter]::ToInt32($bytes,432) -ne 85 -or [BitConverter]::ToInt32($bytes,436) -ne 75 -or
                 [BitConverter]::ToInt32($bytes,440) -ne 17 -or [BitConverter]::ToInt32($bytes,444) -ne 62 -or
@@ -58,7 +58,9 @@ if ($Weather) {
                 [BitConverter]::ToInt32($bytes,556) -ne 1 -or [BitConverter]::ToInt32($bytes,560) -ne 83 -or
                 [BitConverter]::ToInt32($bytes,564) -ne 27 -or [BitConverter]::ToInt32($bytes,568) -ne 35 -or
                 [BitConverter]::ToInt32($bytes,572) -ne 65 -or [BitConverter]::ToInt32($bytes,576) -ne 3 -or
-                [BitConverter]::ToInt32($bytes,580) -ne 113 -or [BitConverter]::ToInt32($bytes,584) -ne 96) {throw 'Unexpected GRWD export'}
+                [BitConverter]::ToInt32($bytes,580) -ne 113 -or [BitConverter]::ToInt32($bytes,584) -ne 96 -or
+                [BitConverter]::ToInt32($bytes,588) -ne 1 -or [BitConverter]::ToInt32($bytes,592) -ne 65 -or
+                [BitConverter]::ToInt32($bytes,596) -ne 82 -or [BitConverter]::ToInt32($bytes,600) -ne -40) {throw 'Unexpected GRWE export'}
         } finally { $env:GRE_PRESET_CHECK=$old }
     }
     return
@@ -100,9 +102,10 @@ Invoke-GreTestWorkspace sdk {
                 "Blueprint pass $pass - two native graph tabs"
             }
             $compiled="$root/gamedata/scripts/gre_blueprints.script"
-            foreach ($key in 'ShaftMode','Shafts','ShaftLength','ShaftRadius','Occlusion','AoStrength','AoRadius','AoRange','SunContact','EyeAdaptation','Exposure','Bloom','Metering','BrightMs','DarkMs','ColorGrading','LutStrength','LutFirst','LutSecond','LutBlend','ParallaxMaps','ObjectSteps','ObjectRange','ObjectHeight','ObjectAO','TerrainSteps','TerrainRange','TerrainHeight','DetailTextures','DetailRange','DetailColor','DetailNormal','DetailGloss','WaterOptics','WaterWaves','WaterRefraction','WaterTurbidity','WaterReflection','SSRStrength','SSRResolution','SSRBlur','SSRHistory','PuddleRipples','ObjectGloss','ObjectDrops','ObjectRunoff') {
+            foreach ($key in 'CycleWeather','CycleRain','CycleFog','NightLight','ShaftMode','Shafts','ShaftLength','ShaftRadius','Occlusion','AoStrength','AoRadius','AoRange','SunContact','EyeAdaptation','Exposure','Bloom','Metering','BrightMs','DarkMs','ColorGrading','LutStrength','LutFirst','LutSecond','LutBlend','ParallaxMaps','ObjectSteps','ObjectRange','ObjectHeight','ObjectAO','TerrainSteps','TerrainRange','TerrainHeight','DetailTextures','DetailRange','DetailColor','DetailNormal','DetailGloss','WaterOptics','WaterWaves','WaterRefraction','WaterTurbidity','WaterReflection','SSRStrength','SSRResolution','SSRBlur','SSRHistory','PuddleRipples','ObjectGloss','ObjectDrops','ObjectRunoff') {
                 if (!(Select-String -LiteralPath $compiled -SimpleMatch "level.gamma_set_surface('$key'," -Quiet)) {throw "Missing compiled $key"}
             }
+            if (!(Select-String -LiteralPath $compiled -SimpleMatch 'level.set_weather("default_clear",false)' -Quiet)) {throw 'Missing compiled weather cycle'}
             $hash=(Get-FileHash -LiteralPath $compiled).Hash
             $source=$files[0].FullName
             $graphData=Get-Content -LiteralPath $source -Raw|ConvertFrom-Json

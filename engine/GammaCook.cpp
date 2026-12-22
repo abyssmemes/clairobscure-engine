@@ -55,7 +55,21 @@ void store(const fs::path& file,const Bytes& bytes) {
     out.close();
     require(bool(out),file.string());
 }
-void forge(const fs::path& exe,std::vector<fs::path> args) {
+// Mods replace images and leave the old .thm beside them. The compiler checks
+// that both agree, so the copied description takes the size of the image.
+void resizeThm(Bytes& thm,const Bytes& dds) {
+    auto word=[](const Bytes& from,size_t at) {uint32_t v;memcpy(&v,&from[at],4);return v;};
+    if (dds.size()<128 || memcmp(dds.data(),"DDS ",4)) return;
+    const uint32_t size[]={word(dds,16),word(dds,12)};
+    for (size_t at=0;at+8<=thm.size();) {
+        const auto id=word(thm,at),length=word(thm,at+4);
+        at+=8;
+        if (length>thm.size()-at) return;
+        if (id==0x0812 && length>=32) memcpy(&thm[at+24],size,8);
+        at+=length;
+    }
+}
+void forge(const fs::path& exe,std::vector<fs::path> args,bool findings=false) {
     std::wstring line;
     args.insert(args.begin(),{exe,"level"});
     for (const auto& arg:args) {
@@ -78,7 +92,8 @@ void forge(const fs::path& exe,std::vector<fs::path> args) {
     WaitForSingleObject(pi.hProcess,INFINITE);
     GetExitCodeProcess(pi.hProcess,&rc);
     CloseHandle(pi.hProcess);
-    require(!rc,"X-Ray Forge failed: "+std::to_string(rc));
+    // 3 is a completed check with findings.
+    require(!rc || (findings && rc==3),"X-Ray Forge failed: "+std::to_string(rc));
 }
 struct Work {
     fs::path dir;
@@ -141,7 +156,7 @@ class Cook {
     void inputs(const fs::path& out,const fs::path& deps,bool verify) {
         unsigned resolved=0;
         auto keys=textures(out/"build.prj");
-        for (const auto& key:keys) for (auto suffix:{".thm",".dds"}) {
+        for (const auto& key:keys) for (auto suffix:{".dds",".thm"}) {
             const auto name=key+suffix;
             const auto file="textures/"+name;
             if (fs::is_regular_file(game/file) || fs::is_regular_file(src/file)) continue;
@@ -151,6 +166,13 @@ class Cook {
             const auto from=file_size(db.get(),local.c_str())?local:file;
             if (!file_size(db.get(),from.c_str()) && !strcmp(suffix,".dds")) continue;
             auto data=read(from);
+            if (!strcmp(suffix,".thm")) {
+                const auto image="textures/"+key+".dds";
+                for (const auto& root:{game,src,deps}) if (fs::is_regular_file(root/image)) {
+                    resizeThm(data,load(root/image));
+                    break;
+                }
+            }
             if (!verify) store(deps/file,data);
             ++resolved;
         }
@@ -229,7 +251,8 @@ class Cook {
             "level.graph","level.gct"}) take(relative+name);
         const auto dest=project/"rawdata"/"levels"/(level+".level");
         fs::create_directories(dest.parent_path());
-        forge(exe,{"verify",data/relative});
+        // Shipped levels have small defects of their own. They only go to the log.
+        forge(exe,{"verify",data/relative},true);
         forge(exe,{"decompile",data/relative,"--spawn","all","--dest",dest,"--textures",
             project/"gamedata"/"textures","--jobs","50%"});
         const auto objects=project/"rawdata"/"objects";
@@ -347,7 +370,10 @@ public:
             forge(exe,{"verify",output});
             return;
         }
-        require(mode=="build" || mode=="light" || mode=="check-build","Cook mode");
+        // "graph" is a build after the navigation map was drawn anew: the game graph
+        // and the spawn have to be made for it afterwards.
+        const bool graph=mode=="graph";
+        require(graph || mode=="build" || mode=="light" || mode=="check-build","Cook mode");
         validateOutput(output);
         const auto inputsBefore=revision();
         Work stage;
@@ -358,12 +384,15 @@ public:
             if (fs::exists(file)) fs::create_hard_link(file,deps/leaf);
             else store(deps/leaf,read(leaf));
         }
-        forge(exe,{"build",scene,"--dest",out,"--textures",game/"textures","--game-materials",deps/"gamemtl.xr","--sdk-impostor-atlas"});
+        forge(exe,{"build",scene,"--dest",out,"--textures",game/"textures","--game-materials",deps/"gamemtl.xr"});
         inputs(out,deps,false);
         // XRF keeps the graph GUID only when node order and links still match.
-        const auto original=load(output/"level.ai");
-        require(original.size()>=56 && original[0]==10,"Invalid AI map");
-        store(out/"level.ai",original);
+        decltype(load(output/"level.ai")) original;
+        if (!graph) {
+            original=load(output/"level.ai");
+            require(original.size()>=56 && original[0]==10,"Invalid AI map");
+            store(out/"level.ai",original);
+        }
         std::string steps="geometry";
         if (mode=="light") steps+=",light";
         if (fs::exists(out/"build.details")) steps+=",details";
@@ -372,9 +401,13 @@ public:
             "--textures",src/"textures","--jobs","50%","--force"});
         forge(exe,{"verify",out});
         auto result=load(out/"level.ai");
-        require(result.size()>=56 && std::equal(original.begin(),original.begin()+8,result.begin()) &&
-            std::equal(original.begin()+40,original.begin()+56,result.begin()+40),
+        require(result.size()>=56 && (graph || (std::equal(original.begin(),original.begin()+8,result.begin()) &&
+            std::equal(original.begin()+40,original.begin()+56,result.begin()+40))),
             "AI graph changed. Rebuild the graph and spawn before publishing");
+        // Grass the editor cannot hold yet lies beside the scene as the game reads it.
+        const auto parts=root/"rawdata"/"levels"/level;
+        if (fs::exists(parts/"level.details") && !fs::exists(out/"build.details"))
+            for (auto leaf:{"level.details","build_details.dds"}) fs::copy_file(parts/leaf,out/leaf,fs::copy_options::overwrite_existing);
         validateOutput(out);
         require(inputsBefore==revision(),"Project changed during compilation");
         if (mode=="check-build") {

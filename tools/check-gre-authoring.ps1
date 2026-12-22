@@ -1,5 +1,5 @@
 #requires -Version 7.0
-param([string]$Exe,[switch]$EditorOnly,[switch]$Capture)
+param([string]$Exe,[switch]$EditorOnly,[switch]$Capture,[string]$SdkLevel)
 $ErrorActionPreference='Stop'
 $root=Split-Path $PSScriptRoot
 if(!$Exe){$Exe="$root/.build/gre-source/bin/godot.windows.editor.x86_64.exe"}
@@ -12,7 +12,8 @@ $null=New-Item -ItemType Directory -Path "$src/addons/probe",$dest
 if($Capture){Copy-Item -LiteralPath "$root/sdk/branding" -Destination $src -Recurse}
 Copy-Item -LiteralPath "$root/sdk/addons/gamma_core" -Destination "$src/addons" -Recurse
 Copy-Item -LiteralPath "$PSScriptRoot/godot-mcp/r4-author-test.gd" -Destination "$src/addons/probe/plugin.gd"
-Copy-Item -LiteralPath "$PSScriptRoot/godot-mcp/r4-authored-game.gd" -Destination "$src/main.gd"
+$driver=if($SdkLevel){'gre-sdk-game.gd'}else{'r4-authored-game.gd'}
+Copy-Item -LiteralPath "$PSScriptRoot/godot-mcp/$driver" -Destination "$src/main.gd"
 @'
 [plugin]
 name="Authoring check"
@@ -75,6 +76,7 @@ function Invoke-GreAuthorStep([string]$name,[string]$options,[string]$marker='',
 Invoke-GreAuthorStep import '--headless --import'
 $project=[IO.File]::ReadAllText("$src/project.godot")
 $project.Replace('plugin.cfg")','plugin.cfg", "res://addons/probe/plugin.cfg")') |Set-Content "$src/project.godot"
+$oldSdk=$env:GRE_SDK_LEVEL
 $oldF5,$oldCapture=$env:GRE_AUTHOR_F5,$env:GRE_LEVEL_CAPTURE
 try{
     $options='--headless --editor'
@@ -82,20 +84,26 @@ try{
         $options='--editor --resolution 1600x900'
         $env:GRE_LEVEL_CAPTURE="$logs/level.png"
     }
+    if($SdkLevel){
+        $env:GRE_SDK_LEVEL=(Resolve-Path -LiteralPath $SdkLevel).Path.Replace('\','/')
+    }else{Remove-Item Env:GRE_SDK_LEVEL -ErrorAction SilentlyContinue}
     if($EditorOnly){
-        Invoke-GreAuthorStep editor "$options --quit-after 2400" 'AUTHOR saved'
+        $marker=if($SdkLevel){'AUTHOR SDK saved'}else{'AUTHOR saved'}
+        Invoke-GreAuthorStep editor "$options --quit-after 2400" $marker
     }else{
         $env:GRE_AUTHOR_F5="$work/f5.log"
         Invoke-GreAuthorStep editor $options 'AUTHOR F5 '
     }
-}finally{$env:GRE_AUTHOR_F5,$env:GRE_LEVEL_CAPTURE=$oldF5,$oldCapture}
+}finally{$env:GRE_SDK_LEVEL=$oldSdk;$env:GRE_AUTHOR_F5,$env:GRE_LEVEL_CAPTURE=$oldF5,$oldCapture}
 if($EditorOnly){return}
 $project |Set-Content "$src/project.godot"
-$mount=[IO.File]::ReadAllText((Join-Path (Split-Path $Exe) 'GammaXR/local.txt')).Trim()
-if(![IO.File]::Exists($mount)){throw 'Local game mount missing'}
+if(!$SdkLevel){
+    $mount=[IO.File]::ReadAllText((Join-Path (Split-Path $Exe) 'GammaXR/local.txt')).Trim()
+    if(![IO.File]::Exists($mount)){throw 'Local game mount missing'}
+}
 $render='--max-fps 60'
 Invoke-GreAuthorStep export '--headless --export-release GRE'
 if((Test-Path "$dest/GammaXR/local.txt") -or !(Test-Path "$dest/GammaXR/GammaXR.dll")){throw 'Invalid R4 export'}
-[IO.File]::WriteAllText("$dest/GammaXR/local.txt",$mount)
+if(!$SdkLevel){[IO.File]::WriteAllText("$dest/GammaXR/local.txt",$mount)}
 Invoke-GreAuthorStep player "$render" 'AUTHOR played' "$dest/Launch.exe" $dest
 }

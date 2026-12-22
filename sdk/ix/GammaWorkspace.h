@@ -20,9 +20,8 @@
 namespace GammaSDK {
 bool playing();
 bool startGame(const char* level);
-void drawGame();
 void shutdownGame();
-int verifyGame();
+void stopGame();
 // One host, one selected document. IX owns the camera and rendering resources
 // for each viewport. Only the selected form is drawn into the central dock.
 class Workspace {
@@ -217,6 +216,23 @@ class Workspace {
     }
 
 public:
+    // Requests from outside must not act while a dialog or worker owns the scene.
+    std::string busy() const {
+        if (UI->IsPlayInEditor()) return "The game is running";
+        if (Scene->locked()) return "The scene is locked";
+        if (closing || newText || commands.busy() || ImGui::IsPopupOpen(nullptr,ImGuiPopupFlags_AnyPopup))
+            return "A dialog is open in the editor";
+        if (LTools->IsCompilerRunning() || LTools->IsGameRunning()) return "The level is being built";
+        return {};
+    }
+    void showScene() { selectScene=true; pending=nullptr; }
+    bool opening() const { return pending!=nullptr; }
+    nlohmann::json describe() const {
+        auto list=nlohmann::json::array();
+        for (const auto& doc:documents) list.push_back({{"file",doc.key.c_str()},
+            {"active",doc.asset==active},{"unsaved",doc.asset->dirty()}});
+        return list;
+    }
     bool ready() const {
         if (playing() || UI->IsPlayInEditor() || Scene->locked() || active || closing ||
             LTools->IsCompilerRunning() || LTools->IsGameRunning()) return false;
@@ -267,7 +283,7 @@ public:
         }
         if (releaseAfterFrame) remove(releaseAfterFrame);
         releaseAfterFrame=nullptr;
-        if (!playing() && !UI->IsPlayInEditor() && !closing && !Scene->locked() &&
+        if (!UI->IsPlayInEditor() && !closing && !Scene->locked() &&
             !LTools->IsCompilerRunning() && !ImGui::GetIO().WantTextInput && !ImGui::IsAnyItemActive()) {
             reimport.drain(!active && UI->GetEState()==esEditScene && MainForm->GetPropertiesForm()->PropUpdateIsCompleted,
                 [this](const fs::path& path,fs::file_time_type time) {
@@ -456,23 +472,11 @@ public:
                 if (!active || documents[i].asset!=active || !static_cast<Blueprint*>(active)->verifyFile()) return 99;
                 if (frame==16) {
                     Msg("GRE graph: two documents, branch and delayed function");
-                    if (!strstr(Core.Params,"-gamma-load-start")) {
-                        unsigned count=0;
-                        return BP::build(count) && count==2 ? 0 : 100;
-                    }
-                    selectScene=true;
-                    pending=nullptr;
-                    return -1;
+                    unsigned count=0;
+                    return BP::build(count) && count==2 ? 0 : 100;
                 }
                 open((i?first:second).string().c_str());
             }
-            // This isolated import runs Lua on retail archive geometry. It
-            // tests no cooked assets and never overrides the normal Play gate.
-            if (frame==19) {
-                auto* region=Project::get().currentRegion();
-                if (active || !region || !startGame(region)) return 101;
-            }
-            if (frame>19) return verifyGame();
             return -1;
         }
         if (strstr(Core.Params,"-gamma-verify-text")) {
@@ -524,7 +528,6 @@ public:
         static int firstId;
         static Fvector modelEye, sceneEye;
         const bool checkBuild=strstr(Core.Params,"-gamma-verify-build")!=nullptr;
-        const bool checkPlay=strstr(Core.Params,"-gamma-verify-play")!=nullptr;
         const unsigned last=strstr(Core.Params,"-gamma-verify-actor")?40:31;
         if (checkBuild && frame>last) {
             if (frame==last+1) {
@@ -533,21 +536,7 @@ public:
             }
             if (LTools->IsCompilerRunning()) return -1;
             if (LTools->GammaStatus!=0) return 67;
-            if (!checkPlay) return 0;
-        }
-        if (checkPlay && frame>last) {
-            static unsigned passes=0;
-            if (passes==0 || passes==2) {
-                if (strstr(Core.Params,"-gamma-verify-weather") && !environment.verify(passes==2)) return 83;
-                if (playing() || UI->IsPlayInEditor() || !play() || play()) return 62;
-                ++passes;
-                return -1;
-            }
-            if (UI->IsPlayInEditor()) return 63;
-            const int result=verifyGame();
-            if (result!=0) return result;
-            if (++passes==2) return -1;
-            return sceneEye.similar(UI->CurrentView().m_Camera.GetPosition()) ? 0 : 65;
+            return 0;
         }
         if (frame == 3) {
             originalViews = UI->Views.size();
@@ -663,7 +652,7 @@ public:
             if (documents.size()!=1 || documents.front().asset->dirty()==writing) return 58;
             remove(documents.front().asset);
             if (UI->Views.size()!=originalViews || !documents.empty()) return 40;
-            if (!strstr(Core.Params,"-gamma-verify-actor")) return checkPlay || checkBuild ? -1 : 0;
+            if (!strstr(Core.Params,"-gamma-verify-actor")) return checkBuild ? -1 : 0;
             openVisual("actors\\stalker_neutral\\stalker_neutral_1");
             if (documents.size()!=1 || UI->Views.size()!=originalViews+1) return 59;
         }
@@ -673,7 +662,7 @@ public:
         }
         if (frame==40) {
             if (active || !documents.empty() || UI->Views.size()!=originalViews) return 61;
-            return checkPlay || checkBuild ? -1 : 0;
+            return checkBuild ? -1 : 0;
         }
         return -1;
     }
@@ -727,7 +716,7 @@ public:
         return workspace;
     }
     bool travel(bool redo) {
-        if (playing() || closing || UI->IsPlayInEditor() || Scene->locked() || LTools->IsCompilerRunning()) return false;
+        if (closing || UI->IsPlayInEditor() || Scene->locked() || LTools->IsCompilerRunning()) return false;
         return history.move(redo,[&](const History::Step& s) {
             if (s.kind==History::Kind::Environment) {
                 if (!environment.selectScene() || environment.selected!=s.owner) return false;
@@ -762,9 +751,9 @@ public:
         IXSetDocumentTabs(nullptr);
         while (!documents.empty()) remove(documents.back().asset);
     }
-    void searchCommands() { if (!closing && !playing() && !UI->IsPlayInEditor()) commands.show(); }
+    void searchCommands() { if (!closing && !UI->IsPlayInEditor()) commands.show(); }
     void findObjects() {
-        if (closing || playing() || UI->IsPlayInEditor()) return;
+        if (closing || UI->IsPlayInEditor()) return;
         selectScene=true;
         pending=nullptr;
         findPending=true;
@@ -819,8 +808,6 @@ public:
         pending=asset;
     }
     void draw(UIRenderForm& scene) {
-        drawGame();
-        if (playing()) return;
         if (!UI->IsPlayInEditor()) commandDialog();
         textDialog();
         if (choosingVisual) {

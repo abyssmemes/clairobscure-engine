@@ -23,6 +23,8 @@ private:
     static constexpr size_t limit=128;
 public:
     bool (*command)(bool)=nullptr;
+    // Any scene or document change. Remote clients compare it before editing.
+    unsigned long long revision=1;
     void forget(void* owner) {
         for (auto* stack:{&past,&future})
             stack->erase(std::remove_if(stack->begin(),stack->end(),
@@ -30,6 +32,7 @@ public:
         drag=false;
     }
     void resetScene() {
+        ++revision;
         for (auto* stack:{&past,&future})
             stack->erase(std::remove_if(stack->begin(),stack->end(),
                 [](const Step& s){return s.kind!=Kind::Document;}),stack->end());
@@ -38,6 +41,7 @@ public:
     void endDrag() { drag=false; }
     void push(Step step,bool dragging=false) {
         if (applying) return;
+        ++revision;
         future.clear();
         if (drag && !past.empty() && past.back().owner==step.owner &&
             past.back().field==step.field && past.back().kind==step.kind)
@@ -49,6 +53,7 @@ public:
         drag=dragging;
     }
     void savedScene(size_t depth) {
+        ++revision;
         if (applying) return;
         if (depth<2) { forget(nullptr); return; }
         push({Kind::Scene,nullptr,0,{},{}});
@@ -75,6 +80,7 @@ public:
         const auto& s=from.back();
         const bool changed=activate(s) && (s.kind==Kind::Scene?native(redo):(redo?s.redo:s.undo)());
         if (changed) {
+            ++revision;
             to.push_back(std::move(from.back()));
             from.pop_back();
         }

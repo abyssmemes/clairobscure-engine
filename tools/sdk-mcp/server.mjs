@@ -4,6 +4,7 @@ import {z} from 'zod';
 import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 import {join, relative, isAbsolute, sep} from 'node:path';
+import {registerEditor} from './editor.mjs';
 import {readdir, realpath, readFile, open, stat} from 'node:fs/promises';
 
 const run = promisify(execFile);
@@ -12,10 +13,11 @@ const ix = '.build/ix', axr = 'Advanced-X-Ray', lab = '.build/gre-sdk';
 const scopes = {
   ix: [ix, 'src/Editors', 'src/xrEngine', 'src/xrGame', 'src/utils/xrLevelBuilder'],
   axr: [axr, 'SourcesAXR/xrEngine', 'SourcesAXR/xrGame', 'SourcesAXR/xrPhysics'],
-  gamma: ['.', 'engine', 'sdk/ix', 'editor'],
+  monolith: ['.', 'monolith/src'],
+  gamma: ['.', 'engine', 'sdk/ix'],
   design: ['.', 'design']
 };
-const sources = z.enum(['ix','axr','gamma','design']);
+const sources = z.enum(['ix','monolith','axr','gamma','design']);
 const level = z.string().regex(/^[a-z][a-z0-9_]{0,63}$/);
 const server = new McpServer({name:'gamma-ray-sdk', version:'0.1.0'});
 function tool(name, description, inputSchema, operation) {
@@ -175,4 +177,5 @@ tool('sdk_progress','Read current roadmap completion by stage. Optionally includ
   const done=stages.reduce((n,s)=>n+s.done,0), total=stages.reduce((n,s)=>n+s.total,0);
   return {done,total,percent:Number((100*done/total).toFixed(1)),stages};
 });
+registerEditor(server, root);
 await server.connect(new StdioServerTransport());

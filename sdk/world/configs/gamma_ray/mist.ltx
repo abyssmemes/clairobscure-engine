@@ -1,0 +1,51 @@
+; Mist, rays of the sun and glow of lamps in the air.
+; The colour comes from the haze and the sun of the current weather, an area only shifts it a little.
+
+[mist]
+low         = 0.022  ; thickness by the ground, share of light lost in a metre
+height      = 3.5    ; metres, at this height it is about three times thinner
+haze        = 0.0011 ; thin air everywhere, it shows the rays of the sun
+haze_height = 45
+indoors     = 0.006
+clumps      = 0.8    ; 0 even, 1 torn
+water       = 1.2    ; so much more over water
+sun         = 3.4    ; brightness of the rays
+around      = 0.75   ; brightness in the shadow, 1 = the haze of the weather
+lamps       = 1.5
+
+; when: starts, full, begins to fade, gone
+morning     = 3.5, 5.5, 8, 10.5
+evening     = 18.5, 20.5, 22.5, 24
+day         = 0.12
+night       = 0.55
+rain        = 0.6
+after_rain  = 0.7
+foggy       = 2.2    ; in the foggy weathers
+windy       = 0.25   ; in a storm wind
+
+[areas]
+; x from, z from, x to, z to,  how much mist,  shift of red, green, blue
+jupiter             =  -754,  4382,   206,  5382,  0.7,  1.07, 1.01, 0.88
+k00_marsh           = -1418,  -570,  -414,   406,  2.2,  0.92, 1.03, 0.93
+k01_darkscape       =   844,  -546,  2116,   770,  1.1,  0.96, 1.02, 0.96
+k02_trucks_cemetery =  1216,  2202,  1972,  3082,  0.8,  1.06, 1.00, 0.90
+l01_escape          =  -292,  -484,   392,   716,  0.9,  1.00, 1.00, 0.96
+l02_garbage         =  -274,  1038,   426,  1742,  0.8,  1.06, 1.00, 0.90
+l03_agroprom        = -1034,   904,  -442,  1484,  1.1,  1.00, 1.01, 0.95
+l04_darkvalley      =  1004,  1184,  1428,  1940,  1.5,  0.93, 1.02, 0.97
+l05_bar             =  -486,  2022,   274,  2918,  0.7,  1.04, 1.00, 0.93
+l06_rostok          =  -454,  2162,   -58,  2738,  0.7,  1.05, 1.00, 0.92
+l07_military        =   -96,  3176,   520,  3712,  1.0,  0.97, 1.01, 1.00
+l08_yantar          = -1272,  1976,  -724,  2476,  1.5,  1.02, 1.04, 0.86
+l09_deadcity        = -1388,  2962,  -876,  3430,  1.0,  1.00, 0.99, 1.00
+l10_limansk         = -1270,  4232, -1074,  5028,  1.6,  0.95, 1.00, 1.05
+l10_radar           =   394,  3888,  1098,  4508,  1.0,  1.05, 0.98, 0.95
+l10_red_forest      =  -898,  3700,  -354,  4360,  1.6,  1.08, 0.98, 0.88
+l11_hospital        =  -872,  5344,  -824,  5656,  1.1,  0.97, 1.00, 1.04
+l11_pripyat         =   532,  4716,   904,  5512,  1.0,  0.97, 1.00, 1.04
+l12_stancia         =  -370,  6658,   782,  7162,  0.8,  1.02, 1.01, 0.95
+l12_stancia_2       =  -370,  7150,   758,  7618,  0.8,  1.02, 1.01, 0.95
+l13_generators      =  -864,  7718,  -276,  8302,  1.2,  0.95, 0.98, 1.08
+pripyat             =  1018,  4842,  1614,  5686,  1.0,  0.97, 1.00, 1.04
+y04_pole            =   218,   620,   574,   924,  1.0,  1.00, 1.01, 0.95
+zaton               =  -830,  5448,   398,  6724,  1.5,  0.95, 1.02, 0.97

@@ -1,0 +1,112 @@
+#include "stdafx.h"
+#pragma hdrstop
+#include "GammaWorld.h"
+
+namespace GammaWorld
+{
+xr_vector<Location> locations;
+Fvector shift = {0, 0, 0};
+Fvector start = {0, 0, 0};
+const Location* loading = nullptr;
+bool land = false;
+
+void open()
+{
+	close();
+	string_path name;
+	if (!FS.exist(name, "$level$", "world.ltx")) return;
+	CInifile list(name, TRUE, TRUE, FALSE);
+	u32 vertices = 0, triangles = 0, sectors = 1;
+	for (const auto* section : list.sections())
+	{
+		LPCSTR s = section->Name.c_str();
+		Location l;
+		l.name = section->Name;
+		l.land = !strncmp(s, "land_", 5);
+		land |= l.land;
+		l.offset = list.r_fvector3(s, "offset");
+		l.bounds.min = list.r_fvector3(s, "bounds_min");
+		l.bounds.max = list.r_fvector3(s, "bounds_max");
+		l.bounds.min.add(l.offset);
+		l.bounds.max.add(l.offset);
+		const Fvector4 walk = list.r_fvector4(s, "walk");
+		l.walk.min.set(walk.x + l.offset.x, walk.y + l.offset.z);
+		l.walk.max.set(walk.z + l.offset.x, walk.w + l.offset.z);
+		l.vertices = list.r_u32(s, "vertices");
+		l.triangles = list.r_u32(s, "triangles");
+		l.sectors = list.r_u32(s, "sectors");
+		l.outdoor = list.r_u32(s, "outdoor");
+		l.firstVertex = vertices;
+		l.firstTriangle = triangles;
+		l.firstSector = sectors;
+		string_path cut;
+		if (FS.exist(cut, "$level$", s, ".cut"))
+		{
+			IReader* r = FS.r_open(cut);
+			l.visuals = r->r_u32();
+			R_ASSERT2(r->r_u32() == l.triangles, s);
+			l.hidden.resize(r->elapsed());
+			r->r(l.hidden.data(), l.hidden.size());
+			FS.r_close(r);
+		}
+		vertices += l.vertices;
+		triangles += l.triangles;
+		sectors += l.sectors - 1;
+		locations.push_back(l);
+	}
+	Msg("* GRE world: %u locations, %u triangles, %u sectors", u32(locations.size()), triangles, sectors);
+}
+
+void close()
+{
+	locations.clear();
+	land = false;
+	shift.set(0, 0, 0);
+}
+
+LPCSTR path(string_path& result, const Location& location, LPCSTR file)
+{
+	strconcat(sizeof(result), result, location.name.c_str(), "\\", file);
+	return result;
+}
+
+IReader* read(const Location& location, LPCSTR file)
+{
+	string_path inside, name;
+	path(inside, location, file);
+	return FS.exist(name, "$game_levels$", inside) ? FS.r_open(name) : nullptr;
+}
+
+bool texture(string_path& file, LPCSTR name)
+{
+	if (!active()) return false;
+	if (FS.exist(file, "$game_levels$", name, ".dds")) return true;
+	string_path inside;
+	for (const auto& l : locations)
+	{
+		path(inside, l, name);
+		if (FS.exist(file, "$game_levels$", inside, ".dds")) return true;
+	}
+	return false;
+}
+
+void rename(LPSTR textures, u32 size, const Location& location)
+{
+	string4096 result;
+	result[0] = 0;
+	const int count = _GetItemCount(textures);
+	for (int i = 0; i < count; ++i)
+	{
+		string_path one;
+		_GetItem(textures, i, one);
+		if (i) xr_strcat(result, ",");
+		if (!strchr(one, '\\') && (strstr(one, "lmap#") || strstr(one, "level_lods") || strstr(one, "build_details")))
+		{
+			xr_strcat(result, location.name.c_str());
+			xr_strcat(result, "\\");
+		}
+		xr_strcat(result, one);
+	}
+	xr_strcpy(textures, size, result);
+}
+}

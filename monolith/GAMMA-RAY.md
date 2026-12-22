@@ -1,0 +1,43 @@
+# Monolith в Gamma-Ray
+
+Это основной движок Gamma-Ray. Исходники взяты из [xray-monolith](https://github.com/themrdemonized/xray-monolith) (Modded Exes), ревизия `4770d97207b576c0614969947143df8e5ad42f0e`. Правим их прямо здесь.
+
+Собрать — `./tools/build-monolith.ps1` из корня репозитория в PowerShell. Проверить на GAMMA — `./tools/check-monolith-world.ps1`. Результат сборки лежит в `monolith/_build` и в Git не попадает.
+
+## Наши изменения
+
+| Что | Где |
+| --- | --- |
+| Моды подключаются папками и архивами без копирования, установленная GAMMA только читается. Строки `$gre_layer_N$` и `$gre_pack_N$` в fsgame.ltx | `src/xrCore/LocatorAPI.cpp`, `.h` |
+| Наша постобработка. Команда `r4_gamma_post эффекты,качество,фокус,радиус`. Эффекты складываются: 1 цвет, 2 bloom, 4 линза, 8 контактные тени, 16 история кадров. По умолчанию выключена. С MSAA не работает | `src/Layers/xrRenderPC_R4/GammaPost*`, `GammaLighting12.h`, вызовы в `r4_R_render.cpp`, `r4_rendertarget_phase_combine.cpp`, `xrRender_console.cpp` |
+| Единый мир: список локаций с их местами в `levels\<уровень>\world.ltx`, спрятанные стыки в `<локация>.cut`, навигация версии 11 в `world.ai` | `src/xrCore/GammaWorld.cpp`, `src/Layers/xrRenderPC_R4/r4_loader.cpp`, `src/xrGame/level_graph.cpp` |
+| Геометрия, текстуры и столкновения читаются только вокруг игрока | `src/Layers/xrRenderPC_R4/GammaGeometry.cpp`, `GammaTextures.cpp`, `src/xrCDB/GammaCollision.cpp` |
+| Дальним текстурам хватает уменьшенной версии, полная читается с 40 м. Карты освещения и земли всегда полные | `src/Layers/xrRenderPC_R4/GammaTextures.cpp` |
+| Одинаковые деревья и трава рисуются пачками | `src/Layers/xrRenderPC_R4/GammaTrees.cpp`, `src/Layers/xrRenderDX10/dx10DetailManager_VS.cpp` |
+| Места травы готовятся понемногу, сначала ближние | `src/Layers/xrRender/DetailManager_CACHE.cpp` |
+| Трава соседнего квадрата готовится заранее и подменяется целиком | `src/Layers/xrRender/DetailManager.cpp` |
+| Яркость дымки держится между долями яркости неба с учётом экспозиции | `src/Layers/xrRenderPC_R4/GammaHaze.cpp` |
+| Пыль, пыльца, листья, мошкара и светлячки считаются на видеокарте, правила в `gamma_ray\air.ltx`, команда `gre_air` | `src/Layers/xrRenderPC_R4/GammaAir.cpp`, `GammaAirShader.h` |
+| Объёмный туман с солнцем, тенями и лампами вместо лучей GAMMA, правила в `gamma_ray\mist.ltx`, команда `gre_mist` | `src/Layers/xrRenderPC_R4/GammaMist.cpp`, `GammaMistShader.h`, `GammaKeepState.h` |
+| Дни, когда воздух светится цветом солнца, поверх погод GAMMA, правила в `gamma_ray\glow.ltx`, команды `gre_glow`, `gre_glow_force` | `src/Layers/xrRenderPC_R4/GammaGlow.cpp`, `GammaLuck.h` |
+| Дым выстрелов и взрывов остаётся в помещениях, источники — частицы GAMMA, правила в `gamma_ray\smoke.ltx`, команда `gre_smoke` | `src/Layers/xrRenderPC_R4/GammaSmoke.cpp`, `GammaSmokeShader.h` |
+| Файлы `mod_*.ltx` в папке погоды правят другую погоду, а не считаются новой | `src/xrEngine/Environment_misc.cpp` |
+| Прозрачное берётся из списка первого прохода, мир второй раз не обходится | `src/Layers/xrRender/r__dsgraph_build.cpp`, `src/Layers/xrRenderPC_R4/r4_R_render.cpp` |
+| Работа делится между ядрами: `GammaWork::parallel` | `src/xrCore/GammaWork.cpp` |
+| Дальше 250 м жители без тела. Зоны и аномалии остаются. Весь мир осматривается маленькими порциями | `src/xrGame/alife_dynamic_object.cpp`, `alife_update_manager.cpp` |
+| Далёкие объекты реже обновляются и реже отдают своё состояние | `src/xrEngine/xrSheduler.cpp`, `xr_object_list.cpp` |
+| Вещь исчезает вместе с хозяином, даже если появилась у него в последний миг | `CLevel::destroy_orphans` в `src/xrGame/Level.cpp` |
+| Память скриптов чистится, только когда набралось достаточно мусора | `CLevel::script_gc` в `src/xrGame/Level.cpp` |
+| Быстрее поиск файлов, классов Lua и клеток навигации | `src/xrCore/LocatorAPI.cpp`, `src/3rd party/luabind`, `src/xrGame/level_graph.cpp` |
+| Работа в фоне: игра с `g_always_active on` не встаёт на паузу после загрузки | `src/xrEngine/device.cpp` |
+| Кадры без интерфейса с ключом `--gre-clean-frame` | `src/xrGame/HUDManager.cpp` |
+
+## Замеры
+
+Всё пишется только в лог. `gre_frame_log 10` раз в 10 секунд записывает цену каждой части кадра. Переменная среды `GRE_SAMPLER=10` добавляет, где проводят время главный и второй потоки, какие кадры длиннее 50 мс и почему. Выключатели для сравнения: `gre_tree_batches`, `gre_texture_stream`, `gre_geometry_stream`. Лимит полных текстур в мегабайтах — `gre_texture_budget`.
+
+`GammaPostR4.bytecode.h` собран из `engine/GammaPostR4.hlsl` и `engine/GammaContactR4.hlsl` командой `./tools/build-r4-post.ps1`.
+
+## Обновление из исходного проекта
+
+Скачать нужную ревизию отдельно, получить разницу с `4770d97` и применить её к этой папке. Затем обновить ревизию здесь и повторить сборку и проверку на GAMMA.

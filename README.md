@@ -4,108 +4,45 @@
 
 # Gamma-Ray
 
-[Архитектура SDK и движка](design/sdk-architecture.md) · [Сверка форматов Затона](design/sdk-zaton.md) · [MCP для SDK](tools/sdk-mcp/README.md)
+Движок и редактор для S.T.A.L.K.E.R. на основе технологий и ассетов Anomaly GAMMA. Цель — единый бесшовный мир с сильной графикой, один современный SDK и игра, которая ставится одним установщиком. Платформа — Windows x64.
 
-[Утверждённый план Gamma Ray Engine и Gamma Ray Editor · этапы 0–10](design/sdk-roadmap.md) определяет приоритет работ для Windows x64. Основа GRE — IX-Ray SDK. Игровое ядро — Gamma Ray на базе Advanced X-Ray. Godot служит ориентиром для интерфейса. Ранее пронумерованные испытания движка и демонстрации учитываются отдельно.
+[План](design/sdk-roadmap.md) · [Точка остановки](design/sdk-handoff.md) · [Архитектура](design/sdk-architecture.md) · [Правила разработки](AGENTS.md)
 
-Gamma-Ray — проект новой ветки Advanced X-Ray и SDK для авторов модификаций. Цель проекта — единый бесшовный мир, в котором NPC продолжают свой маршрут через границы районов, а авторы могут менять размер чанков без переделки квестов.
+## Что где лежит
 
-[Пять локаций ЗП в одном сеансе R4](design/zone-r4.md) · запуск, сравнение освещения и проверка маршрута до Припяти.
+| Папка | Содержимое |
+| --- | --- |
+| [monolith](monolith/GAMMA-RAY.md) | Основной движок: Monolith (Modded Exes) с нашими изменениями |
+| `sdk/ix` | Наши доработки редактора на базе IX-Ray SDK |
+| `sdk/world` | Скрипты единого мира, [как он собирается](design/world-map.md) |
+| `tools` | Сборка, проверки и подготовка данных |
+| `design` | План, аудит GAMMA и описания систем |
+| `engine`, `Advanced-X-Ray` | Прежний движок AXR. Только источник кода, [удалим после переноса](design/axr-donor.md) |
+| `концепт` | Картинки и ролики, хранятся локально |
 
-[План производительности и бесшовного мира](design/streaming-roadmap.md) показывает, что подключено в Horizon и игровом движке, а что ещё предстоит измерить.
+## Собрать и проверить движок
 
-**[Менеджер проектов](design/projects.md).** `./tools/projects.ps1` создаёт и открывает проекты Gamma-Ray. Выберите карту высот в свойствах и нажмите **F5** для запуска собранного Horizon. Встроенный редактор деклараций работает с ID текущего проекта.
-
-**[Три демонстрационные сборки](design/delivery.md#три-демонстрационные-сборки)**. Ранее подготовлена [прогулка по «Топи»](design/marsh-demo.md). Команда `./tools/marsh-demo.ps1 -Verify` создаёт автономную папку Windows x64 с `Marsh.exe`, сценой и управлением.
-
-**[Топь · свет и погода](design/weather.md)**. Запустите `./tools/marsh.ps1` для автономной 3D-сцены. В SDK откройте «Свет и погода». В Horizon клавиши **1–5** меняют погоду, **0** возвращает профиль проекта, **B** создаёт импульс воздуха. Вариант со сканами CC0 и местными ресурсами ЗП собирается отдельно.
-
-**[Horizon — стенд больших ландшафтов](design/horizon.md).** После сборки запустите `./tools/horizon.ps1`. Встроенный режим DX11 позволяет пройти или пролететь над территорией 16,384 × 16,384 км без игровых архивов. Есть импорт карты высот, фоновое чтение, смена детализации и отсечение невидимого рельефа. **V** переключает процедурный лес с тенями, **Tab** показывает уровни детализации. Интеграция с R4 и симуляцией запланирована отдельно.
-
-**[Сцена с башнями](design/scene.md)** запускается через `./tools/horizon.ps1 -Scene (node examples/lookout.mjs)`. Модели OBJ с материалами MTL объединяются по участкам. Движок подгружает их в фоне и переключается на подготовленные автором дальние модели. **M** показывает каналы [материалов PBR и уровни текстур](design/materials.md) на моделях GRM2. Для PNG используется Node.js 24.
-
-**[Посёлок GRM3](design/instances.md)** запускается через `./tools/horizon.ps1 -Scene (node examples/lookout.mjs --village)`. Повторяющиеся объекты используют общую геометрию. Упаковщик создаёт дальние группы, а DX11 проверяет их видимость по глубине кадра.
-
-**[Порядок разработки](design/delivery.md).** Сначала развиваем технологическую базу и SDK. Существующий [маршрут Затон — Янов](design/yanov.md) оставлен для проверок. Перенос «Зова Припяти» на готовую платформу запланирован последним этапом как отдельный мод **Undead Unluck**.
-
-## Сборка и запуск на Windows
-
-После клонирования с подмодулем откройте PowerShell 7 в корне репозитория. Понадобятся Visual Studio 2022 Build Tools с C++ x64, Windows SDK, Git и Node.js. Подробности и ограничения описаны в [отчёте этапа 0](design/stage0.md).
+Нужны Visual Studio 2022 Build Tools с C++ x64, Windows SDK, PowerShell 7 и установленная GAMMA. Установка GAMMA только читается.
 
 ```powershell
-./tools/build.ps1
-./tools/play.ps1 -GamePath 'F:\S.T.A.L.K.E.R Зов Припяти' -Smoke
-node tools/frames.mjs
+./tools/build-monolith.ps1
+./tools/check-monolith-world.ps1 -GammaProfile 'F:/Anomaly Gamma' -Shots .build/world-shots/monolith
 ```
 
-Укажите свой каталог установленной игры при первом запуске. Для последующих запусков путь берётся из локальной рабочей папки. `./tools/play.ps1 -NewGame` открывает новую игру, `./tools/play.ps1` открывает меню. Пока оба режима работают без звука. Выходные файлы и сохранения тестовой сборки находятся в `.build`.
+Ключ `-Fast` у сборки отключает полную оптимизацию и подходит для разработки. Проверка запускает Кордон на полном профиле GAMMA и сохраняет кадры.
 
-Чтобы запускать Gamma-Ray из проводника, создайте локальные ярлыки в `out`. Они указывают на текущую папку проекта. После перемещения проекта создайте их заново.
+## Собрать редактор
 
 ```powershell
-./tools/play.ps1 -CreateShortcut
-./tools/play.ps1 -NewGame -CreateShortcut
-./tools/play.ps1 -Road -CreateShortcut
-./tools/edit-road.ps1 -CreateShortcut
-./tools/play.ps1 -Seam -CreateShortcut
-./tools/play.ps1 -Seam -Lower -CreateShortcut
-./tools/play.ps1 -Terrain -CreateShortcut
-./tools/play.ps1 -Jupiter -CreateShortcut
-./tools/play.ps1 -Atlas -CreateShortcut
-./tools/play.ps1 -Yanov -CreateShortcut
+./tools/editor.ps1
 ```
 
-**Gamma-Ray - Watershed** открывает маршрут по рельефу. [Правка высот в Blender и проверка перехода](design/terrain.md).
+Редактор открывает локации установленной GAMMA. Им можно управлять через [MCP](tools/sdk-mcp/README.md).
 
-**Gamma-Ray - Zaton to Jupiter** запускает тест соединения двух участков ландшафта из установленного классического ЗП. Идите прямо с северного участка через седловину. Игровые объекты и симуляция остаются на Затоне. [Границы эксперимента и проверка](design/terrain.md).
-
-**Gamma-Ray - Yanov Pass** открывает [пеший маршрут Затон — Янов](design/yanov.md). Идите по стрелке через перевал до станции. Обе полные статические сцены загружены с начала игры. Переносы между точками отключены.
-
-На маршруте Янова движок запускает сборщик мусора Lua с шагом 40. Для сравнения с прежним режимом используйте `./tools/play.ps1 -Yanov -LuaGcStep 10`. [Замеры пауз и расхода памяти](design/thread-baseline.md) можно повторить командой `./tools/play.ps1 -ThreadProbe`.
-
-Для [поиска узлов навигации в нескольких потоках](design/navigation-workers.md) запустите `./tools/play.ps1 -Yanov -NavWorkers auto`. Без этого параметра поиск выполняется в основном потоке.
-
-В нескольких метрах впереди стартует [курьер](design/navigation.md). Вблизи он виден в мире, вдали продолжает путь по графам Затона, перевала и «Юпитера». **Home** переключает метку. Команда `./tools/play.ps1 -CourierCheck -Capture` проверяет уход и возвращение курьера и сохраняет два кадра в `.build/courier`. Для проверки восстановления логического состояния в отдельном процессе запустите `./tools/play.ps1 -NavCheck`, затем `./tools/play.ps1 -ResumeJourney`.
-
-Для [сохранения мира](design/world-save.md) введите в консоли `save my_pass`. После выхода запустите `./tools/play.ps1 -Yanov -LoadSlot my_pass`. Позиция игрока, прогресс курьера и задание доставки хранятся в одном файле `.scop`. Доступность двух связей графа курьера управляется [из Lua](design/sdk.md). Проверить ожидание и продолжение после перезапуска можно командами `./tools/play.ps1 -GateSave` и `./tools/play.ps1 -GateResume`.
-
-При подходе к Янову движок показывает [людей из реестра «Юпитера»](design/residents.md). Вблизи видны до 16 анимированных моделей. Персонажи преграждают игроку путь. Диалоги пока не подключены.
-
-**Gamma-Ray - Atlas** загружает исходные статические сцены Затона и «Юпитера» в общих координатах. F6 и F7 переносят персонажа в две точки «Юпитера», F8 возвращает на Затон. Home показывает метки реестра A-Life. Общая симуляция NPC ещё в работе. [Устройство режима и испытания](design/atlas.md).
-
-**Gamma-Ray - Bridge** запускает верхнюю дорогу, **Gamma-Ray - Gallery** открывает нижний проход. [Секторы, порталы и проверка мостовых секций](design/stage2.md).
-
-Откройте **Gamma-Ray - Road Editor**, выберите точку и сохраните маршрут. Затем запустите **Gamma-Ray - Crossing**. Для автоматической проверки редактора и двух запусков движка выполните `./tools/test-road.ps1 -Edited`. [Инструкция и результаты испытаний](design/stage1.md).
-
-## С чего начать
-
-- [Концепция Gamma-Ray](ENGINE-SDK.md) объясняет, как разделены регионы, подгрузка и навигация.
-- [Архитектура движка](design/runtime.md) описывает симуляцию, физику, рендер и сохранения. [Редактор расширений](design/sdk.md#extensions) запускается отдельно через `./tools/edit-road.ps1 -Extensions`.
-- [Проект SDK](design/sdk.md) охватывает создание, проверку и сборку мода.
-- [Прогресс 12 технологий графики](design/graphics.md#прогресс-графики) показывает, что проверено в «Топи», что в работе и что осталось для игрового R4.
-- [План реализации](design/delivery.md) связывает этапы разработки с исходниками и критериями приёмки.
-- [Исследование Advanced X-Ray](SEAMLESS-COP.md) разбирает ограничения исходного движка.
-
-## Получить проект
-
-```sh
-git clone --recurse-submodules https://github.com/abyssmemes/gamma-ray.git
-cd gamma-ray
+```powershell
+./tools/editor-project.ps1 -Open
 ```
-
-Исходный Advanced X-Ray подключён как подмодуль в каталоге `Advanced-X-Ray`. Если репозиторий уже клонирован без подмодулей, выполните `git submodule update --init --recursive`.
-
-## Запустить стенд
-
-Понадобится Node.js. Проверено на версии 24. Для этих проверок достаточно файлов основного репозитория.
-
-```sh
-node world-lab/world.mjs
-node --test world-lab/world.test.mjs world-lab/air.test.mjs check-ai.test.mjs tools/frames.test.mjs tools/road.test.mjs tools/seam.test.mjs tools/terrain.test.mjs
-```
-
-[Учебное задание](world-lab/README.md) показывает, как изменить разбиение карты и обнаружить ошибки в связях между участками. Утилита `check-ai.mjs` отдельно проверяет ограничения исходного формата навигации ЗП.
 
 ## Основа проекта
 
-Gamma-Ray — неофициальный проект. Подмодуль указывает на [Advanced X-Ray от M.F.S. Team](https://github.com/DanceManiac/Advanced-X-Ray-Public/tree/823d7af77653d6ecd817d848ca5492dcab061558). Условия использования исходного движка и сторонних частей приведены в [лицензии Advanced X-Ray](https://github.com/DanceManiac/Advanced-X-Ray-Public/blob/823d7af77653d6ecd817d848ca5492dcab061558/LICENSE.md).
+Gamma-Ray — неофициальный проект. Движок основан на [xray-monolith](https://github.com/themrdemonized/xray-monolith), редактор — на [IX-Ray](https://github.com/ixray-team/ixray-1.6-stcop). Лицензия движка — в [monolith/License.txt](monolith/License.txt).

@@ -29,7 +29,11 @@ try {
     }
     $file='crates/xrf-editable-level/src/scene/editable_group_tool.rs'
     $impostors='crates/xrf-rawdata/src/level/build/level_build_impostors.rs'
-    if ((git rev-parse HEAD) -ne $rev -or (git diff --name-only HEAD -- . ":(exclude)$file" ":(exclude)$impostors")) {
+    $lights='crates/xrf-level-compiler/src/light/source/light_layers.rs'
+    $alpha='crates/xrf-dds/src/file/dds_sdk_alpha_decoder.rs'
+    $sectors='crates/xrf-rawdata/src/level/build/level_build_sectors.rs'
+    $collector='crates/xrf-level-compiler/src/geometry/collision/geometry_collector.rs'
+    if ((git rev-parse HEAD) -ne $rev -or (git diff --name-only HEAD -- . ":(exclude)$file" ":(exclude)$impostors" ":(exclude)$lights" ":(exclude)$alpha" ":(exclude)$sectors" ":(exclude)$collector")) {
         throw 'Expected the pinned Forge tree without unrelated changes'
     }
     $upstream=(git show "HEAD:$file") -join [char]10
@@ -53,6 +57,65 @@ try {
     if ($current -ceq $upstream) {
         [IO.File]::WriteAllText((Join-Path $src $impostors),$patch+[char]10)
     } elseif ($current -cne $patch) {throw 'Local changes to Forge impostor reader'}
+    # Shipped levels may have dynamic lamps only. Sky and sun stay required.
+    $upstream=(git show "HEAD:$lights") -join [char]10
+    $current=(Get-Content -LiteralPath $lights -Encoding utf8) -join [char]10
+    $patch=$upstream.Replace('if lights.is_empty() {','if lights.is_empty() && name != "$static" {')
+    if ($patch -ceq $upstream) {throw 'Forge light layers changed'}
+    if ($current -ceq $upstream) {
+        [IO.File]::WriteAllText((Join-Path $src $lights),$patch+[char]10)
+    } elseif ($current -cne $patch) {throw 'Local changes to Forge light layers'}
+    # Mods ship tiny compressed images such as 2 by 2. Their block is stored whole.
+    $upstream=(git show "HEAD:$alpha") -join [char]10
+    $current=(Get-Content -LiteralPath $alpha -Encoding utf8) -join [char]10
+    $begin=$upstream.IndexOf('    if width % Self::BLOCK_SIDE != 0')
+    $end=$upstream.IndexOf('    let blocks_wide: u32')
+    if ($begin -lt 0 -or $end -le $begin) {throw 'Forge alpha decoder changed'}
+    $patch=($upstream.Substring(0,$begin)+$upstream.Substring($end)).
+        Replace('width / Self::BLOCK_SIDE;','width.div_ceil(Self::BLOCK_SIDE);').
+        Replace('height / Self::BLOCK_SIDE;','height.div_ceil(Self::BLOCK_SIDE);').
+        Replace('        image.put_pixel(',"        let (x, y) = (left + texel as u32 % Self::BLOCK_SIDE, top + texel as u32 / Self::BLOCK_SIDE);`n        if x >= width || y >= height {`n          continue;`n        }`n        image.put_pixel(")
+    if (!$patch.Contains('width.div_ceil') -or !$patch.Contains('height.div_ceil') -or !$patch.Contains('if x >= width')) {throw 'Forge alpha decoder changed'}
+    if ($current -ceq $upstream) {
+        [IO.File]::WriteAllText((Join-Path $src $alpha),$patch+[char]10)
+    } elseif ($current -cne $patch) {throw 'Local changes to Forge alpha decoder'}
+    # A decompiled level marks no default sector, and a new object names none. Forge
+    # then gives it a sector that does not exist and the game never draws it. The
+    # largest sector is the outdoors.
+    $upstream=(git show "HEAD:$sectors") -join [char]10
+    $current=(Get-Content -LiteralPath $sectors -Encoding utf8) -join [char]10
+    $patch=$upstream.Replace("    Self {`n      numbers,`n      items,",@'
+    let default: Option<u16> = default.or_else(|| {
+      volumes
+        .iter()
+        .zip(0u16..)
+        .filter_map(|(volume, number)| {
+          volume.as_ref().map(|(volume, _)| {
+            let size: Vector3d = volume.get_size();
+
+            (size.x * size.y * size.z, number)
+          })
+        })
+        .max_by(|(first, _), (second, _)| first.total_cmp(second))
+        .map(|(_, number)| number)
+    });
+
+    Self {
+      numbers,
+      items,
+'@.Replace([string][char]13,'').TrimEnd())
+    if ($patch -ceq $upstream) {throw 'Forge sectors changed'}
+    if ($current -ceq $upstream) {
+        [IO.File]::WriteAllText((Join-Path $src $sectors),$patch+[char]10)
+    } elseif ($current -cne $patch) {throw 'Local changes to Forge sectors'}
+    # The same vertices, found through a finer grid. Cordon's took minutes.
+    $upstream=(git show "HEAD:$collector") -join [char]10
+    if ($upstream.IndexOf('.get_filed(cell)') -lt 0) {throw 'Forge vertex collector changed'}
+    $current=(Get-Content -LiteralPath $collector -Encoding utf8) -join [char]10
+    $patch=(Get-Content "$PSScriptRoot/forge-collector.rs" -Raw -Encoding utf8).Replace([string][char]13,'').TrimEnd()
+    if ($current -ceq $upstream) {
+        [IO.File]::WriteAllText((Join-Path $src $collector),$patch+[char]10)
+    } elseif ($current -cne $patch) {throw 'Local changes to Forge vertex collector'}
     if (!(Test-Path "$build/rustup/toolchains/$rust-x86_64-pc-windows-msvc/bin/rustc.exe")) {
         rustup toolchain install $rust --profile minimal --no-self-update
         if ($LASTEXITCODE) {throw 'Cannot install pinned Rust toolchain'}

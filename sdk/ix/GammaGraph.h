@@ -45,7 +45,7 @@ inline const std::vector<Op> catalog={
     {"Objects","alive","Is alive",{{1,"Object",Type::Object,false},{2,"Alive",Type::Flag,true}}},
     {"Objects","near","Enter radius",{enter,next,{3,"Object",Type::Object,false}},"Radius (m)",8,1,500,""},
 #define WET_FIELD(name,label) \
-    {(WeatherProfile::name==WeatherProfile::Shafts||WeatherProfile::name>=WeatherProfile::ShaftMode)?"Sun shafts":WeatherProfile::name>=WeatherProfile::Occlusion?"Occlusion":(WeatherProfile::name>=WeatherProfile::EyeAdaptation||WeatherProfile::name==WeatherProfile::Exposure||WeatherProfile::name==WeatherProfile::Bloom)?"Camera":WeatherProfile::name>=WeatherProfile::ColorGrading?"Color grading":WeatherProfile::name>=WeatherProfile::ParallaxMaps?"Parallax":WeatherProfile::name>=WeatherProfile::DetailTextures?"Details":WeatherProfile::name>=WeatherProfile::WaterOptics?"Water":"Ground","surface_" #name,label,{enter,next,{3,"Value",Type::Number,false}}, \
+    {WeatherProfile::name>=WeatherProfile::CycleWeather?"Weather":(WeatherProfile::name==WeatherProfile::Shafts||WeatherProfile::name>=WeatherProfile::ShaftMode)?"Sun shafts":WeatherProfile::name>=WeatherProfile::Occlusion?"Occlusion":(WeatherProfile::name>=WeatherProfile::EyeAdaptation||WeatherProfile::name==WeatherProfile::Exposure||WeatherProfile::name==WeatherProfile::Bloom)?"Camera":WeatherProfile::name>=WeatherProfile::ColorGrading?"Color grading":WeatherProfile::name>=WeatherProfile::ParallaxMaps?"Parallax":WeatherProfile::name>=WeatherProfile::DetailTextures?"Details":WeatherProfile::name>=WeatherProfile::WaterOptics?"Water":"Ground","surface_" #name,label,{enter,next,{3,"Value",Type::Number,false}}, \
         WeatherProfile::name==WeatherProfile::ShaftMode?"Mode":WeatherProfile::schema[WeatherProfile::name][1]==1?"Enabled":WeatherProfile::name==WeatherProfile::AoRadius?"Centimeters":WeatherProfile::name==WeatherProfile::Exposure?"EV / 100":(WeatherProfile::name==WeatherProfile::BrightMs||WeatherProfile::name==WeatherProfile::DarkMs)?"Milliseconds":(WeatherProfile::name==WeatherProfile::LutFirst||WeatherProfile::name==WeatherProfile::LutSecond)?"Index":(WeatherProfile::name==WeatherProfile::AoRange||WeatherProfile::name==WeatherProfile::DetailRange||WeatherProfile::name==WeatherProfile::ObjectRange||WeatherProfile::name==WeatherProfile::TerrainRange)?"Meters": \
         (WeatherProfile::name==WeatherProfile::ObjectSteps||WeatherProfile::name==WeatherProfile::TerrainSteps)?"Steps": \
         (WeatherProfile::name==WeatherProfile::ObjectHeight||WeatherProfile::name==WeatherProfile::TerrainHeight)?"UV / 1000":"Percent", \
@@ -56,6 +56,7 @@ inline const std::vector<Op> catalog={
     WET_FIELD(Bloom,"Bloom strength")
 #include "../../engine/GammaWetFields.inc"
 #undef WET_FIELD
+    {"Weather","weather_cycle","Set weather cycle",{enter,next,{4,"Unavailable",Type::Flow,true}},"Immediate",0,0,1,"default_clear"},
     {"Surfaces","reset_surface","Restore surface settings",{enter,next}},
     {"Effects","sound","Play 3D sound",{enter,next,{3,"Object",Type::Object,false}},nullptr,0,0,0,"anomaly\\electra_blast1"},
     {"Effects","particle","Play particles",{enter,next,{3,"Object",Type::Object,false}},nullptr,0,0,0,"anomaly2\\electra2_blast"}

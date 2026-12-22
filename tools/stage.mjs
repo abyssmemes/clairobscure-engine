@@ -5,6 +5,9 @@ import {fileURLToPath} from 'node:url';
 import {join} from 'node:path';
 import {horizonShaders,bridgeShaders,scatterR4Shaders,volumeR4Shaders,waterR4Shaders,surfaceR4Shaders,cloudsR4Shaders} from './horizon-shaders.mjs';
 import {patchEvents,ownerEvents,hudEvents,eventHeader} from './patch-events.mjs';
+import {stageGammaLua} from './stage-gamma-lua.mjs';
+import {patchDataTolerance,hudData,scopeData,particleDefinition} from './patch-data-tolerance.mjs';
+import {patchLuaExports,weatherBoost,objectExports,levelExports,mapSpots,hudHands} from './patch-lua-exports.mjs';
 import {patchAir,airHeader,airWorld,saveAir,loadAir} from './patch-air.mjs';
 import {patchPhysics} from './patch-physics.mjs';
 
@@ -24,7 +27,9 @@ if(!existsSync(stamp)) {
   writeFileSync(stamp,revision);
 }
 if(readFileSync(stamp,'utf8')!==revision) throw Error('Different AXR revision in '+base);
+const staged=new Set();
 function put(name,buf) {
+  staged.add(join(dir,name).replaceAll('\\','/'));
   const dest=join(base,dir,name);
   if(!existsSync(dest)||!readFileSync(dest).equals(buf)) writeFileSync(dest,buf);
 }
@@ -64,7 +69,8 @@ function patch(name,edits) {
       // Both jobs read the game-thread A-Life identity index. Run in order in GRE.
       [/if \(g_mt_config.test\(mtMap\)\)\s*Device.seqParallel.push_back\s*\(fastdelegate::FastDelegate0<>\(m_map_manager,/,s=>s.replace('if (','if (!GammaPlayActive && ')],
       [/if \(g_mt_config.test\(mtMap\)\)\s*Device.seqParallel.push_back\s*\(fastdelegate::FastDelegate0<>\(m_game_task_manager,/,s=>s.replace('if (','if (!GammaPlayActive && ')],
-      [/CLevel::~CLevel\(\)\s*\{/,s=>s+'\n    GammaHands::clear();\n    extern ENGINE_API void GammaResetSurface();GammaResetSurface();\n    extern void GammaPlayReleaseLights();GammaPlayReleaseLights();\n    extern void GammaPlayReleaseLadders();GammaPlayReleaseLadders();\n    extern void GammaPlayResetTrigger();GammaPlayResetTrigger();\n    extern void GammaReportRelease();GammaReportRelease();'+
+      [/debug_renderer\(\)\.render\(\);/,s=>'extern void GammaDrawDebugObjects(CDebugRenderer&);GammaDrawDebugObjects(debug_renderer());\n\t'+s],
+      [/CLevel::~CLevel\(\)\s*\{/,s=>s+'\n    extern void GammaClearDebugObjects();GammaClearDebugObjects();\n    extern void GammaReleaseCustomCamera();GammaReleaseCustomCamera();\n    GammaHands::clear();\n    extern ENGINE_API void GammaResetSurface();GammaResetSurface();\n    extern void GammaPlayReleaseLights();GammaPlayReleaseLights();\n    extern void GammaPlayReleaseLadders();GammaPlayReleaseLadders();\n    extern void GammaPlayResetTrigger();GammaPlayResetTrigger();\n    extern void GammaReportRelease();GammaReportRelease();'+
         '\n    extern void GammaReportSounds();GammaReportSounds();'],
       [/#include "pch_script.h"/,s=>s+'\n#include "../xrEngine/GammaFrameProfile.h"\n#include "GammaHands.h"'],
       [/void CLevel::ProcessGameEvents\s*\(\s*\)\s*\{/,s=>'#include "GammaSpawnStacks.inl"\n#include "../xrScripts/GammaBindTrace.h"\n'+s+
@@ -175,7 +181,15 @@ patch('EngineAPI.cpp',[
 ]);
 put('GammaDiagnostics.cpp',readFileSync('engine/GammaDiagnostics.cpp'));
 for(const name of ['GammaWeatherProfile.inl','GammaWeatherR4.inl','GammaWetFields.inc'])put(name,readFileSync('engine/'+name));
+put('GammaSunPositions.inl',readFileSync('engine/GammaSunPositions.inl'));
+patch('Environment_misc.cpp',[...weatherBoost,
+  [/if \(environment\.m_iSunDirMode < 2 \|\| isWFX\)[\s\S]*?pAdvancedSettings->r_float\(m_identifier\.c_str\(\), "sun_longitude"\)\)\);/,s=>
+    'extern bool GammaApplySunPosition(float, Fvector&);\n\tif (!GammaApplySunPosition(exec_time, sun_dir)) {\n\t\t'+s.replaceAll('\n','\n\t')+'\n\t}']
+]);
 patch('Environment.cpp',[
+  [/CEnvironment::CEnvironment\s*\(\)/,s=>'#include "GammaSunPositions.inl"\n'+s],
+  [/m_iSunDirMode\s*=\s*READ_IF_EXISTS/,s=>'GammaSunPositions::load();\n\t'+s],
+  [/if \(!::Render->is_sun_static\(\) && !m_iSunDirMode\)/,()=> 'if (!GammaApplySunPosition(fGameTime, CurrentEnv->sun_dir) && !::Render->is_sun_static() && !m_iSunDirMode)'],
   [/wetness_accum \+= 0\.000775f \* rain_density;/,()=> 'wetness_accum += 0.000775f * rain_density * GammaWeatherR4::wetnessStep();'],
   [/wetness_accum -= 0\.000425f;/,()=> 'wetness_accum -= 0.000425f * GammaWeatherR4::wetnessStep();'],
   [/#include "stdafx.h"/,s=>s+'\n#include "GammaPlay.h"'],
@@ -184,7 +198,7 @@ patch('Environment.cpp',[
   // descriptor. A bolt already in flight still finishes in OnFrame.
   [/eff_Thunderbolt->OnFrame\s*\(t_id,/,s=>
     'if(gammaWeatherActive && CurrentEnv->rain_density<=0.f && CurrentEnv->clouds_color.w<.5f)t_id=shared_str();\n    '+s],
-  [/calculate_dynamic_sun_dir\s*\(\s*\);/,s=>s+'\n    const bool gammaWeatherActive=GammaWeatherR4::update(CurrentEnv,wetness_accum);\n    if(GammaPlayActive&&CurrentEnv){\n        const float prior=CurrentEnv->fog_density;\n        GammaPlayActive->lighting(GammaPlayActive->self,&CurrentEnv->sun_color.x,&CurrentEnv->fog_density,&CurrentEnv->ambient.x,&CurrentEnv->fog_color.x);\n        if(CurrentEnv->fog_density!=prior){\n            if(prior>0.f)CurrentEnv->lowland_fog_density*=CurrentEnv->fog_density/prior;\n            CurrentEnv->fog_near=(1.f-CurrentEnv->fog_density)*.85f*CurrentEnv->fog_distance;\n        }\n    }']
+  [/calculate_dynamic_sun_dir\s*\(\s*\);/,s=>s+'\n    const bool gammaWeatherActive=GammaWeatherR4::update(CurrentEnv,wetness_accum,fGameTime);\n    if(GammaPlayActive&&CurrentEnv){\n        const float prior=CurrentEnv->fog_density;\n        GammaPlayActive->lighting(GammaPlayActive->self,&CurrentEnv->sun_color.x,&CurrentEnv->fog_density,&CurrentEnv->ambient.x,&CurrentEnv->fog_color.x);\n        if(CurrentEnv->fog_density!=prior){\n            if(prior>0.f)CurrentEnv->lowland_fog_density*=CurrentEnv->fog_density/prior;\n            CurrentEnv->fog_near=(1.f-CurrentEnv->fog_density)*.85f*CurrentEnv->fog_distance;\n        }\n    }']
 ]);
 for(const file of ['GammaHorizon.cpp','GammaHorizon.h','GammaTerrainPaint.inl','GammaHeightFile.h','GammaGroundPages.h','GammaFramePacer.h','GammaVideo.h','GammaHeadroom.h','GammaRegionPlan.h','GammaMemoryMonitor.inl','GammaLanding.inl','GammaDetail.h','GammaPageFeedback.h','GammaBackend12.h','GammaDevelop12.h','GammaUpscale12.h','GammaWaterTrail.h','GammaLightGrid.h','GammaScattering.h'])put(file,readFileSync('engine/'+file));
 put('GammaForest.inl',readFileSync('engine/GammaForest.inl'));
@@ -198,6 +212,7 @@ put('GammaThreadTrace.inl',readFileSync('engine/GammaThreadTrace.inl'));
 put('GammaWorkTag.h',readFileSync('engine/GammaWorkTag.h'));
 put('GammaFrameProfile.h',readFileSync('engine/GammaFrameProfile.h'));
 put('../xrGame/GammaSpawnStacks.inl',readFileSync('engine/GammaSpawnStacks.inl'));
+stageGammaLua(base,put,patch);
 put('../xrScripts/GammaBindTrace.h',readFileSync('engine/GammaBindTrace.h'));
 put('../xrScripts/GammaBindTrace.inl',readFileSync('engine/GammaBindTrace.inl'));
 patch('../xrScripts/luabind/src/class_rep.cpp',[
@@ -276,7 +291,7 @@ patch('../xrGame/GameTask.cpp',[
 patch('../xrGame/GameTask_script.cpp',[
   [/\.def\("set_map_object_id",\s*&CGameTask::SetMapObjectID_script\s*\)/,s=>s+'\n                .def("get_map_object_id",&CGameTask::GetMapObjectID)']
 ]);
-patch('../xrGame/map_location.h',[
+patch('../xrGame/map_location.h',[mapSpots,
   [/u16\s+m_objectID;/,s=>s+'\n    u64 m_gamma_identity = 0;'],
   [/bool\s+Serializable\s*\(\) const \{[^}]*\}/,()=> 'bool Serializable() const;']
 ]);
@@ -291,9 +306,28 @@ patch('../xrGame/map_location.cpp',[
     '}\n\n'+s+'\n    if(m_gamma_identity&&GammaRegistry::identity(m_objectID)!=m_gamma_identity){m_owner_se_object=nullptr;return false;}']
 ]);
 patchEvents(patch,put,readFileSync);
+patchLuaExports(patch,put,readFileSync);
+patchDataTolerance(patch);
+put('../Layers/xrRenderPC_R4/GammaTargetProbe.inl',readFileSync('engine/GammaTargetProbe.inl'));
+put('../Layers/xrRender/GammaParticleActions.inl',readFileSync('engine/GammaParticleActions.inl'));
 put('../xrGame/GammaLevelLua.inl',readFileSync('engine/GammaLevelLua.inl'));
 for(const file of ['GammaDetectorLua.inl','GammaNightVision.inl','GammaHands.h','GammaHands.inl'])put('../xrGame/'+file,readFileSync('engine/'+file));
-patch('../xrGame/player_hud.cpp',[
+patch('../xrGame/player_hud.cpp',[...hudData,
+  // Monolith extends the six AXR slots with two optional idle layers.
+  [/player_hud\* g_player_hud = NULL;/,s=>'enum : int { gammaAimIdle = move_anms_end, gammaIdle, gammaLayerCount };\n'+s],
+  [/if \(pAdvancedSettings->section_exist\("hud_movement_layers"\)\)[\s\S]*?m_movement_layers\.push_back\(anm\);/,s=>
+    'const bool gammaLayers = FS.path_exist("$gre_gamma$");\n\t'+
+    'const auto* layerConfig = gammaLayers ? pSettings : pAdvancedSettings;\n\t'+
+    'const int layerCount = gammaLayers ? int(gammaLayerCount) : int(move_anms_end);\n\t'+
+    s.replaceAll('pAdvancedSettings->','layerConfig->').replaceAll('move_anms_end','layerCount')
+      .replace('R_ASSERT2(layerConfig->line_exist', 'if (gammaLayers && !layerConfig->line_exist("hud_movement_layers", temp)) {\n'+
+        '\t\t\t\tm_movement_layers.push_back(anm);\n\t\t\t\tcontinue;\n\t\t\t}\n\t\t\tR_ASSERT2(layerConfig->line_exist')
+      .replace('anm->Load(tmp);','anm->Load(tmp);\n\t\t\tif (gammaLayers) Msg("* GRE GAMMA HUD layer %d: %s", i, layer_def);')],
+  [/if \(pActor->AnyMove\(\) && need_blend\)[\s\S]*?if \(wep && wep->IsZoomed\(\)\)/,s=>
+    s.replace('if (pActor->AnyMove() && need_blend)','if (need_blend && (pActor->AnyMove() || m_movement_layers.size() == gammaLayerCount))')
+     .replace('if (wep && wep->IsZoomed())','if (m_movement_layers.size() == gammaLayerCount) {\n'+
+       '\t\t\tm_movement_layers[wep && wep->IsZoomed() ? gammaAimIdle : gammaIdle]->Play();\n'+
+       '\t\t\tif (!pActor->AnyMove()) return;\n\t\t}\n\t\tif (wep && wep->IsZoomed())')],
   [/player_hud\* g_player_hud = NULL;/,s=>s+'\n#include "GammaHands.inl"'],
   [/player_hud::~player_hud\(\)\s*\{/,s=>s+'\n    GammaHands::clear();'],
   [/::Render->add_Visual\s*\(m_model_2->dcast_RenderVisual\(\), true\);/,s=>s+
@@ -301,7 +335,7 @@ patch('../xrGame/player_hud.cpp',[
   [/m_attached_items\[0\]->m_parent_hud_item->UpdateHudAdditional\(trans\);/,s=>s+
     '\n    GammaHands::pose(trans,m_attached_items[0]?m_attached_items[0]->m_parent_hud_item:nullptr);']
 ]);
-patch('../xrGame/Weapon.cpp',[
+patch('../xrGame/Weapon.cpp',[...scopeData,
   [/!m_bAltZoomActive \? m_bAltZoomActive = true : m_bAltZoomActive = false;/,
     s=>s+'\n    GammaEvents::zoomType(this,m_bAltZoomActive);'],
   [/bool CWeapon::Action\(u16 cmd, u32 flags\)\s*\{/,s=>'#include "GammaHands.h"\n#include "GammaEvents.h"\n'+s+
@@ -311,6 +345,7 @@ patch('../xrGame/CustomDetector.h',[
   [/void\s+HideDetector\s*\([^\n]+/,s=>s+'\n    void FinishHide(bool interrupt);']
 ]);
 patch('../xrGame/CustomDetector.cpp',[
+  [/ITEM_INFO::ITEM_INFO\(\)/,s=>'#include "GammaDevices.inl"\n\n'+s],
   [/SwitchState\s*\(eHidden\);\s*TurnDetectorInternal\s*\(false\);\s*g_player_hud->detach_item\s*\(this\);\s*if \(m_hideCallback\)\s*\{[^}]+\}/,()=>'FinishHide(false);'],
   [/void CCustomDetector::OnAnimationEnd/,s=>
     'void CCustomDetector::FinishHide(bool interrupt)\n{\n'+
@@ -331,7 +366,7 @@ patch('../xrGame/script_game_object_script2.cpp',[
 patch('../xrGame/CameraFirstEye.h',[
   [/void\s+LookAtPoint\s*\([^\n]+/,s=>s+'\n    void StopLookAtPoint() { lookat_active = false; }']
 ]);
-patch('../xrGame/script_game_object_script3.cpp',[
+patch('../xrGame/script_game_object_script3.cpp',[...objectExports,
   [/#include "script_game_object.h"/,s=>s+'\n#include "Actor.h"\n#include "CameraFirstEye.h"\n'+
     'static void GammaStopLook(CScriptGameObject* object) {\n'+
     '    auto* actor = smart_cast<CActor*>(&object->object());\n'+
@@ -345,9 +380,33 @@ patch('../xrGame/key_binding_registrator_script.cpp',[
     '    return get_action_dik(static_cast<EGameActions>(action),index);\n}\n'+
     'static int GammaPrimaryBinding(int action) { return GammaBinding(action,-1); }\n'+s],
   [/def\("dik_to_bind",\s*&dik_to_bind\),/,s=>s+
-    '\n        def("bind_to_dik", &GammaBinding),\n        def("bind_to_dik", &GammaPrimaryBinding),']
+    '\n        def("bind_to_dik", &GammaBinding),\n        def("bind_to_dik", &GammaPrimaryBinding),'],
+  // Actions AXR implements but does not name for scripts. An absent name is
+  // nil in Lua, which breaks tables keyed by key_bindings values.
+  [/value\("kNIGHT_VISION",\s*int\(kNIGHT_VISION\)\),/,s=>s+[
+    'ACTIVE_JOBS','ARTEFACT','CHAT_TEAM','DETECTOR','FREELOOK','NEXT_SLOT','PAUSE','PREV_SLOT','QUICK_LOAD','QUICK_SAVE',
+    'QUICK_USE_1','QUICK_USE_2','QUICK_USE_3','QUICK_USE_4','SHOW_ADMIN_MENU','SPEECH_MENU_0','SPEECH_MENU_1','SPRINT_TOGGLE',
+    'VOTE','VOTENO','VOTEYES','VOTE_BEGIN','WPN_FIREMODE_NEXT','WPN_FIREMODE_PREV','WPN_ZOOM_DEC','WPN_ZOOM_INC',
+    ...Array.from({length:25},(_,i)=>'CUSTOM'+(i+1)),'SAFEMODE'
+  ].map(name=>'\n\t\t\t\tvalue("k'+name+'", int(k'+name+')),').join('')]
 ]);
-patch('../xrGame/level_script.cpp',[
+patch('../xrGame/level_script.cpp',[...levelExports,
+  [/float get_time_factor\(\)\s*\{/,s=>s+
+    '\n    // GAMMA callbacks run on the server before the client game state exists.\n'+
+    '    if (g_pGameLevel && !Level().game && Level().Server && Level().Server->game && FS.path_exist("$gre_gamma$"))\n'+
+    '        return Level().Server->game->GetGameTimeFactor();'],
+  // Upstream constructs both class bindings but discards their scope. Returning
+  // an unregistered CEnvironment* through level.environment then aborts Lua.
+  [/class_<CEnvDescriptor>\("CEnvDescriptor"\)[\s\S]*?\.def\("current",\s*current_environment\);/,s=>
+    'module(L)[\n    '+s.slice(0,-1).replace('.def_readonly("fog_density",',
+      '.def_readonly("rain_density", &CEnvDescriptor::rain_density)\n'+
+      '        .def_readonly("fog_distance", &CEnvDescriptor::fog_distance)\n'+
+      '        .def_readonly("wind_velocity", &CEnvDescriptor::wind_velocity)\n'+
+      '        .def_readonly("wind_direction", &CEnvDescriptor::wind_direction)\n'+
+      '        .def_readonly("sun_shafts_intensity", &CEnvDescriptor::m_fSunShaftsIntensity)\n'+
+      '        .def_readonly("sky_color", &CEnvDescriptor::sky_color)\n'+
+      '        .def_readonly("ambient", &CEnvDescriptor::ambient)\n'+
+      '        .def_readonly("fog_density",')+'\n    ];'],
   [/void CLevel::script_register\(lua_State \*L\)/,s=>'#include "GammaEvents.inl"\n#include "GammaHands.h"\n#include "GammaLevelLua.inl"\nextern ENGINE_API bool GammaSetSurface(const char*,int);\nextern ENGINE_API void GammaResetSurface();\nextern void GammaSetNightFactor(float);\n'+s],
   [/def\("send_event_key_press",/,s=>
     'def("press_action", &GammaLevelLua::press),\n'+
@@ -366,12 +425,14 @@ patch('../xrGame/level_script.cpp',[
     '    def("actor_weapon_lowered", &GammaHands::lowered),\n'+
     '    def("actor_lower_weapon", &GammaHands::lower),\n    '+s],
   [/def\("play_hud_motion",/,s=>'def("set_nv_lumfactor", &GammaSetNightFactor),\n        def("play_hud_motion", &GammaLevelLua::motion),\n        '+s],
-  [/void CLevel::script_register\(lua_State \*L\)/,s=>'#include "GammaRegistryLua.inl"\n'+s],
-  [/def\("get_saves_lock_status",\s*get_saves_lock_status\)\s*\];/,s=>s+'\n    if(strstr(Core.Params,"-gamma_yanov"))GammaRegistry::exportScripts(L);else if(strstr(Core.Params,"-gamma_gre"))GammaRegistry::exportIdentity(L);']
+  [/void CLevel::script_register\(lua_State \*L\)/,s=>'#include "GammaRegistryLua.inl"\n#include "GammaRayPick.inl"\n#include "GammaCustomCamera.inl"\n#include "GammaDebugObjects.inl"\n'+s],
+  [/def\("get_saves_lock_status",\s*get_saves_lock_status\)\s*\];/,s=>s+'\n    if(FS.path_exist("$gre_gamma$")){GammaRegisterRayPick(L);GammaRegisterCustomCamera(L);GammaRegisterDebugObjects(L);}\n    if(strstr(Core.Params,"-gamma_yanov"))GammaRegistry::exportScripts(L);else if(strstr(Core.Params,"-gamma_gre"))GammaRegistry::exportIdentity(L);']
 ]);
 // Each HUD layer owns exactly one animator. Keep AXR's allocator and make
 // the nested motion/envelope teardown run even on constructor failure.
-patch('../xrGame/player_hud.h',[
+patch('../xrGame/player_hud.h',[hudHands,
+  // CObjectAnimator initializes its name to "", including absent GAMMA slots.
+  [/if \(!anm->Name\(\)\)/,()=> 'if (!anm->Name() || !*anm->Name())'],
   [/#include "\.\.\/xrEngine\/ObjectAnimator.h"/,s=>s+'\n#include <memory>'],
   [/struct movement_layer\s*\{/,s=>
     'struct GammaAnimatorDelete {\n'+
@@ -408,7 +469,24 @@ patch('../xrGame/ActorInput.cpp',[
     'if(strstr(Core.Params,"-gamma_yanov")&&!m_pUsableObject&&!m_pPersonWeLookingAt&&!m_pInvBoxWeLookingAt&&\n'+
     '       !m_pObjectWeLookingAt&&!character_physics_support()->get_movement()->PHCapture()&&GammaRegistry::use())return;\n    '+s]
 ]);
+// Monolith does not index CoP info_portion definitions on startup.
+// Keep the known-info registry, network messages and script callbacks.
+patch('../xrGame/xrgame_dll_detach.cpp',[
+  [/CInfoPortion::InitInternal\s*\(\);/,s=>'if(!FS.path_exist("$gre_gamma$")) '+s],
+  [/CInfoPortion::DeleteSharedData\s*\(\);\s*CInfoPortion::DeleteIdToIndexData\s*\(\);/,s=>'if(!FS.path_exist("$gre_gamma$")){\n        '+s+'\n    }']
+]);
+patch('../xrGame/inventory_owner_info.cpp',[
+  [/CInfoPortion info_portion;\s*info_portion.Load\(info_id\);/,s=>'if(!FS.path_exist("$gre_gamma$")){\n        '+s+'\n    }']
+]);
 patch('../xrGame/console_commands.cpp',[
+  // cfg_save may query language before Execute ever populated the token cache.
+  [/CCC_GameLanguage\(pcstr N\)[^\n]+/,s=>s+
+    '\n\tvoid Status(TStatus& out) override {\n\t\tout[0] = 0;\n\t\tif (GetToken()) CCC_Token::Status(out);\n\t}'+
+    '\n\tvoid Info(TInfo& out) override {\n\t\tout[0] = 0;\n\t\tif (GetToken()) CCC_Token::Info(out);\n\t}'],
+  ...['Giveinfo','Disinfo'].map(cmd=>[
+    new RegExp('class CCC_'+cmd+' :[\\s\\S]*?virtual void fill_tips\\(vecTips& tips, u32 mode\\)\\s*\\{'),
+    s=>s+'\n        if(FS.path_exist("$gre_gamma$"))return;'
+  ]),
   [/#include "pch_script.h"/,s=>s+'\n#include "../xrEngine/GammaSave.h"'],
   [/if \(g_saves_locked\)/,s=>'if(strstr(Core.Params,"-gamma_yanov")&&!GammaSave::canSave())return;\n        '+s]
 ]);
@@ -429,7 +507,22 @@ patch('../xrGame/alife_object_registry.cpp',[
   [/#include "stdafx.h"/,s=>s+'\n#include "GammaRegistry.h"'],
   [/\+\+object_count;/,s=>s+'\n    GammaRegistry::capture(object->ID,object->ID_Parent,*object->s_name);']
 ]);
+// Embedded Play already reports loading through the host. Do not instantiate
+// the standalone CoP screen on a new game or a simulator restart.
+const standaloneLoadingScreen=[/pApp->SetLoadingScreen\(xr_new<UILoadingScreen>\(\)\);/,s=>'if (!GammaPlayActive) '+s];
+patch('../xrGame/game_sv_single.cpp',[
+  [/#include "stdafx.h"/,s=>s+'\n#include "../xrEngine/GammaPlay.h"'],
+  standaloneLoadingScreen
+]);
 patch('../xrGame/GamePersistent.cpp',[
+  // Stock code indexes past the material list when a model names an unknown one.
+  [/bd\.game_mtl_idx\s*= GMLib\.GetMaterialIdx\(\*bd\.game_mtl_name\);/,s=>`if (GMLib.GetMaterialIt(*bd.game_mtl_name) == GMLib.LastMaterial()) {
+					Msg("! GRE model material [%s] is not in gamemtl.xr, default_object is used", *bd.game_mtl_name);
+					bd.game_mtl_idx = def_idx;
+					continue;
+				}
+				`+s],
+  standaloneLoadingScreen,
   [/#include "gamepersistent.h"/,s=>s+'\n#include "../xrEngine/GammaPlay.h"\n#include "saved_game_wrapper.h"'],
   [/CGamePersistent::CGamePersistent\(void\)\s*\{/,s=>s+[
     '',
@@ -628,6 +721,27 @@ patch('../xrGame/alife_update_manager.cpp',[airHeader,
   [/#include "stdafx.h"/,s=>s+'\n#include "../xrEngine/GammaSave.h"\n#include "GammaRegistry.h"'],
   [/new_game\s*\(game_name\);/,s=>'GammaAirApi::loading(nullptr,0);\n        if(strstr(Core.Params,"-gamma_yanov"))GammaSave::newGame();if(strstr(Core.Params,"-gamma_yanov")||strstr(Core.Params,"-gamma_gre"))GammaRegistry::newGame();\n        '+s]
 ]);
+// GAMMA uses Monolith's XML include masks. Keep AXR's regular include
+// operation (including UI resolution) for each file in VFS order.
+patch('../xrXMLParser/xrXMLParser.cpp',[
+  [/#include "xrXMLParser.h"/,s=>s+'\n#include "GammaXmlRead.h"\nstatic GammaXmlReadProc gammaXmlRead = nullptr;\nvoid GammaSetXmlRead(GammaXmlReadProc callback) { gammaXmlRead = callback; }'],
+  // DXML edits the expanded text once, before the only parse.
+  [/m_Doc\.Parse\s*\(&m_Doc, \(LPCSTR\)W\.pointer\(\)\);/,()=>
+    'LPCSTR gammaText = (LPCSTR)W.pointer();\n\txr_string gammaEdited;\n'+
+    '\tif (gammaXmlRead) {\n'+
+    '\t\tif ((u8)gammaText[0]==0xEF && (u8)gammaText[1]==0xBB && (u8)gammaText[2]==0xBF) gammaText += 3;\n'+
+    '\t\tif (gammaXmlRead(m_xml_file_name, gammaText, gammaEdited)) gammaText = gammaEdited.c_str();\n\t}\n'+
+    '\tm_Doc.Parse(&m_Doc, gammaText);'],
+  [/void ParseFile\(LPCSTR path, CMemoryWriter& W, IReader \*F, CXml\* xml \)\s*\{/,s=>s.replace('xml )','xml, unsigned depth = 0 )')+'\n\tR_ASSERT2(depth < 64, "XML include depth exceeded");'],
+  [/IReader\* I\s*=\s*NULL;[\s\S]*?FS\.r_close\s*\(I\);/,s=>
+    '\t\t\t\tauto includeXml = [&](LPCSTR name){\n\t\t\t\t\t'+s.replaceAll('inc_name','name').replace('I, xml);','I, xml, depth+1);')+
+    '\n\t\t\t\t};\n'+
+    '                if (strstr(inc_name, "*.xml") && FS.path_exist("$gre_gamma$")) {\n'+
+    '                    FS_FileSet matches;\n'+
+    '                    FS.file_list(matches, path, FS_ListFiles, inc_name);\n'+
+    '                    for (const auto& match : matches) includeXml(match.name.c_str());\n'+
+    '                } else includeXml(inc_name);']
+]);
 for(const file of ['GammaLtx.h','GammaDltx.inl'])put('../xrCore/'+file,readFileSync('engine/'+file));
 patch('../xrCore/Xr_ini.cpp',[
   [/#include "\.\.\/Layers\/xrAPI\/xrGameManager.h"/,s=>s+'\n#ifndef _EDITOR\n#include "GammaDltx.inl"\n#endif'],
@@ -635,8 +749,20 @@ patch('../xrCore/Xr_ini.cpp',[
     '#ifndef _EDITOR\n            if(!ReadOnly || !GammaReadLayers(*this,*R,allow_include_func))\n#endif\n            '+s]
 ]);
 patch('../xrCore/LocatorAPI.cpp',[
+  // A project directory rescan cannot rebuild the externally mounted MO2 layers.
+  [/void CLocatorAPI::rescan_path\(LPCSTR full_path, BOOL bRecurse\)\s*\{/,s=>s+'\n    const bool gammaProfile = path_exist("$gre_gamma$");'],
+  [/if \(entry.vfs!=0xFFFFFFFF\)\s*continue;/,s=>s+'\n        if (gammaProfile && entry.real_file_path.size()) continue;'],
+  [/void CLocatorAPI::Register\s*\(LPCSTR name/,s=>readFileSync('engine/GammaVisualFilter.inl','utf8')+'\n'+s],
+  [/desc.real_file_path = temp_file_name;/,s=>'if(gammaVisualMount && !GammaVisualAsset(temp_file_name + addon_base_path.length()))return;\n        '+s],
+  [/archive_file_header header\{ \*hdr \};/,s=>s+'\n        if(gammaVisualMount && !GammaVisualAsset(header.name)) continue;'],
   [/if \(!check_for_file\(path,_fname,fname,desc\)\)\s*return\s*\(0\);/,s=>s+[
     '',
+    '    static const bool traceVisuals = wcsstr(GetCommandLineW(),L"--gamma-visuals") != nullptr;',
+    '    if (traceVisuals && (strstr(fname,"build_details.dds") || strstr(fname,"level.details") ||',
+    '        strstr(fname,"terrain_zaton") || strstr(fname,"spas") || strstr(fname,"\\\\sky\\\\") || strstr(fname,"\\\\gre_atmo_"))) {',
+    '        Msg("* GRE visual read %s via %s",fname,desc->vfs!=0xffffffff ? m_archives[desc->vfs].path.c_str() :',
+    '            desc->real_file_path.size()?desc->real_file_path.c_str():"project");',
+    '    }',
     '    if (path && !strcmp(path,"$level$") && path_exist("$gre_base$") &&',
     '        (!strcmp(_fname,"level") || !strcmp(_fname,"level.geom") || !strcmp(_fname,"level.cform") || !strcmp(_fname,"level.ai"))) {',
     '        Msg("* GRE level input: %s source=%s bytes=%u",_fname,desc->vfs!=0xffffffff?"archive":',
@@ -646,7 +772,7 @@ patch('../xrCore/LocatorAPI.cpp',[
   // GRE mounts AXR assets between the archives and loose project files.
   // Use the same physical path redirection as ProcessExternalAddons.
   [/Recurse\s*\(P->m_Path, bNoRecurse\);(?=\s*I\s*=\s*pathes\.insert)/,s=>[
-    'if (!xr_strcmp(id,"$gre_base$")) {',
+    readFileSync('engine/GammaVisualMount.inl','utf8')+'if (!xr_strcmp(id,"$gre_base$")) {',
     '                addon_base_path=P->m_Path;',
     '                target_base_path=get_path("$fs_root$")->m_Path;',
     '                target_base_path+="gamedata\\\\";',
@@ -666,6 +792,15 @@ patch('../xrCore/LocatorAPI.cpp',[
 // updates from both navigation workers and the legacy queues atomic.
 put('../xrCore/GammaHeap.inl',readFileSync('engine/GammaHeap.inl'));
 put('../xrCore/GammaHeap.h',readFileSync('engine/GammaHeap.h'));
+// AXR mixes the return address with stale registers on x64, so failed checks
+// printed no stack.
+patch('../xrCore/blackbox/BlackBoxUI.cpp',[
+  [/if \(!GetThreadContext\(GetCurrentThread\(\),&context\)\)\s*return;/,()=>'#ifdef _M_X64\n\tRtlCaptureContext(&context);\n#else\n\tif (!GetThreadContext(GetCurrentThread(),&context))\n\t\treturn;\n#endif'],
+  [/context\.Rip = program_counter\(\);/,()=>'// RtlCaptureContext already filled the whole context.']
+]);
+patch('../xrCore/xrDebugNew.cpp',[
+  [/if \(\*error_message\) \{\s*if \(shared_str_initialized\)\s*Msg\s*\("\\n%s",error_message\);/,s=>'if (Debug.get_crashhandler()) Debug.get_crashhandler()();\n\n\t\t'+s]
+]);
 for(const file of ['GammaLogWindow.h','GammaLog.inl'])put('../xrCore/'+file,readFileSync('engine/'+file));
 patch('../xrCore/log.cpp',[
   [/void FlushLog\s*\(\)\s*\{/,s=>'#include "GammaLog.inl"\n\n'+s],
@@ -707,7 +842,21 @@ patch('xr_object_list.cpp',[
     '\n            '+partScope('Release')],
   [/ZoneScopedN\("net_Destroy\/Destroy"\);/,s=>s+'\n            '+partScope('Dispose')]
 ]);
+// Monolith's scripted actions. custom1-25 and safemode reach Lua as key events,
+// the scripts own what they do. AXR's table also lacks its last two enum rows,
+// so its bindings read past the end. The table is indexed by the enum value.
+const customKeys=[...Array(25).keys()].map(i=>'CUSTOM'+(i+1));
+patch('../xrGame/xr_level_controller.h',[
+  [/\bkLASTACTION,/,s=>[...customKeys,'SAFEMODE'].map(k=>'k'+k+',\n\t').join('')+s]
+]);
+patch('../xrGame/xr_level_controller.cpp',[
+  [/\{\s*NULL,\s*kLASTACTION\s*,_both\}/,s=>[['alife_command','kALIFE_CMD','_sp'],['freelook','kFREELOOK','_sp'],
+    ...customKeys.map(k=>[k.toLowerCase(),'k'+k,'_sp']),['safemode','kSAFEMODE','_both']]
+    .map(([name,id,group])=>'{ "'+name+'", '+id+', '+group+' },\n\t').join('')+s],
+  [/_keyboard keyboards\[\] = \{/,s=>'static_assert(sizeof(actions)/sizeof(*actions)==kLASTACTION+1,"Action table must match EGameActions");\n\n'+s]
+]);
 patch('../xrGame/Actor.cpp',[eventHeader,
+  [/void\s+CActor::OnHUDDraw\s*\(CCustomHUD\*\)\s*\{\s*R_ASSERT\s*\(IsFocused\(\)\);/,s=>'extern bool GammaCustomCameraHidesHud();\n'+s+'\n\tif(GammaCustomCameraHidesHud())return;'],
   [/void\s+CActor::Hit\(SHit\* pHDS\)\s*\{/,s=>s+'\n    if(!GammaEvents::beforeHit(this,*pHDS,false))return;'],
   [/void CActor::HitSignal\([^)]*\)\s*\{/,s=>s+'\n    GammaEvents::hit(this,perc,vLocalDir,who,element);'],
   [/CActor::~CActor\(\)\s*\{/,s=>'#include "GammaNightVision.inl"\n'+s+'\n    gammaClearNight(this);'],
@@ -958,7 +1107,16 @@ patch('../xrGame/PhysicsShellHolder.cpp',[
   [/CPHSynchronize\*\s+CPhysicsShellHolder::PHGetSyncItem\s*\(u16 item\)\s*\{/,s=>s+'\n    if(!m_pPhysicsShell){extern CPHSynchronize* GammaAssemblySync(CPhysicsShellHolder*,unsigned);\n        if(!item)if(auto* prop=GammaPropSync(this))return prop;\n        return GammaAssemblySync(this,item);\n    }'],
   [/void CPhysicsShellHolder::net_Destroy\(\)\s*\{/,s=>s+'\n    extern void GammaDetachBody(CPhysicsShellHolder*);\n    GammaDetachBody(this);\n    extern void GammaDetachMotion(CPhysicsShellHolder*);\n    GammaDetachMotion(this);']
 ]);
+patch('XR_IOConsole_get.cpp',[
+  [/vecCMD_CIT it = Commands\.find\( cmd \);/,s=>
+    'if (cmd && !xr_strcmp(cmd, "fov") && FS.path_exist("$gre_gamma$")) cmd = "cam_fov";\n\t'+s]
+]);
 patch('XR_IOConsole.cpp',[
+  // Resolve the same command as Lua. Keep a single canonical entry in cfg_save.
+  ...['\t','\t\t\t'].map(indent=>[
+    new RegExp('\n'+indent+'vecCMD_IT it = Commands\\.find\\( first \\);\\s*if \\( it != Commands\\.end\\(\\) \\)\\s*\\{\\s*IConsole_Command\\* cc = it->second;', 'm'),
+    ()=>'\n'+indent+'if (IConsole_Command* cc = GetCommand(first))\n'+indent+'{'
+  ]),
   [/#include "XR_IOConsole.h"/,s=>s+'\n#include "GammaPlay.h"'],
   [/void CConsole::OnRender\(\)\s*\{/,s=>s+'\n    if(GammaPlayActive)return;']
 ]);
@@ -1019,7 +1177,7 @@ patch('IGame_Level.cpp',[...airWorld,
 put('../xrGame/GammaZoneIndex.inl',readFileSync('engine/GammaZoneIndex.inl'));
 put('../xrGame/GammaAtlasObjects.inl',readFileSync('engine/GammaAtlasObjects.inl'));
 patch('../xrGame/HUDManager.cpp',[
-  [/void\s+CHUDManager::RenderUI\(\)\s*\{/,s=>s+'\n    if(strstr(Core.Params,"-gamma_zone_tour"))return;']
+  [/void\s+CHUDManager::RenderUI\(\)\s*\{/,s=>s+'\n    static const bool cleanFrame=strstr(Core.Params,"-gamma_gre") && wcsstr(GetCommandLineW(),L"--gre-clean-frame");\n    if(cleanFrame||strstr(Core.Params,"-gamma_zone_tour"))return;']
 ]);
 put('GammaRouteGuide.inl',readFileSync('engine/GammaRouteGuide.inl'));
 put('GammaStairWalk.inl',readFileSync('engine/GammaStairWalk.inl'));
@@ -1270,7 +1428,22 @@ patch(r4+'CSCompiler.cpp',[
   [/m_Textures\[stage\] = texture->get_SRView\(\);/,s=>
     'if(auto* surface=texture->surface_get())surface->Release();\n    '+s]
 ]);
+patch('../Layers/xrRender/xrRender_console.cpp',[
+  // Defaults and bounds from Monolith.
+  [/void\s+xrRender_initconsole\s*\(\)\s*\{/,s=>`Fvector4 ps_ssfx_sss_quality = {12.f, 4.f, 1.f, 1.f};
+Fvector3 ps_ssfx_water_quality = {1.f, 2.f, 0.f};
+int ps_ssfx_ssr_quality = 0;
+`+s+`
+	if (FS.path_exist("$gre_gamma$")) {
+		CMD4(CCC_Vector4, "ssfx_sss_quality", &ps_ssfx_sss_quality, Fvector4().set(1, 1, 0, 0), Fvector4().set(24, 12, 1, 1));
+		CMD4(CCC_Vector3, "ssfx_water_quality", &ps_ssfx_water_quality, Fvector3().set(0, 0, 0), Fvector3().set(4, 3, 0));
+		CMD4(CCC_Integer, "ssfx_ssr_quality", &ps_ssfx_ssr_quality, 0, 5);
+	}`]
+]);
+put('../Layers/xrRender/GammaShaderFamily.h',readFileSync('engine/GammaShaderFamily.h'));
 patch(r4+'r4.cpp',[
+  [/IReader\*\s+R\s*= FS\.r_open\s*\("\$game_shaders\$",pname\);/,s=>
+    'IReader* R=GammaShaderFamily::include(pFileName);\n\t\tif(!R)R=FS.r_open("$game_shaders$",pname);'],
   // init_cacades() only resizes the array. A minimal startup profile never
   // executes the SSFX console command that populates its projection sizes.
   [/void\s+CRender::create\s*\(\s*\)\s*\{/,s=>s+'\n    init_cascades();'],
@@ -1292,7 +1465,7 @@ patch(r4+'r4.cpp',[
   [/(void CRender::reset_end\(\)\s*\{)\s*D3D_QUERY_DESC\s+qdesc;[\s\S]*?(Target\s*=\s*xr_new<CRenderTarget>\s*\(\);)/,
     s=>s.replace(/D3D_QUERY_DESC[\s\S]*?(?=Target\s*=)/,'')+'\n    if(Target->GammaReady())GammaLevelResidency::ensureEvents(*this);'],
   [/FluidManager\.Destroy\(\);/,s=>'GammaLevelResidency::reportAux(*this,"end");\n    '+s],
-  [/#include "stdafx.h"/,s=>s+'\nclass CRender; namespace GammaLevelResidency { void openProfile(); void closeProfile(); bool deferred(); void requestMaterial(CRender&,unsigned); }'],
+  [/#include "stdafx.h"/,s=>s+'\nclass CRender; namespace GammaLevelResidency { void openProfile(); void closeProfile(); bool deferred(); void requestMaterial(CRender&,unsigned); }\n#include "../xrRender/GammaShaderFamily.h"'],
   [/void\s+CRender::create\s*\(\)\s*\{/,s=>s+'\n    GammaLevelResidency::openProfile();'],
   [/void\s+CRender::destroy\s*\(\)\s*\{/,s=>s+'\n    GammaLevelResidency::closeProfile();'],
   [/VERIFY\(id<int\(Shaders.size\(\)\)\);/,s=>s+' GammaLevelResidency::requestMaterial(*this,id);'],
@@ -1304,21 +1477,23 @@ patch(r4+'r4.cpp',[
   [/void\s+CRender::add_Visual\s*\(IRenderVisual\* V, bool ignore_opt\)\s*\{/,s=>'namespace GammaFrame12 {bool captureVisual(IRenderVisual*,const Fmatrix*,BOOL,BOOL);}\n'+s+'\n    if(GammaFrame12::captureVisual(V,val_pTransform,val_bHUD,val_bInvisible))return;\n    '],
   [/HRESULT\s+CRender::shader_compile\s*\(/,s=>'#include "GammaScatterR4.inl"\n#include "GammaWetR4.inl"\n#include "GammaDetailR4.inl"\n#include "GammaGradeR4.inl"\n#include "GammaSsrR4.inl"\n'+s],
   [/u32 const file_crc = crc32\(pSrcData, SrcDataLen\);/,s=>
+    // Our shader changes are written for AXR sources. The full GAMMA profile
+    // keeps its own shaders until they are ported on top of them.
     'std::string gammaTerrain;\n'+
-    `    if(pTarget[0]=='p' && !_stricmp(name,"bloom_luminance_3") && (strstr(Core.Params,"-gamma_gre")||strstr(Core.Params,"-gamma_weather"))){
+    '    const bool gammaManaged=(strstr(Core.Params,"-gamma_gre")||strstr(Core.Params,"-gamma_weather"))&&!GammaShaderFamily::profile();\n'+
+    `    if(pTarget[0]=='p' && !_stricmp(name,"bloom_luminance_3") && gammaManaged){
         if(!GammaGradeR4::luminance(pSrcData,SrcDataLen,gammaTerrain)){
             Msg("! Gamma eye: unsupported shader %s",name);return E_FAIL;
         }
         pSrcData=reinterpret_cast<const DWORD*>(gammaTerrain.data());SrcDataLen=UINT(gammaTerrain.size());
     }
-    if(pTarget[0]=='p' && !_strnicmp(name,"combine_2_",10) && (strstr(Core.Params,"-gamma_gre")||strstr(Core.Params,"-gamma_weather"))){
+    if(pTarget[0]=='p' && !_strnicmp(name,"combine_2_",10) && gammaManaged){
         if(!GammaGradeR4::adapt(pSrcData,SrcDataLen,gammaTerrain)){
             Msg("! Gamma LUT: unsupported shader %s",name);return E_FAIL;
         }
         pSrcData=reinterpret_cast<const DWORD*>(gammaTerrain.data());SrcDataLen=UINT(gammaTerrain.size());
     }
 `+
-    '    const bool gammaManaged=strstr(Core.Params,"-gamma_gre")||strstr(Core.Params,"-gamma_weather");\n'+
     '    if(pTarget[0]==\'p\' && gammaManaged && (!_stricmp(name,"ssfx_ao")||!_stricmp(name,"ssfx_ao_blur"))){\n'+
     '        if(!GammaOcclusionR4::adapt(pSrcData,SrcDataLen,gammaTerrain,name[7]!=0)){Msg("! Gamma AO: unsupported %s",name);return E_FAIL;}\n'+
     '        pSrcData=reinterpret_cast<const DWORD*>(gammaTerrain.data());SrcDataLen=UINT(gammaTerrain.size());\n    }\n'+
@@ -1330,25 +1505,25 @@ patch(r4+'r4.cpp',[
         pSrcData=reinterpret_cast<const DWORD*>(gammaTerrain.data());SrcDataLen=UINT(gammaTerrain.size());
     }
 `+
-    '    const bool gammaScatter=strstr(Core.Params,"-gamma_scatter")!=nullptr;\n'+
-    '    const bool gammaWater=strstr(name,"water") && (gammaScatter||strstr(Core.Params,"-gamma_gre")||strstr(Core.Params,"-gamma_weather"));\n'+
+    '    const bool gammaScatter=strstr(Core.Params,"-gamma_scatter")&&!GammaShaderFamily::profile();\n'+
+    '    const bool gammaWater=strstr(name,"water") && (gammaScatter||gammaManaged);\n'+
     '    if(pTarget[0]==\'v\' && gammaWater && GammaScatterR4::waterVertex(pSrcData,SrcDataLen,gammaTerrain)){\n'+
     '        pSrcData=reinterpret_cast<const DWORD*>(gammaTerrain.data());SrcDataLen=UINT(gammaTerrain.size());\n'+
     '    }\n'+
     `    if(pTarget[0]=='p' && !strncmp(name,"deffer_base_",12) && (strstr(name,"_d")||strstr(name,"_steep")) &&
-        (strstr(Core.Params,"-gamma_gre")||strstr(Core.Params,"-gamma_weather"))){
+        gammaManaged){
         if(GammaDetailR4::adapt(pSrcData,SrcDataLen,gammaTerrain)){
             pSrcData=reinterpret_cast<const DWORD*>(gammaTerrain.data());SrcDataLen=UINT(gammaTerrain.size());
         }else Msg("! Gamma details: unsupported shader %s",name);
     }
 `+
     '    const bool gammaDistant=strstr(name,"deffer_impl_flat") && !strstr(name,"deffer_impl_flat_d");\n'+
-    '    if(pTarget[0]==\'p\' && (strstr(name,"deffer_terrain_high")||gammaDistant) && (strstr(Core.Params,"-gamma_gre")||strstr(Core.Params,"-gamma_weather"))){\n'+
+    '    if(pTarget[0]==\'p\' && (strstr(name,"deffer_terrain_high")||gammaDistant) && gammaManaged){\n'+
     '        if(GammaWetR4::terrain(pSrcData,SrcDataLen,gammaTerrain,gammaDistant)){\n'+
     '            pSrcData=reinterpret_cast<const DWORD*>(gammaTerrain.data());SrcDataLen=UINT(gammaTerrain.size());\n'+
     '        }else Msg("! Gamma terrain: unsupported shader %s",name);\n'+
     '    }\n'+
-    '    if(pTarget[0]==\'p\' && !strncmp(name,"ssfx_ssr",8) && (name[8]!=\'_\' || !strncmp(name+8,"_blur",5) || !strncmp(name+8,"_combine",8)) && (strstr(Core.Params,"-gamma_gre")||strstr(Core.Params,"-gamma_weather"))){\n'+
+    '    if(pTarget[0]==\'p\' && !strncmp(name,"ssfx_ssr",8) && (name[8]!=\'_\' || !strncmp(name+8,"_blur",5) || !strncmp(name+8,"_combine",8)) && gammaManaged){\n'+
     '        bool adapted=false;\n'+
     '        if(name[8]==\'_\')adapted=GammaSsrR4::edges(pSrcData,SrcDataLen,gammaTerrain,name[9]==\'b\');\n'+
     '        else {\n'+
@@ -1362,7 +1537,7 @@ patch(r4+'r4.cpp',[
     '            pSrcData=reinterpret_cast<const DWORD*>(gammaTerrain.data());SrcDataLen=UINT(gammaTerrain.size());\n'+
     '        }else Msg("! Gamma SSR: unsupported shader %s",name);\n'+
     '    }\n'+
-    '    if(pTarget[0]==\'p\' && strstr(name,"rain_patch_normal_") && (strstr(Core.Params,"-gamma_gre")||strstr(Core.Params,"-gamma_weather"))){\n'+
+    '    if(pTarget[0]==\'p\' && strstr(name,"rain_patch_normal_") && gammaManaged){\n'+
     '        if(GammaWetR4::rain(pSrcData,SrcDataLen,gammaTerrain)){\n'+
     '            pSrcData=reinterpret_cast<const DWORD*>(gammaTerrain.data());SrcDataLen=UINT(gammaTerrain.size());\n'+
     '        }else Msg("! Gamma rain: unsupported shader %s",name);\n'+
@@ -1390,7 +1565,26 @@ patch(r4+'r4.cpp',[
     '{'+s+'\n                        if(FAILED(_result)&&!gammaSource.empty()){SPS* gammaPS=static_cast<SPS*>(result);_RELEASE(gammaPS->ps);}\n                    }'],
   [/_result = create_shader\(pTarget, reinterpret_cast<DWORD\*>\(pShaderBuf->GetBufferPointer\(\)\),[^;]+;/,
     s=>'if(!gammaCreated) '+s+'\n            if(!gammaSource.empty()){_RELEASE(pShaderBuf);_RELEASE(pErrorBuf);}'],
-  [/#include "r4.h"/,s=>s+'\nnamespace GammaAtlasR4 {void mountDetails(CRender&);void selectDetails(CRender&);void unloadDetails(CRender&);}'],
+  // SSFX 23 quality switches used by GAMMA's shaders.
+  [/defines\[def_it\]\.Name = "SSFX_MODEXE";/,s=>`string32 gammaQuality[5];
+	if (GammaShaderFamily::profile()) {
+		const struct { LPCSTR name; int value; } gammaDefines[] = {
+			{"SSFX_SSR_QUALITY", clampr(ps_ssfx_ssr_quality, 0, 5)},
+			{"SSFX_WATER_QUALITY", clampr(int(ps_ssfx_water_quality.x), 0, 4)},
+			{"SSFX_WATER_PARALLAX", clampr(int(ps_ssfx_water_quality.y), 0, 3)},
+			{"SSFX_SSS_DIR_QUALITY", clampr(int(ps_ssfx_sss_quality.x), 1, 24)},
+			{"SSFX_SSS_OMNI_QUALITY", clampr(int(ps_ssfx_sss_quality.y), 1, 12)}
+		};
+		for (int i = 0; i < 5; ++i) {
+			xr_sprintf(gammaQuality[i], "%d", gammaDefines[i].value);
+			defines[def_it].Name = gammaDefines[i].name;
+			defines[def_it++].Definition = gammaQuality[i];
+			xr_strcat(sh_name, gammaQuality[i]);
+			len += xr_strlen(gammaQuality[i]);
+		}
+	}
+	`+s],
+  [/#include "r4.h"/,s=>s+'\nextern Fvector4 ps_ssfx_sss_quality;extern Fvector3 ps_ssfx_water_quality;extern int ps_ssfx_ssr_quality;\nnamespace GammaAtlasR4 {void mountDetails(CRender&);void selectDetails(CRender&);void unloadDetails(CRender&);}'],
   [/Details->Unload\(\);/,s=>'GammaAtlasR4::unloadDetails(*this);\n        '+s],
   [/Details->Load\(\);/,s=>s+'\n        GammaAtlasR4::mountDetails(*this);'],
   [/if \(ps_r2_ls_flags.test\(R2FLAG_EXP_MT_CALC\) && g_pGameLevel\)/,s=>
@@ -1400,6 +1594,14 @@ patch(r4+'r4.cpp',[
     '        if(g_pGameLevel&&b_loaded)hadLevel=true;\n'+
     '        if(!g_pGameLevel&&hadLevel){hadLevel=false;Models->auditMenu();}\n'+
     '    }\n    GammaAtlasR4::selectDetails(*this);\n    '+s]
+]);
+patch(r4+'blender_ss_sunshafts.cpp',[
+  [/#include "Blender_ss_sunshafts\.h"/,s=>s+'\n#include "../xrRender/GammaShaderFamily.h"'],
+  [/[\s\S]+/,s=>{
+    if(s.split('"ogse_ssss_notransform"').length!==6)throw Error('Sun shaft passes changed');
+    // Anomaly kept the original file name.
+    return s.replaceAll('"ogse_ssss_notransform"','GammaShaderFamily::profile()?"ssss_notransform":"ogse_ssss_notransform"');
+  }]
 ]);
 patch(r4+'r2_R_sun.cpp',[
   [/#include "stdafx.h"/,s=>s+'\nnamespace GammaAtlasR4 {bool sunRegion(unsigned);}'],
@@ -1417,6 +1619,16 @@ patch('../Layers/xrRenderDX10/dx10ResourceManager_Resources.cpp',[
   [/void\s+CResourceManager::DeleteGeom\s*\(const SGeometry\* Geom\)\s*\{/,s=>
     r4Only('namespace GammaRaster { void forget(const SGeometry*); }')+s+r4Only('    if(!HW.pDevice)GammaRaster::forget(Geom);')],
   [/#include "stdafx.h"/,s=>s+r4Only('namespace GammaLevelResidency {bool deferFile(const char*);}')],
+  [/#include "\.\.\/xrRender\/ShaderResourceTraits\.h"/,s=>s+'\n#include "../xrRender/GammaShaderFamily.h"'],
+  ...['vs','ps'].flatMap(ext=>[
+    [new RegExp('getShaderPath\\(\\),\\/\\*_name\\*\\/shName,"\\.'+ext+'"\\);\\s*FS\\.update_path\\s*\\(cname,\\s*"\\$game_shaders\\$", cname\\);'),
+      s=>s+'\n\t\tGammaShaderFamily::locate(cname,shName,".'+ext+'");'],
+    [new RegExp('HRESULT\\s*const _hr\\s*= ::Render->shader_compile\\s*\\([^;]*_'+ext+'\\s*\\);'),
+      s=>s.replace(/HRESULT\s*const/,'HRESULT')+
+        '\n\t\tif(GammaShaderFamily::survey(_hr,name,".'+ext+'",cname)){\n\t\t\tIReader* stub=FS.r_open(cname);\n'+
+        '\t\t\t_hr=::Render->shader_compile("stub_default",(DWORD const*)stub->pointer(),stub->length(),"main",c_target,Flags,(void*&)_'+ext+');\n'+
+        '\t\t\tFS.r_close(stub);\n\t\t}']
+  ]),
   [/if \(Device.b_is_Ready && !bDeferredLoad\) T->Load\(\);/,()=> 'if(Device.b_is_Ready&&!bDeferredLoad'+r4Only(
       '            &&!GammaLevelResidency::deferFile(Name)&&HW.pDevice')+'        )T->Load();'],
   [/[\s\S]+/,source=>{
@@ -1473,8 +1685,33 @@ patch(r4+'r4_rendertarget_phase_scene.cpp',[
   [/void\s+CRenderTarget::phase_scene_end\s*\(\)\s*\{/,s=>s+'\n    GammaDraw::render(RImplementation.o.albedo_wo?rt_Accumulator->pRT:rt_Color->pRT,rt_Position->pRT,RImplementation.o.dx10_msaa?rt_MSAADepth->pZRT:HW.pBaseZB);']
 ]);
 put('../Layers/xrRenderDX10/GammaShaderVm.inl',readFileSync('engine/GammaShaderVm.inl'));
+patch('../Layers/xrRender/Shader.h',[[/u32\s+isWater\s*:\s*1;/,s=>s+'\n\t\tu32 gammaLens : 2; // 3D scopes: 1 back, 2 depth, 3 reticle']]);
+patch('../Layers/xrRender/Shader.cpp',[
+  [/flags\.isWater\s*= FALSE;/,s=>s+'\n\tflags.gammaLens = 0;'],
+  [/if \(flags\.bDistort\s*!= S\.flags\.bDistort\)\s*return FALSE;/,s=>s+'\n\tif (flags.gammaLens != S.flags.gammaLens) return FALSE;']
+]);
 patch('../Layers/xrRenderDX10/dx10ResourceManager_Scripting.cpp',[
-  [/void\s+CResourceManager::LS_Unload\s*\(\)/,s=>'#include "GammaShaderVm.inl"\n'+s]
+  [/(adopt_dx10sampler\s*\(const adopt_dx10sampler&[^\n]*\n)/,s=>s+'\tadopt_dx10sampler& _clamp() { if (m_pC) m_pC->i_dx10Address(m_SI, D3DTADDRESS_CLAMP); return *this; }\n'],
+  [/class_<adopt_dx10sampler>\("_dx10sampler"\)/,s=>s+'\n\t\t\t.def("clamp", &adopt_dx10sampler::_clamp, return_reference_to<1>())'],
+  [/adopt_compiler&\s+_o_wmark\s*\(bool\s+E\)/,s=>'adopt_compiler& _lens(u32 type) { C->SH->flags.gammaLens = type; return *this; }\n\t'+s],
+  [/\.def\("wmark",\s*&adopt_compiler::_o_wmark\s*,return_reference_to<1>\(\)\)/,s=>s+'\n\t\t\t.def("scopelense", &adopt_compiler::_lens, return_reference_to<1>())'],
+  [/void\s+CResourceManager::LS_Unload\s*\(\)/,s=>'#include "GammaShaderVm.inl"\n'+s],
+  [/#include\s+"\.\.\/xrRender\/dxRenderDeviceRender\.h"/,s=>s+'\n#include "../xrRender/GammaShaderFamily.h"'],
+  [/FS\.file_list_close\s*\(folder\);/,s=>s+`
+	if (GammaShaderFamily::profile()) {
+		folder = FS.file_list_open("$game_shaders$", "gre_axr\\\\r3\\\\", FS_ListFiles|FS_RootOnly);
+		R_ASSERT2(folder, "AXR shader scripts are not mounted");
+		for (LPCSTR file : *folder) {
+			string_path path, name;
+			strconcat(sizeof(path), path, ::Render->getShaderPath(), file);
+			if (!GammaShaderFamily::script(file) || FS.exist(path, "$game_shaders$", path)) continue;
+			GammaShaderFamily::own(path, file, "");
+			xr_strcpy(name, file);
+			*strext(name) = 0;
+			Script::bfLoadFileIntoNamespace(LSVM, path, name, true);
+		}
+		FS.file_list_close(folder);
+	}`]
 ]);
 patch(r4+'r4_loader.cpp',[
   [/#include "\.\.\/xrRenderDX10\/3DFluid\/dx103DFluidVolume.h"/,s=>s+'\nnamespace GammaLevelResidency {void ensureFluid();}'],
@@ -1609,8 +1846,10 @@ patch('../xrCDB/xrCDB.cpp',[
   [/status = S_READY;\s*\}/,()=> 'status = S_READY;\n    GammaPages::adopt(this,tree,verts,tris);\n    GammaSpatial::attach(this);\n}'],
   [/tree->Load\(rstream\);\s*status = S_READY;/,s=>s+'\n    GammaSpatial::attach(this);']
 ]);
-patchPhysics((name,edits)=>patch(name,name.endsWith('/PHMovementControl.cpp')?[...edits,...motionHooks]:
-  name.endsWith('/HudItem.cpp')?[...edits,...hudEvents]:edits));
+patchPhysics((name,edits)=>patch(name,name.endsWith('/ParticleEffectDef.cpp')?[...edits,...particleDefinition]:name.endsWith('/PHMovementControl.cpp')?[...edits,...motionHooks]:
+  name.endsWith('/HudItem.cpp')?[...edits,...hudEvents,
+    // Anomaly backpacks are worn without a hands model.
+    [/pSettings->r_u32\s*\(section,"animation_slot"\)/,()=>'READ_IF_EXISTS(pSettings, r_u32, section, "animation_slot", 0)']]:edits));
 for(const name of jobNames.keys())if(!namedFiles.has(name))patch(name,[]);
 for(const [query,args] of [['ray','r_start,r_dir,r_range'],['box','b_center,b_dim'],['frustum','F']]){
   patch('../xrCDB/xrCDB_'+query+'.cpp',[spatialHeader,
@@ -1663,6 +1902,11 @@ patch('resource.rc',[
   [/"OriginalFilename", "xrEngine.exe"/,()=>'"OriginalFilename", "AdvancedXRay.exe"']
 ]);
 patch('x_ray.cpp',[
+  // GRE can boot a menu without executing g_language. Save while xrGame's
+  // string table and pSettings are alive, before tearing down the session.
+  [/Device\.Run\s*\(\s*\);\s*\/\/ Destroy APP/,s=>s.replace('// Destroy APP',
+    'if (GammaPlayActive && !g_bBenchmark && !g_SASH.IsRunning()) Console->Execute("cfg_save");\n\n\t// Destroy APP')],
+  [/Console->Execute\s*\("cfg_save"\);\s*Console->Destroy/,s=>'if (!GammaPlayActive) '+s],
   // GRE already owns the presentation queue and Canvas UI. Publish the
   // loader stages at the fiber boundary, without entering the legacy GPU pass.
   [/void CApplication::LoadBegin\s*\(\)\s*\{[\s\S]*?load_stage\s*=\s*0;/,s=>s+
@@ -1927,4 +2171,12 @@ patch('device.cpp',[
     '        }\n'+
     '    }']
 ]);
+// A file without an edit any more returns to its AXR text.
+const listing=join(base,'.staged');
+if(existsSync(listing))for(const name of JSON.parse(readFileSync(listing,'utf8'))){
+  if(staged.has(name)||!existsSync(join(base,name)))continue;
+  if(git('ls-tree','--name-only',revision,name).length)writeFileSync(join(base,name),git('show',revision+':'+name));
+  else unlinkSync(join(base,name));
+}
+writeFileSync(listing,JSON.stringify([...staged].sort()));
 console.log('Gamma-Ray staged on AXR '+revision);

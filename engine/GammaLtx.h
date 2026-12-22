@@ -88,6 +88,7 @@ struct Definition {
 using Origins=std::unordered_map<Text,std::unordered_map<Text,Source>>;
 using Expand=std::function<bool(const Text&,std::vector<Text>&)>;
 struct Layers {
+    bool trace=false,profile=false;
     Expand expand;
     std::unordered_map<Text,Definition> defs;
     std::vector<Text> order;
@@ -143,7 +144,10 @@ template<class Reader> struct Parser {
     }
     bool put(Section& target,const Text& key,const Text& value) {
         expanded+=key.size()+value.size();
-        if(expanded>128u*1024*1024||++assigns>1500000)return false;
+        // A full GAMMA system.ltx exceeds 1.5M inherited assignments.
+        // Keep the original limits for plain files and authored edits.
+        const bool profile=layers&&layers->profile;
+        if(expanded>(profile?256u:128u)*1024*1024||++assigns>(profile?4000000u:1500000u))return false;
         target.set(key,value);
         return true;
     }
@@ -155,14 +159,14 @@ template<class Reader> struct Parser {
             return fail("cyclic or deep inheritance "+name,def.base.path,def.base.line);
         def.state=1;
         auto& section=result.sections[name];
-        auto& sources=layers->origins[name];
+        auto* sources=layers->trace?&layers->origins[name]:nullptr;
         for(const auto& ref:def.parents){
             const auto& parent=ref.name;
             if(!evaluate(parent,depth+1))return false;
             auto& src=result.sections.at(parent);
             for(const auto& key:src.order){
                 if(!put(section,key,src.values.at(key)))return fail("inheritance limit",def.base.path,def.base.line);
-                sources[key]=layers->origins.at(parent).at(key);
+                if(sources)(*sources)[key]=layers->origins.at(parent).at(key);
             }
         }
         std::vector<const Edit*> lists;
@@ -180,7 +184,7 @@ template<class Reader> struct Parser {
             const auto& edit=*local.at(key);
             if(edit.key.front()=='!')continue;
             if(!put(section,key,edit.value))return fail("item limit",edit.source.path,edit.source.line);
-            sources[key]=edit.source;
+            if(sources)(*sources)[key]=edit.source;
         }
         for(auto* edit:lists){
             auto key=trim(edit->key.substr(1));
@@ -194,7 +198,7 @@ template<class Reader> struct Parser {
             Text joined;
             for(auto& item:items){if(!joined.empty())joined+=',';joined+=item;}
             if(!put(section,key,joined))return fail("list limit",edit->source.path,edit->source.line);
-            sources[key]=edit->source;
+            if(sources)(*sources)[key]=edit->source;
         }
         def.state=2;
         return true;
@@ -236,6 +240,8 @@ template<class Reader> struct Parser {
             if(text.empty())continue;
             if(text.compare(0,8,"#include")==0){
                 auto file=trim(text.substr(8));
+                if(file.size()>=2 && file.front()=='(' && file.back()==')')
+                    file=trim(file.substr(1,file.size()-2));
                 if(file.size()<3||file.front()!='"'||file.back()!='"')return fail("bad include",path,line);
                 auto key=resolve(dir,file.substr(1,file.size()-2));
                 if(key.empty())return fail("bad include path",path,line);
@@ -317,12 +323,20 @@ template<class Reader> struct Parser {
         return !quoted||fail("unterminated string",path,line);
     }
 };
+enum class Inheritance { Strict, GammaProfile };
 // The caller supplies sorted, mounted sibling patches. No partial output
 // (including provenance) escapes a failed parse or failed inheritance graph.
 template<class Reader> bool loadLayers(Settings& settings,const Text& entry,const std::vector<Text>& patches,
                                       Reader reader,Text& error,Origins* origins=nullptr,std::vector<Text>* skipped=nullptr,
-                                      Expand expand={},std::function<void(const Source&,const Text&)> reportMissing={}) {
+                                      Expand expand={},std::function<void(const Source&,const Text&)> reportMissing={},
+                                      Inheritance policy=Inheritance::Strict) {
+    if(policy==Inheritance::GammaProfile&&!reportMissing){
+        error="profile requires diagnostics";
+        return false;
+    }
     Layers layers;
+    layers.trace=origins!=nullptr;
+    layers.profile=policy==Inheritance::GammaProfile;
     layers.expand=std::move(expand);
     Parser<Reader> parser{reader};
     parser.layers=&layers;
@@ -331,19 +345,37 @@ template<class Reader> bool loadLayers(Settings& settings,const Text& entry,cons
     // Resolve edits first. A later patch can remove a missing dependency.
     // Authoring tools collect all unresolved edges, runtime stops on the first.
     bool valid=true;
-    for(const auto& name:layers.order){
+    std::vector<Text> pending;
+    pending.reserve(layers.order.size());
+    for(const auto& name:layers.order)
+        if(layers.defs.at(name).defined())pending.push_back(name);
+    for(size_t i=0;i<pending.size();++i){
+        const Text name=pending[i];
         auto& def=layers.defs.at(name);
-        if(!def.defined())continue;
         def.mergeParents();
-        for(const auto& ref:def.parents){
+        // A referenced override may itself inherit from an override. Only
+        // promote reachable sections, keeping unrelated optional mods inert.
+        auto& parents=def.parents;
+        parents.erase(std::remove_if(parents.begin(),parents.end(),[&](const Parent& ref){
             const auto it=layers.defs.find(ref.name);
-            if(it!=layers.defs.end()&&it->second.defined())continue;
+            if(it!=layers.defs.end()&&it->second.defined())return false;
+            if(policy==Inheritance::GammaProfile){
+                const bool available=it!=layers.defs.end()&&!it->second.deleted;
+                reportMissing(ref.source,Text(available?"override parent ":"missing parent ")+ref.name+" for "+name);
+                if(available){
+                    it->second.create=true;
+                    pending.push_back(ref.name);
+                }
+                // No data to inherit. Do not invent a queryable section.
+                return !available;
+            }
             parser.fail("missing parent "+ref.name+" for "+name,ref.source.path,ref.source.line);
             if(valid)error=parser.error;
             valid=false;
-            if(!reportMissing)return false;
-            reportMissing(ref.source,parser.error);
-        }
+            if(reportMissing)reportMissing(ref.source,parser.error);
+            return false;
+        }),parents.end());
+        if(!valid&&!reportMissing)return false;
     }
     if(!valid)return false;
     for(auto& name:layers.order){

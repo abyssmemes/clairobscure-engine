@@ -6,6 +6,34 @@ const RADIUS:=112.0
 const STEP:=36.0
 var _worker:=Thread.new()
 var _database:RefCounted
+var _loose:=false
+
+# Same key layout as GammaXRayDatabase. Never resolve texture names outside
+# the two directories chosen for this compiled SDK scene.
+class SdkFiles extends RefCounted:
+    var folder:String
+    var textures:String
+    var prefix:String
+
+    func path(key:String) -> String:
+        var local:=key.begins_with(prefix)
+        if not local and (textures.is_empty() or not key.begins_with("textures/")):return ""
+        var name:=key.trim_prefix(prefix if local else "textures/")
+        for part in name.split("/"):
+            if part.is_empty() or part in [".",".."] or not part.is_valid_filename():return ""
+        return (folder if local else textures).path_join(name)
+
+    func has_file(key:String) -> bool:
+        var file:=path(key)
+        return not file.is_empty() and FileAccess.file_exists(file)
+
+    func read_file(key:String,limit:int) -> PackedByteArray:
+        var file:=path(key)
+        if file.is_empty():return PackedByteArray()
+        var stream:=FileAccess.open(file,FileAccess.READ)
+        if not stream or stream.get_length()>limit:return PackedByteArray()
+        return stream.get_buffer(stream.get_length())
+
 var _reader:RefCounted
 var _level:=""
 var _owner_id:=0
@@ -36,6 +64,7 @@ func close():
     _pending.clear()
     _next.clear()
     _database=null
+    _loose=false
     _reader=null
     _owner_id=0
     _separate.clear()
@@ -46,6 +75,20 @@ func close():
 func open(world:Node3D) -> bool:
     close()
     if not is_instance_valid(world) or not ClassDB.class_has_method(&"GammaXRayLevel",&"open_visuals"):return false
+    if world.get_script()==load("res://addons/gamma_core/r4_geometry.gd"):
+        var files:=SdkFiles.new()
+        files.folder=String(world.get("level_directory")).replace("\\","/").trim_suffix("/")
+        files.textures=String(world.get("texture_directory")).replace("\\","/").trim_suffix("/")
+        _level=files.folder.get_file()
+        if not _level.is_valid_ascii_identifier():return false
+        files.prefix="levels/"+_level+"/"
+        for file in ["level","level.geom","level.cform"]:
+            if not files.has_file(files.prefix+file):return false
+        _database=files
+        _reader=ClassDB.instantiate(&"GammaXRayLevel")
+        _owner_id=world.get_instance_id()
+        _loose=true
+        return true
     _level=String(world.get("preview_level")).strip_edges().to_lower()
     if not _level.is_valid_ascii_identifier():return false
     var fs:String=world.get("filesystem")
@@ -133,12 +176,14 @@ func tick(root:Node,camera:Camera3D) -> bool:
     if not is_instance_id_valid(_owner_id):return false
     var world:=instance_from_id(_owner_id) as Node3D
     if not root or not world.is_inside_tree() or (world!=root and not root.is_ancestor_of(world)):return false
-    if _level!=String(world.get("preview_level")).strip_edges().to_lower():return false
+    if _loose:
+        if String(world.get("level_directory")).replace("\\","/").trim_suffix("/")!=_database.folder or String(world.get("texture_directory")).replace("\\","/").trim_suffix("/")!=_database.textures:return false
+    elif _level!=String(world.get("preview_level")).strip_edges().to_lower():return false
     if not camera:return true
     if _pose!=world.global_transform:
         _pose=world.global_transform
         for instance in _instances:RenderingServer.instance_set_transform(instance,_pose)
-    var edits:=_edits(world)
+    var edits:Dictionary={} if _loose else _edits(world)
     _sync(edits,world)
     if _worker.is_started():
         if _worker.is_alive():return true

@@ -1,0 +1,355 @@
+#include "stdafx.h"
+#pragma hdrstop
+#include "GammaTextures.h"
+#include "GammaFrameLog.h"
+#include "../xrRender/SH_Texture.h"
+#include <algorithm>
+#include <condition_variable>
+#include <deque>
+#include <mutex>
+#include <string>
+#include <thread>
+#include <vector>
+
+namespace GammaTextures
+{
+int enabled = 1;
+int budget = 3000;
+
+struct Entry
+{
+	enum State { Small, Queued, Loading, Full, Failed };
+
+	CTexture* owner = nullptr; // null when the texture is gone
+	std::string name;
+	State state = Small;
+	bool urgent = false;
+	u32 used = 0, smallBytes = 0, fullBytes = 0;
+	ID3DBaseTexture* tiny = nullptr;
+	ID3DShaderResourceView* smallView = nullptr;
+	ID3DBaseTexture* full = nullptr;
+	ID3DShaderResourceView* fullView = nullptr;
+	bool level = false; // belongs to the immovable world, so its distance is known
+	bool whole = false; // stretched over a whole location, never reduced
+	u32 beside = 0; // when it was last close to the player
+	u32 side = 0, asked = 0; // largest side of what is loaded and of what is asked for, 0 is no limit
+	ID3DBaseTexture* next = nullptr; // read, but not shown yet
+	ID3DShaderResourceView* nextView = nullptr;
+	u32 nextBytes = 0, nextSide = 0;
+
+	~Entry()
+	{
+		_RELEASE(nextView);
+		_RELEASE(next);
+		_RELEASE(smallView);
+		_RELEASE(tiny);
+		_RELEASE(fullView);
+		_RELEASE(full);
+	}
+};
+
+namespace
+{
+using Ref = std::shared_ptr<Entry>;
+constexpr u32 SmallSide = 128;
+constexpr u32 MiddleSide = 512; // enough for what stands farther than some tens of metres
+constexpr u32 KeepNear = 20000; // ms
+constexpr u32 Hold = 30000; // ms
+constexpr u32 Workers = 2;
+
+thread_local u32 wantSide = 0;
+thread_local bool wasReduced = false, wasSkipped = false;
+thread_local u32 reducedWidth = 0, reducedHeight = 0;
+
+std::mutex guard;
+std::condition_variable wake;
+std::vector<Ref> entries;
+std::deque<Ref> queue;
+std::vector<Ref> done;
+std::vector<std::thread> threads;
+bool stopping = false;
+u64 fullBytes = 0, peakBytes = 0;
+u32 reads = 0, drops = 0, reported = 0, frame = 0;
+
+bool suits(LPCSTR name)
+{
+	for (LPCSTR out : {"$", "ui\\", "ui_", "map\\", "internal\\", "shaders\\", "lut", "intro\\", "fonts\\"})
+		if (!strnicmp(name, out, strlen(out))) return false;
+	return true;
+}
+
+void read(Entry& e)
+{
+	u32 size = 0;
+	wantSide = e.asked;
+	wasReduced = wasSkipped = false;
+	ID3DBaseTexture* surface = RImplementation.texture_load(e.name.c_str(), size, false);
+	e.nextSide = wasReduced ? wantSide : 0;
+	wantSide = 0;
+	ID3DShaderResourceView* view = nullptr;
+	if (surface && FAILED(HW.pDevice->CreateShaderResourceView(surface, NULL, &view))) _RELEASE(surface);
+	e.next = surface;
+	e.nextView = view;
+	e.nextBytes = size;
+}
+
+void work()
+{
+	std::unique_lock<std::mutex> lock(guard);
+	for (;;)
+	{
+		wake.wait(lock, [] { return stopping || !queue.empty(); });
+		if (stopping) return;
+		Ref e = queue.front();
+		queue.pop_front();
+		if (e->state != Entry::Queued || !e->owner) continue;
+		e->state = Entry::Loading;
+		lock.unlock();
+		read(*e);
+		lock.lock();
+		done.push_back(e);
+		wake.notify_all();
+	}
+}
+
+void start()
+{
+	if (!threads.empty()) return;
+	stopping = false;
+	for (u32 i = 0; i < Workers; ++i) threads.emplace_back(work);
+}
+
+// Everything below runs in the main thread with the guard taken.
+void publish(const Ref& e)
+{
+	if (!e->owner)
+	{
+		_RELEASE(e->nextView);
+		_RELEASE(e->next);
+		return;
+	}
+	if (!e->next)
+	{
+		e->state = e->full ? Entry::Full : Entry::Failed;
+		return;
+	}
+	ID3DBaseTexture* old = e->full;
+	ID3DShaderResourceView* oldView = e->fullView;
+	if (old) fullBytes -= e->fullBytes;
+	e->full = e->next;
+	e->fullView = e->nextView;
+	e->fullBytes = e->nextBytes;
+	e->side = e->nextSide;
+	e->next = nullptr;
+	e->nextView = nullptr;
+	e->urgent = false;
+	e->state = Entry::Full;
+	fullBytes += e->fullBytes;
+	peakBytes = std::max(peakBytes, fullBytes);
+	++reads;
+	e->owner->stream_show(e->full, e->fullView, e->fullBytes);
+	_RELEASE(oldView);
+	_RELEASE(old);
+}
+
+void drop(const Ref& e)
+{
+	e->owner->stream_show(e->tiny, e->smallView, e->smallBytes);
+	_RELEASE(e->fullView);
+	_RELEASE(e->full);
+	fullBytes -= e->fullBytes;
+	e->state = Entry::Small;
+	++drops;
+}
+
+void collect()
+{
+	for (auto& e : done) publish(e);
+	done.clear();
+}
+}
+
+int first(u32 width, u32 height, u32 mips, bool cube, u32 fileSize)
+{
+	if (!wantSide) return 0;
+	const bool tiny = wantSide == SmallSide;
+	if (cube && !tiny) return 0;
+	if (cube && mips == 1 && fileSize > 4 * 1024 * 1024)
+	{
+		wasSkipped = true;
+		return 0;
+	}
+	int level = 0;
+	while (level + 1 < int(mips) && std::max(width, height) >> level > wantSide &&
+		std::min(width, height) >> (level + 1) >= 4) ++level;
+	if (level < (tiny ? 2 : 1)) return 0; // nothing to gain
+	wasReduced = true;
+	reducedWidth = width;
+	reducedHeight = height;
+	return level;
+}
+
+bool skipped() { return wasSkipped; }
+
+ID3DBaseTexture* load(CTexture& texture, LPCSTR name, u32& size, bool& taken)
+{
+	taken = false;
+	if (!enabled || !suits(name)) return RImplementation.texture_load(name, size, true);
+	wantSide = SmallSide;
+	wasReduced = wasSkipped = false;
+	ID3DBaseTexture* surface = RImplementation.texture_load(name, size, false);
+	wantSide = 0;
+	if (!wasReduced && !wasSkipped) return surface;
+
+	auto e = std::make_shared<Entry>();
+	e->owner = &texture;
+	e->name = name;
+	e->smallBytes = size;
+	e->whole = strstr(name, "lmap") || strstr(name, "level_lods") || strstr(name, "terrain");
+	e->tiny = surface;
+	if (surface)
+	{
+		surface->AddRef(); // one for the texture, one to come back to
+		CHK_DX(HW.pDevice->CreateShaderResourceView(surface, NULL, &e->smallView));
+	}
+	texture.stream = e;
+	texture.stream_size(wasReduced ? reducedWidth : 0, reducedHeight);
+	taken = true;
+	std::lock_guard<std::mutex> lock(guard);
+	entries.push_back(e);
+	start();
+	return surface;
+}
+
+void forget(CTexture& texture)
+{
+	Ref e;
+	e.swap(texture.stream);
+	if (!e) return;
+	std::lock_guard<std::mutex> lock(guard);
+	if (e->full) fullBytes -= e->fullBytes;
+	e->owner = nullptr;
+}
+
+void use(CTexture& texture)
+{
+	Entry& e = *texture.stream;
+	e.used = Device.dwTimeContinual;
+	const u32 side = e.level && !e.whole && (!e.beside || e.used - e.beside > KeepNear) ? MiddleSide : 0;
+	const auto enough = [&] { return e.state == Entry::Full && (!e.side || side); };
+	if (enough() || e.state == Entry::Loading || e.state == Entry::Failed) return;
+	if (e.state == Entry::Queued && e.urgent && (!e.asked || side)) return;
+	{
+		std::lock_guard<std::mutex> lock(guard);
+		if (e.state == Entry::Loading || e.state == Entry::Failed) return;
+		e.asked = side;
+		// What is on the screen goes before what is only near.
+		e.urgent = true;
+		e.state = Entry::Queued;
+		queue.push_front(texture.stream);
+	}
+	wake.notify_one();
+}
+
+void still(CTexture& texture) { texture.stream->level = true; }
+
+void prepare(CTexture& texture, bool beside)
+{
+	Entry& e = *texture.stream;
+	const u32 now = Device.dwTimeContinual, side = beside || e.whole ? 0 : MiddleSide;
+	if (beside) e.beside = now;
+	if (e.full) e.used = now;
+	if (e.full && (!e.side || side)) return;
+	if (e.state != Entry::Small && e.state != Entry::Full && !(e.state == Entry::Queued && e.asked && !side)) return;
+	{
+		std::lock_guard<std::mutex> lock(guard);
+		if (e.state == Entry::Loading || e.state == Entry::Failed) return;
+		if (fullBytes > (u64(budget) << 20) * (side ? 19 : 18) / 20) return;
+		e.asked = side;
+		if (e.state == Entry::Queued) return;
+		e.used = now;
+		e.urgent = false;
+		e.state = Entry::Queued;
+		queue.push_back(texture.stream);
+	}
+	wake.notify_one();
+}
+
+bool need(CTexture& texture, bool wait)
+{
+	if (!texture.stream) return true;
+	use(texture);
+	Ref e = texture.stream;
+	std::unique_lock<std::mutex> lock(guard);
+	if (wait && (e->state == Entry::Queued || e->state == Entry::Loading))
+	{
+		wake.wait(lock, [&] { return std::find(done.begin(), done.end(), e) != done.end(); });
+		collect();
+	}
+	return e->full || e->tiny;
+}
+
+void update()
+{
+	if (frame == Device.dwFrame) return;
+	frame = Device.dwFrame;
+	std::lock_guard<std::mutex> lock(guard);
+	collect();
+	const u32 now = Device.dwTimeContinual;
+	if (frame % 16 == 0)
+	{
+		entries.erase(std::remove_if(entries.begin(), entries.end(), [](auto& e) { return !e->owner; }), entries.end());
+		const u64 limit = u64(budget) << 20;
+		std::vector<Ref> full;
+		u32 lowered = 0;
+		for (auto& e : entries)
+		{
+			if (e->state != Entry::Full) continue;
+			if (now - e->used > Hold) drop(e);
+			else if (e->level && !e->whole && !e->side && e->fullBytes > 512 * 1024 && now - e->beside > Hold && lowered < 4)
+			{
+				// Seen, but only from afar.
+				++lowered;
+				e->asked = MiddleSide;
+				e->urgent = false;
+				e->state = Entry::Queued;
+				queue.push_back(e);
+			}
+			else if (now - e->used > 1000) full.push_back(e);
+		}
+		if (fullBytes > limit)
+		{
+			std::sort(full.begin(), full.end(), [](auto& a, auto& b) { return a->used < b->used; });
+			for (auto& e : full)
+			{
+				if (fullBytes <= limit) break;
+				drop(e);
+			}
+		}
+		if (lowered) wake.notify_all();
+	}
+	if (GammaFrameLog::period > 0 && now - reported >= u32(GammaFrameLog::period) * 1000)
+	{
+		reported = now;
+		u64 tiny = 0;
+		for (auto& e : entries) tiny += e->smallBytes;
+		Msg("GRE textures: full %u MB, peak %u, tiny %u MB for %u textures, waiting %u, read %u, dropped %u",
+			u32(fullBytes >> 20), u32(peakBytes >> 20), u32(tiny >> 20), u32(entries.size()), u32(queue.size()), reads, drops);
+		reads = drops = 0;
+	}
+}
+
+void close()
+{
+	{
+		std::lock_guard<std::mutex> lock(guard);
+		stopping = true;
+		queue.clear();
+	}
+	wake.notify_all();
+	for (auto& t : threads) t.join();
+	threads.clear();
+	done.clear();
+	entries.clear();
+}
+}
