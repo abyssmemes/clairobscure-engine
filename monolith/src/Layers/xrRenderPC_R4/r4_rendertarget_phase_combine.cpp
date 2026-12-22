@@ -3,6 +3,7 @@
 #include "GammaHaze.h"
 #include "GammaAir.h"
 #include "GammaMist.h"
+#include "GammaClouds.h"
 #include "../../xrEngine/igame_persistent.h"
 #include "../../xrEngine/environment.h"
 
@@ -158,6 +159,7 @@ void CRenderTarget::phase_combine()
 		//	Igor: Render clouds before compine without Z-test
 		//	to avoid siluets. HOwever, it's a bit slower process.
 		g_pGamePersistent->Environment().RenderClouds();
+		GammaClouds::draw();
 
 		//	Moved to shader!
 		//RCache.set_Z(TRUE);

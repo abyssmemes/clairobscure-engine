@@ -18,6 +18,7 @@ cbuffer Mist : register(b0)
 	float4 jitter;
 	float4 glow; // own light of the mist by the ground
 	float4 smoke; // corner of its window in the world, w: is there any
+	float4 clouds; // drift, height of their base, strength of the shadow
 	int4 cascade;
 	float4 lampPos[16], lampDir[16], lampColor[16];
 }
@@ -42,6 +43,7 @@ Texture3D<float> noise : register(t4);
 Texture3D<float4> history : register(t5);
 Texture3D<float> sunSeen : register(t6);
 Texture3D<float4> lit : register(t7);
+Texture2D<float> cloudShade : register(t9);
 Texture3D<float2> smokes : register(t8); // smoke, share of air in the cell
 SamplerComparisonState compare : register(s2);
 RWTexture3D<float> seen : register(u0);
@@ -133,6 +135,11 @@ void lightCS(uint3 id : SV_DispatchThreadID)
 		// Past the shadows of the sun: half a guess, half what is seen at their edge.
 		sun = sunSeen[uint3(id.xy, uint(sliceOf(110) * SIZE.z))];
 		sun = sun < 0 ? .7 : lerp(sun, .7, .5);
+	}
+	if (clouds.w > 0)
+	{
+		float2 at = world.xz - sunDir.xz * (max(clouds.z - world.y, 0) / max(-sunDir.y, .06)) - clouds.xy;
+		sun *= lerp(1, cloudShade.SampleLevel(repeat, at / 16384, 0), clouds.w);
 	}
 	float towards = dot(ray, -sunDir.xyz);
 	float3 light = skyColor.rgb * (sunColor.w * lerp(.12, 1, open));

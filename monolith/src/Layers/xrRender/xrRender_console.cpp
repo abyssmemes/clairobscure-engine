@@ -10,6 +10,7 @@
 #include "../xrRenderPC_R4/GammaTrees.h"
 #include "../xrRenderPC_R4/GammaAir.h"
 #include "../xrRenderPC_R4/GammaMist.h"
+#include "../xrRenderPC_R4/GammaClouds.h"
 #include "../xrRenderPC_R4/GammaGlow.h"
 #include "../xrRenderPC_R4/GammaSmoke.h"
 #endif
@@ -1313,6 +1314,7 @@ void xrRender_initconsole()
 	CMD4(CCC_Float, "gre_glow", &GammaGlow::amount, 0.f, 1.f); // days when the air glows
 	CMD4(CCC_Integer, "gre_glow_force", &GammaGlow::force, 0, 32); // show one of them always, 0 = by the table
 	CMD4(CCC_Float, "gre_smoke", &GammaSmoke::amount, 0.f, 5.f); // smoke that stays in rooms
+	CMD4(CCC_Float, "gre_clouds", &GammaClouds::amount, 0.f, 1.f); // clouds with volume and their shadows
 	CMD4(CCC_Float, "gre_mist", &GammaMist::amount, 0.f, 3.f); // mist, rays of the sun, glow of lamps
 	CMD4(CCC_Float, "gre_air", &GammaAir::amount, 0.f, 2.f); // dust, pollen, leaves, midges and fireflies
 	CMD4(CCC_Integer, "gre_frame_log", &GammaFrameLog::period, 0, 60); // seconds between reports in the log

@@ -3,6 +3,7 @@
 #include "GammaFrameLog.h"
 #include "GammaAir.h"
 #include "GammaMist.h"
+#include "GammaClouds.h"
 #include "GammaGeometry.h"
 #include "GammaTextures.h"
 #include "GammaTrees.h"
@@ -614,6 +615,7 @@ void CRender::Render()
 		}
 	}
 
+	GammaClouds::step();
 	GammaMist::step();
 	GammaAir::step();
 	// Directional light - fucking sun
@@ -630,6 +632,7 @@ void CRender::Render()
 			render_sun_filtered();
 		}
 		Target->accum_direct_blend();
+		GammaClouds::darken();
 	}
 
 	GammaFrameLog::mark("emissive");
