@@ -184,7 +184,7 @@ patch('Environment.cpp',[
   // descriptor. A bolt already in flight still finishes in OnFrame.
   [/eff_Thunderbolt->OnFrame\s*\(t_id,/,s=>
     'if(gammaWeatherActive && CurrentEnv->rain_density<=0.f && CurrentEnv->clouds_color.w<.5f)t_id=shared_str();\n    '+s],
-  [/calculate_dynamic_sun_dir\s*\(\s*\);/,s=>s+'\n    const bool gammaWeatherActive=GammaWeatherR4::update(CurrentEnv,wetness_accum);\n    if(GammaPlayActive&&CurrentEnv){\n        const float prior=CurrentEnv->fog_density;\n        GammaPlayActive->lighting(GammaPlayActive->self,&CurrentEnv->sun_color.x,&CurrentEnv->fog_density,&CurrentEnv->ambient.x,&CurrentEnv->fog_color.x);\n        if(CurrentEnv->fog_density!=prior){\n            if(prior>0.f)CurrentEnv->lowland_fog_density*=CurrentEnv->fog_density/prior;\n            CurrentEnv->fog_near=(1.f-CurrentEnv->fog_density)*.85f*CurrentEnv->fog_distance;\n        }\n    }']
+  [/calculate_dynamic_sun_dir\s*\(\s*\);/,s=>s+'\n    const bool gammaWeatherActive=GammaWeatherR4::update(CurrentEnv,wetness_accum,fGameTime);\n    if(GammaPlayActive&&CurrentEnv){\n        const float prior=CurrentEnv->fog_density;\n        GammaPlayActive->lighting(GammaPlayActive->self,&CurrentEnv->sun_color.x,&CurrentEnv->fog_density,&CurrentEnv->ambient.x,&CurrentEnv->fog_color.x);\n        if(CurrentEnv->fog_density!=prior){\n            if(prior>0.f)CurrentEnv->lowland_fog_density*=CurrentEnv->fog_density/prior;\n            CurrentEnv->fog_near=(1.f-CurrentEnv->fog_density)*.85f*CurrentEnv->fog_distance;\n        }\n    }']
 ]);
 for(const file of ['GammaHorizon.cpp','GammaHorizon.h','GammaTerrainPaint.inl','GammaHeightFile.h','GammaGroundPages.h','GammaFramePacer.h','GammaVideo.h','GammaHeadroom.h','GammaRegionPlan.h','GammaMemoryMonitor.inl','GammaLanding.inl','GammaDetail.h','GammaPageFeedback.h','GammaBackend12.h','GammaDevelop12.h','GammaUpscale12.h','GammaWaterTrail.h','GammaLightGrid.h','GammaScattering.h'])put(file,readFileSync('engine/'+file));
 put('GammaForest.inl',readFileSync('engine/GammaForest.inl'));
@@ -348,6 +348,18 @@ patch('../xrGame/key_binding_registrator_script.cpp',[
     '\n        def("bind_to_dik", &GammaBinding),\n        def("bind_to_dik", &GammaPrimaryBinding),']
 ]);
 patch('../xrGame/level_script.cpp',[
+  // Upstream constructs both class bindings but discards their scope. Returning
+  // an unregistered CEnvironment* through level.environment then aborts Lua.
+  [/class_<CEnvDescriptor>\("CEnvDescriptor"\)[\s\S]*?\.def\("current",\s*current_environment\);/,s=>
+    'module(L)[\n    '+s.slice(0,-1).replace('.def_readonly("fog_density",',
+      '.def_readonly("rain_density", &CEnvDescriptor::rain_density)\n'+
+      '        .def_readonly("fog_distance", &CEnvDescriptor::fog_distance)\n'+
+      '        .def_readonly("wind_velocity", &CEnvDescriptor::wind_velocity)\n'+
+      '        .def_readonly("wind_direction", &CEnvDescriptor::wind_direction)\n'+
+      '        .def_readonly("sun_shafts_intensity", &CEnvDescriptor::m_fSunShaftsIntensity)\n'+
+      '        .def_readonly("sky_color", &CEnvDescriptor::sky_color)\n'+
+      '        .def_readonly("ambient", &CEnvDescriptor::ambient)\n'+
+      '        .def_readonly("fog_density",')+'\n    ];'],
   [/void CLevel::script_register\(lua_State \*L\)/,s=>'#include "GammaEvents.inl"\n#include "GammaHands.h"\n#include "GammaLevelLua.inl"\nextern ENGINE_API bool GammaSetSurface(const char*,int);\nextern ENGINE_API void GammaResetSurface();\nextern void GammaSetNightFactor(float);\n'+s],
   [/def\("send_event_key_press",/,s=>
     'def("press_action", &GammaLevelLua::press),\n'+
@@ -635,8 +647,17 @@ patch('../xrCore/Xr_ini.cpp',[
     '#ifndef _EDITOR\n            if(!ReadOnly || !GammaReadLayers(*this,*R,allow_include_func))\n#endif\n            '+s]
 ]);
 patch('../xrCore/LocatorAPI.cpp',[
+  [/void CLocatorAPI::Register\s*\(LPCSTR name/,s=>readFileSync('engine/GammaVisualFilter.inl','utf8')+'\n'+s],
+  [/desc.real_file_path = temp_file_name;/,s=>'if(gammaVisualMount && !GammaVisualAsset(temp_file_name + addon_base_path.length()))return;\n        '+s],
+  [/archive_file_header header\{ \*hdr \};/,s=>s+'\n        if(gammaVisualMount && !GammaVisualAsset(header.name)) continue;'],
   [/if \(!check_for_file\(path,_fname,fname,desc\)\)\s*return\s*\(0\);/,s=>s+[
     '',
+    '    static const bool traceVisuals = wcsstr(GetCommandLineW(),L"--gamma-visuals") != nullptr;',
+    '    if (traceVisuals && (strstr(fname,"build_details.dds") || strstr(fname,"level.details") ||',
+    '        strstr(fname,"terrain_zaton") || strstr(fname,"spas") || strstr(fname,"\\\\sky\\\\") || strstr(fname,"\\\\gre_atmo_"))) {',
+    '        Msg("* GRE visual read %s via %s",fname,desc->vfs!=0xffffffff ? m_archives[desc->vfs].path.c_str() :',
+    '            desc->real_file_path.size()?desc->real_file_path.c_str():"project");',
+    '    }',
     '    if (path && !strcmp(path,"$level$") && path_exist("$gre_base$") &&',
     '        (!strcmp(_fname,"level") || !strcmp(_fname,"level.geom") || !strcmp(_fname,"level.cform") || !strcmp(_fname,"level.ai"))) {',
     '        Msg("* GRE level input: %s source=%s bytes=%u",_fname,desc->vfs!=0xffffffff?"archive":',
@@ -646,7 +667,7 @@ patch('../xrCore/LocatorAPI.cpp',[
   // GRE mounts AXR assets between the archives and loose project files.
   // Use the same physical path redirection as ProcessExternalAddons.
   [/Recurse\s*\(P->m_Path, bNoRecurse\);(?=\s*I\s*=\s*pathes\.insert)/,s=>[
-    'if (!xr_strcmp(id,"$gre_base$")) {',
+    readFileSync('engine/GammaVisualMount.inl','utf8')+'if (!xr_strcmp(id,"$gre_base$")) {',
     '                addon_base_path=P->m_Path;',
     '                target_base_path=get_path("$fs_root$")->m_Path;',
     '                target_base_path+="gamedata\\\\";',
@@ -1019,7 +1040,7 @@ patch('IGame_Level.cpp',[...airWorld,
 put('../xrGame/GammaZoneIndex.inl',readFileSync('engine/GammaZoneIndex.inl'));
 put('../xrGame/GammaAtlasObjects.inl',readFileSync('engine/GammaAtlasObjects.inl'));
 patch('../xrGame/HUDManager.cpp',[
-  [/void\s+CHUDManager::RenderUI\(\)\s*\{/,s=>s+'\n    if(strstr(Core.Params,"-gamma_zone_tour"))return;']
+  [/void\s+CHUDManager::RenderUI\(\)\s*\{/,s=>s+'\n    static const bool cleanFrame=strstr(Core.Params,"-gamma_gre") && wcsstr(GetCommandLineW(),L"--gre-clean-frame");\n    if(cleanFrame||strstr(Core.Params,"-gamma_zone_tour"))return;']
 ]);
 put('GammaRouteGuide.inl',readFileSync('engine/GammaRouteGuide.inl'));
 put('GammaStairWalk.inl',readFileSync('engine/GammaStairWalk.inl'));

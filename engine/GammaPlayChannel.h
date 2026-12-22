@@ -5,13 +5,13 @@
 // One fresh mapping per Play, named by the editor's session GUID. No pointers,
 // handles, STL data or engine objects cross the process boundary.
 namespace GammaIPC {
-constexpr unsigned protocol=15;
+constexpr unsigned protocol=16;
 constexpr unsigned pixelBytes=4096*2160*4;
 struct Channel {
     unsigned version,abi;
     GUID session;
     char region[64];
-    int weather[147]; // Immutable GRWD at Play start. A zero header selects AXR weather.
+    int weather[151]; // Immutable GRWE at Play start. A zero header selects AXR weather.
     unsigned graphs;
     int clockBefore,clockAfter;
     unsigned checkpointTest;

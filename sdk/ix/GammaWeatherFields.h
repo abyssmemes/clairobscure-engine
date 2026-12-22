@@ -53,29 +53,44 @@ inline void drawWeatherProperties(){
             for(int i=first;i<end;++i)
                 if(ImGui::SliderInt(fields[i],&draft.profile.values[i],P::schema[i][0],P::schema[i][1],i==P::Exposure?"%d / 100 EV":i==P::Bloom?"%d%%":"%d",ImGuiSliderFlags_AlwaysClamp)) draft.enabled=true;
         };
-        group("Sun and sky",P::Azimuth,P::Exposure);
+        auto& values=draft.profile.values;
+        bool useCycle=values[P::CycleWeather]!=0;
+        if(ImGui::Checkbox("Use level weather cycle",&useCycle)){
+            values[P::CycleWeather]=useCycle;
+            draft.enabled=true;
+        }
+        if(useCycle){
+            auto adjust=[&](const char* name,int i){
+                if(ImGui::SliderInt(name,&values[i],P::schema[i][0],P::schema[i][1],"%d%%",ImGuiSliderFlags_AlwaysClamp))
+                    draft.enabled=true;
+            };
+            adjust("Precipitation",P::CycleRain);
+            adjust("Fog density",P::CycleFog);
+            adjust("Night brightness adjustment",P::NightLight);
+        }else group("Sun and sky",P::Azimuth,P::Exposure);
         group("Camera",P::Exposure,P::Haze);
-        group("Fog",P::Haze,P::Shafts);
+        if(!useCycle)group("Fog",P::Haze,P::Shafts);
         if(ImGui::CollapsingHeader("Sun shafts")){
             auto& v=draft.profile.values;
             if(ImGui::Combo("Mode##shafts",&v[P::ShaftMode],shaftModes,IM_ARRAYSIZE(shaftModes)))draft.enabled=true;
             auto slider=[&](const char* label,int key){
                 if(ImGui::SliderInt(label,&v[key],P::schema[key][0],P::schema[key][1],"%d%%",ImGuiSliderFlags_AlwaysClamp))draft.enabled=true;
             };
-            slider("Strength##shafts",P::Shafts);
+            if(!useCycle)slider("Strength##shafts",P::Shafts);
             ImGui::BeginDisabled(v[P::ShaftMode]!=1 && v[P::ShaftMode]!=3);
             slider("Screen length",P::ShaftLength);
             slider("Screen radius",P::ShaftRadius);
             ImGui::EndDisabled();
         }
-        group("Wind and particles",P::Heading,P::Wet);
-        group("Surface and cloud layers",P::Wet,P::BeamX);
+        if(!useCycle){
+            group("Wind and particles",P::Heading,P::Wet);
+            group("Surface and cloud layers",P::Wet,P::BeamX);
+        }else group("Particles",P::Leaves,P::Wet);
         group("Local atmosphere",P::BeamX,P::StartHour);
-        group("Day cycle and fronts",P::StartHour,P::LampX);
+        if(!useCycle)group("Day cycle and fronts",P::StartHour,P::LampX);
         group("Local lights",P::LampX,P::WetMaterials);
         auto surfaceGroup=[&](const char* title,const char* toggle,int first,int end){
             if(!ImGui::CollapsingHeader(title))return;
-            auto& values=draft.profile.values;
             if(first==P::WetMaterials && ImGui::Button("Wet surfaces preset")){
                 draft.profile.wetPreset();
                 draft.enabled=true;

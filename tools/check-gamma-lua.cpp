@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cstring>
 #include <vector>
+#include <string>
 #include <cmath>
 #include <cstdlib>
 #include "../engine/GammaWeatherProfile.inl"
@@ -112,6 +113,28 @@ static int checkSurface(GammaR4::Session* session,bool reflections=false,bool co
     weather.values[WeatherProfile::Wet]=100;
     weather.values[WeatherProfile::Rain]=0;
     const bool trees=wcsstr(GetCommandLineW(),L"--gre-ssr-trees")!=nullptr;
+    const bool cycles=wcsstr(GetCommandLineW(),L"--gre-cycles")!=nullptr;
+    const bool gammaVisuals=wcsstr(GetCommandLineW(),L"--gamma-visuals")!=nullptr;
+    if(cycles){
+        weather.wetPreset();
+        if(gammaVisuals){
+            weather.values[WeatherProfile::WaterOptics]=1;
+            weather.values[WeatherProfile::DetailTextures]=1;
+            weather.values[WeatherProfile::ParallaxMaps]=1;
+            weather.values[WeatherProfile::Occlusion]=1;
+            weather.values[WeatherProfile::ShaftMode]=3;
+            weather.values[WeatherProfile::SSRStrength]=100;
+            weather.values[WeatherProfile::GroundFilm]=100;
+            weather.values[WeatherProfile::PuddleGloss]=100;
+        }
+        weather.values[WeatherProfile::CycleWeather]=1;
+        weather.values[WeatherProfile::EyeAdaptation]=1;
+        weather.values[WeatherProfile::Exposure]=gammaVisuals?75:30;
+        weather.values[WeatherProfile::DarkMs]=470;
+        weather.values[WeatherProfile::Rain]=73;
+        weather.values[WeatherProfile::DayMinutes]=0;
+        weather.values[WeatherProfile::FrontSeconds]=0;
+    }
     const bool shafts=wcsstr(GetCommandLineW(),L"--gre-shafts")!=nullptr;
     if(shafts){
         weather.values[WeatherProfile::Elevation]=11;
@@ -158,7 +181,7 @@ static int checkSurface(GammaR4::Session* session,bool reflections=false,bool co
     auto frames=[&](int count,int turn=0,double interval=1./60,bool sky=false,int pitch=0){
         for(int i=0;i<count;++i){
             GammaPlay::Input input{};
-            if(shafts || trees)input.dy=pitch;
+            if(shafts || trees || cycles)input.dy=pitch;
             else if(sky){if(camera.dy<.3f)input.dy=-20;}
             else if(camera.dy>(water?-.39f:reflections?-.25f:wcsstr(GetCommandLineW(),L"--gre-ao")?-.48f:-.72f))input.dy=water?12:reflections?18:60;
             input.dx=turn;
@@ -173,6 +196,159 @@ static int checkSurface(GammaR4::Session* session,bool reflections=false,bool co
         return !rgba.empty();
     };
     if(!frames(72))return 10;
+    if(cycles){
+        auto run=runScript(session,"R4 cycle");
+        if(gammaVisuals && (!run("level.set_weather('gre_atmo_w_rain1',true) return level.get_weather()") || !frames(365,0,1./30)))return 182;
+        if(wcsstr(GetCommandLineW(),L"--cycle-shots")){
+            if(!run(R"LUA(
+                local a=db.actor
+                assert(math.abs(get_console():get_float("cam_fov")-90)<.01,"camera field of view")
+                gre_shotgun=alife():create("wpn_spas12",a:position(),a:level_vertex_id(),a:game_vertex_id(),a:id()).id
+                return gre_shotgun
+            )LUA") || !frames(40) || !run(R"LUA(
+                local a=db.actor
+                local gun=assert(level.object_by_id(gre_shotgun))
+                if a:item_in_slot(2) and a:item_in_slot(2):id()==gre_shotgun then
+                    a:activate_slot(2)
+                else
+                    a:make_item_active(gun)
+                end
+                a:set_actor_position(vector():set(-120,19.81,-348))
+                return gun:section()
+            )LUA") || !frames(155) || !run(R"LUA(
+                local gun=assert(db.actor:active_item(),"no active weapon")
+                assert(gun:id()==gre_shotgun,gun:section())
+                db.actor:set_actor_direction(level.get_weather()=="gre_atmo_w_rain1" and 1.55 or -.33)
+                return gun:section()
+            )LUA") || !frames(8,0,1./60,false,10) || !frames(42))return 176;
+        }
+        auto show=[&](const char* phase){
+            if(wcsstr(GetCommandLineW(),L"--cycle-shots")&&!saveFrame((std::string(phase)+".bmp").c_str(),dims,rgba))return false;
+            fprintf(stderr,"%s ",phase);
+            return run(R"LUA(
+                local e=level.environment():current()
+                assert(math.abs(e.rain_density-level.rain_factor())<.00001)
+                if gre_shotgun then assert(math.abs(device().fov-90)<.05,"rendered FOV "..device().fov) end
+                return string.format("%s %02d:%02d fov=%.2f rain=%.4f fog=%.4f range=%.2f sky=%.5f ambient=%.5f film=%.5f shafts=%.3f",
+                    level.get_weather(),level.get_time_hours(),level.get_time_minutes(),device().fov,e.rain_density,e.fog_density,e.fog_distance,
+                    e.sky_color.x,e.ambient.x,level.rain_wetness(),e.sun_shafts_intensity)
+            )LUA");
+        };
+        if(gammaVisuals){
+            if(!run(R"LUA(
+                level.set_weather("gre_atmo_w_rain1",true)
+                assert(level.get_weather()=="gre_atmo_w_rain1")
+                return level.get_weather()
+            )LUA") || !frames(208,0,1./30) || !show("rain"))return 177;
+            if(!run(R"LUA(
+                assert(level.rain_factor()>.6)
+                level.set_weather("gre_atmo_w_partly1",true)
+                return level.get_weather()
+            )LUA") || !frames(90) || !show("clearing"))return 178;
+            if(wcsstr(GetCommandLineW(),L"--inspect-grass")){
+                auto probe=[&](const char* name,const char* code){
+                    return run(code)&&frames(13)&&show(name);
+                };
+                if(!probe("raw","get_console():execute('r2_aa_mode opt_noaa') assert(level.gamma_set_surface('SSRBlur',0)) return 1") ||
+                   !probe("filtered","level.gamma_reset_surface() return 1") ||
+                   !probe("ssr","assert(level.gamma_set_surface('SSRStrength',0)) return 1") ||
+                   !probe("ao","level.gamma_reset_surface() assert(level.gamma_set_surface('AoStrength',0)) assert(level.gamma_set_surface('SunContact',0)) return 1") ||
+                   !probe("shadow","level.gamma_reset_surface() get_console():execute('r2_sun_details off') return 1") ||
+                   !probe("film","get_console():execute('r2_sun_details on') assert(level.gamma_set_surface('GroundFilm',0)) assert(level.gamma_set_surface('PuddleSize',0)) return 1") ||
+                   !probe("smaa","level.gamma_reset_surface() get_console():execute('r2_aa_mode opt_smaa') return 1") ||
+                   !probe("fxaa","get_console():execute('r2_aa_mode opt_fxaa') return 1"))return 185;
+                return 0;
+            }
+            if(!run(R"LUA(
+                assert(level.rain_factor()<.01)
+                db.actor:set_actor_position(vector():set(36,-6.1,130))
+                db.actor:set_actor_direction(2.04)
+                return 1
+            )LUA") || !frames(6,0,1./60,false,-9) || !frames(95) || !show("overlook"))return 179;
+            if(!run("db.actor:set_actor_direction(0) return 1")||!frames(55)||!show("river"))return 183;
+            if(!run(R"LUA(
+                level.change_game_time(0,9,20)
+                return 1
+            )LUA") || !frames(36) || !run(R"LUA(
+                db.actor:set_actor_direction(-1.7)
+                level.set_weather("gre_atmo_w_clear1",true)
+                return level.get_weather()
+            )LUA") || !frames(115) || !show("sunset"))return 180;
+            if(!run(R"LUA(
+                level.change_game_time(0,11,44)
+                return 1
+            )LUA") || !frames(36) || !run(R"LUA(
+                db.actor:set_actor_direction(2.04)
+                level.set_weather("gre_atmo_w_foggy1",true)
+                return level.get_weather()
+            )LUA") || !frames(115) || !show("mist"))return 181;
+            if(!run("db.actor:set_actor_direction(0) return 1")||!frames(55)||!show("river_mist"))return 184;
+            return 0;
+        }
+        if(!run(R"LUA(
+            assert(not level.gamma_set_surface("CycleWeather",2))
+            assert(not level.gamma_set_surface("CycleRain",-1))
+            assert(not level.gamma_set_surface("CycleFog",201))
+            assert(not level.gamma_set_surface("NightLight",-101))
+            assert(not level.is_wfx_playing())
+            level.set_weather("default_thunder",true)
+            return level.get_weather()
+        )LUA") || !frames(68) || !show("rain"))return 166;
+        if(!run(R"LUA(
+            local e=level.environment():current()
+            assert(level.get_weather()=="default_thunder" and e.rain_density>.8 and e.fog_density>.1)
+            gre_cycle={rain=e.rain_density,fog=e.fog_density,sky=e.sky_color.x,film=level.rain_wetness()}
+            assert(level.gamma_set_surface("CycleRain",50))
+            assert(level.gamma_set_surface("CycleFog",75))
+            assert(level.gamma_set_surface("NightLight",100))
+            return 1
+        )LUA") || !frames(12) || !show("scaled"))return 167;
+        if(!run(R"LUA(
+            local e=level.environment():current()
+            assert(math.abs(e.rain_density-gre_cycle.rain*.50)<.01 and math.abs(e.fog_density-gre_cycle.fog*.75)<.01)
+            assert(math.abs(e.sky_color.x-gre_cycle.sky)<.01 and level.rain_wetness()>=gre_cycle.film)
+            level.gamma_reset_surface()
+            level.set_weather("default_clear",false)
+            return level.get_weather()
+        )LUA") || !frames(4) || !show("deferred"))return 168;
+        if(!run(R"LUA(
+            assert(level.get_weather()=="default_clear" and level.rain_factor()>.8)
+            level.change_game_time(0,3,0)
+            return 1
+        )LUA") || !frames(24) || !show("transition"))return 169;
+        if(!run("assert(level.rain_factor()>.01 and level.rain_factor()<.95) level.change_game_time(0,2,0) return 1") ||
+            !frames(72) || !show("clear"))return 175;
+        if(!run(R"LUA(
+            assert(level.rain_factor()<.01)
+            gre_cycle.film=level.rain_wetness()
+            assert(level.gamma_set_surface("CycleWeather",0))
+            return 1
+        )LUA") || !frames(5) || !show("authored"))return 170;
+        if(!run(R"LUA(
+            assert(math.abs(level.rain_factor()-.73)<.001)
+            assert(math.abs(level.rain_wetness()-gre_cycle.film)<.01,"wetness jump")
+            level.gamma_reset_surface()
+            level.change_game_time(0,9,0)
+            level.set_weather("default_clear",true)
+            return 1
+        )LUA") || !frames(145) || !show("night"))return 171;
+        if(!run(R"LUA(
+            local e=level.environment():current()
+            assert(level.rain_factor()<.01)
+            gre_cycle.sky=e.sky_color.x
+            gre_cycle.ambient=e.ambient.x
+            assert(level.gamma_set_surface("NightLight",100))
+            return 1
+        )LUA") || !frames(110) || !show("bright"))return 172;
+        if(!run(R"LUA(
+            local e=level.environment():current()
+            assert(math.abs(e.sky_color.x-gre_cycle.sky-.10)<.005 and math.abs(e.ambient.x-gre_cycle.ambient-.002)<.0005)
+            level.gamma_reset_surface()
+            return 1
+        )LUA") || !frames(110) || !show("reset"))return 173;
+        if(!run("assert(math.abs(level.environment():current().sky_color.x-gre_cycle.sky)<.005) gre_cycle=nil return 1"))return 174;
+        return 0;
+    }
     // Optional final-colour review inside the isolated test directory.
     auto capture=[&](const char* path){
         if(!wcsstr(GetCommandLineW(),water?L"--inspect-water":L"--inspect-ssr"))return true;
@@ -1352,7 +1528,7 @@ int wmain(int argc,wchar_t** argv)
     int packet[WeatherProfile::words+1]{};
     std::copy_n(p.values,WeatherProfile::Count,packet+1);
     const auto* bytes=reinterpret_cast<const unsigned char*>(packet);
-    const int lengths[]={WeatherProfile::SkyX,WeatherProfile::StartHour,WeatherProfile::WetMaterials,WeatherProfile::ObjectGloss,WeatherProfile::SSRStrength,WeatherProfile::WaterOptics,WeatherProfile::DetailTextures,WeatherProfile::ParallaxMaps,WeatherProfile::ColorGrading,WeatherProfile::EyeAdaptation,WeatherProfile::Occlusion,WeatherProfile::ShaftMode,WeatherProfile::Count};
+    const int lengths[]={WeatherProfile::SkyX,WeatherProfile::StartHour,WeatherProfile::WetMaterials,WeatherProfile::ObjectGloss,WeatherProfile::SSRStrength,WeatherProfile::WaterOptics,WeatherProfile::DetailTextures,WeatherProfile::ParallaxMaps,WeatherProfile::ColorGrading,WeatherProfile::EyeAdaptation,WeatherProfile::Occlusion,WeatherProfile::ShaftMode,WeatherProfile::CycleWeather,WeatherProfile::Count};
     packet[WeatherProfile::ObjectGloss+1]=35;
     packet[WeatherProfile::WaterOptics+1]=1;
     packet[WeatherProfile::WaterWaves+1]=43;
@@ -1369,7 +1545,11 @@ int wmain(int argc,wchar_t** argv)
     packet[WeatherProfile::ShaftMode+1]=3;
     packet[WeatherProfile::ShaftLength+1]=139;
     packet[WeatherProfile::ShaftRadius+1]=70;
-    for(int version=0;version!=13;++version){
+    packet[WeatherProfile::CycleWeather+1]=1;
+    packet[WeatherProfile::CycleRain+1]=65;
+    packet[WeatherProfile::CycleFog+1]=42;
+    packet[WeatherProfile::NightLight+1]=-55;
+    for(int version=0;version!=14;++version){
         packet[0]=version>=9?0x41575247+((version-9)<<24):0x31575247+(version<<24);
         const unsigned size=(1+lengths[version])*sizeof(int);
         WeatherProfile imported;
@@ -1382,9 +1562,13 @@ int wmain(int argc,wchar_t** argv)
             imported.values[WeatherProfile::ColorGrading]!=(version>=9) || imported.values[WeatherProfile::LutSecond]!=(version>=9?3:1) ||
             imported.values[WeatherProfile::EyeAdaptation]!=(version>=10) || imported.values[WeatherProfile::BrightMs]!=(version>=10?480:350) ||
             imported.values[WeatherProfile::Occlusion]!=(version>=11) || imported.values[WeatherProfile::AoRange]!=(version>=11?25:32) ||
-            imported.values[WeatherProfile::ShaftMode]!=(version==12?3:0) ||
-            imported.values[WeatherProfile::ShaftLength]!=(version==12?139:100) ||
-            imported.values[WeatherProfile::ShaftRadius]!=(version==12?70:100) ||
+            imported.values[WeatherProfile::ShaftMode]!=(version>=12?3:0) ||
+            imported.values[WeatherProfile::ShaftLength]!=(version>=12?139:100) ||
+            imported.values[WeatherProfile::ShaftRadius]!=(version>=12?70:100) ||
+            imported.values[WeatherProfile::CycleWeather]!=(version==13) ||
+            imported.values[WeatherProfile::CycleRain]!=(version==13?65:100) ||
+            imported.values[WeatherProfile::CycleFog]!=(version==13?42:100) ||
+            imported.values[WeatherProfile::NightLight]!=(version==13?-55:0) ||
             imported.values[WeatherProfile::ObjectDrops]!=100 || imported.values[WeatherProfile::ObjectRunoff]!=100 ||
             !GammaR4::profile(session,bytes,size) || GammaR4::profile(session,bytes,size-1) ||
             GammaR4::profile(session,bytes,size+1))return 7;
@@ -1450,6 +1634,7 @@ int wmain(int argc,wchar_t** argv)
         if(argc>3&&!wcscmp(argv[3],L"--disarm"))return checkDisarm(session);
         if(argc>3&&!wcscmp(argv[3],L"--state"))return checkState(session);
         if(argc>3&&!wcscmp(argv[3],L"--events"))return checkEvents(session);
+        if(argc>3&&!wcscmp(argv[3],L"--gre-cycles"))return checkSurface(session);
         if(argc>3&&!wcscmp(argv[3],L"--gre-shafts"))return checkSurface(session);
         if(argc>3&&!wcscmp(argv[3],L"--gre-ao"))return checkSurface(session);
         if(argc>3&&!wcscmp(argv[3],L"--gre-eye"))return checkSurface(session);

@@ -1,4 +1,4 @@
-// Optional GRWD adapter. Called after the native weather mixer, before the
+// Optional GRWE adapter. Called after the native weather mixer, before the
 // rain and render callbacks. No Godot dependency or per-frame file access.
 // A negative amplitude preserves the original water path (including GRW1-6).
 // Negative gain preserves the standard R4/Horizon routing.
@@ -38,14 +38,51 @@ struct Surface {
         overrides[index]=value-W::schema[index][0]+1;
         return true;
     }
-    void publish(const WeatherProfile* profile,float rain) const {
-        auto get=[&](int i){
-            const int v=overrides[i];
-            return v?v-1+W::schema[i][0]:profile?profile->values[i]:W::schema[i][2];
+    int setting(const WeatherProfile* profile,int i) const {
+        const int v=overrides[i];
+        return v?v-1+W::schema[i][0]:profile?profile->values[i]:W::schema[i][2];
+    }
+    bool cycle(const WeatherProfile* profile) const {
+        return setting(profile,W::CycleWeather)!=0;
+    }
+    // CEnvDescriptorMixer has already interpolated the current two LTX keys.
+    // Never write the source keys, seed film, advance time or restart a WFX.
+    void adjustCycle(const WeatherProfile* profile,CEnvDescriptorMixer& e,float gameTime) const {
+        auto scale=[&](int i){return .01f*float(setting(profile,i));};
+        if(setting(profile,W::CycleRain)!=100)
+            e.rain_density=clampr(e.rain_density*scale(W::CycleRain),0.f,1.f);
+        if(setting(profile,W::CycleFog)!=100){
+            e.fog_density=clampr(e.fog_density*scale(W::CycleFog),0.f,1.f);
+            e.fog_near=(1.f-e.fog_density)*.85f*e.fog_distance;
+            e.lowland_fog_density*=scale(W::CycleFog);
+        }
+        // The native cycle owns shaft intensity unless the graph explicitly sets it.
+        if(overrides[W::Shafts])e.m_fSunShaftsIntensity=scale(W::Shafts);
+        const float amount=scale(W::NightLight);
+        if(amount==0.f)return;
+        const float hour=gameTime/3600.f;
+        const float t=clampr((std::abs(hour-12.f)-7.f)*.5f,0.f,1.f);
+        const float weight=amount*t*t*(3.f-2.f*t);
+        if(weight==0.f)return;
+        auto lift=[&](Fvector& color,float gain){
+            const float delta=gain*weight;
+            color.x=(std::max)(0.f,color.x+delta);
+            color.y=(std::max)(0.f,color.y+delta);
+            color.z=(std::max)(0.f,color.z+delta);
         };
+        lift(e.ambient,.002f);
+        lift(e.sky_color,.1f);
+        lift(e.rain_color,.2f);
+        lift(e.sun_color,.02f);
+        e.hemi_color.x=(std::max)(0.f,e.hemi_color.x+.02f*weight);
+        e.hemi_color.y=(std::max)(0.f,e.hemi_color.y+.02f*weight);
+        e.hemi_color.z=(std::max)(0.f,e.hemi_color.z+.02f*weight);
+    }
+    void publish(const WeatherProfile* profile,float rain) const {
+        auto get=[&](int i){return setting(profile,i);};
         auto f=[&](int i){return .01f*float(get(i));};
         ps_gamma_shafts.set(float(get(W::ShaftMode)),f(W::ShaftLength),f(W::ShaftRadius),
-            profile||overrides[W::Shafts]?f(W::Shafts):-1.f);
+            (profile&&!cycle(profile))||overrides[W::Shafts]?f(W::Shafts):-1.f);
         ps_gamma_occlusion.set(get(W::Occlusion)?f(W::AoStrength):-1.f,f(W::AoRadius),
             float(get(W::AoRange)),f(W::SunContact));
         ps_gamma_meter=f(W::Metering);
@@ -135,7 +172,7 @@ struct Adapter : WeatherProfile {
         e.lowland_fog_density=(.00255f*mist+.00115f*f(Bank))/column;
         if(!logged){
             if(seedWetness)wetness=f(Wet);
-            Msg("* Gamma weather: GRWD mist %d haze %d rain %d shafts %d wetMaterials %d gloss %d objects %d %d %d",values[Mist],values[Haze],values[Rain],values[Shafts],values[WetMaterials],values[PuddleGloss],values[ObjectGloss],values[ObjectDrops],values[ObjectRunoff]);
+            Msg("* Gamma weather: GRWE mist %d haze %d rain %d shafts %d wetMaterials %d gloss %d objects %d %d %d",values[Mist],values[Haze],values[Rain],values[Shafts],values[WetMaterials],values[PuddleGloss],values[ObjectGloss],values[ObjectDrops],values[ObjectRunoff]);
             logged=true;
         }
     }
@@ -159,22 +196,28 @@ static const WeatherProfile* mix(CEnvDescriptorMixer* env,float& wetness){
             live.logged=false;
             std::copy_n(next,WeatherProfile::Count,live.values);
         }
-        live.apply(*env,wetness);
+        // While the level owns the weather, the film has already evolved
+        // from current rain. Switching back must not replay the preset seed.
+        if(surface.cycle(&live))live.seedWetness=false;
+        else live.apply(*env,wetness);
         return &live;
     }
     static const bool enabled=strstr(Core.Params,"-gamma_weather")||strstr(Core.Params,"-gamma_godot_weather");
     if(enabled&&env&&g_pGameLevel){
         static Adapter profile;
-        profile.apply(*env,wetness);
+        if(surface.cycle(&profile))profile.seedWetness=false;
+        else if(profile.ready)profile.apply(*env,wetness);
         if(profile.ready)return &profile;
     }
     return nullptr;
 }
-static bool update(CEnvDescriptorMixer* env,float& wetness){
+static bool update(CEnvDescriptorMixer* env,float& wetness,float gameTime){
     const auto* profile=mix(env,wetness);
+    const bool native=surface.cycle(profile);
+    if(native&&env)surface.adjustCycle(profile,*env,gameTime);
     surface.publish(profile,env?env->rain_density:0.f);
     if(env && !profile && ps_gamma_shafts.w>=0.f)env->m_fSunShaftsIntensity=ps_gamma_shafts.w;
-    return profile!=nullptr;
+    return profile!=nullptr&&!native;
 }
 }
 ENGINE_API bool GammaSetSurface(const char* field,int value){

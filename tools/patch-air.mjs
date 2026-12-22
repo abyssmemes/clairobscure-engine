@@ -242,6 +242,10 @@ static struct GammaOpticsBinder : public R_constant_setup {
   ]);
   patch(r4+'blender_blur.cpp',[
     [/"ssfx_ao_blur", FALSE, FALSE, FALSE\);\s*C\.r_dx10Texture\("ao_image", r2_RT_ssfx_temp3\);/,s=>s+'\n        C.r_dx10Texture("s_position",r2_RT_P);'],
+    ...['r2_RT_ssfx_temp2','r2_RT_ssfx_temp'].map(rt=>[
+      new RegExp('"ssfx_ssr_blur", FALSE, FALSE, FALSE\\);\\s*C\\.r_dx10Texture\\("ssr_image", '+rt+'\\);'),
+      s=>s+'\n        C.r_dx10Texture("s_position",r2_RT_P);'
+    ]),
     [/C\.r_dx10Texture\("ssr_image", r2_RT_ssfx\); \/\/ Prev Frame/,s=>s+'\n        C.r_dx10Texture("s_prev_pos", r2_RT_ssfx_prevPos);']
   ]);
   patch('../Layers/xrRender/rendertarget_phase_blur.cpp',[
@@ -302,6 +306,9 @@ static struct GammaOpticsBinder : public R_constant_setup {
     }`);
       replace(/if \(ps_ssfx_ssr\.y > 0\)/,'if (setup.y > 0)');
       replace(/else\s*\{\s*\/\/ NO BLUR/,'else if(!profile)\n    {\n        // NO BLUR');
+      // Only the two spatial passes read this flag. The trace still uses setup.w for ray jitter.
+      replace(/"blur_params", 1\.0, 0\.0, scale_X, scale_Y/, '"blur_params", profile?-1.f:1.f, 0.f, scale_X, scale_Y');
+      replace(/"blur_params", 0\.0, 1\.0, w, h/, '"blur_params", 0.f, profile?-1.f:1.f, w, h');
       if(s.match(/"ssr_setup", ps_ssfx_ssr/g)?.length!==4)throw Error('Unexpected SSR constants');
       return s.replaceAll('"ssr_setup", ps_ssfx_ssr','"ssr_setup", setup');
     }]
