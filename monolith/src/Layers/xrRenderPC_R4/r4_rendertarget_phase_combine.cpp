@@ -2,6 +2,7 @@
 #include "GammaTextures.h"
 #include "GammaHaze.h"
 #include "GammaAir.h"
+#include "GammaMist.h"
 #include "../../xrEngine/igame_persistent.h"
 #include "../../xrEngine/environment.h"
 
@@ -431,7 +432,11 @@ void CRenderTarget::phase_combine()
 		//	TODO: DX10: CHeck this!
 		//g_pGamePersistent->Environment().RenderClouds	();
 		RImplementation.render_forward();
-		if (!_menu_pp) GammaAir::draw();
+		if (!_menu_pp)
+		{
+			GammaMist::draw();
+			GammaAir::draw();
+		}
 		if (g_pGamePersistent) g_pGamePersistent->OnRenderPPUI_main(); // PP-UI
 	}
 
@@ -511,7 +516,7 @@ void CRenderTarget::phase_combine()
 
 
 
-	if (!_menu_pp)
+	if (!_menu_pp && !GammaMist::active())
 	{
 		if (ps_sunshafts_mode == R2SS_SCREEN_SPACE || ps_sunshafts_mode == R2SS_COMBINE_SUNSHAFTS)
 			phase_sunshafts();

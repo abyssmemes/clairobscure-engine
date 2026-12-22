@@ -2,6 +2,7 @@
 #include "GammaPostR4.h"
 #include "GammaFrameLog.h"
 #include "GammaAir.h"
+#include "GammaMist.h"
 #include "GammaGeometry.h"
 #include "GammaTextures.h"
 #include "GammaTrees.h"
@@ -613,6 +614,7 @@ void CRender::Render()
 		}
 	}
 
+	GammaMist::step();
 	GammaAir::step();
 	// Directional light - fucking sun
 	if (bSUN) //bSUN && Device.dwFrame & 1 --Delayed sun update. Worth to check it in future

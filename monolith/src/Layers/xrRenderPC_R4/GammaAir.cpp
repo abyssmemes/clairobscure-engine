@@ -4,6 +4,7 @@
 #include "GammaAirShader.h"
 #include "GammaHaze.h"
 #include "GammaFrameLog.h"
+#include "GammaKeepState.h"
 #include "../xrRender/FTreeVisual.h"
 #include "../xrRender/ResourceManager.h"
 #include "../xrRender/dxRenderDeviceRender.h"
@@ -397,6 +398,7 @@ struct Rule
 	float amount = 0;
 	Fvector4 hours, wind, open, more; // open: under the sky, water, grass, crown; more: indoors, dry soil, lamps
 	float outside = 0, rain = 0, fog = 0;
+	float wave = 0, busy = 1, days = 1; // minutes of one wave, share of time with it, share of days when it comes at all
 } table[Kinds];
 struct Area
 {
@@ -434,6 +436,9 @@ void load()
 		r.rain = number(s, "rain", 1);
 		r.fog = number(s, "fog", 1);
 		r.wind = four(s, "wind", 0, 0, 1, 1);
+		r.wave = number(s, "wave", 0);
+		r.busy = number(s, "busy", 1);
+		r.days = number(s, "days", 1);
 		r.open.set(number(s, "open", 0), number(s, "water", 0), number(s, "grass", 0), number(s, "crown", 0));
 		r.more.set(number(s, "indoors", 0), number(s, "dry", 0), number(s, "lamps", 0), 0);
 	}
@@ -457,6 +462,30 @@ float span(const Fvector4& s, float v, bool circle)
 	return up * (s.w > s.z ? 1 - between(s.z, s.w, v) : v <= s.w ? 1.f : 0.f);
 }
 
+float chance(u32 a, u32 b)
+{
+	u32 h = a * 374761393u + b * 668265263u;
+	h = (h ^ (h >> 13)) * 1274126177u;
+	return float((h ^ (h >> 16)) & 0xffffff) / 0xffffff;
+}
+
+// Comes and goes by itself, so that the same weather is not always the same.
+float mood(const Rule& r, u32 kind, float hour)
+{
+	// A new day starts at noon: an evening and its night share their luck.
+	static const u32 seed = u32(time(nullptr));
+	static u32 day = 0;
+	static float before = hour;
+	if (before < 12 && hour >= 12) ++day;
+	before = hour;
+	if (r.days < 1 && chance(seed + day, kind + 11) >= r.days) return 0;
+	if (r.wave <= 0 || r.busy >= 1) return 1;
+	const float t = Device.fTimeGlobal / (r.wave * 60);
+	const u32 n = u32(t);
+	auto on = [&](u32 k) { return chance(seed + k, kind + 101) < r.busy ? .5f + .5f * chance(seed + k, kind + 201) : 0.f; };
+	return on(n) + (on(n + 1) - on(n)) * between(.7f, 1, t - n);
+}
+
 void rules(const Fvector& eye, float hour, float strength, const CEnvDescriptor& now)
 {
 	float share[Kinds] = {1, 1, 1, 1, 1}, always = 0, sum = 1;
@@ -477,7 +506,7 @@ void rules(const Fvector& eye, float hour, float strength, const CEnvDescriptor&
 	{
 		const Rule& r = table[k];
 		got[k] = r.amount * share[k] / sum * (r.outside + (1 - r.outside) * span(r.hours, hour, true)) *
-			(1 + (r.rain - 1) * rain) * (1 + (r.fog - 1) * fog) * span(r.wind, strength, false);
+			(1 + (r.rain - 1) * rain) * (1 + (r.fog - 1) * fog) * span(r.wind, strength, false) * mood(r, k, hour);
 		c.where[k] = r.open;
 		c.where2[k] = r.more;
 	}
@@ -618,48 +647,12 @@ void draw()
 	c.options[3] = shaded == Device.dwFrame;
 	send();
 
-	// The renderer remembers what it has set, so everything is put back.
-	ID3D11VertexShader* vs = nullptr;
-	ID3D11PixelShader* ps = nullptr;
-	ID3D11GeometryShader* gs = nullptr;
-	ID3D11HullShader* hs = nullptr;
-	ID3D11DomainShader* ds = nullptr;
-	ID3D11InputLayout* layout = nullptr;
-	ID3D11Buffer *vb = nullptr, *pb = nullptr;
-	ID3D11ShaderResourceView *vviews[5] = {}, *pview = nullptr;
-	ID3D11SamplerState *psampler = nullptr, *vsampler = nullptr;
-	ID3D11BlendState* blend = nullptr;
-	ID3D11DepthStencilState* depth = nullptr;
-	ID3D11RasterizerState* raster = nullptr;
-	float factor[4];
-	u32 mask, ref;
-	D3D11_PRIMITIVE_TOPOLOGY topology;
-	x->VSGetShader(&vs, nullptr, nullptr);
-	x->PSGetShader(&ps, nullptr, nullptr);
-	x->GSGetShader(&gs, nullptr, nullptr);
-	x->HSGetShader(&hs, nullptr, nullptr);
-	x->DSGetShader(&ds, nullptr, nullptr);
-	x->IAGetInputLayout(&layout);
-	x->IAGetPrimitiveTopology(&topology);
-	x->VSGetConstantBuffers(0, 1, &vb);
-	x->PSGetConstantBuffers(0, 1, &pb);
-	x->VSGetShaderResources(0, 5, vviews);
-	x->VSGetSamplers(0, 1, &vsampler);
-	x->PSGetShaderResources(5, 1, &pview);
-	x->PSGetSamplers(2, 1, &psampler);
-	x->OMGetBlendState(&blend, factor, &mask);
-	x->OMGetDepthStencilState(&depth, &ref);
-	x->RSGetState(&raster);
-
+	GammaKeepState keep;
 	ID3D11ShaderResourceView* views[] = {gpu.cover[0], gpu.cover[1], gpu.waves->get_SRView(), nullptr, gpu.read};
 	ID3D11ShaderResourceView* leaves = gpu.leaves->get_SRView();
-	x->IASetInputLayout(nullptr);
 	x->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
 	x->VSSetShader(gpu.vs, nullptr, 0);
 	x->PSSetShader(gpu.ps, nullptr, 0);
-	x->GSSetShader(nullptr, nullptr, 0);
-	x->HSSetShader(nullptr, nullptr, 0);
-	x->DSSetShader(nullptr, nullptr, 0);
 	x->VSSetConstantBuffers(0, 1, &gpu.constants);
 	x->PSSetConstantBuffers(0, 1, &gpu.constants);
 	x->VSSetShaderResources(0, 5, views);
@@ -670,39 +663,17 @@ void draw()
 	x->OMSetDepthStencilState(gpu.depth, 0);
 	x->RSSetState(gpu.raster);
 	x->Draw(Total * 6, 0);
-
-	x->IASetInputLayout(layout);
-	x->IASetPrimitiveTopology(topology);
-	x->VSSetShader(vs, nullptr, 0);
-	x->PSSetShader(ps, nullptr, 0);
-	x->GSSetShader(gs, nullptr, 0);
-	x->HSSetShader(hs, nullptr, 0);
-	x->DSSetShader(ds, nullptr, 0);
-	x->VSSetConstantBuffers(0, 1, &vb);
-	x->PSSetConstantBuffers(0, 1, &pb);
-	x->VSSetShaderResources(0, 5, vviews);
-	x->VSSetSamplers(0, 1, &vsampler);
-	x->PSSetShaderResources(5, 1, &pview);
-	x->PSSetSamplers(2, 1, &psampler);
-	x->OMSetBlendState(blend, factor, mask);
-	x->OMSetDepthStencilState(depth, ref);
-	x->RSSetState(raster);
 	GammaFrameLog::mark("postprocess");
-	_RELEASE(vs);
-	_RELEASE(ps);
-	_RELEASE(gs);
-	_RELEASE(hs);
-	_RELEASE(ds);
-	_RELEASE(layout);
-	_RELEASE(vb);
-	_RELEASE(pb);
-	for (auto& v : vviews) _RELEASE(v);
-	_RELEASE(pview);
-	_RELEASE(psampler);
-	_RELEASE(vsampler);
-	_RELEASE(blend);
-	_RELEASE(depth);
-	_RELEASE(raster);
+}
+
+bool cover(ID3D11ShaderResourceView* (&views)[2], Fvector& corner)
+{
+	corner.set(0, 0, 0);
+	if (stepped != Device.dwFrame) return false;
+	views[0] = gpu.cover[0];
+	views[1] = gpu.cover[1];
+	corner.set(c.grid.x + anchor.x, anchor.y, c.grid.y + anchor.z);
+	return true;
 }
 
 void close()
