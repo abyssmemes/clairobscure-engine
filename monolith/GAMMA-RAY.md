@@ -15,6 +15,9 @@
 | Дальним текстурам хватает уменьшенной версии, полная читается с 40 м. Карты освещения и земли всегда полные | `src/Layers/xrRenderPC_R4/GammaTextures.cpp` |
 | Одинаковые деревья и трава рисуются пачками | `src/Layers/xrRenderPC_R4/GammaTrees.cpp`, `src/Layers/xrRenderDX10/dx10DetailManager_VS.cpp` |
 | Места травы готовятся понемногу, сначала ближние | `src/Layers/xrRender/DetailManager_CACHE.cpp` |
+| Трава соседнего квадрата готовится заранее и подменяется целиком | `src/Layers/xrRender/DetailManager.cpp` |
+| Яркость дымки держится между долями яркости неба с учётом экспозиции | `src/Layers/xrRenderPC_R4/GammaHaze.cpp` |
+| Файлы `mod_*.ltx` в папке погоды правят другую погоду, а не считаются новой | `src/xrEngine/Environment_misc.cpp` |
 | Прозрачное берётся из списка первого прохода, мир второй раз не обходится | `src/Layers/xrRender/r__dsgraph_build.cpp`, `src/Layers/xrRenderPC_R4/r4_R_render.cpp` |
 | Работа делится между ядрами: `GammaWork::parallel` | `src/xrCore/GammaWork.cpp` |
 | Дальше 250 м жители без тела. Зоны и аномалии остаются. Весь мир осматривается маленькими порциями | `src/xrGame/alife_dynamic_object.cpp`, `alife_update_manager.cpp` |

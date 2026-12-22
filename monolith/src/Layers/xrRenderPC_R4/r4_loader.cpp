@@ -205,6 +205,7 @@ void CRender::level_Unload()
 	HOM.Unload();
 
 	//*** Details
+	CDetailManager::drop();
 	Details->Unload();
 
 	//*** Sectors

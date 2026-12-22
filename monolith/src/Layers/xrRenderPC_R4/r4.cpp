@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "GammaFrameLog.h"
 #include "GammaTextures.h"
+#include "GammaHaze.h"
 #include "GammaTrees.h"
 #include "r4.h"
 #include "../xrRender/fbasicvisual.h"
@@ -565,6 +566,7 @@ void CRender::destroy()
 {
 	GammaFrameLog::release();
 	GammaTextures::close();
+	GammaHaze::close();
 	GammaTrees::destroy();
 	m_bMakeAsyncSS = false;
 	FluidManager.Destroy();
@@ -607,6 +609,7 @@ void CRender::reset_begin()
 	if (b_loaded && ((dm_current_size != dm_size) || (ps_r__Detail_density != ps_current_detail_density) || (
 		ps_r__Detail_height != ps_current_detail_height)))
 	{
+		CDetailManager::drop();
 		Details->Unload();
 		xr_delete(Details);
 	}
@@ -667,7 +670,7 @@ void CRender::OnFrame()
 {
 	PROF_EVENT("CRender::OnFrame()");
 	Models->DeleteQueue();
-	if (Details && b_loaded) Details->follow(Device.vCameraPosition);
+	if (Details && b_loaded) CDetailManager::follow(Details, Device.vCameraPosition);
 	if (ps_r2_ls_flags.test(R2FLAG_EXP_MT_CALC))
 	{
 		// MT-details (@front)

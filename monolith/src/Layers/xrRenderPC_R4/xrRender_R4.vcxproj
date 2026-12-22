@@ -736,6 +736,7 @@
     <ClCompile Include="GammaFrameLog.cpp" />
     <ClCompile Include="GammaGeometry.cpp" />
     <ClCompile Include="GammaTextures.cpp" />
+    <ClCompile Include="GammaHaze.cpp" />
     <ClCompile Include="GammaTrees.cpp" />
     <ClCompile Include="GammaPostR4.cpp"><PrecompiledHeader>NotUsing</PrecompiledHeader><ExceptionHandling>Sync</ExceptionHandling><PreprocessorDefinitions>GAMMA_MONOLITH;%(PreprocessorDefinitions)</PreprocessorDefinitions></ClCompile>
   </ItemGroup>

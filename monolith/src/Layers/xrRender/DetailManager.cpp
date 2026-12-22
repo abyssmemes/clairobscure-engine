@@ -185,6 +185,7 @@ void dump	(CDetailManager::vis_list& lst)
 */
 void CDetailManager::Load()
 {
+	reading = this;
 	// Open file stream
 	if (GammaWorld::active())
 	{
@@ -279,18 +280,92 @@ int CDetailManager::nearest(const Fvector& eye) const
 	return best;
 }
 
-void CDetailManager::follow(const Fvector& eye)
+CDetailManager* CDetailManager::beside = nullptr;
+CDetailManager* CDetailManager::reading = nullptr;
+
+void CDetailManager::drop()
+{
+	if (!beside) return;
+	beside->Unload();
+	xr_delete(beside);
+}
+
+void CDetailManager::take(CDetailManager*& now)
+{
+	CDetailManager* to = beside;
+	to->m_frame_rendered = now->m_frame_rendered;
+	to->m_frame_calc = 0;
+	// The wind goes on and nothing grows anew.
+	to->m_time_rot_1 = now->m_time_rot_1;
+	to->m_time_rot_2 = now->m_time_rot_2;
+	to->m_time_pos = now->m_time_pos;
+	to->m_global_time_old = now->m_global_time_old;
+	to->swing_current = now->swing_current;
+	to->fade_distance = now->fade_distance;
+	to->light_position = now->light_position;
+	for (u32 i = 0; i < dm_cache_size; ++i)
+	{
+		to->cache_pool[i].hidden = false;
+		to->cache_pool[i].frame = 0;
+		for (auto& part : to->cache_pool[i].G)
+			for (auto* item : part.items) item->alpha = item->alpha_target = 1.f;
+	}
+	beside = now;
+	now = to;
+}
+
+void CDetailManager::follow(CDetailManager*& now, const Fvector& eye)
 {
 	if (!GammaWorld::active()) return;
-	const int to = nearest(eye);
-	if (to == m_location) return;
-	MT.Enter();
-	Unload();
-	m_location = to;
-	Load();
-	m_frame_calc = 0;
-	MT.Leave();
-	Msg("* GRE world: grass of %s", GammaWorld::locations[to].name.c_str());
+	constexpr float Near = 60.f, Far = 90.f;
+	const auto away = [&](int i) { return GammaWorld::locations[i].distance(eye); };
+	const int here = now->m_location, to = now->nearest(eye);
+	CDetailManager* used = now;
+	used->MT.Enter();
+	if (to != here && (!now->dtFS || away(here) > Near))
+	{
+		// A jump.
+		drop();
+		now->Unload();
+		now->m_location = to;
+		now->Load();
+		now->m_frame_calc = 0;
+		Msg("* GRE world: grass of %s", GammaWorld::locations[to].name.c_str());
+	}
+	else
+	{
+		int want = to;
+		if (to == here)
+		{
+			want = -1;
+			if (beside && away(beside->m_location) < Far) want = beside->m_location;
+			else
+			{
+				float best = Near;
+				for (u32 i = 0; i < GammaWorld::locations.size(); ++i)
+				{
+					if (int(i) == here || (GammaWorld::land && !GammaWorld::locations[i].land)) continue;
+					const float d = away(i);
+					if (d < best) best = d, want = i;
+				}
+			}
+		}
+		if (beside && beside->m_location != want) drop();
+		if (want >= 0 && !beside)
+		{
+			beside = xr_new<CDetailManager>();
+			beside->m_location = want;
+			beside->Load();
+			if (!beside->dtFS) xr_delete(beside);
+		}
+		if (beside && to == beside->m_location && beside->cache_cx == iFloor(eye.x / dm_slot_size + .5f) &&
+			beside->cache_task.empty())
+		{
+			take(now);
+			Msg("* GRE world: grass of %s, ready beforehand", GammaWorld::locations[to].name.c_str());
+		}
+	}
+	used->MT.Leave();
 }
 
 void CDetailManager::Unload()
@@ -535,6 +610,12 @@ void __stdcall CDetailManager::MT_CALC()
 				cache_Update(s_x, s_z, EYE, dm_max_decompress);
 			}
 			RDEVICE.Statistic->RenderDUMP_DT_Cache.End();
+
+			if (beside && beside != this && beside->dtFS)
+			{
+				GammaSampler::Part unpack("grass of the next square");
+				beside->cache_Update(s_x, s_z, EYE, 1);
+			}
 
 			UpdateVisibleM();
 			m_frame_calc = RDEVICE.dwFrame;

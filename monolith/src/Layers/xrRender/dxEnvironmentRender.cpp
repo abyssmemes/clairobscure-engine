@@ -9,6 +9,7 @@
 #include "../../xrEngine/xr_efflensflare.h"
 #if RENDER==R_R4
 #include "../xrRenderPC_R4/GammaTextures.h"
+#include "../xrRenderPC_R4/GammaHaze.h"
 #endif
 
 static Fmatrix mSky_prev = Fidentity;
@@ -239,6 +240,7 @@ void dxEnvironmentRender::OnFrame(CEnvironment& env)
 	//. Setup skybox textures, somewhat ugly
 	ref_texture sky0 = mixRen.sky_r_textures[0].second, sky1 = mixRen.sky_r_textures[1].second;
 #if RENDER==R_R4
+	GammaHaze::adjust(env);
 	if (sky0) GammaTextures::need(*sky0, true);
 	if (sky1 && !GammaTextures::need(*sky1, env.CurrentEnv->weight > 0.05f)) sky1 = sky0;
 #endif

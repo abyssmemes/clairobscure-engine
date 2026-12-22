@@ -7,6 +7,7 @@ $root=(Resolve-Path "$PSScriptRoot/../..").Path; $world="$root\.build\gre-one"; 
 $log="$play\appdata\logs\xray_$env:USERNAME.log"
 New-Item -ItemType Directory -Force $scripts | Out-Null
 Copy-Item "$root\sdk\world\scripts\*.script" $scripts -Force
+Copy-Item "$root\sdk\world\configs" "$world\gamedata" -Recurse -Force
 Copy-Item "$play\axr_options.ltx" "$play\gamedata\configs\axr_options.ltx" -Force
 $tests='gre_probe.script','gre_times.script'
 $tests | % {Remove-Item "$scripts\$_" -Force -ErrorAction SilentlyContinue}

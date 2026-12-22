@@ -732,6 +732,9 @@ void CEnvironment::load_weathers()
 			((*i)[length - 1] == 'x')))
 			continue;
 
+		// These are changes to another weather, not a weather.
+		if (!strncmp(*i, "mod_", 4)) continue;
+
 		id.assign(*i, length - 4);
 		EnvVec& env = WeatherCycles[id.c_str()];
 

@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "GammaTextures.h"
+#include "GammaHaze.h"
 #include "../../xrEngine/igame_persistent.h"
 #include "../../xrEngine/environment.h"
 
@@ -749,6 +750,7 @@ void CRenderTarget::phase_combine()
 
 	//*** exposure-pipeline-clear
 	{
+		GammaHaze::exposure(rt_LUM_pool[gpu_id * 2 + 1]->pSurface);
 		std::swap(rt_LUM_pool[gpu_id * 2 + 0], rt_LUM_pool[gpu_id * 2 + 1]);
 		t_LUM_src->surface_set(NULL);
 		t_LUM_dest->surface_set(NULL);

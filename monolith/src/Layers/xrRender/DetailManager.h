@@ -179,7 +179,12 @@ public:
 	int m_location; // of the one world
 	Fvector m_shift; // where the location stands
 	int nearest(const Fvector& eye) const;
-	void follow(const Fvector& eye);
+	// The grass of the next square gets ready beside the one in use, then they change places.
+	static CDetailManager* beside;
+	static CDetailManager* reading;
+	static void follow(CDetailManager*& now, const Fvector& eye);
+	static void drop();
+	static void take(CDetailManager*& now);
 
 public:
 	DetailVec objects;
