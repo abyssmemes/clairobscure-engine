@@ -1,8 +1,9 @@
 #requires -Version 7.0
-param([string]$RainReference,[switch]$Details,[switch]$Water,[switch]$HorizonWater,[scriptblock]$InspectWater,[string]$SsrReference,[scriptblock]$InspectSsr,[switch]$SsrTiming,[switch]$Reflections,[switch]$Puddles,[switch]$Shelter,[scriptblock]$InspectShelter,[switch]$RainTiming,[switch]$Surfaces,[switch]$Hands,[switch]$Events,[switch]$State,[switch]$Disarm)
+param([switch]$Grade,[switch]$NativeLut,[scriptblock]$InspectGrade,[string]$RainReference,[switch]$Details,[switch]$Water,[switch]$HorizonWater,[scriptblock]$InspectWater,[string]$SsrReference,[scriptblock]$InspectSsr,[switch]$SsrTiming,[switch]$Reflections,[switch]$Puddles,[switch]$Shelter,[scriptblock]$InspectShelter,[switch]$RainTiming,[switch]$Surfaces,[switch]$Hands,[switch]$Events,[switch]$State,[switch]$Disarm)
 if($InspectShelter){$Shelter=$true}
 if($HorizonWater){$Water=$true}
-if(([int][bool]$RainReference+[int]$Details.IsPresent+[int]$Water.IsPresent+[int][bool]$SsrReference+[int]$SsrTiming.IsPresent+[int]$Reflections.IsPresent+[int]$Puddles.IsPresent+[int]$Shelter.IsPresent+[int]$RainTiming.IsPresent+[int]$Hands.IsPresent+[int]$Surfaces.IsPresent+[int]$Events.IsPresent+[int]$State.IsPresent+[int]$Disarm.IsPresent) -gt 1){throw 'Select one test path'}
+if($NativeLut -or $InspectGrade){$Grade=$true}
+if(([int]$Grade.IsPresent+[int][bool]$RainReference+[int]$Details.IsPresent+[int]$Water.IsPresent+[int][bool]$SsrReference+[int]$SsrTiming.IsPresent+[int]$Reflections.IsPresent+[int]$Puddles.IsPresent+[int]$Shelter.IsPresent+[int]$RainTiming.IsPresent+[int]$Hands.IsPresent+[int]$Surfaces.IsPresent+[int]$Events.IsPresent+[int]$State.IsPresent+[int]$Disarm.IsPresent) -gt 1){throw 'Select one test path'}
 $ErrorActionPreference='Stop'
 $root=[IO.Path]::GetFullPath("$PSScriptRoot/..")
 $runtime="$root\.build\gre-source\bin\GammaXR"
@@ -40,6 +41,15 @@ Invoke-GreTestWorkspace sdk {
         }
         $log="$logs/lua-compat.log"
         $options=@("$runtime\GammaXR.dll",'--gre-basic-r4')
+        if($Grade){
+            $options+='--gre-grade'
+            if($InspectGrade){$options+='--inspect-grade'}
+            if($NativeLut){
+                $options+='--native-lut'
+                @('r4_screen_space_shaders on','r4_ss_lut on','ssfx_lut (1,3,0,0)') |
+                    Add-Content -LiteralPath "$scratch/mfs_userdata/gamma-gre.ltx" -Encoding ascii
+            }
+        }
         if($Details){$options+='--gre-details'}
         if($Water){
             if($HorizonWater){$options[1]='--gre-horizon-r4'}
@@ -74,13 +84,21 @@ Invoke-GreTestWorkspace sdk {
         $deadline=[datetime]::UtcNow.AddSeconds(150)
         while(!$probe.WaitForExit(1000)){
             $probe.Refresh()
-            if($probe.MainWindowTitle -eq 'Fatal error' -or [datetime]::UtcNow -ge $deadline){
-                $reason=if($probe.MainWindowTitle -eq 'Fatal error'){'fatal error'}else{'timeout'}
+            if($probe.MainWindowTitle -in 'Fatal error','Error' -or [datetime]::UtcNow -ge $deadline){
+                $reason=if($probe.MainWindowTitle -in 'Fatal error','Error'){'fatal error'}else{'timeout'}
                 if(!$probe.HasExited){$probe.Kill();$probe.WaitForExit()}
                 Get-Content $log -Tail 8
                 Get-ChildItem "$scratch/mfs_userdata/logs" -File -Filter '*.log' -ErrorAction SilentlyContinue | ForEach-Object {Get-Content $_.FullName -Tail 48}
                 throw "GRE Lua $reason"
             }
+        }
+        if($Grade -and (Test-Path "$scratch/mfs_userdata/logs")){
+            if($InspectGrade -and !$probe.ExitCode){foreach($shot in 'off','neutral','first','second','blend'){& $InspectGrade "$scratch/$shot.bmp"}}
+            Get-Content $log | Select-String 'R4 LUT' | ForEach-Object {$_.Line}
+            $bindings=@(Get-ChildItem "$scratch/mfs_userdata/logs" -File -Filter '*.log' |
+                Select-String 'Gamma LUT:|error X' | ForEach-Object {$_.Line})
+            $bindings
+            if(!$probe.ExitCode -and (!($bindings -match 'Gamma LUT: strength') -or ($bindings -match 'error X|unsupported shader'))){throw 'R4 color binding failed'}
         }
         if($Details){
             Get-Content $log | Select-String 'Details eye|reversible' | ForEach-Object {$_.Line}

@@ -1294,9 +1294,16 @@ patch(r4+'r4.cpp',[
     return s.replace(pattern,'if (b_loaded && !GammaLevelResidency::deferred() && ((dm_current_size');
   }],
   [/void\s+CRender::add_Visual\s*\(IRenderVisual\* V, bool ignore_opt\)\s*\{/,s=>'namespace GammaFrame12 {bool captureVisual(IRenderVisual*,const Fmatrix*,BOOL,BOOL);}\n'+s+'\n    if(GammaFrame12::captureVisual(V,val_pTransform,val_bHUD,val_bInvisible))return;\n    '],
-  [/HRESULT\s+CRender::shader_compile\s*\(/,s=>'#include "GammaScatterR4.inl"\n#include "GammaWetR4.inl"\n#include "GammaDetailR4.inl"\n#include "GammaSsrR4.inl"\n'+s],
+  [/HRESULT\s+CRender::shader_compile\s*\(/,s=>'#include "GammaScatterR4.inl"\n#include "GammaWetR4.inl"\n#include "GammaDetailR4.inl"\n#include "GammaGradeR4.inl"\n#include "GammaSsrR4.inl"\n'+s],
   [/u32 const file_crc = crc32\(pSrcData, SrcDataLen\);/,s=>
     'std::string gammaTerrain;\n'+
+    `    if(pTarget[0]=='p' && !_strnicmp(name,"combine_2_",10) && (strstr(Core.Params,"-gamma_gre")||strstr(Core.Params,"-gamma_weather"))){
+        if(!GammaGradeR4::adapt(pSrcData,SrcDataLen,gammaTerrain)){
+            Msg("! Gamma LUT: unsupported shader %s",name);return E_FAIL;
+        }
+        pSrcData=reinterpret_cast<const DWORD*>(gammaTerrain.data());SrcDataLen=UINT(gammaTerrain.size());
+    }
+`+
     '    const bool gammaScatter=strstr(Core.Params,"-gamma_scatter")!=nullptr;\n'+
     '    const bool gammaWater=strstr(name,"water") && (gammaScatter||strstr(Core.Params,"-gamma_gre")||strstr(Core.Params,"-gamma_weather"));\n'+
     '    if(pTarget[0]==\'v\' && gammaWater && GammaScatterR4::waterVertex(pSrcData,SrcDataLen,gammaTerrain)){\n'+
@@ -1394,6 +1401,18 @@ patch('../Layers/xrRenderDX10/dx10ResourceManager_Resources.cpp',[
     return source.replace(open,block=>block.slice(0,block.lastIndexOf('}')+1).replace(/\bR\b/g,'file'));
   }]
 ]);
+// The decoder stores packed RGB24 until To() expands it to RGBA8.
+// CPU reads use the source layout. D3D row/slice strides and the residency
+// estimate must all use the expanded layout, including mip and cube offsets.
+patch('../Layers/xrRenderDX10/XRayDDSLoader.h',[
+  [/inline size_t GetSizeInMemory\(\) const/,s=>
+    'BearTexturePixelFormat UploadFormat() const {return m_px==TPF_R8G8B8?TPF_R8G8B8A8:m_px;}\n'+
+    '    size_t UploadBytes() const {return GetSizeInMemory(m_w,m_h,m_mips,UploadFormat())*m_depth;}\n    '+s]
+]);
+patch('../Layers/xrRenderDX10/XRayDDSLoader.cpp',[
+  [/GetSizeWidth\(mip_w, m_px\)/,()=> 'GetSizeWidth(mip_w, UploadFormat())'],
+  [/GetSizeDepth\(mip_w, mip_h, m_px\)/,()=> 'GetSizeDepth(mip_w, mip_h, UploadFormat())']
+]);
 patch('../Layers/xrRenderDX10/dx10Texture.cpp',[
   // TW_Save is an uncalled debug dump. Keep XRayDDSLoader as the sole
   // loader, so a build define cannot reintroduce the obsolete D3DX11 path.
@@ -1402,7 +1421,7 @@ patch('../Layers/xrRenderDX10/dx10Texture.cpp',[
   [/ID3DBaseTexture\*\s+CRender::texture_load[\s\S]+/,s=>{
     const branches=/#ifdef OLD_LOADER_DDS[\s\S]*?#else\s*([\s\S]*?)#endif/g;
     if(s.match(branches)?.length!==3)throw Error('DDS loader layout changed');
-    return s.replace(branches,'$1').replace(/#ifndef OLD_LOADER_DDS\s*FS\.r_close\(S\);\s*goto _DDS;\s*#endif\s*goto\s+_DDS_2D;/g,'FS.r_close(S);\n            goto _DDS;');
+    return s.replace(branches,'$1').replaceAll('TextureLoader.GetSizeInMemory()','TextureLoader.UploadBytes()').replace(/#ifndef OLD_LOADER_DDS\s*FS\.r_close\(S\);\s*goto _DDS;\s*#endif\s*goto\s+_DDS_2D;/g,'FS.r_close(S);\n            goto _DDS;');
   }],
   [/if \(FS.exist\(fn,"\$level\$",\s*fname,\s*".dds"\)\)/,s=>
     'if(strstr(Core.Params,"-gamma_atlas")&&(!strcmp(fname,"terrain\\\\terrain_jupiter")||!strcmp(fname,"terrain\\\\terrain_pripyat"))){string_path scoped;xr_sprintf(scoped,sizeof(scoped),"%s\\\\%s",fname+16,fname);if(FS.exist(fn,"$game_levels$",scoped,".dds"))goto _DDS;}\n    if((strstr(fname,"\\\\level_lods")||!strncmp(fname,"jupiter\\\\lmap#",13)||!strncmp(fname,"pripyat\\\\lmap#",13)||!strncmp(fname,"labx8\\\\lmap#",11)||!strncmp(fname,"jupiter_underground\\\\lmap#",25))&&FS.exist(fn,"$game_levels$",fname,".dds"))goto _DDS;\n    '+s]
@@ -1410,7 +1429,7 @@ patch('../Layers/xrRenderDX10/dx10Texture.cpp',[
 put(r4+'GammaPortals.inl',readFileSync('engine/GammaPortals.inl'));
 put(r4+'GammaBridge.inc',bridgeShaders());
 put(r4+'GammaScatterR4.inc',scatterR4Shaders());
-for(const name of ['GammaScattering.h','GammaScatterR4.h','GammaScatterR4.inl','GammaWetR4.inl','GammaDetailR4.inl','GammaSsrR4.inl','GammaRainTimingR4.inl','GammaGpuBudget.inl'])
+for(const name of ['GammaScattering.h','GammaScatterR4.h','GammaScatterR4.inl','GammaWetR4.inl','GammaDetailR4.inl','GammaGradeR4.inl','GammaSsrR4.inl','GammaRainTimingR4.inl','GammaGpuBudget.inl'])
   put(r4+name,readFileSync('engine/'+name));
 for(const file of ['GammaAirApi.h','GammaAirRuntime.h','GammaAirHost.inl','GammaAirConfig.cpp','GammaLightsR4.h','GammaLightsR4.inl'])
   put(file,readFileSync('engine/'+file));

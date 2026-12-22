@@ -3,6 +3,7 @@ extern ENGINE_API Fvector4 ps_gamma_wet_response;
 extern ENGINE_API Fvector4 ps_gamma_wet_objects;
 extern ENGINE_API Fvector4 ps_gamma_water;
 extern ENGINE_API Fvector4 ps_gamma_detail;
+extern ENGINE_API Fvector4 ps_gamma_grade;
 extern ENGINE_API Fvector4 ps_gamma_pom;
 extern ENGINE_API Fvector4 ps_gamma_terrain_pom;
 
@@ -27,6 +28,10 @@ public:
     explicit cl_gamma_wet(const Fvector4& v):value(v){}
     void setup(R_constant* C) override {
         RCache.set_c(C,value);
+        if(!logged && &value==&ps_gamma_grade && value.x>=0.f){
+            Msg("* Gamma LUT: strength %.2f first %.0f second %.0f blend %.2f",value.x,value.y,value.z,value.w);
+            logged=true;
+        }
         if(!logged && &value==&ps_gamma_detail && value.x>0.f){
             Msg("* Gamma details: bound range %.0f color %.2f normal %.2f gloss %.2f",value.x,value.y,value.z,value.w);
             logged=true;
@@ -45,6 +50,7 @@ public:
         }
     }
 };
+static cl_gamma_wet binder_gamma_grade(ps_gamma_grade);
 static cl_gamma_wet binder_gamma_detail(ps_gamma_detail);
 static cl_gamma_wet binder_gamma_water(ps_gamma_water);
 static cl_gamma_wet binder_gamma_wet_shape(ps_gamma_wet_shape);

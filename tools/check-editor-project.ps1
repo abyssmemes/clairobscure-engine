@@ -32,7 +32,7 @@ if ($Weather) {
             [IO.File]::WriteAllText("$scratch/invalid.grw",'GRW3')
             & "$PSScriptRoot/editor-project.ps1" -VerifyTabs 'levels\zaton\zaton_tree_9.object' -VerifyPlay -VerifyWeather -LoadStart -Capture
             $bytes=[IO.File]::ReadAllBytes("$scratch/storm.grw")
-            if ($bytes.Length -ne 520 -or [BitConverter]::ToInt32($bytes,0) -ne 0x39575247 -or [BitConverter]::ToInt32($bytes,404) -ne 58 -or [BitConverter]::ToInt32($bytes,412) -ne 84 -or [BitConverter]::ToInt32($bytes,56) -ne 173 -or
+            if ($bytes.Length -ne 540 -or [BitConverter]::ToInt32($bytes,0) -ne 0x41575247 -or [BitConverter]::ToInt32($bytes,404) -ne 58 -or [BitConverter]::ToInt32($bytes,412) -ne 84 -or [BitConverter]::ToInt32($bytes,56) -ne 173 -or
                 [BitConverter]::ToInt32($bytes,420) -ne 67 -or [BitConverter]::ToInt32($bytes,424) -ne 42 -or [BitConverter]::ToInt32($bytes,428) -ne 81 -or
                 [BitConverter]::ToInt32($bytes,432) -ne 85 -or [BitConverter]::ToInt32($bytes,436) -ne 75 -or
                 [BitConverter]::ToInt32($bytes,440) -ne 17 -or [BitConverter]::ToInt32($bytes,444) -ne 62 -or
@@ -48,7 +48,10 @@ if ($Weather) {
                 [BitConverter]::ToInt32($bytes,504) -ne 51 -or
                 [BitConverter]::ToInt32($bytes,508) -ne 15 -or
                 [BitConverter]::ToInt32($bytes,512) -ne 21 -or
-                [BitConverter]::ToInt32($bytes,516) -ne 42) {throw 'Unexpected GRW9 export'}
+                [BitConverter]::ToInt32($bytes,516) -ne 42 -or
+                [BitConverter]::ToInt32($bytes,520) -ne 1 -or [BitConverter]::ToInt32($bytes,524) -ne 65 -or
+                [BitConverter]::ToInt32($bytes,528) -ne 2 -or [BitConverter]::ToInt32($bytes,532) -ne 1 -or
+                [BitConverter]::ToInt32($bytes,536) -ne 37) {throw 'Unexpected GRWA export'}
         } finally { $env:GRE_PRESET_CHECK=$old }
     }
     return
@@ -90,7 +93,7 @@ Invoke-GreTestWorkspace sdk {
                 "Blueprint pass $pass - two native graph tabs"
             }
             $compiled="$root/gamedata/scripts/gre_blueprints.script"
-            foreach ($key in 'ParallaxMaps','ObjectSteps','ObjectRange','ObjectHeight','ObjectAO','TerrainSteps','TerrainRange','TerrainHeight','DetailTextures','DetailRange','DetailColor','DetailNormal','DetailGloss','WaterOptics','WaterWaves','WaterRefraction','WaterTurbidity','WaterReflection','SSRStrength','SSRResolution','SSRBlur','SSRHistory','PuddleRipples','ObjectGloss','ObjectDrops','ObjectRunoff') {
+            foreach ($key in 'ColorGrading','LutStrength','LutFirst','LutSecond','LutBlend','ParallaxMaps','ObjectSteps','ObjectRange','ObjectHeight','ObjectAO','TerrainSteps','TerrainRange','TerrainHeight','DetailTextures','DetailRange','DetailColor','DetailNormal','DetailGloss','WaterOptics','WaterWaves','WaterRefraction','WaterTurbidity','WaterReflection','SSRStrength','SSRResolution','SSRBlur','SSRHistory','PuddleRipples','ObjectGloss','ObjectDrops','ObjectRunoff') {
                 if (!(Select-String -LiteralPath $compiled -SimpleMatch "level.gamma_set_surface('$key'," -Quiet)) {throw "Missing compiled $key"}
             }
             $hash=(Get-FileHash -LiteralPath $compiled).Hash

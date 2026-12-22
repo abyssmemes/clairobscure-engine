@@ -155,6 +155,82 @@ static int checkSurface(GammaR4::Session* session,bool reflections=false,bool co
         if(!wcsstr(GetCommandLineW(),water?L"--inspect-water":L"--inspect-ssr"))return true;
         return saveFrame(path,dims,rgba);
     };
+    if(wcsstr(GetCommandLineW(),L"--gre-grade")){
+        auto run=runScript(session,"grade");
+        if(dims[0]!=1280 || dims[1]!=720 || !run(R"(
+            assert(not level.gamma_set_surface("LutFirst",-1))
+            assert(not level.gamma_set_surface("LutSecond",4))
+            assert(not level.gamma_set_surface("LutBlend",101))
+            assert(level.gamma_set_surface("ColorGrading",1))
+            assert(level.gamma_set_surface("LutFirst",2))
+            assert(level.gamma_set_surface("LutSecond",3))
+            db.actor:set_actor_position(vector():set(115,2.04,178))
+            db.actor:set_actor_direction(0)
+            return 1
+        )") || !frames(180))return 115;
+        const auto anchor=camera;
+        // Endpoints, blend, half strength and off in one camera. The neutral
+        // image must return and each interpolation must be linear in colour.
+        std::vector<unsigned char> shots[6];
+        const int settings[][2]={{0,0},{100,0},{100,100},{100,50},{50,0},{0,0}};
+        for(int i=0;i<6;++i){
+            char code[200];
+            std::snprintf(code,sizeof code,"assert(level.gamma_set_surface('LutStrength',%d)) assert(level.gamma_set_surface('LutBlend',%d)) return 1",settings[i][0],settings[i][1]);
+            if(!run(code)||!frames(3))return 116;
+            if(std::abs(camera.x-anchor.x)+std::abs(camera.y-anchor.y)+std::abs(camera.z-anchor.z)>.01f ||
+                std::abs(camera.dy-anchor.dy)+std::abs(camera.dx-anchor.dx)>.001f)return 119;
+            shots[i]=rgba;
+            if(i<4 && wcsstr(GetCommandLineW(),L"--inspect-grade")){
+                const char* names[]={"off.bmp","first.bmp","second.bmp","blend.bmp"};
+                if(!saveFrame(names[i],dims,rgba))return 122;
+            }
+        }
+        unsigned stable=0,signal[2]={},linear[2]={};
+        for(int y=160;y<408;++y)for(int x=300;x<960;++x)for(int c=0;c<3;++c){
+            const unsigned p=(y*1280+x)*4+c;
+            auto v=[&](int i){return int(shots[i][p]);};
+            if(std::abs(v(0)-v(5))>1)continue;
+            ++stable;
+            for(int k=0;k<2;++k){
+                const int other=v(k?0:2);
+                if(std::abs(v(1)-other)<6)continue;
+                ++signal[k];
+                if(std::abs(v(3+k)*2-v(1)-other)<=4)++linear[k];
+            }
+        }
+        fprintf(stderr,"R4 LUT stable=%u blend=%u/%u strength=%u/%u\n",stable,linear[0],signal[0],linear[1],signal[1]);
+        if(stable<300000)return 117;
+        for(int k=0;k<2;++k)if(signal[k]<1000 || linear[k]*10<9*signal[k])return 118;
+        // AXR table zero is a neutral 32^3 ramp. A wrong RGB24 row pitch
+        // can pass every interpolation test while producing a blue image.
+        if(!run("assert(level.gamma_set_surface('LutFirst',0)) assert(level.gamma_set_surface('LutStrength',100)) return 1")||!frames(3))return 123;
+        if(wcsstr(GetCommandLineW(),L"--inspect-grade")&&!saveFrame("neutral.bmp",dims,rgba))return 124;
+        unsigned neutral[3]={},eligible[3]={};
+        for(int y=160;y<408;++y)for(int x=300;x<960;++x)for(int c=0;c<3;++c){
+            const unsigned p=(y*1280+x)*4+c;
+            if(std::abs(int(shots[0][p])-shots[5][p])>1)continue;
+            ++eligible[c];
+            if(std::abs(int(shots[5][p])-rgba[p])<=2)++neutral[c];
+        }
+        for(int c=0;c<3;++c){
+            fprintf(stderr,"R4 LUT neutral channel=%d match=%u/%u\n",c,neutral[c],eligible[c]);
+            if(eligible[c]<100000 || neutral[c]*100<eligible[c]*98)return 125;
+        }
+        // Restore native grading. When the SSS console preset is active,
+        // its full-strength table 3 must match the same GRE endpoint.
+        if(!run("level.gamma_reset_surface() return 1")||!frames(3))return 120;
+        const bool native=wcsstr(GetCommandLineW(),L"--native-lut")!=nullptr;
+        unsigned compared=0,restored=0;
+        for(int y=160;y<408;++y)for(int x=300;x<960;++x)for(int c=0;c<3;++c){
+            const unsigned p=(y*1280+x)*4+c;
+            if(std::abs(int(shots[0][p])-shots[5][p])>1 || std::abs(int(shots[0][p])-shots[2][p])<6)continue;
+            ++compared;
+            if(std::abs(int(shots[native?2:0][p])-rgba[p])<=2)++restored;
+        }
+        fprintf(stderr,"R4 LUT native=%d restored=%u/%u\n",native,restored,compared);
+        if(compared<1000 || restored*10<compared*9)return 121;
+        return 0;
+    }
     if(details){
         auto run=runScript(session,"details");
         if(dims[0]!=1280 || dims[1]!=720 || !run(R"(
@@ -986,7 +1062,7 @@ int wmain(int argc,wchar_t** argv)
     int packet[WeatherProfile::words+1]{};
     std::copy_n(p.values,WeatherProfile::Count,packet+1);
     const auto* bytes=reinterpret_cast<const unsigned char*>(packet);
-    const int lengths[]={WeatherProfile::SkyX,WeatherProfile::StartHour,WeatherProfile::WetMaterials,WeatherProfile::ObjectGloss,WeatherProfile::SSRStrength,WeatherProfile::WaterOptics,WeatherProfile::DetailTextures,WeatherProfile::ParallaxMaps,WeatherProfile::Count};
+    const int lengths[]={WeatherProfile::SkyX,WeatherProfile::StartHour,WeatherProfile::WetMaterials,WeatherProfile::ObjectGloss,WeatherProfile::SSRStrength,WeatherProfile::WaterOptics,WeatherProfile::DetailTextures,WeatherProfile::ParallaxMaps,WeatherProfile::ColorGrading,WeatherProfile::Count};
     packet[WeatherProfile::ObjectGloss+1]=35;
     packet[WeatherProfile::WaterOptics+1]=1;
     packet[WeatherProfile::WaterWaves+1]=43;
@@ -994,8 +1070,10 @@ int wmain(int argc,wchar_t** argv)
     packet[WeatherProfile::DetailRange+1]=19;
     packet[WeatherProfile::ParallaxMaps+1]=1;
     packet[WeatherProfile::ObjectHeight+1]=27;
-    for(int version=0;version!=9;++version){
-        packet[0]=0x31575247+(version<<24);
+    packet[WeatherProfile::ColorGrading+1]=1;
+    packet[WeatherProfile::LutSecond+1]=3;
+    for(int version=0;version!=10;++version){
+        packet[0]=version==9?WeatherProfile::magic:0x31575247+(version<<24);
         const unsigned size=(1+lengths[version])*sizeof(int);
         WeatherProfile imported;
         if(!imported.decode(packet[0],packet+1,size-sizeof(int)) ||
@@ -1003,7 +1081,8 @@ int wmain(int argc,wchar_t** argv)
             imported.values[WeatherProfile::SSRHistory]!=(version>=5?60:0) ||
             imported.values[WeatherProfile::WaterOptics]!=(version>=6) || imported.values[WeatherProfile::WaterWaves]!=(version>=6?43:100) ||
             imported.values[WeatherProfile::DetailTextures]!=(version>=7) || imported.values[WeatherProfile::DetailRange]!=(version>=7?19:24) ||
-            imported.values[WeatherProfile::ParallaxMaps]!=(version==8) || imported.values[WeatherProfile::ObjectHeight]!=(version==8?27:35) ||
+            imported.values[WeatherProfile::ParallaxMaps]!=(version>=8) || imported.values[WeatherProfile::ObjectHeight]!=(version>=8?27:35) ||
+            imported.values[WeatherProfile::ColorGrading]!=(version==9) || imported.values[WeatherProfile::LutSecond]!=(version==9?3:1) ||
             imported.values[WeatherProfile::ObjectDrops]!=100 || imported.values[WeatherProfile::ObjectRunoff]!=100 ||
             !GammaR4::profile(session,bytes,size) || GammaR4::profile(session,bytes,size-1) ||
             GammaR4::profile(session,bytes,size+1))return 7;
@@ -1069,6 +1148,7 @@ int wmain(int argc,wchar_t** argv)
         if(argc>3&&!wcscmp(argv[3],L"--disarm"))return checkDisarm(session);
         if(argc>3&&!wcscmp(argv[3],L"--state"))return checkState(session);
         if(argc>3&&!wcscmp(argv[3],L"--events"))return checkEvents(session);
+        if(argc>3&&!wcscmp(argv[3],L"--gre-grade"))return checkSurface(session);
         if(argc>3&&!wcscmp(argv[3],L"--gre-rain-compare"))return checkShelter(session,false,true);
         if(argc>3&&!wcscmp(argv[3],L"--gre-wet-shelter"))return checkShelter(session,false);
         if(argc>3&&!wcscmp(argv[3],L"--gre-ssr-compare"))return checkSurface(session,true,true);

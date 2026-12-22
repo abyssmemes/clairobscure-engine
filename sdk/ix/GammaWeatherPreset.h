@@ -145,6 +145,11 @@ struct Environment {
             selected->profile.values[WeatherProfile::TerrainSteps]=15;
             selected->profile.values[WeatherProfile::TerrainRange]=21;
             selected->profile.values[WeatherProfile::TerrainHeight]=42;
+            selected->profile.values[WeatherProfile::ColorGrading]=1;
+            selected->profile.values[WeatherProfile::LutStrength]=65;
+            selected->profile.values[WeatherProfile::LutFirst]=2;
+            selected->profile.values[WeatherProfile::LutSecond]=1;
+            selected->profile.values[WeatherProfile::LutBlend]=37;
             selected->profile.wetPreset();
             selected->profile.values[WeatherProfile::PuddleGloss]=58;
             selected->profile.values[WeatherProfile::PuddleRipples]=84;
@@ -181,7 +186,10 @@ struct Environment {
             selected->profile.values[WeatherProfile::ObjectAO]!=51 ||
             selected->profile.values[WeatherProfile::TerrainSteps]!=15 ||
             selected->profile.values[WeatherProfile::TerrainRange]!=21 ||
-            selected->profile.values[WeatherProfile::TerrainHeight]!=42) return false;
+            selected->profile.values[WeatherProfile::TerrainHeight]!=42 ||
+            selected->profile.values[WeatherProfile::ColorGrading]!=1 || selected->profile.values[WeatherProfile::LutStrength]!=65 ||
+            selected->profile.values[WeatherProfile::LutFirst]!=2 || selected->profile.values[WeatherProfile::LutSecond]!=1 ||
+            selected->profile.values[WeatherProfile::LutBlend]!=37) return false;
         const auto original=selected->profile;
         if (selected->importFrom(folder/"invalid.grw") ||
             memcmp(original.values,selected->profile.values,sizeof(original.values))) return false;

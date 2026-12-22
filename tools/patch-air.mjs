@@ -108,7 +108,7 @@ static struct GammaOpticsBinder : public R_constant_setup {
 } gammaOptics;
 #endif
 `+s],
-    [/r_Constant\("wind_params", &binder_wind_params\);/,s=>s+'\n#ifdef USE_DX11\n    r_Constant("m_v2w", &binder_m_v2w);\n    r_Constant("gammaWeatherOptics", &gammaOptics);\n    r_Constant("gammaDetailProfile", &binder_gamma_detail);\n    r_Constant("gammaWaterProfile", &binder_gamma_water);\n    r_Constant("gammaWetShape", &binder_gamma_wet_shape);\n    r_Constant("gammaWetResponse", &binder_gamma_wet_response);\n    r_Constant("gammaWetObjects", &binder_gamma_wet_objects);\n#endif']
+    [/r_Constant\("wind_params", &binder_wind_params\);/,s=>s+'\n#ifdef USE_DX11\n    r_Constant("m_v2w", &binder_m_v2w);\n    r_Constant("gammaWeatherOptics", &gammaOptics);\n    r_Constant("gammaGradeProfile", &binder_gamma_grade);\n    r_Constant("gammaDetailProfile", &binder_gamma_detail);\n    r_Constant("gammaWaterProfile", &binder_gamma_water);\n    r_Constant("gammaWetShape", &binder_gamma_wet_shape);\n    r_Constant("gammaWetResponse", &binder_gamma_wet_response);\n    r_Constant("gammaWetObjects", &binder_gamma_wet_objects);\n#endif']
   ]);
   patch(r4+'xrRender_R4.vcxproj',[
     [/[\s\S]+/,s=>s.replaceAll('d3dx11.lib;','')],
@@ -263,6 +263,9 @@ static struct GammaOpticsBinder : public R_constant_setup {
     }]
   ]);
   patch(r4+'r4_rendertarget_phase_combine.cpp',[
+    // In managed R4 sessions both AA variants sample the atlas during combine.
+    [/if \(ps_r4_shaders_flags\.test\(R4FLAG_SS_LUT\)\)\s*phase_lut\(\);/,()=>
+      'if (ps_r4_shaders_flags.test(R4FLAG_SS_LUT) && !strstr(Core.Params,"-gamma_gre") && !strstr(Core.Params,"-gamma_weather")) phase_lut();'],
     // surface_get adds a COM reference. These targets already own pSurface.
     [/HW\.pContext->CopyResource\(rt_Generic_temp->pTexture->surface_get\(\), rt_Generic_0->pTexture->surface_get\(\)\);/,()=> 'HW.pContext->CopyResource(rt_Generic_temp->pSurface, rt_Generic_0->pSurface);'],
     [/HW\.pContext->CopyResource\(rt_Generic_temp->pTexture->surface_get\(\), rt_Generic_0_r->pTexture->surface_get\(\)\);/,()=> 'HW.pContext->CopyResource(rt_Generic_temp->pSurface, rt_Generic_0_r->pSurface);'],

@@ -82,6 +82,7 @@ inline void drawWeatherProperties(){
             static_assert(std::size(labels)==P::Count-P::WetMaterials);
             auto units=[](int i){
                 if(i==P::ObjectRange||i==P::TerrainRange||i==P::DetailRange)return "%d m";
+                if(i==P::LutFirst||i==P::LutSecond)return "%d";
                 if(i==P::ObjectSteps||i==P::TerrainSteps)return "%d";
                 if(i==P::ObjectHeight||i==P::TerrainHeight)return "%d / 1000 UV";
                 return "%d%%";
@@ -93,7 +94,8 @@ inline void drawWeatherProperties(){
         surfaceGroup("Wet materials","Override surface settings",P::WetMaterials,P::WaterOptics);
         surfaceGroup("Water","Override water optics",P::WaterOptics,P::DetailTextures);
         surfaceGroup("Object detail textures","Override object details",P::DetailTextures,P::ParallaxMaps);
-        surfaceGroup("Parallax mapping","Override parallax settings",P::ParallaxMaps,P::Count);
+        surfaceGroup("Parallax mapping","Override parallax settings",P::ParallaxMaps,P::ColorGrading);
+        surfaceGroup("Color grading","Override color grading",P::ColorGrading,P::Count);
         ImGui::EndDisabled();
     }
     if (active && !draft.invalid && (before.second!=draft.enabled ||

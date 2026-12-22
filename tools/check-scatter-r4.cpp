@@ -97,7 +97,8 @@ static void fieldTest(ID3D11Device* dev,ID3D11DeviceContext* ctx){
 static std::string bodyForInclude,shaderPath;
 struct includer {
     HRESULT Open(D3D_INCLUDE_TYPE,LPCSTR name,LPCVOID,LPCVOID* bytes,UINT* size){
-        if(!strncmp(name,"deffer_base_",12)||!strcmp(name,"sload.h")||!strncmp(name,"accum_",6)||!strcmp(name,"water.vs")||!strcmp(name,"water.ps")||!strcmp(name,"rain_patch_normal.ps")){
+        if(!strncmp(name,"combine_2_",10)||!strcmp(name,"screenspace_lut.h")||!strcmp(name,"settings_screenspace_LUT.h")||
+            !strncmp(name,"deffer_base_",12)||!strcmp(name,"sload.h")||!strncmp(name,"accum_",6)||!strcmp(name,"water.vs")||!strcmp(name,"water.ps")||!strcmp(name,"rain_patch_normal.ps")){
             std::ifstream file(shaderPath+name,std::ios::binary);
             if(!file)return E_FAIL;
             bodyForInclude.assign(std::istreambuf_iterator<char>(file),{});
@@ -121,6 +122,7 @@ static ComPtr<ID3DBlob> compile(const std::string& source,const char* file,const
 }
 #include "../engine/GammaSsrR4.inl"
 #include "../engine/GammaDetailR4.inl"
+#include "../engine/GammaGradeR4.inl"
 #include <filesystem>
 #include "check-terrain-r4.inl"
 #include "check-water-r4.inl"
@@ -196,6 +198,26 @@ int main(int argc,char** argv){
     bodyForInclude=body;
     ComPtr<ID3D11Device> dev;ComPtr<ID3D11DeviceContext> ctx;
     assert(SUCCEEDED(D3D11CreateDevice(nullptr,D3D_DRIVER_TYPE_HARDWARE,nullptr,0,nullptr,0,D3D11_SDK_VERSION,&dev,nullptr,&ctx)));
+    if(requested("grade")){
+        unsigned count=0;
+        for(auto variant:{"combine_2_naa.ps","combine_2_naa_d.ps","combine_2_aa.ps","combine_2_aa_d.ps"}){
+            const auto path=shaderPath+variant;
+            std::ifstream file(path,std::ios::binary);
+            std::string input(std::istreambuf_iterator<char>(file),{}),source,again;
+            if(!GammaGradeR4::adapt((const DWORD*)input.data(),UINT(input.size()),source)){
+                fprintf(stderr,"Failed to adapt %s\n",variant);return 1;
+            }
+            assert(!GammaGradeR4::adapt((const DWORD*)source.data(),UINT(source.size()),again));
+            for(bool msaa:{false,true})for(bool enhanced:{false,true})for(bool native:{false,true}){
+                auto code=compile((native?"#define SSFX_LUT_INUSE 1\n":"")+source,path.c_str(),"ps_5_0",msaa,enhanced);
+                ComPtr<ID3D11PixelShader> ps;
+                assert(SUCCEEDED(dev->CreatePixelShader(code->GetBufferPointer(),code->GetBufferSize(),nullptr,&ps)));
+                ++count;
+            }
+        }
+        printf("R4 LUT: %u shader combinations\n",count);
+        return 0;
+    }
     if(requested("details")){
         assert(argc==3||argc==6);
         unsigned variants=0;
