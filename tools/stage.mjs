@@ -175,7 +175,15 @@ patch('EngineAPI.cpp',[
 ]);
 put('GammaDiagnostics.cpp',readFileSync('engine/GammaDiagnostics.cpp'));
 for(const name of ['GammaWeatherProfile.inl','GammaWeatherR4.inl','GammaWetFields.inc'])put(name,readFileSync('engine/'+name));
+put('GammaSunPositions.inl',readFileSync('engine/GammaSunPositions.inl'));
+patch('Environment_misc.cpp',[
+  [/if \(environment\.m_iSunDirMode < 2 \|\| isWFX\)[\s\S]*?pAdvancedSettings->r_float\(m_identifier\.c_str\(\), "sun_longitude"\)\)\);/,s=>
+    'extern bool GammaApplySunPosition(float, Fvector&);\n\tif (!GammaApplySunPosition(exec_time, sun_dir)) {\n\t\t'+s.replaceAll('\n','\n\t')+'\n\t}']
+]);
 patch('Environment.cpp',[
+  [/CEnvironment::CEnvironment\s*\(\)/,s=>'#include "GammaSunPositions.inl"\n'+s],
+  [/m_iSunDirMode\s*=\s*READ_IF_EXISTS/,s=>'GammaSunPositions::load();\n\t'+s],
+  [/if \(!::Render->is_sun_static\(\) && !m_iSunDirMode\)/,()=> 'if (!GammaApplySunPosition(fGameTime, CurrentEnv->sun_dir) && !::Render->is_sun_static() && !m_iSunDirMode)'],
   [/wetness_accum \+= 0\.000775f \* rain_density;/,()=> 'wetness_accum += 0.000775f * rain_density * GammaWeatherR4::wetnessStep();'],
   [/wetness_accum -= 0\.000425f;/,()=> 'wetness_accum -= 0.000425f * GammaWeatherR4::wetnessStep();'],
   [/#include "stdafx.h"/,s=>s+'\n#include "GammaPlay.h"'],
@@ -420,7 +428,24 @@ patch('../xrGame/ActorInput.cpp',[
     'if(strstr(Core.Params,"-gamma_yanov")&&!m_pUsableObject&&!m_pPersonWeLookingAt&&!m_pInvBoxWeLookingAt&&\n'+
     '       !m_pObjectWeLookingAt&&!character_physics_support()->get_movement()->PHCapture()&&GammaRegistry::use())return;\n    '+s]
 ]);
+// Monolith does not index CoP info_portion definitions on startup.
+// Keep the known-info registry, network messages and script callbacks.
+patch('../xrGame/xrgame_dll_detach.cpp',[
+  [/CInfoPortion::InitInternal\s*\(\);/,s=>'if(!FS.path_exist("$gre_gamma$")) '+s],
+  [/CInfoPortion::DeleteSharedData\s*\(\);\s*CInfoPortion::DeleteIdToIndexData\s*\(\);/,s=>'if(!FS.path_exist("$gre_gamma$")){\n        '+s+'\n    }']
+]);
+patch('../xrGame/inventory_owner_info.cpp',[
+  [/CInfoPortion info_portion;\s*info_portion.Load\(info_id\);/,s=>'if(!FS.path_exist("$gre_gamma$")){\n        '+s+'\n    }']
+]);
 patch('../xrGame/console_commands.cpp',[
+  // cfg_save may query language before Execute ever populated the token cache.
+  [/CCC_GameLanguage\(pcstr N\)[^\n]+/,s=>s+
+    '\n\tvoid Status(TStatus& out) override {\n\t\tout[0] = 0;\n\t\tif (GetToken()) CCC_Token::Status(out);\n\t}'+
+    '\n\tvoid Info(TInfo& out) override {\n\t\tout[0] = 0;\n\t\tif (GetToken()) CCC_Token::Info(out);\n\t}'],
+  ...['Giveinfo','Disinfo'].map(cmd=>[
+    new RegExp('class CCC_'+cmd+' :[\\s\\S]*?virtual void fill_tips\\(vecTips& tips, u32 mode\\)\\s*\\{'),
+    s=>s+'\n        if(FS.path_exist("$gre_gamma$"))return;'
+  ]),
   [/#include "pch_script.h"/,s=>s+'\n#include "../xrEngine/GammaSave.h"'],
   [/if \(g_saves_locked\)/,s=>'if(strstr(Core.Params,"-gamma_yanov")&&!GammaSave::canSave())return;\n        '+s]
 ]);
@@ -639,6 +664,19 @@ patch('../xrGame/script_binder.cpp',[
 patch('../xrGame/alife_update_manager.cpp',[airHeader,
   [/#include "stdafx.h"/,s=>s+'\n#include "../xrEngine/GammaSave.h"\n#include "GammaRegistry.h"'],
   [/new_game\s*\(game_name\);/,s=>'GammaAirApi::loading(nullptr,0);\n        if(strstr(Core.Params,"-gamma_yanov"))GammaSave::newGame();if(strstr(Core.Params,"-gamma_yanov")||strstr(Core.Params,"-gamma_gre"))GammaRegistry::newGame();\n        '+s]
+]);
+// GAMMA uses Monolith's XML include masks. Keep AXR's regular include
+// operation (including UI resolution) for each file in VFS order.
+patch('../xrXMLParser/xrXMLParser.cpp',[
+  [/void ParseFile\(LPCSTR path, CMemoryWriter& W, IReader \*F, CXml\* xml \)\s*\{/,s=>s.replace('xml )','xml, unsigned depth = 0 )')+'\n\tR_ASSERT2(depth < 64, "XML include depth exceeded");'],
+  [/IReader\* I\s*=\s*NULL;[\s\S]*?FS\.r_close\s*\(I\);/,s=>
+    '\t\t\t\tauto includeXml = [&](LPCSTR name){\n\t\t\t\t\t'+s.replaceAll('inc_name','name').replace('I, xml);','I, xml, depth+1);')+
+    '\n\t\t\t\t};\n'+
+    '                if (strstr(inc_name, "*.xml") && FS.path_exist("$gre_gamma$")) {\n'+
+    '                    FS_FileSet matches;\n'+
+    '                    FS.file_list(matches, path, FS_ListFiles, inc_name);\n'+
+    '                    for (const auto& match : matches) includeXml(match.name.c_str());\n'+
+    '                } else includeXml(inc_name);']
 ]);
 for(const file of ['GammaLtx.h','GammaDltx.inl'])put('../xrCore/'+file,readFileSync('engine/'+file));
 patch('../xrCore/Xr_ini.cpp',[
@@ -1684,6 +1722,11 @@ patch('resource.rc',[
   [/"OriginalFilename", "xrEngine.exe"/,()=>'"OriginalFilename", "AdvancedXRay.exe"']
 ]);
 patch('x_ray.cpp',[
+  // GRE can boot a menu without executing g_language. Save while xrGame's
+  // string table and pSettings are alive, before tearing down the session.
+  [/Device\.Run\s*\(\s*\);\s*\/\/ Destroy APP/,s=>s.replace('// Destroy APP',
+    'if (GammaPlayActive && !g_bBenchmark && !g_SASH.IsRunning()) Console->Execute("cfg_save");\n\n\t// Destroy APP')],
+  [/Console->Execute\s*\("cfg_save"\);\s*Console->Destroy/,s=>'if (!GammaPlayActive) '+s],
   // GRE already owns the presentation queue and Canvas UI. Publish the
   // loader stages at the fiber boundary, without entering the legacy GPU pass.
   [/void CApplication::LoadBegin\s*\(\)\s*\{[\s\S]*?load_stage\s*=\s*0;/,s=>s+

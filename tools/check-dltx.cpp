@@ -1,6 +1,7 @@
 // Exercise both the mounted xrCore API and errors that must not publish a partial tree.
 #include "xrCore.h"
 #include "GammaLtx.h"
+#include "../xrXMLParser/xrXMLParser.h"
 
 #define CHECK(expr) do{if(!(expr)){fprintf(stderr,"DLTX check failed at line %d: %s\n",__LINE__,#expr);return 1;}}while(false)
 
@@ -36,6 +37,21 @@ static int check(bool fdda)
     CHECK(*result.lookup("child","value")=="2" && origin.at("child").at("value").line==2);
     input["mod_base_a.ltx"]="![child]:!parent,second\n[second]\nvalue=3\n";
     CHECK(parse() && *result.lookup("child","value")=="3");
+    // The MO2 profile can inherit a reachable override without declaring
+    // every optional add-on. A missing branch must not hide cycles or
+    // publish an invented section. Default AXR validation stays strict.
+    input["mod_base_a.ltx"]="![child]:sound,absent\n![sound]:common\ngain=4\n![common]\nsource=track\n![unused]\nignored=1";
+    auto compatible=[&](){
+        issues.clear();
+        return loadLayers(result,"base.ltx",{"mod_base_a.ltx"},reader,error,&origin,&ignored,{},
+            [&](const Source&,const Text& message){issues.push_back(message);},Inheritance::GammaProfile);
+    };
+    CHECK(!parse() && compatible() && issues.size()==3);
+    CHECK(!result.find("absent") && !result.find("unused") && result.find("common"));
+    CHECK(*result.lookup("child","gain")=="4" && *result.lookup("child","source")=="track");
+    CHECK(origin.at("child").at("source").line==5 && ignored.size()==1);
+    input["mod_base_a.ltx"]="![child]:sound\n![sound]:child";
+    CHECK(!compatible() && error.find("cyclic")!=Text::npos && *result.lookup("child","gain")=="4");
     string_path name;
     auto matches=[](CInifile& ini, LPCSTR s,LPCSTR k,LPCSTR v){
         return ini.section_exist(s)&&ini.line_exist(s,k)&&ini.r_string(s,k)&&!strcmp(ini.r_string(s,k),v);
@@ -71,10 +87,98 @@ static int check(bool fdda)
     return 0;
 }
 
-int main(int argc,char**)
+int auditProfile(bool (*)(const char*,const GammaLtx::Settings&),bool (*)(const char*,const char*,size_t));
+
+static bool checkIni(const char* path,const GammaLtx::Settings& expected)
 {
-    Core._initialize("GammaLtxCheck");
-    int code=check(argc>1);
+    string_path name;
+    FS.update_path(name,"$game_config$",path);
+    CInifile ini(name);
+    if(ini.section_count()!=expected.names.size()){
+        fprintf(stderr,"Section count %s %u vs %zu\n",path,ini.section_count(),expected.names.size());
+        return false;
+    }
+    size_t keys=0;
+    for(const auto* section:ini.sections()){
+        const auto* ref=expected.find(section->Name.c_str());
+        if(!ref || ref->order.size()!=section->Ordered_Data.size()){
+            fprintf(stderr,"Section mismatch [%s]\n",section->Name.c_str());
+            return false;
+        }
+        size_t index=0;
+        for(const auto& item:section->Ordered_Data){
+            const auto& key=ref->order[index++];
+            if(key!=item.first.c_str()||ref->values.at(key)!=(item.second.c_str()?item.second.c_str():"")){
+                fprintf(stderr,"Field mismatch [%s] %s\n",section->Name.c_str(),key.c_str());
+                return false;
+            }
+            ++keys;
+        }
+    }
+    if(!strcmp(path,"system.ltx")){
+        if(!ini.section_exist("wpn_mk47") || !ini.section_exist("actor_armor_isg_suit") ||
+           ini.section_exist("scope_sks_b") || ini.section_exist("head_damage_005") ||
+           !ini.section_exist("po4x34") || !ini.section_exist("po4x34_x"))return false;
+        CXml xml;
+        if(!xml.Load(CONFIG_PATH,"gameplay","info_alife_switch.xml",false))return false;
+        unsigned missing=0;
+        int n=xml.GetNodesNum(xml.GetRoot(),"info_portion");
+        for(int i=0;i<n;++i){
+            const char* id=xml.ReadAttrib(xml.GetRoot(),"info_portion",i,"id",nullptr);
+            if(id && !*id)++missing;
+        }
+        printf("GAMMA info_alife_switch: entries=%d empty ids=%u\n",n,missing);
+        CXml characters;
+        if(!characters.Load(CONFIG_PATH,"gameplay","character_desc_general.xml",false))return false;
+        int count=characters.GetNodesNum(characters.GetRoot(),"specific_character");
+        unsigned renegades=0;
+        for(int i=0;i<count;++i){
+            const char* id=characters.ReadAttrib(characters.GetRoot(),"specific_character",i,"id",nullptr);
+            if(id && !strcmp(id,"sim_default_renegade_0_default_0"))++renegades;
+        }
+        printf("GAMMA character XML: entries=%d renegade default matches=%u\n",count,renegades);
+        if(renegades!=1)return false;
+    }
+    printf("Matched %s sections=%u fields=%zu\n",path,ini.section_count(),keys);
+    return true;
+}
+
+static bool checkFile(const char* key,const char* bytes,size_t count)
+{
+    std::string local(key);
+    std::replace(local.begin(),local.end(),'/','\\');
+    IReader* r=FS.r_open("$game_data$",local.c_str());
+    if(!r)return false;
+    const bool same=r->length()==count && (!count || !memcmp(r->pointer(),bytes,count));
+    FS.r_close(r);
+    return same;
+}
+
+static int profile()
+{
+    CHECK(FS.path_exist("$gre_gamma$") && !FS.path_exist("$gre_base$"));
+    CHECK(!FS.path_exist("$gre_pack_0$"));
+    for(auto path:{"shaders\\r3\\combine_1.ps","shaders\\r3\\ssfx_ssr_gloss.ps",
+                   "levels\\zaton\\level.geom","levels\\zaton\\level.details",
+                   "levels\\zaton\\terrain\\terrain_zaton.dds","configs\\system.ltx"}){
+        IReader* file=FS.r_open("$game_data$",path);
+        if(!file){fprintf(stderr,"Cannot open %s\n",path);return 1;}
+        printf("VFS %s %u\n",path,file->length());
+        FS.r_close(file);
+    }
+    fflush(stdout);
+    string_path settings;
+    FS.update_path(settings,"$game_config$","AdvancedXRay.ltx");
+    CInifile engine(settings);
+    CHECK(engine.section_exist("global") && engine.section_exist("environment"));
+    return auditProfile(checkIni,checkFile);
+}
+
+int main(int argc,char** argv)
+{
+    const bool full=argc>1&&!strcmp(argv[1],"profile");
+    Core._initialize("GammaLtxCheck",nullptr,TRUE,full?"gre.play.ltx":nullptr);
+    int code=full?profile():check(argc>1);
     Core._destroy();
     return code;
 }

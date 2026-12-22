@@ -1,6 +1,7 @@
 #requires -Version 7.0
 [CmdletBinding()]
 param([string]$Project="$PSScriptRoot/../.build/gre-sdk",
+      [string]$GammaProfile,
       [string]$Resources="$PSScriptRoot/../.build/gre-cop/resources",
       [ValidatePattern('^[a-z0-9_-]{1,63}$')][string]$Initialize,
       [ValidatePattern('^[a-z][a-z0-9_-]{0,62}$')][string]$Import,
@@ -13,6 +14,16 @@ if ($Import) {
     if (!(Test-Path -LiteralPath $Project)) { $null=New-Item -ItemType Directory -Path $Project }
 }
 $projectDir=(Get-Item -LiteralPath $Project).FullName
+$playFile=Join-Path $projectDir 'gre.play.ltx'
+if(!$GammaProfile -and (Test-Path -LiteralPath $playFile -PathType Leaf)){
+    $first=Get-Content -LiteralPath $playFile -TotalCount 1
+    if($first -match '^;GRE GAMMA (.+)$'){$GammaProfile=$Matches[1]}
+}
+if($GammaProfile){
+    . "$PSScriptRoot/gre-gamma-profile.ps1"
+    $profileData=Get-GreGammaProfile $GammaProfile
+    $play=New-GreGammaFileSystem $profileData $projectDir
+}
 $ix=(Get-Item -LiteralPath "$PSScriptRoot/../.build/ix").FullName
 function Test-GreSdkRun([string]$Folder) {
     if (!$Folder) { return $false }
@@ -124,16 +135,18 @@ $dest=Join-Path $projectDir 'gre.generated.ltx'
 $lines | Set-Content -LiteralPath $dest -Encoding ascii
 # Play uses a separate AXR VFS rooted in the same project. Keep AXR's
 # archive order. Loose game data overrides the shared engine base.
-$mounts=@{game_arch_mp='mp';arch_dir_levels='levels';arch_dir_resources='resources';arch_dir_localization='localization';arch_dir_patches='patches'}
-$play=foreach($row in Get-Content -LiteralPath "$base/fsgame.ltx") {
-    if ($row -match '^(\$([a-z_]+)\$\s*=\s*[^|]+\|[^|]+\|)' -and $mounts.ContainsKey($Matches[2])) {
-        $Matches[1]+' '+(Join-Path $installation $mounts[$Matches[2]])+'\|'
-        continue
+if(!$GammaProfile){
+    $mounts=@{game_arch_mp='mp';arch_dir_levels='levels';arch_dir_resources='resources';arch_dir_localization='localization';arch_dir_patches='patches'}
+    $play=foreach($row in Get-Content -LiteralPath "$base/fsgame.ltx") {
+        if ($row -match '^(\$([a-z_]+)\$\s*=\s*[^|]+\|[^|]+\|)' -and $mounts.ContainsKey($Matches[2])) {
+            $Matches[1]+' '+(Join-Path $installation $mounts[$Matches[2]])+'\|'
+            continue
+        }
+        if ($row.StartsWith('$game_data$')) { '$gre_base$ = true| false| '+$base+'\gamedata\|' }
+        $row
     }
-    if ($row.StartsWith('$game_data$')) { '$gre_base$ = true| false| '+$base+'\gamedata\|' }
-    $row
 }
-$play | Set-Content -LiteralPath "$projectDir/gre.play.ltx" -Encoding ascii
+$play | Set-Content -LiteralPath $playFile -Encoding ascii
 $user=Join-Path $projectDir 'mfs_userdata'
 $null=New-Item -ItemType Directory -Force -Path $user
 if (!(Test-Path -LiteralPath "$user/gamma-gre.ltx")) {

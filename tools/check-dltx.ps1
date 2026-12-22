@@ -4,9 +4,9 @@ $ErrorActionPreference='Stop'
 if($ProfileRoot){
     $ProfileRoot=(Resolve-Path -LiteralPath $ProfileRoot).Path
     $layers=Import-Csv "$PSScriptRoot/../design/gamma-audit/mods.csv"
-    $active=@(Get-Content -LiteralPath "$ProfileRoot/Gamma/profiles/G.A.M.M.A/modlist.txt" |
-        Where-Object { $_.StartsWith('+') -and $_ -notlike '*_separator' } |
-        ForEach-Object { $_.Substring(1) })
+    . "$PSScriptRoot/gre-gamma-profile.ps1"
+    $profileData=Get-GreGammaProfile $ProfileRoot
+    $active=$profileData.Layers
     if(Compare-Object -ReferenceObject $active -DifferenceObject @($layers.Layer | Where-Object {$_ -ne 'Anomaly base'}) -SyncWindow 0){
         throw 'The active MO2 layers or their priority changed since the audit'
     }
@@ -54,15 +54,38 @@ Invoke-GreTestWorkspace xray {
             $checkArgs+='fdda'
             Write-Host "Selected $(@(Get-ChildItem -LiteralPath $target -File).Count) FDDA files"
         }
-        & $env:ComSpec /d /c "call ""$vc"" >nul && cl /nologo /std:c++17 /MD /O2 /DNDEBUG /DWIN32 /wd4995 /D_WINDOWS $extra /I""$axr\SourcesAXR\xrCore"" /I""$axr\SourcesAXR\3rd party"" /I""$axr\SourcesAXR\3rd party\tracy\public"" /I""$axr\sdk\include"" /I""$axr\sdk\include\directx"" ""$root\tools\check-dltx.cpp"" /link $extraLib /LIBPATH:""$axr\OutputDirectory\Libraries\Release"" xrCore.lib"
+        & $env:ComSpec /d /c "call ""$vc"" >nul && cl /nologo /std:c++17 /EHsc /MD /O2 /c ""$root\tools\check-dltx-profile.cpp"" && cl /nologo /std:c++17 /MD /O2 /DNDEBUG /DWIN32 /wd4995 /D_WINDOWS $extra /I""$axr\SourcesAXR\xrCore"" /I""$axr\SourcesAXR\3rd party"" /I""$axr\SourcesAXR\3rd party\tracy\public"" /I""$axr\sdk\include"" /I""$axr\sdk\include\directx"" ""$root\tools\check-dltx.cpp"" check-dltx-profile.obj /link $extraLib /LIBPATH:""$axr\OutputDirectory\Binaries\Release"" /LIBPATH:""$axr\OutputDirectory\Libraries\Release"" xrCore.lib"
         if($LASTEXITCODE){throw 'DLTX test build failed'}
         & "$scratch\check-dltx.exe" @checkArgs
         if($LASTEXITCODE){throw "DLTX test exited $LASTEXITCODE"}
         if($ProfileRoot){
-            & $env:ComSpec /d /c "call ""$vc"" >nul && cl /nologo /std:c++17 /EHsc /MD /O2 ""$root\tools\check-dltx-profile.cpp"""
-            if($LASTEXITCODE){throw 'DLTX profile check build failed'}
-            $layers | ForEach-Object {"$($_.ID)|$($_.Layer)"} | & "$scratch\check-dltx-profile.exe" $ProfileRoot
-            if($LASTEXITCODE){throw "DLTX profile check exited $LASTEXITCODE"}
+            $reference="$scratch/expected.txt"
+            @(
+                $ProfileRoot
+                $layers | ForEach-Object {"$($_.ID)|$($_.Layer)"}
+                '--shaders'
+                Import-Csv "$root/design/gamma-audit/r3.csv" | ForEach-Object {"$($_.MO2_ID)|$($_.Path.Substring(9))"}
+            ) | Set-Content -LiteralPath $reference -Encoding utf8NoBOM
+            $lab=[IO.Directory]::CreateDirectory("$scratch/profile").FullName
+            [void][IO.Directory]::CreateDirectory("$lab/mfs_userdata/logs")
+            New-GreGammaFileSystem $profileData $lab | Set-Content -LiteralPath "$lab/gre.play.ltx" -Encoding ascii
+            "Active layers $($active.Count) loose mounts $($profileData.Loose.Count) archives $($profileData.Archives.Count)"
+            $out="$logs/dltx-profile.log"
+            $err="$logs/dltx-profile-errors.log"
+            $proc=Start-Process -FilePath "$scratch/check-dltx.exe" -WorkingDirectory $lab -WindowStyle Hidden -PassThru -ArgumentList 'profile' -RedirectStandardInput $reference -RedirectStandardOutput $out -RedirectStandardError $err
+            $deadline=[datetime]::UtcNow.AddSeconds(90)
+            while(!$proc.WaitForExit(1000)){
+                $proc.Refresh()
+                if($proc.MainWindowTitle -in 'Fatal error','Error' -or [datetime]::UtcNow -ge $deadline){
+                    if(!$proc.HasExited){$proc.Kill();$proc.WaitForExit()}
+                    Get-Content $out,$err -Tail 10
+                    Get-ChildItem "$lab/mfs_userdata/logs" -File -Filter '*.log' |
+                        ForEach-Object {Get-Content $_.FullName -Tail 18}
+                    throw 'Native profile stopped on error or timeout'
+                }
+            }
+            Get-Content $out,$err
+            if($proc.ExitCode){throw "Native profile exited $($proc.ExitCode)"}
         }
     }finally{
         $env:PATH=$prior

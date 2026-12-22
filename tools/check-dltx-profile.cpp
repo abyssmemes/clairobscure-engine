@@ -12,9 +12,12 @@
 using namespace GammaCore;
 using namespace GammaLtx;
 struct Input { fs::path file; unsigned layer; };
-int wmain(int argc,wchar_t** argv) try {
-    if(argc!=2)return 1;
-    const fs::path root(argv[1]);
+int auditProfile(bool (*checkIni)(const char*,const GammaLtx::Settings&),
+                 bool (*checkFile)(const char*,const char*,size_t)) try {
+    Text folderName;
+    if(!std::getline(std::cin,folderName))return 1;
+    const auto root=fs::u8path(folderName);
+    std::map<unsigned,fs::path> paths;
     std::map<Text,Input> files,archives;
     auto collect=[&](const fs::path& layer,const fs::path& dir,unsigned id,bool packed){
         const auto folder=layer/dir;
@@ -37,13 +40,16 @@ int wmain(int argc,wchar_t** argv) try {
     mount(root/"Gamma"/"overwrite",0);
     Text line;
     while(std::getline(std::cin,line)){
+        if(line=="--shaders")break;
         const auto sep=line.find('|');
         if(sep==Text::npos)return 1;
         const auto name=fs::u8path(line.substr(sep+1));
         if(name.has_parent_path()||name=="."||name=="..")return 1;
         auto path=name=="Anomaly base"?root/"Anomaly":root/"Gamma"/"mods"/name;
         if(!fs::is_directory(path))throw std::runtime_error("absent layer "+line);
-        mount(path,std::stoul(line.substr(0,sep)));
+        const unsigned id=std::stoul(line.substr(0,sep));
+        paths.emplace(id,path);
+        mount(path,id);
     }
     Database db;
     std::vector<unsigned> archiveLayers;
@@ -56,6 +62,30 @@ int wmain(int argc,wchar_t** argv) try {
         if(key.size()>12&&key.substr(0,8)=="configs/"&&key.substr(key.size()-4)==".ltx")
             files.emplace(key.substr(8),Input{{},archiveLayers.at(item.second.archive)});
     }
+    unsigned shaders=0,packedShaders=0;
+    while(std::getline(std::cin,line)){
+        const auto sep=line.find('|');
+        if(sep==Text::npos)return 1;
+        const auto key=line.substr(sep+1);
+        if(key.compare(0,11,"shaders/r3/")!=0||key.find("..")!=Text::npos)return 1;
+        const auto layer=std::stoul(line.substr(0,sep));
+        const auto file=paths.at(layer)/"gamedata"/fs::u8path(key);
+        Text bytes;
+        if(fs::is_regular_file(file)){
+            bytes.resize(static_cast<size_t>(fs::file_size(file)));
+            if(!std::ifstream(file,std::ios::binary).read(bytes.data(),bytes.size()))return 1;
+        }else{
+            if(layer!=paths.rbegin()->first || !db.find(key.c_str()))throw std::runtime_error("missing shader "+key);
+            bytes.resize(file_size(&db,key.c_str()));
+            if(!read_file(&db,key.c_str(),reinterpret_cast<Byte*>(bytes.data()),bytes.size()))return 1;
+            ++packedShaders;
+        }
+        if(!checkFile(key.c_str(),bytes.data(),bytes.size()))
+            throw std::runtime_error("R3 VFS mismatch at "+key+" layer "+std::to_string(layer));
+        ++shaders;
+    }
+    std::cout<<"R3 byte matches="<<shaders<<" packed="<<packedShaders<<std::endl;
+    if(!packedShaders || shaders<=packedShaders)return 1;
     std::vector<Text> siblings;
     for(const auto& item:files)if(item.first.find('/')==Text::npos)siblings.push_back(item.first);
     auto patches=companions("system.ltx",siblings);
@@ -102,19 +132,21 @@ int wmain(int argc,wchar_t** argv) try {
     auto sound=fdda.lookup("flask","snd");
     if(!sound||*sound!="interface\\item_usage\\new_drink_flask")
         throw std::runtime_error("unexpected FDDA layer precedence");
+    if(!checkIni("items\\items\\animations_settings.ltx",fdda))return 1;
     std::cout<<"Profile FDDA sections="<<fdda.names.size()<<std::endl;
     Settings result;
     std::vector<Text> skipped;
     size_t count=0;
     auto report=[&](const Source& source,const Text& message){
         ++count;
-        std::cout<<"Layer "<<files.at(lower(source.path)).layer<<" "<<message<<'\n';
+        std::cout<<"Layer "<<files.at(lower(source.path)).layer<<" "<<source.path<<"("<<source.line<<") "<<message<<'\n';
     };
-    if(!loadLayers(result,"system.ltx",patches,read,error,nullptr,&skipped,expand,report)){
-        if(!count)std::cerr<<error<<'\n';
-        else std::cout<<"Unresolved parent references="<<count<<'\n';
+    if(!loadLayers(result,"system.ltx",patches,read,error,nullptr,&skipped,expand,report,Inheritance::GammaProfile)){
+        std::cerr<<error<<'\n';
         return 2;
     }
+    if(!checkIni("system.ltx",result))return 1;
+    std::cout<<"Inheritance diagnostics="<<count<<'\n';
     std::cout<<"Resolved sections="<<result.names.size()<<" skipped optional overrides="<<skipped.size()<<'\n';
     return 0;
 }catch(const std::exception& error){

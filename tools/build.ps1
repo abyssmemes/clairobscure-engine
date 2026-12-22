@@ -5,7 +5,7 @@ param(
     [Parameter(ParameterSetName='Engine')][switch]$EngineOnly,
     [Parameter(ParameterSetName='Renderer')][switch]$RendererOnly,
     [Parameter(ParameterSetName='GameObjects')][switch]$GameObjectsOnly,
-    [Parameter(ParameterSetName='Gre')][ValidateSet('xrEngine','xrGame','xrRender_R4','xrCore')][string]$GreModule,
+    [Parameter(ParameterSetName='Gre')][ValidateSet('xrEngine','xrGame','xrRender_R4','xrCore','xrXMLParser')][string]$GreModule,
     [Parameter(ParameterSetName='All')][switch]$Rebuild,
     [switch]$SkipProbe
 )
@@ -68,12 +68,12 @@ try {
         if(!(Test-Path $manifest) -or (Get-Item $vcx).LastWriteTimeUtc -gt (Get-Item $manifest).LastWriteTimeUtc){
             throw "Build the full Release target for $project first"
         }
-        if($GreModule -eq 'xrCore'){
+        if($GreModule -in 'xrCore','xrXMLParser'){
             & $ms $vcx /t:Build "/p:SolutionDir=$PWD\.build\axr\SourcesAXR\" /p:BuildProjectReferences=false /nr:false /p:Configuration=Release /p:Platform=x64 "/p:CL_MPCount=$Jobs" /nologo /clp:ErrorsOnly /fl '/flp:logfile=.build/axr.log;verbosity=normal;encoding=UTF-8'
             if($LASTEXITCODE){throw "MSBuild exited with $LASTEXITCODE"}
             $dest='.build/gre-source/bin/GammaXR'
             $null=New-Item -ItemType Directory -Force $dest
-            Copy-Item -LiteralPath '.build/axr/OutputDirectory/Binaries/Release/xrCore.dll' -Destination $dest -Force
+            Copy-Item -LiteralPath ".build/axr/OutputDirectory/Binaries/Release/$project.dll" -Destination $dest -Force
             return
         }
         if($GreModule -and $project -ne 'xrEngine' -and !(Test-Path '.build/gre-xrlink/AdvancedXRay.lib')){

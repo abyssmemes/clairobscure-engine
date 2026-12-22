@@ -64,7 +64,13 @@ static bool GammaReadLayers(CInifile& ini, IReader& original, CInifile::allow_in
     std::vector<Text> skipped;
     Origins origins;
     const bool trace=!!strstr(Core.Params,"-gamma_dltx_trace");
-    if(!loadLayers(settings,entry,patches,read,error,trace?&origins:nullptr,&skipped,expand)){
+    const bool gamma=FS.path_exist("$gre_gamma$");
+    auto dependency=[](const Source& source,const Text& issue){
+        Msg("DLTX GAMMA %s(%u) %s",source.path.c_str(),u32(source.line),issue.c_str());
+    };
+    if(!loadLayers(settings,entry,patches,read,error,trace?&origins:nullptr,&skipped,expand,
+                   gamma?std::function<void(const Source&,const Text&)>(dependency):nullptr,
+                   gamma?Inheritance::GammaProfile:Inheritance::Strict)){
         Debug.fatal(DEBUG_INFO,"DLTX %s: %s",ini.fname(),error.c_str());
         return true;
     }

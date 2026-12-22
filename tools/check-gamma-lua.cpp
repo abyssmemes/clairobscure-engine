@@ -1521,6 +1521,11 @@ int wmain(int argc,wchar_t** argv)
         GammaR4::Session* s;
         ~Guard(){GammaR4::close(s);}
     } guard{session};
+    if(wcsstr(GetCommandLineW(),L"--gre-gamma-boot")){
+        if(!GammaR4::boot_menu(session))return 186;
+        fprintf(stderr,"GRE gamma menu ready\n");
+        return 0;
+    }
     // Feed the actual session the original prefix lengths. Older scenes
     // must not silently enable the new surface overrides.
     WeatherProfile p;

@@ -136,6 +136,8 @@ export function patchEvents(patch,put,read){
   ]);
   patch('../xrGame/WeaponMagazinedWGrenade.cpp',[eventHeader,fired]);
   patch('../xrGame/actor_communication.cpp',[eventHeader,
+    [/CInfoPortion info_portion;\s*info_portion.Load\(info_id\);\s*AddEncyclopediaArticle\(&info_portion\);\s*info_portion.RunScriptActions\(this\);/,
+      s=>'if(!FS.path_exist("$gre_gamma$")){\n        '+s+'\n    }'],
     [/callback\(GameObject::eInventoryInfo\)\(lua_game_object\(\), \*info_id\);/,
       s=>s+'\n    GammaEvents::info(this,*info_id);']
   ]);
