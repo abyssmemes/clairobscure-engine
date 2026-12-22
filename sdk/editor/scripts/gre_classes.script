@@ -1,0 +1,12 @@
+-- Server classes that GAMMA adds to the ones of the editor. The editor needs
+-- only their saved data, so there is no game object behind them.
+class "gre_car" (cse_alife_car)
+function gre_car:__init(section) super(section) end
+
+function register(factory)
+    factory:register("gre_classes.gre_car","SCRPTCAR","car_s")
+    factory:register("se_stalker.se_trader","AI_TRD_S","script_trader")
+    factory:register("se_monster.se_monster","SM_RAT","rat_s")
+    factory:register("se_zones.se_zone_visual","ZS_AMEBA","zone_ameba_s")
+    factory:register("se_zones.se_zone_anom","ZS_NGRAV","zone_nograv_s")
+end

@@ -116,6 +116,16 @@ static bool checkIni(const char* path,const GammaLtx::Settings& expected)
         }
     }
     if(!strcmp(path,"system.ltx")){
+        // Optional copy of the merged settings for offline comparison.
+        if(const char* copy=getenv("GRE_MERGED_LTX")){
+            FILE* out=nullptr;
+            if(fopen_s(&out,copy,"wb"))return false;
+            for(const auto* section:ini.sections()){
+                fprintf(out,"[%s]\n",section->Name.c_str());
+                for(const auto& item:section->Ordered_Data)fprintf(out,"%s = %s\n",item.first.c_str(),item.second.c_str()?item.second.c_str():"");
+            }
+            if(fclose(out))return false;
+        }
         if(!ini.section_exist("wpn_mk47") || !ini.section_exist("actor_armor_isg_suit") ||
            ini.section_exist("scope_sks_b") || ini.section_exist("head_damage_005") ||
            !ini.section_exist("po4x34") || !ini.section_exist("po4x34_x"))return false;

@@ -1,7 +1,8 @@
 #requires -Version 7.0
-param([string]$GammaProfile,[switch]$GammaWorld,[string]$GammaVisuals,[scriptblock]$InspectGrass,[switch]$Cycles,[string]$CycleShots,[switch]$HorizonCycles,[switch]$Shafts,[switch]$HorizonShafts,[scriptblock]$InspectShafts,[switch]$Occlusion,[switch]$HorizonAo,[scriptblock]$InspectAo,[switch]$Eye,[switch]$HorizonEye,[scriptblock]$InspectEye,[switch]$Grade,[switch]$NativeLut,[scriptblock]$InspectGrade,[string]$RainReference,[switch]$Details,[switch]$Water,[switch]$HorizonWater,[scriptblock]$InspectWater,[string]$SsrReference,[scriptblock]$InspectSsr,[switch]$SsrTiming,[switch]$SsrTrees,[switch]$HorizonReflections,[switch]$Reflections,[switch]$Puddles,[switch]$Shelter,[scriptblock]$InspectShelter,[switch]$RainTiming,[switch]$Surfaces,[switch]$Hands,[switch]$Events,[switch]$State,[switch]$Disarm)
+param([string]$GammaProfile,[switch]$GammaWorld,[string]$WorldShots,[string]$GammaVisuals,[scriptblock]$InspectGrass,[switch]$Cycles,[string]$CycleShots,[switch]$HorizonCycles,[switch]$Shafts,[switch]$HorizonShafts,[scriptblock]$InspectShafts,[switch]$Occlusion,[switch]$HorizonAo,[scriptblock]$InspectAo,[switch]$Eye,[switch]$HorizonEye,[scriptblock]$InspectEye,[switch]$Grade,[switch]$NativeLut,[scriptblock]$InspectGrade,[string]$RainReference,[switch]$Details,[switch]$Water,[switch]$HorizonWater,[scriptblock]$InspectWater,[string]$SsrReference,[scriptblock]$InspectSsr,[switch]$SsrTiming,[switch]$SsrTrees,[switch]$HorizonReflections,[switch]$Reflections,[switch]$Puddles,[switch]$Shelter,[scriptblock]$InspectShelter,[switch]$RainTiming,[switch]$Surfaces,[switch]$Hands,[switch]$Events,[switch]$State,[switch]$Disarm)
 if($GammaWorld -and !$GammaProfile){throw 'Specify -GammaProfile for a GAMMA world launch'}
-if($GammaProfile -and ($PSBoundParameters.Keys | Where-Object {$_ -notin 'GammaProfile','GammaWorld'})){throw 'Run the full GAMMA boot separately'}
+if($GammaProfile -and ($PSBoundParameters.Keys | Where-Object {$_ -notin 'GammaProfile','GammaWorld','WorldShots'})){throw 'Run the full GAMMA boot separately'}
+if($WorldShots -and !$GammaWorld){throw 'Specify -GammaWorld for world frames'}
 if($InspectGrass -and !$GammaVisuals){throw 'Specify -GammaVisuals for grass inspection'}
 if($GammaVisuals -and !$CycleShots){throw 'Specify -CycleShots for the GAMMA profile'}
 if($CycleShots -or $HorizonCycles){$Cycles=$true}
@@ -45,6 +46,12 @@ Invoke-GreTestWorkspace sdk {
             $profileData=Get-GreGammaProfile $GammaProfile
             New-GreGammaFileSystem $profileData $scratch |
                 Set-Content -LiteralPath "$scratch/gre.play.ltx" -Encoding ascii
+            if($env:TT_OVR){Copy-Item "$env:TT_OVR/*" $scratch -Recurse -Force}
+            if($GammaWorld){
+                Set-GreGammaCharacter $profileData $scratch ([ordered]@{
+                    new_game_difficulty=1;new_game_economy=1;new_game_economy_treasure=1;new_game_story_mode='true'
+                    new_game_faction='stalker';new_game_map='rookie_village';new_game_loadout='device_pda_1,bolt';new_game_money=1000})
+            }
         }else{
             $playFile="$root/.build/gre-sdk/gre.play.ltx"
             if((Get-Content -LiteralPath $playFile -TotalCount 1) -match '^;GRE GAMMA '){
@@ -61,7 +68,7 @@ Invoke-GreTestWorkspace sdk {
         }
         # Only the capture workspace owns these settings. Do not use
         # level.hide_indicators(), which also changes the actor's damage flags.
-        $cleanFrame=$CycleShots -or $InspectShafts -or $InspectAo -or $InspectEye -or $InspectGrade -or $InspectWater -or $InspectSsr -or $InspectShelter
+        $cleanFrame=$WorldShots -or $CycleShots -or $InspectShafts -or $InspectAo -or $InspectEye -or $InspectGrade -or $InspectWater -or $InspectSsr -or $InspectShelter
         if($cleanFrame){
             @('hud_draw off','hud_info off','hud_crosshair off','hud_weapon on','cam_fov 90','hud_fov 0.65','r2_raindrops off','r2_hud_mask off','r2_hud_dyn_effects off') |
                 Add-Content -LiteralPath "$scratch/mfs_userdata/gamma-gre.ltx" -Encoding ascii
@@ -170,8 +177,9 @@ Invoke-GreTestWorkspace sdk {
         if($State){$options+='--state'}
         if($Disarm){$options+='--disarm'}
         if($cleanFrame){$options+='--gre-clean-frame'}
+        if($WorldShots){$options+='--world-shots'}
         $probe=Start-Process -FilePath "$scratch/check-gamma-lua.exe" -WorkingDirectory $scratch -WindowStyle Hidden -PassThru -ArgumentList $options -RedirectStandardError $log
-        $deadline=[datetime]::UtcNow.AddSeconds(150)
+        $deadline=[datetime]::UtcNow.AddSeconds($(if($GammaWorld){300}else{150}))
         while(!$probe.WaitForExit(1000)){
             $probe.Refresh()
             if($probe.MainWindowTitle -in 'Fatal error','Error' -or [datetime]::UtcNow -ge $deadline){
@@ -202,7 +210,16 @@ Invoke-GreTestWorkspace sdk {
             if(($trace -match 'Unknown command:\s+fov\s*$') -or ($saved -match '^fov\s')){
                 throw 'Unresolved or duplicate GAMMA camera command'
             }
-            foreach($entry in $profileData.View.GetEnumerator()){
+            if($WorldShots){
+                Add-Type -AssemblyName System.Drawing
+                [void][IO.Directory]::CreateDirectory($WorldShots)
+                foreach($shot in Get-ChildItem $scratch -Filter 'world-*.bmp'){
+                    $image=[Drawing.Bitmap]::FromFile($shot.FullName)
+                    try{$image.Save("$WorldShots/$($shot.BaseName).png",[Drawing.Imaging.ImageFormat]::Png)}finally{$image.Dispose()}
+                }
+            }
+            # World frames are taken at a fixed 90 degree view, not the profile's.
+            if(!$WorldShots){foreach($entry in $profileData.View.GetEnumerator()){
                 $key=if($entry.Key -eq 'fov'){'cam_fov'}else{$entry.Key}
                 $setting=@($saved -match "^$key\s+")
                 if($setting.Count -ne 1 -or $setting[0] -notmatch '^\S+\s+([\d.]+)\s*$' -or
@@ -210,7 +227,7 @@ Invoke-GreTestWorkspace sdk {
                     throw "GAMMA camera mismatch $key expected $($entry.Value) got $setting"
                 }
                 $setting[0]
-            }
+            }}
             if(@($saved -match '^g_language\s+[\w-]+\s*$').Count -ne 1){
                 throw 'GAMMA shutdown did not serialize the active language'
             }
@@ -218,7 +235,22 @@ Invoke-GreTestWorkspace sdk {
                 throw 'GAMMA global script did not initialize'
             }
             if($GammaWorld){
-                $failedModules=@($trace -match 'GRE GAMMA Lua .+ loaded=0$' | Sort-Object -Unique)
+                # The installed GAMMA fails to load these five scripts with these
+                # errors (design/gamma-audit/script-loads.csv and its game log).
+                # Accept only the same script with the same error.
+                $reference=@{
+                    a_faction_prices="attempt to index global 'faction_stocks'"
+                    mags_patches="attempt to index global 'magazine_binder'"
+                    zz_ui_inventory_better_stats_bars="attempt to index global 'better_stats_bars_mcm'"
+                    options_modded_exes_sound_delay='attempt to compare two nil values'
+                    zzz_mspizza_godis_zoomcalc="unexpected symbol near '/'"
+                }
+                $failedModules=@($trace -match 'GRE GAMMA Lua .+ loaded=0$' | Sort-Object -Unique | Where-Object {
+                    $name=[regex]::Match($_,'GRE GAMMA Lua (\S+) loaded=0').Groups[1].Value
+                    $expected=$reference[$name]
+                    $errors=@($trace -match "^! GRE GAMMA Lua .*\\$([regex]::Escape($name))\.script \(")
+                    !$expected -or !$errors.Count -or @($errors | Where-Object {!$_.Contains($expected)}).Count
+                })
                 if($failedModules.Count){
                     $failedModules | Write-Output
                     throw "GAMMA world has $($failedModules.Count) failed Lua modules"
@@ -226,7 +258,7 @@ Invoke-GreTestWorkspace sdk {
             }
             if(!($trace -match "files cached $($profileData.Archives.Count) archives") -or
                !($trace -match 'GRE GAMMA sun: 24 hourly positions loaded') -or
-               ($trace -match 'FATAL ERROR|stack trace:')){
+               ($trace -match 'FATAL ERROR|stack trace:|GRE shader failed:')){
                 throw 'GAMMA did not complete cleanly with the configured archives and sun table'
             }
             Get-Content $log

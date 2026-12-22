@@ -20,11 +20,14 @@ var sdk := false
 var interval := 0.0
 var caption := ""
 var launcher := ""
+const OPEN_SDK := "Добавить уровень X-Ray SDK…"
 const NEW_PROJECT := "Новый проект Gamma Ray…"
 const OPEN_PROJECT := "Открыть проект Gamma Ray…"
 
 func _enter_tree():
     add_export_plugin(player_export)
+    if ClassDB.class_has_method(&"GammaXRayLevel",&"open_visuals"):
+        add_tool_menu_item(OPEN_SDK,choose_sdk_level)
     sdk = not ProjectSettings.get_setting("gamma_ray/editor/custom_viewport",false)
     if not ProjectSettings.has_setting(Model.PROJECT):
         ProjectSettings.set_setting(Model.PROJECT,"")
@@ -94,6 +97,8 @@ func _enter_tree():
     set_process(true)
 
 func _exit_tree():
+    if ClassDB.class_has_method(&"GammaXRayLevel",&"open_visuals"):
+        remove_tool_menu_item(OPEN_SDK)
     remove_export_plugin(player_export)
     set_process(false)
     if not launcher.is_empty():
@@ -140,7 +145,7 @@ func _process(delta: float):
     add.disabled = not root is Node3D
     r4_button.disabled=add.disabled
     level_button.disabled=add.disabled
-    pick_button.visible=level_button.button_pressed and level_preview._opened
+    pick_button.visible=level_button.button_pressed and level_preview._opened and not level_preview._loose
     var surface:=_selected_surface() if pick_button.visible else null
     sample_button.visible=surface!=null
     if not surface:sample_button.button_pressed=false
@@ -323,6 +328,56 @@ func add_r4_world():
     selection.add_node(world)
     EditorInterface.inspect_object(world)
 
+func choose_sdk_level():
+    if not EditorInterface.get_edited_scene_root() is Node3D:return
+    var dialog:=EditorFileDialog.new()
+    dialog.access=EditorFileDialog.ACCESS_FILESYSTEM
+    dialog.file_mode=EditorFileDialog.FILE_MODE_OPEN_FILE
+    dialog.title=OPEN_SDK.trim_suffix("…")
+    dialog.add_filter("level.geom","X-Ray SDK")
+    dialog.file_selected.connect(func(path:String):
+        add_sdk_level(path.get_base_dir())
+        dialog.queue_free())
+    dialog.canceled.connect(dialog.queue_free)
+    add_child(dialog)
+    dialog.popup_centered_ratio(0.65)
+
+func add_sdk_level(directory:String) -> bool:
+    var root:=EditorInterface.get_edited_scene_root()
+    if not root is Node3D:return false
+    directory=directory.replace("\\","/").simplify_path().trim_suffix("/")
+    if not directory.get_file().is_valid_ascii_identifier():return false
+    for file in ["level","level.geom","level.cform"]:
+        if not FileAccess.file_exists(directory.path_join(file)):return false
+    # Standalone R4 geometry owns its pass. Do not start a second pass over an xrGame world.
+    var script:=load("res://addons/gamma_core/r4_geometry.gd") as Script
+    if _world_in(root,load("res://addons/gamma_core/r4_world.gd")):return false
+    var geometry:=_world_in(root,script)
+    if geometry:
+        if geometry.get("level_directory")!=directory:return false
+    else:
+        var data:=directory.get_base_dir().get_base_dir()
+        var textures:=data.path_join("textures")
+        var inputs:=data.get_base_dir().path_join("source/gamedata/textures")
+        if DirAccess.dir_exists_absolute(inputs):textures=inputs
+        geometry=Node3D.new()
+        geometry.name=directory.get_file()
+        geometry.set_script(script)
+        geometry.set("level_directory",directory)
+        geometry.set("texture_directory",textures)
+        geometry.set("level_collision",true)
+        var history:=get_undo_redo()
+        history.create_action("Добавить уровень X-Ray SDK",UndoRedo.MERGE_DISABLE,root)
+        _add_owned(history,root,root,geometry)
+        history.add_undo_method(root,"remove_child",geometry)
+        history.commit_action()
+    EditorInterface.get_selection().clear()
+    EditorInterface.get_selection().add_node(geometry)
+    EditorInterface.inspect_object(geometry)
+    level_button.button_pressed=false
+    level_button.button_pressed=true
+    return level_button.button_pressed
+
 func show_r4_level(enabled:bool):
     if not enabled:
         pick_button.button_pressed=false
@@ -331,9 +386,10 @@ func show_r4_level(enabled:bool):
         return
     var root:=EditorInterface.get_edited_scene_root()
     var world:=_world_in(root,load("res://addons/gamma_core/r4_world.gd")) if root else null
+    if root and not world:world=_world_in(root,load("res://addons/gamma_core/r4_geometry.gd"))
     if not world or not level_preview.open(world):
         level_button.button_pressed=false
-        push_warning("R4 preview requires a game world, Preview Level and local archives")
+        push_warning("R4 preview requires a mounted game world or a compiled SDK level")
 
 func place_on_ground():
     level_preview.snap_to_ground(EditorInterface.get_selection().get_top_selected_nodes(),get_undo_redo())

@@ -2,7 +2,7 @@
 
 namespace GammaSDK {
 // Control overlays at draw time. Leave layer visibility and export flags intact.
-inline bool allHelpers=false;
+extern ECORE_API bool allHelpers;
 inline bool spawnHelpers() {
     return allHelpers || LTools->GetTarget()==OBJCLASS_SPAWNPOINT;
 }

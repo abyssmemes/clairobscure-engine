@@ -34,6 +34,8 @@ try {
         if($objects.Count -lt 100){throw "Incomplete object set for $project"}
         $flags=@('/DLL /NOLOGO /INCREMENTAL:NO /MACHINE:X64 /OPT:REF /OPT:ICF /LTCG /DYNAMICBASE /NXCOMPAT /MANIFEST:EMBED',
             '/NODEFAULTLIB:d3d11.lib /NODEFAULTLIB:d3d11on12.lib /NODEFAULTLIB:d3dx11.lib',
+            # Symbols stay beside the import library so crash logs name functions.
+            ('/DEBUG:FULL /PDB:"'+$private+'\'+$name+'.pdb"'),
             ('/OUT:"'+$out+'\'+$name+'.dll"'),('/IMPLIB:"'+$private+'\'+$implib+'.lib"'),
             'kernel32.lib user32.lib gdi32.lib winspool.lib comdlg32.lib advapi32.lib shell32.lib ole32.lib oleaut32.lib uuid.lib odbc32.lib odbccp32.lib',
             'imgui.lib xrScripts.lib xrCore.lib')

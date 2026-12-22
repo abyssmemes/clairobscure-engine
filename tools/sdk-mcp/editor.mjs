@@ -1,0 +1,158 @@
+// Tools for the running Gamma Ray Editor. sdk/ix/GammaBridge.h answers one
+// JSON line per request on a local named pipe.
+import {connect} from 'node:net';
+import {spawn} from 'node:child_process';
+import {join, resolve} from 'node:path';
+import {mkdtemp, readFile, readdir, rm, stat} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {z} from 'zod';
+
+const pipe = '\\\\.\\pipe\\'+(process.env.GRE_BRIDGE || 'GammaRayEditor');
+let last = Promise.resolve(), serial = 0;
+function send(op, args, timeout) {
+  return new Promise((resolve, reject) => {
+    const socket = connect(pipe), id = ++serial;
+    let data = '';
+    const done = (action, value) => {clearTimeout(timer); socket.destroy(); action(value);};
+    const timer = setTimeout(() => done(reject, Error('The editor did not answer. It may be loading or showing a dialog')), timeout);
+    socket.setEncoding('utf8');
+    socket.on('connect', () => socket.write(JSON.stringify({id, op, args})+'\n'));
+    socket.on('error', e => done(reject, Error(e.code==='ENOENT' ? 'The editor is not running. Call editor_start' : e.message)));
+    socket.on('close', () => done(reject, Error('The editor closed the connection')));
+    socket.on('data', chunk => {
+      data += chunk;
+      const end = data.indexOf('\n');
+      if (end<0) return;
+      const answer = JSON.parse(data.slice(0,end));
+      const log = answer.log?.length ? '\nEditor log:\n'+answer.log.join('\n') : '';
+      if (answer.error) done(reject, Error(answer.error+log));
+      else done(resolve, answer.log?.length && answer.result ? {...answer.result, log:answer.log} : answer.result);
+    });
+  });
+}
+// The pipe serves one client. Keep parallel calls in order.
+export function request(op, args={}, timeout=130000) {
+  const next = last.then(() => send(op,args,timeout));
+  last = next.catch(() => {});
+  return next;
+}
+
+// The first error block of the newest editor log written after this start.
+async function crash(folder, since) {
+  try {
+    const logs = join(folder,'logs');
+    let newest;
+    for (const name of await readdir(logs)) {
+      const time = (await stat(join(logs,name))).mtimeMs;
+      if (name.endsWith('.log') && time>=since && (!newest || time>newest.time)) newest = {name,time};
+    }
+    if (!newest) return '';
+    const text = await readFile(join(logs,newest.name),'latin1');
+    const at = text.search(/FATAL ERROR|stack trace:|Unhandled exception/i);
+    return at<0 ? '' : text.slice(Math.max(0,at-600),at+2400);
+  } catch {return '';}
+}
+
+export function registerEditor(server, root) {
+  const vector = z.array(z.number()).length(3);
+  const id = z.string().length(36);
+  const page = {offset:z.number().int().min(0).optional(), limit:z.number().int().min(1).max(200).optional()};
+  const kind = z.enum(['scene_object','spawn','group']);
+  function tool(name, description, inputSchema, run, hints={}) {
+    server.registerTool(name, {description, inputSchema, annotations:{
+      readOnlyHint:false, destructiveHint:false, openWorldHint:false, ...hints
+    }}, async args => {
+      try {
+        const result = await run(args);
+        return result?.content ? result : {content:[{type:'text',text:JSON.stringify(result)}]};
+      } catch (err) {
+        return {isError:true, content:[{type:'text',text:String(err.message).slice(0,4000)}]};
+      }
+    });
+  }
+  const read = {readOnlyHint:true};
+  tool('editor_start','Start the Gamma Ray Editor with the project start level, or return the state of the one already running.',{
+    project:z.string().min(1).max(250).optional().describe('Project folder. Default: .build/gre-gamma')
+  }, async ({project}) => {
+    try {return await request('status',{},10000);} catch (e) {if (!/not running/.test(e.message)) throw e;}
+    const args = ['-NoProfile','-File',join(root,'tools/editor-project.ps1'),'-Open'];
+    if (project) args.push('-Project',project);
+    let output = '', code = null;
+    const shell = spawn('pwsh',args,{cwd:root,windowsHide:true,stdio:['ignore','pipe','pipe']});
+    for (const stream of [shell.stdout,shell.stderr]) stream.on('data', d => {output=(output+d).slice(-3000);});
+    shell.on('error', e => {code=-1; output=e.message;});
+    shell.on('exit', value => {code=value;});
+    const folder = resolve(root,project ?? '.build/gre-gamma'), begun = Date.now();
+    const end = begun+120000;
+    while (Date.now()<end) {
+      await new Promise(r => setTimeout(r,1000));
+      if (code) throw Error('Editor launch failed: '+output);
+      const report = await crash(folder,begun);
+      const pid = Number(output.match(/GRE process (\d+)/)?.[1]);
+      let alive = true;
+      if (pid) try {process.kill(pid,0);} catch {alive = false;}
+      if (report || !alive) {
+        // A crashed editor may still hold the project open.
+        if (pid && alive) try {process.kill(pid);} catch {}
+        throw Error('The editor crashed while loading:\n'+(report || 'No error in the log'));
+      }
+      try {
+        const state = await request('status',{},60000);
+        if (state.level) return state;
+      } catch (e) {if (!/not running|closed/.test(e.message)) throw e;}
+    }
+    throw Error('The editor did not open the level in two minutes');
+  });
+  tool('editor_status','State of the running editor: level, unsaved changes, object counts, open documents, camera, build and play state, scene revision.',{},
+    () => request('status'), read);
+  tool('editor_find','Find placed objects by name or reference, by type, by selection or near a point. Near results are sorted by distance.',{
+    text:z.string().max(200).optional(), type:z.string().max(40).optional().describe('scene_object, spawn, group, light, glow, shape, sound_src, sound_env, way, sector, portal, ps, fog_volume'),
+    selected:z.boolean().optional(), near:vector.optional(), radius:z.number().positive().optional().describe('Metres, default 50'), ...page
+  }, args => request('find',args), read);
+  tool('editor_inspect','Read one placed object: transform in metres and degrees, bounding box, and every inspector property.',{id},
+    args => request('inspect',args), read);
+  tool('editor_library','List what can be placed: library models, spawn sections or group templates.',{
+    type:kind, text:z.string().max(200).optional(), ...page
+  }, args => request('library',args), read);
+  const place = {position:vector.optional(), rotation:vector.optional().describe('Degrees'), scale:vector.optional(),
+    ground:z.boolean().optional().describe('Drop onto the first surface below')};
+  tool('editor_edit','Edit the open level. All operations form one undo step. If one fails, nothing is changed. Pass the revision you read to refuse an edit over newer changes. The level is not saved.',{
+    revision:z.number().int().positive().optional(),
+    operations:z.array(z.discriminatedUnion('op',[
+      z.object({op:z.literal('add'), type:kind, reference:z.string().min(1).max(200), name:z.string().max(200).optional(), ...place, position:vector}),
+      z.object({op:z.literal('transform'), id, ...place}),
+      z.object({op:z.literal('delete'), id}),
+      z.object({op:z.literal('rename'), id, name:z.string().min(1).max(200)}),
+      z.object({op:z.literal('set'), id, property:z.string().min(1).max(250).describe('Key from editor_inspect'), value:z.union([z.string(),z.number(),z.boolean()])})
+    ])).min(1).max(500)
+  }, args => request('edit',args), {destructiveHint:true});
+  tool('editor_select','Select placed objects in the editor. Optionally move the camera to them.',{
+    ids:z.array(id).max(500), focus:z.boolean().optional()
+  }, args => request('select',args));
+  tool('editor_camera','Move the level camera, optionally aiming it at a point.',{
+    position:vector.optional(), target:vector.optional()
+  }, args => request('camera',args));
+  tool('editor_view','Capture the editor window as an image.',{}, async () => {
+    const dir = await mkdtemp(join(tmpdir(),'gre-view-'));
+    try {
+      const path = join(dir,'view.png');
+      await request('capture',{path});
+      return {content:[{type:'image',mimeType:'image/png',data:(await readFile(path)).toString('base64')}]};
+    } finally {await rm(dir,{recursive:true,force:true});}
+  }, read);
+  tool('editor_open','Open a project level by name, a project file (model, text, Blueprint) in a tab, or a game model by its visual name.',{
+    level:z.string().max(64).optional(), file:z.string().max(250).optional().describe('Path from the project folder'),
+    model:z.string().max(200).optional()
+  }, args => {
+    if (Object.keys(args).length!==1) throw Error('Give exactly one of level, file, model');
+    return request('open',args);
+  });
+  tool('editor_undo','Undo or redo the last editor step, including steps made by the user.',{redo:z.boolean().optional()},
+    ({redo}) => request(redo?'redo':'undo'));
+  tool('editor_save','Save the open document, or the level when its tab is active.',{}, () => request('save'), {destructiveHint:true});
+  tool('editor_compile','Start a level build: build, light (with lighting) or verify. Watch compiling and lastCompileExit in editor_status.',{
+    mode:z.enum(['build','light','verify'])
+  }, args => request('compile',args));
+  tool('editor_play','Start or stop the game from the editor.',{stop:z.boolean().optional()},
+    ({stop}) => request(stop?'stop':'play'));
+}

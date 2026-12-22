@@ -1511,6 +1511,54 @@ static int checkEvents(GammaR4::Session* session)
     return 0;
 }
 
+// Walk the player into the first clean frame of the profile: shotgun in hands,
+// 90 degrees, no interface (--gre-clean-frame hides it in the engine).
+static int worldShots(GammaR4::Session* session)
+{
+    auto run=runScript(session,"world");
+    std::vector<unsigned char> pixels;
+    unsigned dims[3]{};
+    auto frames=[&](int count,int turn=0){
+        for(int i=0;i<count;++i){
+            GammaPlay::Input input{};
+            input.dx=turn;
+            GammaR4::input(session,input);
+            GammaR4::Tick tick{};
+            if(!GammaR4::step(session,1./60,tick))return false;
+            GammaPlay::Camera view{};
+            if(!GammaR4::image(session,dims,nullptr,0,&view,nullptr))continue;
+            if(view.rgba16f)return false;
+            pixels.resize(dims[0]*dims[1]*4);
+            if(!GammaR4::image(session,dims,pixels.data(),unsigned(pixels.size()),&view,nullptr))return false;
+        }
+        return !pixels.empty();
+    };
+    if(!frames(120)||!run(R"LUA(
+        get_console():execute("fov 90")
+        level.set_time_factor(1)
+        gre_shotgun=alife_create_item("wpn_toz34",db.actor).id
+        return "shotgun "..gre_shotgun
+    )LUA")||!frames(60)||!run(R"LUA(
+        local gun=assert(level.object_by_id(gre_shotgun),"shotgun is offline")
+        for slot=2,3 do
+            local item=db.actor:item_in_slot(slot)
+            if item and item:id()==gre_shotgun then db.actor:activate_slot(slot) return "slot "..slot end
+        end
+        db.actor:make_item_active(gun)
+        return "active "..gun:section()
+    )LUA")||!frames(240)||!run(R"LUA(
+        local gun=assert(db.actor:active_item(),"no weapon in hands")
+        local p=db.actor:position()
+        return string.format("%s fov=%.2f %s %02d:%02d health=%.2f at %.1f %.1f %.1f",gun:section(),device().fov,
+            level.get_weather(),level.get_time_hours(),level.get_time_minutes(),db.actor.health,p.x,p.y,p.z)
+    )LUA"))return 193;
+    for(const char* name:{"world-1.bmp","world-2.bmp","world-3.bmp","world-4.bmp"}){
+        if(!saveFrame(name,dims,pixels))return 194;
+        if(!frames(30,30)||!frames(60))return 195;
+    }
+    return 0;
+}
+
 int wmain(int argc,wchar_t** argv)
 {
     if(argc<2)return 2;
@@ -1526,7 +1574,7 @@ int wmain(int argc,wchar_t** argv)
         fprintf(stderr,"GRE gamma menu ready\n");
         if(!wcsstr(GetCommandLineW(),L"--gre-gamma-world"))return 0;
         if(!GammaR4::start_world(session))return 187;
-        const auto deadline=GetTickCount64()+120000;
+        const auto deadline=GetTickCount64()+240000;
         unsigned stage=~0u,frames=0;
         while(GetTickCount64()<deadline){
             GammaR4::Tick tick{};
@@ -1539,12 +1587,16 @@ int wmain(int argc,wchar_t** argv)
             GammaPlay::State state{};
             GammaPlay::Reply reply{};
             if(!GammaR4::state(session,state)||!state.population||!state.online)return 189;
-            if(!GammaR4::direct(session,"assert(db.actor and level.name()~='') return level.name()",reply)||reply.status){
+            // A new game opens fake_start. Its script then moves the player to the chosen level.
+            const bool asked=GammaR4::direct(session,"local name=level.name() if not db.actor or name=='' or name=='fake_start' then error('waiting on '..name) end return name",reply);
+            if(asked&&reply.status&&frames<1800)continue;
+            if(!asked||reply.status){
                 fprintf(stderr,"GRE gamma actor check %d %s\n",reply.status,reply.text);
                 return 190;
             }
             fprintf(stderr,"GRE gamma world ready level=%s online=%u population=%u frame=%u\n",
                 reply.text,state.online,state.population,state.frame);
+            if(const int failed=wcsstr(GetCommandLineW(),L"--world-shots")?worldShots(session):0)return failed;
             return GammaR4::leave_world(session)?0:191;
         }
         return 192;

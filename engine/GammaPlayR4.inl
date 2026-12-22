@@ -56,7 +56,12 @@ static void GammaPlayPresent(){
         const auto& up=Device.vCameraTop;
         slot.camera={p.x,p.y,-p.z,f.x,f.y,-f.z,up.x,up.y,-up.z,Device.mProject._22};
         auto* rt=RImplementation.Target;
-        if(host->needsDepth(host->self)&&rt&&rt->rt_Position&&RImplementation.currentViewPort==MAIN_VIEWPORT){
+#ifdef GAMMA_MONOLITH
+        const bool mainView=!Device.m_SecondViewport.IsSVPFrame();
+#else
+        const bool mainView=RImplementation.currentViewPort==MAIN_VIEWPORT;
+#endif
+        if(host->needsDepth(host->self)&&rt&&rt->rt_Position&&mainView){
             auto* resource=rt->rt_Position->pTexture->surface_get();
             ID3D11Texture2D* pos=nullptr;
             if(resource&&SUCCEEDED(resource->QueryInterface(__uuidof(ID3D11Texture2D),(void**)&pos))){

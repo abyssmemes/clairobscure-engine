@@ -21,6 +21,9 @@ try {
     $toolset=(Get-Content -Raw "$vs\VC\Auxiliary\Build\Microsoft.VCToolsVersion.default.txt").Trim()
     node tools/stage.mjs
     if ($LASTEXITCODE){throw 'AXR preparation failed'}
+    [string[]]$modules=if($GreModule){@($GreModule)}elseif($GameObjectsOnly){@('xrGame')}else{@('xrCore','xrEngine','xrRender_R4','xrGame','xrParticles')}
+    node tools/stale-objects.mjs @modules
+    if ($LASTEXITCODE){throw 'Header check failed'}
     if(!$EngineOnly -and !$GameObjectsOnly -and (!$GreModule -or $GreModule -eq 'xrRender_R4')){& "$PSScriptRoot/build-r4-post.ps1"}
     function Get-GammaDependency([string]$Uri,[string]$Digest,[string]$Target,[string]$Check) {
         if(Test-Path -LiteralPath "$Target/$Check"){return}

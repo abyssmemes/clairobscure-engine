@@ -4,6 +4,7 @@ import {z} from 'zod';
 import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 import {join, relative, isAbsolute, sep} from 'node:path';
+import {registerEditor} from './editor.mjs';
 import {readdir, realpath, readFile, open, stat} from 'node:fs/promises';
 
 const run = promisify(execFile);
@@ -176,4 +177,5 @@ tool('sdk_progress','Read current roadmap completion by stage. Optionally includ
   const done=stages.reduce((n,s)=>n+s.done,0), total=stages.reduce((n,s)=>n+s.total,0);
   return {done,total,percent:Number((100*done/total).toFixed(1)),stages};
 });
+registerEditor(server, root);
 await server.connect(new StdioServerTransport());

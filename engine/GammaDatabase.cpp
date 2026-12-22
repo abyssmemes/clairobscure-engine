@@ -179,6 +179,29 @@ struct Database {
     };
     std::vector<fs::path> archives;
     std::unordered_map<std::string,Record> records;
+    static constexpr size_t Loose=~size_t(0);
+    std::unordered_map<std::string,fs::path> files;
+    void layer(const fs::path& root) {
+        for (const auto& item:fs::recursive_directory_iterator(root)) {
+            if (!item.is_regular_file()) continue;
+            const auto size=item.file_size();
+            if (!size || size>MaxFile) continue;
+            const auto name=normalize(item.path().lexically_relative(root).u8string());
+            records[name]={unsigned(size),unsigned(size),0,0,Loose};
+            files[name]=item.path();
+        }
+    }
+    void list(const fs::path& path) {
+        std::ifstream input(path);
+        for (std::string line;std::getline(input,line);) {
+            const bool pack=line.rfind("$gre_pack_",0)==0;
+            if (!pack && line.rfind("$gre_layer_",0)) continue;
+            const auto begin=line.find('|',line.find('|')+1)+1,end=line.find('|',begin);
+            require(begin>1 && end!=std::string::npos);
+            const auto target=fs::u8path(line.substr(begin,end-begin));
+            pack?mount(target):layer(target);
+        }
+    }
     void mount(const fs::path& path) {
         std::ifstream file(path,std::ios::binary);
         uint64_t total=fs::file_size(path), begin=0, end=0;
@@ -240,6 +263,10 @@ Database* open_database(const wchar_t* root) noexcept {
         if (!root || !*root) return nullptr;
         auto db=std::make_unique<Database>();
         auto base=fs::absolute(root);
+        if (fs::is_regular_file(base)) {
+            db->list(base);
+            return db->records.empty()?nullptr:db.release();
+        }
         for (auto dir:{"levels","resources","localization","patches"}) {
             if (!fs::is_directory(base/dir)) continue;
             std::vector<fs::path> files;
@@ -267,6 +294,10 @@ bool read_file(const Database* db, const char* key, Byte* dst, unsigned size) no
     try {
         if (!dst || !size || size!=file_size(db,key)) return false;
         const auto& e=*db->find(key);
+        if (e.archive==Database::Loose) {
+            std::ifstream loose(db->files.at(normalize(key)),std::ios::binary);
+            return bool(loose.read(reinterpret_cast<char*>(dst),size));
+        }
         std::ifstream file(db->archives[e.archive],std::ios::binary);
         if (size==e.packed) fetch(file,e.offset,dst,size);
         else {

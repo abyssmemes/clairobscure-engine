@@ -24,6 +24,26 @@ if (gammaSettings || !strncmp(id,"$gre_layer_",11)) {
             _findclose(handle);
             ProcessOne(dir.c_str(),&data,false);
         }
+        // AXR shaders keep their own folder. See GammaShaderFamily.h.
+        addon_base_path+="shaders\\";
+        target_base_path+="shaders\\gre_axr\\";
+        for (const auto* item : {"r3","shared"}) {
+            _finddata_t data;
+            const intptr_t handle=_findfirst((addon_base_path+item).c_str(),&data);
+            if (handle==-1) { loaded=false; break; }
+            _findclose(handle);
+            ProcessOne(addon_base_path.c_str(),&data,false);
+        }
+        // The passes AXR adds name their own lookup textures. MO2 layers come
+        // later and still replace any file of the same name.
+        addon_base_path=P->m_Path;
+        target_base_path=get_path("$fs_root$")->m_Path;
+        target_base_path+="gamedata\\";
+        dir=addon_base_path+"textures\\";
+        _finddata_t data;
+        const intptr_t handle=_findfirst((dir+"shaders").c_str(),&data);
+        if (handle==-1) loaded=false;
+        else { _findclose(handle); ProcessOne(dir.c_str(),&data,false); }
     } else loaded=Recurse(P->m_Path,false);
     m_Flags.set(flLoadingAddons, FALSE);
     addon_base_path = "";

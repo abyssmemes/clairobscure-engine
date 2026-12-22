@@ -117,6 +117,7 @@ void lower(bool enabled){
         weapon->FireEnd();
         if(weapon->IsZoomed())weapon->OnZoomOut();
     }
+    Actor()->callback(enabled?GameObject::eOnWeaponLowered:GameObject::eOnWeaponRaised)(weapon?weapon->lua_game_object():(CScriptGameObject*)nullptr);
     GammaEvents::actor(enabled?"actor_on_weapon_lower":"actor_on_weapon_raise",Actor(),weapon);
 }
 bool raiseForInput(CWeapon* weapon){

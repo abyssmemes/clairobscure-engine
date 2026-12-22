@@ -200,7 +200,9 @@ Session* open(const wchar_t* dll,const char* fs,unsigned* error,
     std::wstring gamespy(dll);
     gamespy.resize(gamespy.find_last_of(L"\\/")+1);
     gamespy+=L"xrGameSpy.dll";
-    if(!LoadLibraryExW(gamespy.c_str(),nullptr,LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR|LOAD_LIBRARY_SEARCH_DEFAULT_DIRS)){
+    // The Modded Exes engine is one module and has no such file.
+    if(GetFileAttributesW(gamespy.c_str())!=INVALID_FILE_ATTRIBUTES&&
+       !LoadLibraryExW(gamespy.c_str(),nullptr,LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR|LOAD_LIBRARY_SEARCH_DEFAULT_DIRS)){
         *error=GetLastError();FreeLibrary(module);claimed.clear();return nullptr;
     }
     auto run=reinterpret_cast<Run>(GetProcAddress(module,"GammaPlayRun"));

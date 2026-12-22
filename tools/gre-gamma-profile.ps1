@@ -103,6 +103,33 @@ function Set-GreGammaCharacter($Profile,[string]$Workspace,[Collections.IDiction
     [IO.File]::WriteAllLines("$configs/axr_options.ltx",$lines,$latin)
 }
 
+# Read-only mounts for the editor, the level importer and the engine. $Above adds
+# folders over GAMMA, the last one wins.
+function Get-GreGammaMounts($Profile,[string[]]$Above=@()){
+    $i=0
+    foreach($path in $Profile.Archives){'$gre_pack_'+($i++)+'$ = false|false|'+$path+'|'}
+    foreach($path in @($Profile.Loose)+$Above){
+        if($path -match '[^\x20-\x7e]|[;=|]'){throw "Unsupported mount path $path"}
+        '$gre_layer_'+($i++)+'$ = true|false|'+$path+'|'
+    }
+}
+
+# fsgame.ltx for our Monolith engine. It writes to its working folder only.
+function Get-GreMonolithFileSystem($Profile,[string[]]$Above=@()){
+    foreach($line in $Profile.Descriptor){
+        if($line -match '^\s*\$app_data_root\$'){'$app_data_root$ = true|false|$fs_root$|appdata\';continue}
+        if($line -match '^\s*\$game_data\$\s*='){Get-GreGammaMounts $Profile $Above}
+        if($line -match '^\s*\$' -and $line -notmatch '^\s*\$arch_dir'){$line}
+    }
+}
+
+# The player's own graphics settings without window, network and key binds.
+function Get-GreGammaUserSettings($Profile){
+    $file=@("$($Profile.Root)\Gamma\overwrite")+@($Profile.Layers|ForEach-Object {"$($Profile.Root)\Gamma\mods\$_"})+"$($Profile.Root)\Anomaly" |
+        ForEach-Object {"$_\appdata\user.ltx"} | Where-Object {[IO.File]::Exists($_)} | Select-Object -First 1
+    if($file){Get-Content -LiteralPath $file | Where-Object {$_ -notmatch '^\s*(vid_mode|rs_fullscreen|rs_screenmode|rs_v_sync|keypress_on_start|cl_|sv_|mm_|r3_msaa|snd_volume|bind|unbind)'}}
+}
+
 function New-GreGammaFileSystem($Profile,[string]$Workspace){
     $workspaceRoot=(Resolve-Path -LiteralPath $Workspace -ErrorAction Stop).Path
     if($workspaceRoot.StartsWith($Profile.Root+'\',[StringComparison]::OrdinalIgnoreCase) -or

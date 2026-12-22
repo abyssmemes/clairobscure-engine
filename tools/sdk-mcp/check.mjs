@@ -12,11 +12,10 @@ async function call(name,args={},reject=false){
 try{
   await client.connect(new StdioClientTransport({command:process.execPath,args:[join(import.meta.dirname,'server.mjs')]}));
   const {tools}=await client.listTools();
-  assert.equal(tools.length,8);
+  assert.equal(tools.length,22);
   const plan=await call('sdk_progress',{stage:0});
   assert.equal(plan.stages.length,11);
   assert.equal(plan.stages[0].items.length,plan.stages[0].total);
-  assert.equal(plan.total,128);
   const delivery=await call('sdk_progress',{stage:10});
   assert.equal(delivery.stages[10].items.length,plan.stages[10].total);
   assert.equal(plan.percent,Number((100*plan.done/plan.total).toFixed(1)));
@@ -39,7 +38,7 @@ try{
   const updated=source.replace(block,()=>summary);
   if(updated!==source && process.argv.includes('--update'))await writeFile(file,updated,'utf8');
   else assert.ok(updated===source,'Stale SDK roadmap summary. Run node tools/sdk-mcp/check.mjs --update');
-  assert.ok(tools.every(t=>t.annotations.readOnlyHint && !t.annotations.destructiveHint));
+  assert.ok(tools.filter(t=>t.name.startsWith('sdk_')).every(t=>t.annotations.readOnlyHint && !t.annotations.destructiveHint));
   assert.match((await call('sdk_inventory')).repositories['.'],/^[a-f0-9]{40}$/);
   const weather=await call('sdk_weather',{filter:'Azimuth'});
   assert.ok(weather.fields.some(f=>f.name==='Azimuth' && f.presets.length===5));

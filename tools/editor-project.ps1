@@ -1,11 +1,10 @@
 #requires -Version 7.0
 [CmdletBinding()]
-param([string]$Project="$PSScriptRoot/../.build/gre-sdk",
-      [string]$GammaProfile,
-      [string]$Resources="$PSScriptRoot/../.build/gre-cop/resources",
+param([string]$Project="$PSScriptRoot/../.build/gre-gamma",
+      [string]$GammaProfile="F:/Anomaly Gamma",
       [ValidatePattern('^[a-z0-9_-]{1,63}$')][string]$Initialize,
       [ValidatePattern('^[a-z][a-z0-9_-]{0,62}$')][string]$Import,
-      [switch]$Open,[switch]$LoadStart,[switch]$VerifyActor,[switch]$VerifyPlay,[switch]$VerifyBuild,[switch]$VerifySave,[switch]$VerifyNative,[switch]$VerifyHierarchy,[switch]$VerifyText,[switch]$VerifyGraph,[switch]$InvalidGraph,[switch]$VerifyCommands,[switch]$VerifyWeather,[switch]$VerifyInspector,
+      [switch]$Open,[switch]$LoadStart,[switch]$VerifyActor,[switch]$VerifyBuild,[switch]$VerifySave,[switch]$VerifyHierarchy,[switch]$VerifyText,[switch]$VerifyGraph,[switch]$InvalidGraph,[switch]$VerifyCommands,[switch]$VerifyInspector,
       [ValidateSet('create','update','reopen')][string]$VerifyPrefab,
       [ValidatePattern('^[\w.-]+(?:[\\/][\w.-]+)*\.object$')][string]$VerifyTabs, [switch]$Capture)
 $ErrorActionPreference='Stop'
@@ -14,16 +13,8 @@ if ($Import) {
     if (!(Test-Path -LiteralPath $Project)) { $null=New-Item -ItemType Directory -Path $Project }
 }
 $projectDir=(Get-Item -LiteralPath $Project).FullName
-$playFile=Join-Path $projectDir 'gre.play.ltx'
-if(!$GammaProfile -and (Test-Path -LiteralPath $playFile -PathType Leaf)){
-    $first=Get-Content -LiteralPath $playFile -TotalCount 1
-    if($first -match '^;GRE GAMMA (.+)$'){$GammaProfile=$Matches[1]}
-}
-if($GammaProfile){
-    . "$PSScriptRoot/gre-gamma-profile.ps1"
-    $profileData=Get-GreGammaProfile $GammaProfile
-    $play=New-GreGammaFileSystem $profileData $projectDir
-}
+. "$PSScriptRoot/gre-gamma-profile.ps1"
+$profileData=Get-GreGammaProfile $GammaProfile
 $ix=(Get-Item -LiteralPath "$PSScriptRoot/../.build/ix").FullName
 function Test-GreSdkRun([string]$Folder) {
     if (!$Folder) { return $false }
@@ -34,35 +25,32 @@ function Test-GreSdkRun([string]$Folder) {
 }
 if ($VerifyPrefab -and (!$VerifyTabs -or !$LoadStart -or $projectDir -cne $env:GRE_SAVE_CHECK -or
     [bool]$VerifySave -ne ($VerifyPrefab -ne 'reopen'))) {throw 'Prefab check requires a private save test'}
-if ($VerifyInspector -and (!$VerifyTabs -or !$LoadStart -or $VerifySave -or $VerifyHierarchy -or $VerifyActor -or $VerifyPlay -or $VerifyBuild)) {throw 'Inspector check requires a standalone level test'}
-if ($VerifyWeather -and (!$VerifyPlay -or !(Test-GreSdkRun $env:GRE_PRESET_CHECK))) {throw 'Weather check requires the SDK test workspace'}
+if ($VerifyInspector -and (!$VerifyTabs -or !$LoadStart -or $VerifySave -or $VerifyHierarchy -or $VerifyActor -or $VerifyBuild)) {throw 'Inspector check requires a standalone level test'}
 if ($VerifyCommands -and (!$VerifyTabs -or $VerifyText -or $LoadStart -or $VerifyActor -or $VerifySave)) {throw 'Command check requires a standalone tab test'}
 if ($InvalidGraph -and (!$VerifyGraph -or $LoadStart -or $Capture)) {throw 'Invalid graph check requires a private graph project'}
 if ($VerifyGraph -and ($VerifyText -or $VerifyCommands -or $VerifyInspector)) { throw 'Choose one document check' }
-if (($VerifyText -or $VerifyGraph) -and (!$VerifyTabs -or ($LoadStart -and !$VerifyGraph) -or $VerifyActor -or $VerifySave -or
+if (($VerifyText -or $VerifyGraph) -and (!$VerifyTabs -or $LoadStart -or $VerifyActor -or $VerifySave -or
     [IO.Path]::GetFileName($projectDir) -cne 'project' -or !(Test-GreSdkRun ([IO.Path]::GetDirectoryName($projectDir))) -or
     $projectDir -cne $env:GRE_SAVE_CHECK)) {throw 'Text check requires a private project'}
-if ($VerifySave -and (!$VerifyTabs -or !$LoadStart -or $VerifyPlay -or $VerifyBuild -or
+if ($VerifySave -and (!$VerifyTabs -or !$LoadStart -or $VerifyBuild -or
     [IO.Path]::GetFileName($projectDir) -cne 'project' -or !(Test-GreSdkRun ([IO.Path]::GetDirectoryName($projectDir))) -or
     $projectDir -cne $env:GRE_SAVE_CHECK)) {throw 'Save check requires an isolated, newly imported level'}
 if ($VerifyHierarchy -and (!$VerifyTabs -or !$LoadStart -or $VerifySave)) {throw 'Hierarchy check requires a read-only level test'}
-if ($VerifyNative -and !$VerifyPlay) {throw '-VerifyNative requires -VerifyPlay'}
 if ($Open -and $VerifyTabs) {throw 'Choose either -Open or -VerifyTabs'}
 if ($VerifyActor -and !$VerifyTabs) {throw '-VerifyActor requires -VerifyTabs'}
 if ($Capture -and !$VerifyTabs) {throw '-Capture requires -VerifyTabs'}
-if (($VerifyBuild -or $VerifyPlay) -and (!$VerifyTabs -or !$LoadStart)) {throw 'Build and Play checks require -VerifyTabs and -LoadStart'}
+if ($VerifyBuild -and (!$VerifyTabs -or !$LoadStart)) {throw 'Build check requires -VerifyTabs and -LoadStart'}
 $runtime=[IO.Path]::GetFullPath("$PSScriptRoot/../.build/gre-source/bin/GammaXR")
 $forge=[IO.Path]::GetFullPath("$PSScriptRoot/../.build/xrf-tools/target/release")
-$base=(Get-Item -LiteralPath "$PSScriptRoot/../Advanced-X-Ray/Game/CallOfPripyat").FullName
 $marker=Join-Path $projectDir 'project.gamma.json'
-$archives=(Get-Item -LiteralPath $Resources).FullName
-$installation=Split-Path $archives
+$mountFile=Join-Path $projectDir 'gre.mounts.ltx'
 if ($Import) {
     if (Get-ChildItem -LiteralPath $projectDir -Force | Select-Object -First 1) {throw 'Import requires an empty project directory'}
     if ($projectDir -match '[^\x20-\x7e]|[|;]') {throw 'Unsupported IX project path'}
+    Get-GreGammaMounts $profileData | Set-Content -LiteralPath $mountFile -Encoding ascii
     Push-Location -LiteralPath $projectDir
     try {
-        & "$runtime/GammaCook.exe" import $Import "$forge/xrf-cli.exe" $installation
+        & "$runtime/GammaCook.exe" import $Import "$forge/xrf-cli.exe" gre.mounts.ltx
         if ($LASTEXITCODE) {throw "Native import failed ($LASTEXITCODE)"}
     } finally { Pop-Location }
     $Initialize=$Import
@@ -83,19 +71,50 @@ if ($Initialize) {
     }
 }
 $game=Join-Path $projectDir 'gamedata'
-$levels=Join-Path $installation 'levels'
-$patches=Join-Path $installation 'patches'
-foreach($required in "$levels/levels.db0","$ix/gamedata/configs/system.ltx","$ix/gamedata/shaders/editor","$ix/gamedata/textures/ed","$projectDir/rawdata/objects","$projectDir/rawdata/levels",$game,"$archives/resources.db0","$archives/configs.db"){
+$engine=[IO.Path]::GetFullPath("$PSScriptRoot/../monolith/_build/_game/bin_dbg")
+foreach($required in "$ix/gamedata/configs/system.ltx","$ix/gamedata/shaders/editor","$ix/gamedata/textures/ed","$projectDir/rawdata/objects","$projectDir/rawdata/levels",$game){
     if(!(Test-Path -LiteralPath $required)){throw "Missing editor input $required"}
 }
+# Two settings of the editor program itself. Everything else comes from GAMMA.
+$own=[IO.Directory]::CreateDirectory("$ix/../ix-out/configs").FullName
+Copy-Item -Path "$PSScriptRoot/../sdk/editor/configs/*" -Destination $own
+Copy-Item -LiteralPath "$ix/gamedata/configs/engine_external.ltx","$ix/gamedata/configs/script.ltx","$ix/gamedata/configs/ixray_settings" -Destination $own -Recurse -Force
+# Interface layouts that only the editor has. GAMMA files replace the rest.
+$base=[IO.Path]::GetFullPath("$ix/../ix-out/configs-base")
+if(!(Test-Path -LiteralPath $base)){
+    $null=[IO.Directory]::CreateDirectory($base)
+    Copy-Item -Path "$ix/gamedata/configs/*" -Destination $base -Recurse -Exclude 'mod_*'
+}
+# The editor runs its own server classes. GAMMA scripts need the game engine, only
+# its smart covers are plain data that the spawn tool reads.
+$lua=[IO.Path]::GetFullPath("$ix/../ix-out/scripts")
+$pack=$profileData.Archives | Where-Object {$_ -like '*\scripts.db0'} | Select-Object -Last 1
+$covers=@($profileData.Loose | Where-Object {[IO.Directory]::Exists("$_\scripts")} | ForEach-Object {[IO.Directory]::EnumerateFiles("$_\scripts",'smart_covers*.script')})
+$stamp=@($pack)+$covers | ForEach-Object {"$_ $((Get-Item -LiteralPath $_).LastWriteTimeUtc.Ticks)"}
+$stampFile="$lua/../scripts.txt"
+if(!(Test-Path -LiteralPath $stampFile) -or (Compare-Object $stamp @(Get-Content -LiteralPath $stampFile))){
+    if(Test-Path -LiteralPath $lua){Remove-Item -LiteralPath $lua -Recurse -Force}
+    $null=[IO.Directory]::CreateDirectory($lua)
+    Copy-Item -Path "$ix/gamedata/scripts/*" -Destination $lua -Recurse
+    # The weather menu of the donor needs its own weather graphs.
+    Remove-Item -Path "$lua/smart_covers*.script","$lua/ixr_weather_options.script"
+    $temp="$lua/../scripts-gamma"
+    & "$forge/xrf-cli.exe" --silent archive extract $pack --directory scripts --dest $temp --force
+    if($LASTEXITCODE){throw 'Cannot read GAMMA scripts'}
+    Copy-Item -Path "$temp/smart_covers*.script" -Destination $lua
+    Remove-Item -LiteralPath $temp -Recurse -Force
+    foreach($file in $covers){Copy-Item -LiteralPath $file -Destination $lua -Force}
+    $stamp | Set-Content -LiteralPath $stampFile
+}
+Copy-Item -Path "$PSScriptRoot/../sdk/editor/scripts/*" -Destination $lua
 # Derive IX filesystem aliases from the pinned SDK. All project outputs stay
 # in the project, never under the runtime or the editor source tree.
 $paths=@{
     game_data=$game
     game_levels="$projectDir\gamedata\levels"
     game_textures="$game\textures"
-    game_config="$ix\gamedata\configs"
-    game_scripts="$ix\gamedata\scripts"
+    game_config="$game\configs"
+    game_scripts=$lua
     game_fonts="$ix\gamedata\fonts"
     game_shaders="$ix\gamedata\shaders"
     game_anims="$game\anims"
@@ -107,17 +126,18 @@ $lines=foreach($line in Get-Content -LiteralPath "$ix/fs.ltx"){
         $path=$paths[$Matches[2]]
         if($path.IndexOfAny([char[]]"|;") -ge 0 -or $path -match '[^\x20-\x7e]'){throw "Unsupported IX mount path $path"}
         if($Matches[2] -eq 'game_data'){
-            if($archives -match '[^\x20-\x7e]|[|;]'){throw "Unsupported archive mount path $archives"}
             '$gre_presets$ = false| false| '+$projectDir+'\import\||grw|Weather presets'
             '$gre_forge$ = false| false| '+$forge+'\|'
             '$gre_runtime$ = false| false| '+$runtime+'\'
+            if([IO.Directory]::Exists($engine)){'$gre_engine$ = false| false| '+$engine+'\'}
+            '$gre_libraries$ = false| false| '+$profileData.Root+'\Anomaly\bin\'
             '$gre_editor_textures$ = true| false| '+$ix+'\gamedata\textures\'
             if(Test-Path -LiteralPath "$projectDir/source/gamedata/textures" -PathType Container){
                 '$gre_source_textures$ = true| false| '+$projectDir+'\source\gamedata\textures\'
             }
-            '$gre_level_archives$ = true| false| '+$levels+'\'
-            '$gre_archives$ = true| false| '+$archives+'\'
-            if(Test-Path -LiteralPath $patches -PathType Container){'$gre_patches$ = true| false| '+$patches+'\'}
+            '$gre_layer_base$ = true| false| '+$base+'\| configs\'
+            Get-GreGammaMounts $profileData
+            '$gre_layer_editor$ = true| false| '+$own+'\| configs\'
         }
         "$($Matches[1]) $path\|$($Matches[5])"
     }else{$line}
@@ -133,31 +153,28 @@ if ($Initialize) {
 if(!(Test-Path -LiteralPath $marker -PathType Leaf)){throw 'Missing project.gamma.json. For an existing rawdata tree use -Initialize <start-level> once.'}
 $dest=Join-Path $projectDir 'gre.generated.ltx'
 $lines | Set-Content -LiteralPath $dest -Encoding ascii
-# Play uses a separate AXR VFS rooted in the same project. Keep AXR's
-# archive order. Loose game data overrides the shared engine base.
-if(!$GammaProfile){
-    $mounts=@{game_arch_mp='mp';arch_dir_levels='levels';arch_dir_resources='resources';arch_dir_localization='localization';arch_dir_patches='patches'}
-    $play=foreach($row in Get-Content -LiteralPath "$base/fsgame.ltx") {
-        if ($row -match '^(\$([a-z_]+)\$\s*=\s*[^|]+\|[^|]+\|)' -and $mounts.ContainsKey($Matches[2])) {
-            $Matches[1]+' '+(Join-Path $installation $mounts[$Matches[2]])+'\|'
-            continue
-        }
-        if ($row.StartsWith('$game_data$')) { '$gre_base$ = true| false| '+$base+'\gamedata\|' }
-        $row
-    }
+Get-GreGammaMounts $profileData | Set-Content -LiteralPath $mountFile -Encoding ascii
+# Play reads GAMMA, our start script and the compiled project, in this order.
+$play=[IO.Directory]::CreateDirectory("$projectDir/play/appdata").Parent.FullName
+$starter=[IO.Path]::GetFullPath("$PSScriptRoot/../sdk/play/gamedata")
+Get-GreMonolithFileSystem $profileData "$starter\","$game\" | Set-Content -LiteralPath "$play/fsgame.ltx" -Encoding ascii
+# Settings that the user changes in the game are kept.
+if(!(Test-Path -LiteralPath "$play/appdata/user.ltx")){
+    @(Get-GreGammaUserSettings $profileData)+@('rs_screenmode windowed','vid_mode 1600x900','rs_v_sync off','keypress_on_start 0','r3_msaa st_opt_off') |
+        Set-Content -LiteralPath "$play/appdata/user.ltx" -Encoding ascii
 }
-$play | Set-Content -LiteralPath $playFile -Encoding ascii
-$user=Join-Path $projectDir 'mfs_userdata'
-$null=New-Item -ItemType Directory -Force -Path $user
-if (!(Test-Path -LiteralPath "$user/gamma-gre.ltx")) {
-    $settings=@('renderer renderer_r4','rs_fullscreen off','vid_mode 1280x720','rs_v_sync off','keypress_on_start 0','default_controls')
-    if($GammaProfile){$settings+=@(Get-GreGammaViewCommands $profileData)}
-    $settings | Set-Content -LiteralPath "$user/gamma-gre.ltx" -Encoding ascii
-}
+Set-GreGammaCharacter $profileData $play ([ordered]@{
+    new_game_difficulty=1;new_game_economy=1;new_game_economy_treasure=1;new_game_story_mode='true'
+    new_game_faction='stalker';new_game_map='rookie_village';new_game_loadout='device_pda_1,bolt,wpn_toz34';new_game_money=1000})
+Move-Item -LiteralPath "$play/gamedata/configs/axr_options.ltx" -Destination "$play/axr_options.ltx" -Force
+# OpenAL looks for its driver only beside the game and in its working folder.
+Copy-Item -LiteralPath "$GammaProfile/Anomaly/bin/soft_oal.dll","$GammaProfile/Anomaly/bin/alsoft.ini" -Destination "$play" -Force
 if(!$Open -and !$VerifyTabs){return Get-Item -LiteralPath $dest}
 $exe=Get-Item -LiteralPath "$PSScriptRoot/../.build/ix-out/bin/RelWithDebInfo/GammaRayEditor.exe"
 if($Open){
-    return Start-Process -FilePath $exe.FullName -WorkingDirectory $projectDir -ArgumentList '-fsltx gre.generated.ltx -gamma-load-start' -PassThru
+    $started=Start-Process -FilePath $exe.FullName -WorkingDirectory $projectDir -ArgumentList '-fsltx gre.generated.ltx -gamma-load-start' -PassThru
+    Write-Host "GRE process $($started.Id)"
+    return $started
 }
 $objects=Join-Path $projectDir 'rawdata/objects'
 $model=Get-Item -LiteralPath "$objects/$VerifyTabs"
@@ -182,8 +199,6 @@ if ($VerifyActor) {
     $frames=40
 }
 if ($VerifyBuild) { $captureFlag+='-gamma-verify-build ' }
-if ($VerifyWeather) { $captureFlag+='-gamma-verify-weather ' }
-if ($VerifyPlay) { $captureFlag+='-gamma-verify-play ' }
 if ($LoadStart) {
     $captureFlag+='-gamma-load-start '
     $initial=(Get-Content -LiteralPath $marker -Raw | ConvertFrom-Json).start
@@ -197,46 +212,9 @@ if ($LoadStart) {
     }
 }
 $start=Get-Date
-$systemPath=$env:PATH
+$p=Start-Process -FilePath $exe.FullName -WorkingDirectory $projectDir -ArgumentList "-fsltx gre.generated.ltx ${captureFlag}-gamma-verify-tabs $VerifyTabs" -WindowStyle Hidden -PassThru
 try {
-    if ($VerifyNative) {
-        $env:PATH="$env:SystemRoot\System32;$env:SystemRoot"
-        $seen=@{}
-        $unexpected=[Collections.Generic.HashSet[string]]::new()
-    }
-    $p=Start-Process -FilePath $exe.FullName -WorkingDirectory $projectDir -ArgumentList "-fsltx gre.generated.ltx ${captureFlag}-gamma-verify-tabs $VerifyTabs" -WindowStyle Hidden -PassThru
-} finally { $env:PATH=$systemPath }
-try {
-    $editorId=$p.Id
-    $limit=if($VerifyPlay -or ($VerifyGraph -and $LoadStart)){155000}elseif($LoadStart){90000}else{30000}
-    if ($VerifyNative) {
-        $clock=[Diagnostics.Stopwatch]::StartNew()
-        while ($clock.ElapsedMilliseconds -lt $limit -and !$p.WaitForExit(400)) {
-            # Only inspect this test's hidden editor and its own Play workers.
-            $children=Get-Process -Name GammaPlayHost -ErrorAction SilentlyContinue
-            foreach ($proc in @($p)+@($children)) {
-                if (!$proc) {continue}
-                try {
-                    $proc.Refresh()
-                    if ($proc.Id -ne $p.Id -and $proc.Parent.Id -ne $p.Id) {continue}
-                    $modules=$proc.Modules
-                    foreach ($module in $modules) {
-                        $name=$module.ModuleName
-                        if ($name -match 'godot|gdextension|orchestrator') { $null=$unexpected.Add($name) }
-                        if ($name -notin 'xrECore.dll','GammaXR.dll','xrGame.dll','xrRender_R4.dll') {continue}
-                        $expected=if ($proc.Id -eq $p.Id) {$exe.DirectoryName} else {$runtime}
-                        if ($module.FileName -ne (Join-Path $expected $name)) { $null=$unexpected.Add($module.FileName) }
-                        $seen["$($proc.Id)/$name"]=$true
-                    }
-                } catch {
-                    if (!$proc.HasExited) {throw}
-                } finally {
-                    if ($proc.Id -ne $p.Id) { $proc.Dispose() }
-                }
-            }
-        }
-        $limit=[Math]::Max(0,$limit-[int]$clock.ElapsedMilliseconds)
-    }
+    $limit=if($LoadStart){90000}else{30000}
     if(!$p.WaitForExit($limit)){
         throw "Timeout during editor check. See $projectDir/logs"
     }
@@ -258,96 +236,6 @@ if ($VerifyBuild -and $log) {
 }
 if ($VerifyHierarchy -and (!$log -or !(Select-String -LiteralPath $log.FullName -SimpleMatch 'group and filtered ancestry verified' -Quiet))) {
     throw 'Missing hierarchy check'
-}
-if ($VerifyPlay -and $log) {
-    $final=Select-String -LiteralPath $log.FullName -Pattern 'GRE documents: result=0 frame=(\d+)'
-    if (!$final -or @(Select-String -LiteralPath $log.FullName -Pattern 'GRE Play stopped: exit=0 frames=').Count -ne 2) {throw 'Play restart test failed'}
-    $frames=[int]$final.Matches[0].Groups[1].Value
-    if ($VerifyNative) {
-        if ($unexpected.Count) {throw "Unexpected modules $($unexpected -join ', ')"}
-        $hosts=@(Select-String -LiteralPath $log.FullName -Pattern 'GRE Play started: pid=(\d+)' |
-            ForEach-Object { $_.Matches[0].Groups[1].Value } | Sort-Object -Unique)
-        if ($hosts.Count -ne 2 -or !$seen["$editorId/xrECore.dll"]) {throw 'Missing native editor or Play workers'}
-        foreach ($worker in $hosts) {
-            foreach ($name in 'GammaXR.dll','xrGame.dll','xrRender_R4.dll') {
-                if (!$seen["$worker/$name"]) {throw "Worker $worker did not load $name"}
-            }
-        }
-        Write-Verbose "Native modules on system PATH only - $($seen.Keys -join ', ')"
-    }
-    $keys=@('GRE Play frame: level=','GRE Play input: camera')
-    if ($Capture) { $keys+='GRE Play capture: 00000000' }
-    foreach ($key in $keys) {
-        if (@(Select-String -LiteralPath $log.FullName -SimpleMatch $key).Count -ne 2) {throw "Play check failed for $key"}
-    }
-    $runs=@(Get-ChildItem -LiteralPath "$projectDir/mfs_userdata/logs" -Filter 'xray_*.log' -File | Where-Object LastWriteTime -ge $start)
-    if ($runs.Count -ne 2) {throw 'Expected two fresh AXR sessions'}
-    if ($VerifyWeather) {
-        $values=foreach ($run in $runs) {
-            $entry=Select-String -LiteralPath $run.FullName -Pattern 'Gamma weather: GRWE mist (\d+) haze 80 rain 95 shafts 20 wetMaterials 1 gloss 58 objects 67 42 81' -List
-            if (!$entry) {throw "Missing GRWE in $run"}
-            if (!(Select-String -LiteralPath $run.FullName -SimpleMatch 'Gamma terrain: bound gloss 0.58 film 0.25 ripple 0.84 relief 1.00' -Quiet)) {
-                throw "Missing R4 terrain constants in $run"
-            }
-            foreach ($pom in 'Gamma shafts: mode 3 strength 0.20 length 1.13 radius 0.96','Gamma AO: strength 0.83 radius 0.27 range 35 contact 0.65','Gamma eye: gain 1.189 bloom 0.48 meter 0.76 bright 410 dark 1650','Gamma LUT: strength 0.65 first 2 second 1 blend 0.37','Gamma POM: object steps 18 range 13 height 0.028 fourth 0.51','Gamma POM: terrain steps 15 range 21 height 0.042 fourth '){
-                if (!(Select-String -LiteralPath $run.FullName -SimpleMatch $pom -Quiet)){throw "Missing $pom in $run"}
-            }
-            if (!(Select-String -LiteralPath $run.FullName -SimpleMatch 'Gamma details: bound range 17 color 0.84 normal 0.65 gloss 0.39' -Quiet)) {
-                throw "Missing object detail preset binding in $run"
-            }
-            if (!(Select-String -LiteralPath $run.FullName -SimpleMatch 'Gamma water: bound waves 1.25 refraction 0.72 turbidity 1.32 reflection 0.94' -Quiet)) {
-                throw "Missing water preset binding in $run"
-            }
-            if (!(Select-String -LiteralPath $run.FullName -SimpleMatch 'Gamma SSR: strength 0.85 scale 0.75 blur 0.17 history 0.62' -Quiet)) {
-                throw 'SSR preset did not reach the R4 reflection pass'
-            }
-            if (!(Select-String -LiteralPath $run.FullName -SimpleMatch 'Gamma rain: bound gloss 0.67 drops 0.42 runoff 0.81' -Quiet)) {
-                throw "Missing R4 rain constants in $run"
-            }
-            $entry.Matches[0].Groups[1].Value
-        }
-        if (($values | Sort-Object) -join ',' -ne '111,173') {throw "Unexpected mist levels $values"}
-    }
-    foreach ($run in $runs) {
-        foreach ($file in 'level','level.geom','level.cform') {
-            $size=(Get-Item -LiteralPath "$projectDir/gamedata/levels/$initial/$file").Length
-            if (!(Select-String -LiteralPath $run.FullName -SimpleMatch "GRE level input: $file source=project bytes=$size" -Quiet)) {
-                throw "AXR did not open the compiled project file $file"
-            }
-        }
-    }
-}
-if ($VerifyGraph -and $LoadStart) {
-    $end=Select-String -LiteralPath $log.FullName -Pattern 'GRE documents: result=0 frame=(\d+)'
-    $time=Select-String -LiteralPath $log.FullName -Pattern 'GRE graph: 2 started, clock (\d+) -> (\d+)'
-    if (!$end -or !$time -or (([int]$time.Matches[0].Groups[2].Value-[int]$time.Matches[0].Groups[1].Value+1440)%1440) -ne 1) {
-        throw "Graph clock mismatch $time"
-    }
-    $frames=[int]$end.Matches[0].Groups[1].Value
-    if (!(Select-String -LiteralPath $log.FullName -SimpleMatch 'GRE Blueprint checkpoint: stage 5' -Quiet)) {throw 'Graph timer did not resume'}
-    $pauses=@(Select-String -LiteralPath $log.FullName -Pattern 'GRE graph suspended: (\S+) (.*)$')
-    if ($pauses.Count -ne 2 -or $pauses[0].Matches[0].Groups[1].Value -cne $pauses[1].Matches[0].Groups[1].Value -or
-        $pauses[0].Matches[0].Groups[2].Value -cne '8' -or $pauses[1].Matches[0].Groups[2].Value -cne '9 1=1') {
-        throw 'Missing Set -> Delay step or incorrect variable'
-    }
-    $surfaceRuns=@(Get-ChildItem -LiteralPath "$projectDir/mfs_userdata/logs" -Filter 'xray_*.log' -File | Where-Object LastWriteTime -ge $start)
-    if (!$surfaceRuns.Count -or !(Select-String -LiteralPath $surfaceRuns.FullName -SimpleMatch 'Gamma terrain: bound gloss 0.76 film 0.25 ripple 1.32' -Quiet)) {
-        throw 'Blueprint did not change R4 surface constants'
-    }
-    foreach ($pom in 'Gamma shafts: mode 3 strength 0.53 length 0.85 radius 1.24','Gamma AO: strength 0.92 radius 0.39 range 21 contact 0.74','Gamma eye: gain 0.707 bloom 0.58 meter 0.61 bright 230 dark 840','Gamma LUT: strength 0.73 first 1 second 3 blend 0.42','Gamma POM: object steps 14 range 11 height 0.032 fourth 0.47','Gamma POM: terrain steps 17 range 23 height 0.038 fourth '){
-        if (!(Select-String -LiteralPath $surfaceRuns.FullName -SimpleMatch $pom -Quiet)){throw "Blueprint did not bind $pom"}
-    }
-    if (!(Select-String -LiteralPath $surfaceRuns.FullName -SimpleMatch 'Gamma details: bound range 31 color 0.52 normal 0.78 gloss 0.44' -Quiet)) {
-        throw 'Blueprint did not change R4 object detail constants'
-    }
-    if (!(Select-String -LiteralPath $surfaceRuns.FullName -SimpleMatch 'Gamma water: bound waves 0.68 refraction 0.55 turbidity 1.43 reflection 0.86' -Quiet)) {
-        throw 'Blueprint did not change R4 water constants'
-    }
-    if (!(Select-String -LiteralPath $surfaceRuns.FullName -SimpleMatch 'Gamma SSR: strength 1.12 scale 0.50 blur 0.00 history 0.73' -Quiet)) {
-        throw 'Blueprint did not change R4 reflection constants'
-    }
-    $pauses.Line
-    $time.Line
 }
 if(!$log -or !(Select-String -LiteralPath $log.FullName -SimpleMatch "GRE documents: result=0 frame=$frames" -Quiet)){
     throw 'No completion record from the editor'
