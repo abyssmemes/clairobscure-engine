@@ -408,11 +408,22 @@ public:
 void COLLIDER::ray_query(const MODEL* m_def, const Fvector& r_start, const Fvector& r_dir, float r_range)
 {
 	m_def->syncronize();
-
-	// Get nodes
-	const AABBNoLeafTree* T = (const AABBNoLeafTree*)m_def->tree->GetTree();
-	const AABBNoLeafNode* N = T->GetNodes();
 	r_clear();
+	if (m_def->tree) return ray_tree(m_def, ((const AABBNoLeafTree*)m_def->tree->GetTree())->GetNodes(), r_start, r_dir, r_range);
+	for (const auto& page : m_def->pages)
+	{
+		const Opcode::OPCODE_Model* tree = page.tree;
+		if (!tree) continue;
+		// Only something nearer is worth looking for.
+		if ((ray_mode & OPT_ONLYNEAREST) && r_count()) r_range = r_begin()->range;
+		ray_tree(m_def, ((const AABBNoLeafTree*)tree->GetTree())->GetNodes(), r_start, r_dir, r_range);
+		if ((ray_mode & OPT_ONLYFIRST) && r_count()) return;
+	}
+}
+
+void COLLIDER::ray_tree(const MODEL* m_def, const void* nodes, const Fvector& r_start, const Fvector& r_dir, float r_range)
+{
+	const AABBNoLeafNode* N = (const AABBNoLeafNode*)nodes;
 
 	if (CPU::ID.feature & _CPU_FEATURE_SSE)
 	{

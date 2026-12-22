@@ -1,4 +1,7 @@
 #include "stdafx.h"
+#include "GammaFrameLog.h"
+#include "GammaTextures.h"
+#include "GammaTrees.h"
 #include "r4.h"
 #include "../xrRender/fbasicvisual.h"
 #include "../../xrEngine/xr_object.h"
@@ -560,6 +563,9 @@ void CRender::create()
 
 void CRender::destroy()
 {
+	GammaFrameLog::release();
+	GammaTextures::close();
+	GammaTrees::destroy();
 	m_bMakeAsyncSS = false;
 	FluidManager.Destroy();
 	::PortalTraverser.destroy();
@@ -661,6 +667,7 @@ void CRender::OnFrame()
 {
 	PROF_EVENT("CRender::OnFrame()");
 	Models->DeleteQueue();
+	if (Details && b_loaded) Details->follow(Device.vCameraPosition);
 	if (ps_r2_ls_flags.test(R2FLAG_EXP_MT_CALC))
 	{
 		// MT-details (@front)
@@ -752,6 +759,7 @@ void CRender::models_Clear(BOOL b_complete) { Models->ClearPool(b_complete); }
 
 ref_shader CRender::getShader(int id)
 {
+	id += base.shaders;
 	VERIFY(id<int(Shaders.size()));
 	return Shaders[id];
 }
@@ -772,12 +780,14 @@ IRender_Sector* CRender::getSectorActive() { return pLastSector; }
 
 IRenderVisual* CRender::getVisual(int id)
 {
+	id += base.visuals;
 	VERIFY(id<int(Visuals.size()));
 	return Visuals[id];
 }
 
 D3DVERTEXELEMENT9* CRender::getVB_Format(int id, BOOL _alt)
 {
+	id += base.buffers[!!_alt][1];
 	if (_alt)
 	{
 		VERIFY(id<int(xDC.size()));
@@ -792,6 +802,7 @@ D3DVERTEXELEMENT9* CRender::getVB_Format(int id, BOOL _alt)
 
 ID3DVertexBuffer* CRender::getVB(int id, BOOL _alt)
 {
+	id += base.buffers[!!_alt][1];
 	if (_alt)
 	{
 		VERIFY(id<int(xVB.size()));
@@ -806,6 +817,7 @@ ID3DVertexBuffer* CRender::getVB(int id, BOOL _alt)
 
 ID3DIndexBuffer* CRender::getIB(int id, BOOL _alt)
 {
+	id += base.buffers[!!_alt][0];
 	if (_alt)
 	{
 		VERIFY(id<int(xIB.size()));
@@ -820,6 +832,7 @@ ID3DIndexBuffer* CRender::getIB(int id, BOOL _alt)
 
 FSlideWindowItem* CRender::getSWI(int id)
 {
+	id += base.swis;
 	VERIFY(id<int(SWIs.size()));
 	return &SWIs[id];
 }

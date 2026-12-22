@@ -306,6 +306,10 @@ IC u32 it_height_rev_base(u32 d, u32 s)	{	return	color_rgba	(
 	(color_get_R(s)+color_get_G(s)+color_get_B(s))/3	);	// height
 }
 */
+#if RENDER==R_R4
+#include "../xrRenderPC_R4/GammaTextures.h"
+#endif
+
 ID3DBaseTexture* CRender::texture_load(LPCSTR fRName, u32& ret_msize, bool bStaging)
 {
 	//	Moved here just to avoid warning
@@ -371,6 +375,7 @@ ID3DBaseTexture* CRender::texture_load(LPCSTR fRName, u32& ret_msize, bool bStag
 		}
 	}
 	if (FS.exist(fn, "$level$", fname, ".dds")) goto _DDS;
+	if (GammaWorld::texture(fn, fname)) goto _DDS;
 	if (FS.exist(fn, "$game_saves$", fname, ".dds")) goto _DDS;
 	if (FS.exist(fn, "$game_textures$", fname, ".dds")) goto _DDS;
 
@@ -443,6 +448,23 @@ _DDS:
 			}
 
 			LoadInfo.pSrcInfo = &IMG;
+#if RENDER==R_R4
+			img_loaded_lod = GammaTextures::first(IMG.Width, IMG.Height, IMG.MipLevels, true, img_size);
+			if (GammaTextures::skipped())
+			{
+				FS.r_close(S);
+				ret_msize = 0;
+				return 0;
+			}
+			if (img_loaded_lod)
+			{
+				LoadInfo.FirstMipLevel = img_loaded_lod;
+				LoadInfo.Width = IMG.Width;
+				LoadInfo.Height = IMG.Height;
+				Reduce(LoadInfo.Width, LoadInfo.Height, IMG.MipLevels, img_loaded_lod);
+				LoadInfo.MipLevels = IMG.MipLevels;
+			}
+#endif
 
 #ifdef USE_DX11
 			R_CHK(D3DX11CreateTextureFromMemory(
@@ -493,6 +515,9 @@ _DDS:
 			//	), fn);
 
 			img_loaded_lod = get_texture_load_lod(fn);
+#if RENDER==R_R4
+			img_loaded_lod = _max(img_loaded_lod, GammaTextures::first(IMG.Width, IMG.Height, IMG.MipLevels, false, img_size));
+#endif
 
 			//	Inited to default by provided default constructor
 #ifdef USE_DX11

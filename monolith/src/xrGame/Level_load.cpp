@@ -52,9 +52,9 @@ bool CLevel::Load_GameSpecific_After()
 	R_ASSERT(m_StaticParticles.empty());
 	// loading static particles
 	string_path fn_game;
-	if (FS.exist(fn_game, "$level$", "level.ps_static"))
+	GammaWorld::each("level.ps_static", [&](IReader& file)
 	{
-		IReader* F = FS.r_open(fn_game);
+		IReader* F = &file;
 		CParticlesObject* pStaticParticles;
 		u32 chunk = 0;
 		string256 ref_name;
@@ -82,6 +82,7 @@ bool CLevel::Load_GameSpecific_After()
 			OBJ->r_stringZ(ref_name, sizeof(ref_name));
 			OBJ->r(&transform, sizeof(Fmatrix));
 			transform.c.y += 0.01f;
+			transform.c.add(GammaWorld::shift);
 
 
 			if ((g_pGamePersistent->m_game_params.m_e_game_type & EGameIDs(gametype_usage)) || (ver == 0))
@@ -92,8 +93,7 @@ bool CLevel::Load_GameSpecific_After()
 				m_StaticParticles.push_back(pStaticParticles);
 			}
 		}
-		FS.r_close(F);
-	}
+	});
 
 	if (!g_dedicated_server)
 	{
@@ -109,12 +109,8 @@ bool CLevel::Load_GameSpecific_After()
 			FS.r_close(F);
 		}
 		// loading SOM
-		if (FS.exist(fn_game, "$level$", "level.som"))
-		{
-			IReader* F = FS.r_open(fn_game);
-			::Sound->set_geometry_som(F);
-			FS.r_close(F);
-		}
+		::Sound->set_geometry_som(nullptr);
+		GammaWorld::each("level.som", [](IReader& file) { ::Sound->set_geometry_som(&file); });
 
 		// loading random (around player) sounds
 		if (pSettings->section_exist("sounds_random"))

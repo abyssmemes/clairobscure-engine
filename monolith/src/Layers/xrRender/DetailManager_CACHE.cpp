@@ -56,8 +56,8 @@ void CDetailManager::cache_Task(int gx, int gz, Slot* D)
 	D->sx = sx;
 	D->sz = sz;
 
-	D->vis.box.min.set(sx * dm_slot_size, DS.r_ybase(), sz * dm_slot_size);
-	D->vis.box.max.set(D->vis.box.min.x + dm_slot_size, DS.r_ybase() + DS.r_yheight(), D->vis.box.min.z + dm_slot_size);
+	D->vis.box.min.set(sx * dm_slot_size, DS.r_ybase() + m_shift.y, sz * dm_slot_size);
+	D->vis.box.max.set(D->vis.box.min.x + dm_slot_size, DS.r_ybase() + m_shift.y + DS.r_yheight(), D->vis.box.min.z + dm_slot_size);
 	D->vis.box.grow(EPS_L);
 
 	for (u32 i = 0; i < dm_obj_in_slot; i++)
@@ -96,6 +96,9 @@ BOOL CDetailManager::cache_Validate()
 void CDetailManager::cache_Update(int v_x, int v_z, Fvector& view, int limit)
 {
 	bool bNeedMegaUpdate = (cache_cx != v_x) || (cache_cz != v_z);
+	// After a jump everything is new, there is no use in walking the whole way.
+	if (_abs(cache_cx - v_x) > int(dm_cache_line)) cache_cx = v_x + (cache_cx > v_x ? 1 : -1) * int(dm_cache_line);
+	if (_abs(cache_cz - v_z) > int(dm_cache_line)) cache_cz = v_z + (cache_cz > v_z ? 1 : -1) * int(dm_cache_line);
 	// *****	Cache shift
 	while (cache_cx != v_x)
 	{
@@ -156,48 +159,26 @@ void CDetailManager::cache_Update(int v_x, int v_z, Fvector& view, int limit)
 		}
 	}
 
-	// Task performer
-	BOOL bFullUnpack = FALSE;
-	if (cache_task.size() == dm_cache_size)
+	// The nearest places go first and the rest waits for the next frames. The order changes only with the cell.
+	static xr_vector<std::pair<float, Slot*>> order;
+	if (bNeedMegaUpdate && cache_task.size() > 1)
 	{
-		limit = dm_cache_size;
-		bFullUnpack = TRUE;
+		order.clear();
+		for (u32 i = 0; i < cache_task.size(); i++)
+		{
+			Fvector C;
+			cache_task[i]->vis.box.getcenter(C);
+			order.push_back({view.distance_to_sqr(C), cache_task[i]});
+		}
+		std::sort(order.begin(), order.end(), [](auto& l, auto& r) { return l.first > r.first; });
+		for (u32 i = 0; i < order.size(); i++) cache_task[i] = order[i].second;
 	}
-
-	for (int iteration = 0; cache_task.size() && (iteration < limit); iteration++)
+	CTimer spent;
+	spent.Start();
+	for (int done = 0; cache_task.size() && (done < limit || spent.GetElapsed_sec() < .0025f); done++)
 	{
-		u32 best_id = 0;
-		float best_dist = flt_max;
-
-		if (bFullUnpack)
-		{
-			best_id = cache_task.size() - 1;
-		}
-		else
-		{
-			for (u32 entry = 0; entry < cache_task.size(); entry++)
-			{
-				// Gain access to data
-				Slot* S = cache_task[entry];
-				VERIFY(stPending == S->type);
-
-				// Estimate
-				Fvector C;
-				S->vis.box.getcenter(C);
-				float D = view.distance_to_sqr(C);
-
-				// Select
-				if (D < best_dist)
-				{
-					best_dist = D;
-					best_id = entry;
-				}
-			}
-		}
-
-		// Decompress and remove task
-		cache_Decompress(cache_task[best_id]);
-		cache_task.erase(best_id);
+		cache_Decompress(cache_task.back());
+		cache_task.pop_back();
 	}
 
 	if (bNeedMegaUpdate)

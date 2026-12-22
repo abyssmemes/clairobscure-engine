@@ -23,7 +23,8 @@ CLevelGraph::CLevelGraph()
 	sh_debug->create				("debug\\ai_nodes","$null");
 #endif
 	string_path file_name;
-	FS.update_path(file_name, "$level$", LEVEL_GRAPH_NAME);
+	if (!FS.exist(file_name, "$level$", "world.ai"))
+		FS.update_path(file_name, "$level$", LEVEL_GRAPH_NAME);
 #else
 	string256					file_name;
 	strconcat					(sizeof(file_name), file_name, filename, LEVEL_GRAPH_NAME);
@@ -32,9 +33,26 @@ CLevelGraph::CLevelGraph()
 
 	// m_header & data
 	m_header = (CHeader*)m_reader->pointer();
-	R_ASSERT(header().version() == XRAI_CURRENT_VERSION);
 	m_reader->advance(sizeof(CHeader));
-	m_nodes = (CVertex*)m_reader->pointer();
+	if (header().version() == XRAI_WIDE_VERSION) m_nodes = (CVertex*)m_reader->pointer();
+	else
+	{
+		R_ASSERT(header().version() == XRAI_CURRENT_VERSION);
+		constexpr u32 size = 23;
+		const u8* from = (const u8*)m_reader->pointer();
+		m_wide.resize(header().vertex_count());
+		for (u32 i = 0; i < m_wide.size(); ++i, from += size)
+		{
+			auto get = [&](u32 at, u32 bits) { return ((*(const u32*)(from + at)) >> bits) & 0x007fffff; };
+			const u32 links[4] = {get(0, 0), get(2, 7), get(5, 6), get(8, 5)};
+			auto& to = static_cast<CVertex&>(m_wide[i]);
+			for (u8 k = 0; k < 4; ++k) to.NodeCompressed::link(k, links[k] == 0x007fffff ? u32(-1) : links[k]);
+			CopyMemory(&to.high, from + 12, 6);
+			to.p.xz(*(const u32*)(from + 18) & 0x00ffffff);
+			to.p.y(*(const u16*)(from + 21));
+		}
+		m_nodes = static_cast<CVertex*>(m_wide.data());
+	}
 	m_row_length = iFloor((header().box().max.z - header().box().min.z) / header().cell_size() + EPS_L + 1.5f);
 	m_column_length = iFloor((header().box().max.x - header().box().min.x) / header().cell_size() + EPS_L + 1.5f);
 	m_access_mask.assign(header().vertex_count(), true);
@@ -319,15 +337,12 @@ u32 CLevelGraph::guess_vertex_id(u32 const& current_vertex_id, Fvector const& po
 	u32 stop_z = _min(max_z(), z + (u32)max_guess_vertex_count);
 	for (u32 i = start_x; i <= stop_x; ++i)
 	{
-		for (u32 j = start_z; j <= stop_z; ++j)
+		// Cells are sorted, so those of one row lie side by side: one search is enough for all of them.
+		const u32 last_xz = i * m_row_length + stop_z;
+		CVertex const* I = std::lower_bound(B, E, i * m_row_length + start_z);
+		while (I != E && (*I).position().xz() <= last_xz)
 		{
-			u32 test_xz = i * m_row_length + j;
-			CVertex const* I = std::lower_bound(B, E, test_xz);
-			if (I == E)
-				continue;
-
-			if ((*I).position().xz() != test_xz)
-				continue;
+			const u32 test_xz = (*I).position().xz();
 
 			u32 best_vertex_id = u32(I - B);
 			contour(vertex_contour, best_vertex_id);

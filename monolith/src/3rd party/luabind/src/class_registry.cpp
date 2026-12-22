@@ -22,6 +22,8 @@
 
 #include "pch.h"
 
+#include <atomic>
+
 #include <luabind/lua_include.hpp>
 
 #include <luabind/luabind.hpp>
@@ -210,6 +212,8 @@ namespace luabind { namespace detail {
     {
     }
 
+    std::atomic<long> registries_opened{0};
+
     class_registry* class_registry::get_registry(lua_State* L)
     {
 
@@ -224,10 +228,18 @@ namespace luabind { namespace detail {
 
 #endif
 
+        // Asked at every call from a script. The table of the registry tells one machine from another.
+        struct Known { const void* machine; class_registry* registry; long opened; };
+        static thread_local Known known{};
+        const void* machine = lua_topointer(L, LUA_REGISTRYINDEX);
+        const long opened = registries_opened;
+        if (known.registry && known.machine == machine && known.opened == opened) return known.registry;
+
         lua_pushstring(L, "__luabind_classes");
         lua_gettable(L, LUA_REGISTRYINDEX);
         class_registry* p = static_cast<class_registry*>(lua_touserdata(L, -1));
         lua_pop(L, 1);
+        known = {machine, p, opened};
 
 #ifdef LUABIND_NOT_THREADSAFE
 

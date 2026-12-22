@@ -460,6 +460,9 @@
     <ClCompile Include="FileSystem.cpp" />
     <ClCompile Include="FileSystem_borland.cpp" />
     <ClCompile Include="file_stream_reader.cpp" />
+    <ClCompile Include="GammaWorld.cpp" />
+    <ClCompile Include="GammaSampler.cpp" />
+    <ClCompile Include="GammaWork.cpp" />
     <ClCompile Include="FS.cpp" />
     <ClCompile Include="FTimer.cpp" />
     <ClCompile Include="LocatorAPI.cpp" />
@@ -571,6 +574,9 @@
     <ClInclude Include="fastdelegate.h" />
     <CustomBuild Include="FileSystem.h" />
     <ClInclude Include="file_stream_reader.h" />
+    <ClInclude Include="GammaWorld.h" />
+    <ClInclude Include="GammaSampler.h" />
+    <ClInclude Include="GammaWork.h" />
     <ClInclude Include="FixedMap.h" />
     <ClInclude Include="FixedSet.h" />
     <ClInclude Include="FixedVector.h" />

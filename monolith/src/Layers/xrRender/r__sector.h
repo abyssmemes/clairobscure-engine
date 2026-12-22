@@ -66,6 +66,7 @@ class CSector : public IRender_Sector
 protected:
 	dxRender_Visual* m_root; // whole geometry of that sector
 	xr_vector<CPortal*> m_portals;
+	xr_vector<dxRender_Visual*> m_parts;
 public:
 	xr_vector<CFrustum> r_frustums;
 	xr_vector<_scissor> r_scissors;
@@ -74,6 +75,8 @@ public:
 public:
 	// Main interface
 	dxRender_Visual* root() { return m_root; }
+	void join(CSector& part); // of a joined world
+	void finish(class FHierrarhyVisual& root);
 	void traverse(CFrustum& F, _scissor& R);
 	void load(IReader& fs);
 

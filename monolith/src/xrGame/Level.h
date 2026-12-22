@@ -277,7 +277,7 @@ public:
 	// Game
 	void InitializeClientGame(NET_Packet& P);
 	void ClientReceive();
-	void ClientSend();
+	void ClientSend(bool nearOnly = false); // of far objects only a few, in turn
 	void ClientSendProfileData();
 	void ClientSave();
 	u32 Objects_net_Save(NET_Packet* _Packet, u32 start, u32 count);
@@ -292,6 +292,8 @@ public:
 	IC CClientSpawnManager& client_spawn_manager();
 	IC CAutosaveManager& autosave_manager();
     IC CDebugRenderer& debug_renderer();
+	bool checkOrphans = false; // something was destroyed or appeared at an owner
+	void destroy_orphans();
 	void __stdcall script_gc(); // GC-cycle
 	IC CPHCommander& ph_commander();
 	IC CPHCommander& ph_commander_scripts();

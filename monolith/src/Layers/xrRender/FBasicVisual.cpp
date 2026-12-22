@@ -56,6 +56,12 @@ void dxRender_Visual::Load(const char* N, IReader* data, u32)
 		if (hdr.shader_id) shader = ::RImplementation.getShader(hdr.shader_id);
 		vis.box.set(hdr.bb.min, hdr.bb.max);
 		vis.sphere.set(hdr.bs.c, hdr.bs.r);
+#ifndef _EDITOR
+		// A visual of a location that stands at its place in the world.
+		vis.box.min.add(GammaWorld::shift);
+		vis.box.max.add(GammaWorld::shift);
+		vis.sphere.P.add(GammaWorld::shift);
+#endif
 	}
 	else
 	{

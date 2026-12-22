@@ -349,6 +349,13 @@ void R_dsgraph_structure::r_dsgraph_insert_static(dxRender_Visual* pVisual)
 	// b) Should be rendered to special distort buffer in another pass
 	VERIFY(pVisual->shader._get());
 	ShaderElement* sh_d = &*pVisual->shader->E[4];
+#if RENDER==R_R4
+	if (pmask_wmark && !pmask[1])
+	{
+		ShaderElement* second = RImplementation.rimp_select_sh_static(pVisual, distSQ);
+		if ((second && second->flags.iPriority / 2) || (sh_d && sh_d->flags.bDistort)) forwardStatic.push_back(pVisual);
+	}
+#endif
 	if (RImplementation.o.distortion && sh_d && sh_d->flags.bDistort && pmask[sh_d->flags.iPriority / 2])
 	{
 		mapSorted_Node* N = mapDistort.insertInAnyWay(distSQ);

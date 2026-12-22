@@ -85,6 +85,7 @@ extern xr_vector<u8> g_target_temp_data;
 void CSoundRender_Core::_clear()
 {
 	bReady = FALSE;
+	save_heads();
 	cache.destroy();
 	env_unload();
 
@@ -166,6 +167,17 @@ void CSoundRender_Core::set_geometry_som(IReader* I)
 #ifdef _EDITOR
 	ETOOLS::destroy_model	(geom_SOM);
 #else
+	CDB::Collector CL;
+	if (geom_SOM && I)
+	{
+		// One more location of the world.
+		for (int i = 0; i < geom_SOM->get_tris_count(); ++i)
+		{
+			CDB::TRI& t = geom_SOM->get_tris()[i];
+			Fvector* v = geom_SOM->get_verts();
+			CL.add_face_packed_D(v[t.verts[0]], v[t.verts[1]], v[t.verts[2]], t.dummy, 0.01f);
+		}
+	}
 	xr_delete(geom_SOM);
 #endif
 	if (0 == I) return;
@@ -199,11 +211,13 @@ void CSoundRender_Core::set_geometry_som(IReader* I)
 	geom_SOM					= ETOOLS::create_model_cl(CL);
     ETOOLS::destroy_collector	(CL);
 #else
-	CDB::Collector CL;
 	while (!geom->eof())
 	{
 		SOM_poly P;
 		geom->r(&P, sizeof(P));
+		P.v1.add(GammaWorld::shift);
+		P.v2.add(GammaWorld::shift);
+		P.v3.add(GammaWorld::shift);
 		CL.add_face_packed_D(P.v1, P.v2, P.v3, *(u32*)&P.occ, 0.01f);
 		if (P.b2sided)
 			CL.add_face_packed_D(P.v3, P.v2, P.v1, *(u32*)&P.occ, 0.01f);

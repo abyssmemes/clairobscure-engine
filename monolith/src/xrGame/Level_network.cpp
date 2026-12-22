@@ -1,4 +1,5 @@
 #include "pch_script.h"
+#include "../xrCore/GammaSampler.h"
 #include "Level.h"
 #include "Level_Bullet_Manager.h"
 #include "xrserver.h"
@@ -172,7 +173,7 @@ void CLevel::net_Stop()
 }
 
 
-void CLevel::ClientSend()
+void CLevel::ClientSend(bool nearOnly)
 {
 	if (GameID() != eGameIDSingle && OnClient())
 	{
@@ -220,7 +221,7 @@ void CLevel::ClientSend()
 	while (1)
 	{
 		P.w_begin(M_UPDATE);
-		start = Objects.net_Export(&P, start, max_objects_size);
+		start = Objects.net_Export(&P, start, max_objects_size, nearOnly);
 
 		if (P.B.count > 2)
 		{
@@ -321,13 +322,15 @@ void CLevel::net_Update()
 	{
 		// If we have enought bandwidth - replicate client data on to server
 		Device.Statistic->netClient2.Begin();
-		ClientSend();
+		GammaSampler::Part part("states of objects");
+		ClientSend(true);
 		Device.Statistic->netClient2.End();
 	}
 	// If server - perform server-update
 	if (Server && OnServer())
 	{
 		Device.Statistic->netServer.Begin();
+		GammaSampler::Part part("server");
 		Server->Update();
 		Device.Statistic->netServer.End();
 	}

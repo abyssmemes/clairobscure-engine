@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "flod.h"
+#include "../../xrCore/GammaWork.h"
 
 #ifdef _EDITOR
 #include "igame_persistent.h"
@@ -22,6 +23,12 @@ void R_dsgraph_structure::r_dsgraph_render_lods(bool _setup_zb, bool _clear)
 
 	// *** Fill VB and generate groups
 	u32 shid = _setup_zb ? SE_R1_LMODELS : SE_R1_NORMAL_LQ;
+	// Forests of several locations use several pictures. They write depth, so one draw per picture is enough.
+	if (_setup_zb)
+		std::stable_sort(lstLODs.begin(), lstLODs.end(), [shid](const R_dsgraph::_LodItem& a, const R_dsgraph::_LodItem& b)
+		{
+			return a.pVisual->shader->E[shid]._get() < b.pVisual->shader->E[shid]._get();
+		});
 	FLOD* firstV = (FLOD*)lstLODs[0].pVisual;
 	ref_selement cur_S = firstV->shader->E[shid];
 	float ssaRange = r_ssaLOD_A - r_ssaLOD_B;
@@ -35,8 +42,10 @@ void R_dsgraph_structure::r_dsgraph_render_lods(bool _setup_zb, bool _clear)
 	//Msg						("dbg_lods: shader[%X]",u32((void*)firstV->shader._get()));
 	//Msg						("dbg_lods: shader_E[%X]",u32((void*)cur_S._get()));
 
-	for (u32 i = 0; i < lstLODs.size(); i++)
+	for (u32 i = 0; i < lstLODs.size();)
 	{
+		const u32 first = i;
+		cur_S = lstLODs[first].pVisual->shader->E[shid];
 		const u32 iBatchSize = _min(lstLODs.size() - i, uiImpostersFit);
 		int cur_count = 0;
 		u32 vOffset;
@@ -47,6 +56,13 @@ void R_dsgraph_structure::r_dsgraph_render_lods(bool _setup_zb, bool _clear)
 		{
 			// sort out redundancy
 			R_dsgraph::_LodItem& P = lstLODs[i];
+#if RENDER==R_R4
+			if (j && P.pVisual->shader == lstLODs[i - 1].pVisual->shader)
+			{
+				cur_count++;
+				continue;
+			}
+#endif
 			if (P.pVisual->shader->E[shid] == cur_S) cur_count++;
 			else
 			{
@@ -54,6 +70,17 @@ void R_dsgraph_structure::r_dsgraph_render_lods(bool _setup_zb, bool _clear)
 				cur_S = P.pVisual->shader->E[shid];
 				cur_count = 1;
 			}
+#if RENDER==R_R4
+		}
+		constexpr u32 Piece = 256;
+		FLOD::_hw* const all = V;
+		GammaWork::parallel((iBatchSize + Piece - 1) / Piece, [&](u32 piece)
+		{
+		for (u32 j = piece * Piece; j < _min(iBatchSize, (piece + 1) * Piece); ++j)
+		{
+			R_dsgraph::_LodItem& P = lstLODs[first + j];
+			FLOD::_hw* V = all + j * uiVertexPerImposter;
+#endif
 
 			// calculate alpha
 			float ssaDiff = P.ssa - r_ssaLOD_B;
@@ -104,6 +131,9 @@ void R_dsgraph_structure::r_dsgraph_render_lods(bool _setup_zb, bool _clear)
 				V++;
 			}
 		}
+#if RENDER==R_R4
+		});
+#endif
 		lstLODgroups.push_back(cur_count);
 		RCache.Vertex.Unlock(iBatchSize * uiVertexPerImposter, firstV->geom->vb_stride);
 
@@ -111,7 +141,7 @@ void R_dsgraph_structure::r_dsgraph_render_lods(bool _setup_zb, bool _clear)
 		RCache.set_xform_world(Fidentity);
 		for (u32 uiPass = 0; uiPass < SHADER_PASSES_MAX; ++uiPass)
 		{
-			int current = 0;
+			int current = first;
 			u32 vCurOffset = vOffset;
 
 			for (u32 g = 0; g < lstLODgroups.size(); g++)

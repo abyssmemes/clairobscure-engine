@@ -10,7 +10,24 @@
 | --- | --- |
 | Моды подключаются папками и архивами без копирования, установленная GAMMA только читается. Строки `$gre_layer_N$` и `$gre_pack_N$` в fsgame.ltx | `src/xrCore/LocatorAPI.cpp`, `.h` |
 | Наша постобработка. Команда `r4_gamma_post эффекты,качество,фокус,радиус`. Эффекты складываются: 1 цвет, 2 bloom, 4 линза, 8 контактные тени, 16 история кадров. По умолчанию выключена. С MSAA не работает | `src/Layers/xrRenderPC_R4/GammaPost*`, `GammaLighting12.h`, вызовы в `r4_R_render.cpp`, `r4_rendertarget_phase_combine.cpp`, `xrRender_console.cpp` |
+| Единый мир: список локаций с их местами в `levels\<уровень>\world.ltx`, спрятанные стыки в `<локация>.cut`, навигация версии 11 в `world.ai` | `src/xrCore/GammaWorld.cpp`, `src/Layers/xrRenderPC_R4/r4_loader.cpp`, `src/xrGame/level_graph.cpp` |
+| Геометрия, текстуры и столкновения читаются только вокруг игрока | `src/Layers/xrRenderPC_R4/GammaGeometry.cpp`, `GammaTextures.cpp`, `src/xrCDB/GammaCollision.cpp` |
+| Дальним текстурам хватает уменьшенной версии, полная читается с 40 м. Карты освещения и земли всегда полные | `src/Layers/xrRenderPC_R4/GammaTextures.cpp` |
+| Одинаковые деревья и трава рисуются пачками | `src/Layers/xrRenderPC_R4/GammaTrees.cpp`, `src/Layers/xrRenderDX10/dx10DetailManager_VS.cpp` |
+| Места травы готовятся понемногу, сначала ближние | `src/Layers/xrRender/DetailManager_CACHE.cpp` |
+| Прозрачное берётся из списка первого прохода, мир второй раз не обходится | `src/Layers/xrRender/r__dsgraph_build.cpp`, `src/Layers/xrRenderPC_R4/r4_R_render.cpp` |
+| Работа делится между ядрами: `GammaWork::parallel` | `src/xrCore/GammaWork.cpp` |
+| Дальше 250 м жители без тела. Зоны и аномалии остаются. Весь мир осматривается маленькими порциями | `src/xrGame/alife_dynamic_object.cpp`, `alife_update_manager.cpp` |
+| Далёкие объекты реже обновляются и реже отдают своё состояние | `src/xrEngine/xrSheduler.cpp`, `xr_object_list.cpp` |
+| Вещь исчезает вместе с хозяином, даже если появилась у него в последний миг | `CLevel::destroy_orphans` в `src/xrGame/Level.cpp` |
+| Память скриптов чистится, только когда набралось достаточно мусора | `CLevel::script_gc` в `src/xrGame/Level.cpp` |
+| Быстрее поиск файлов, классов Lua и клеток навигации | `src/xrCore/LocatorAPI.cpp`, `src/3rd party/luabind`, `src/xrGame/level_graph.cpp` |
+| Работа в фоне: игра с `g_always_active on` не встаёт на паузу после загрузки | `src/xrEngine/device.cpp` |
 | Кадры без интерфейса с ключом `--gre-clean-frame` | `src/xrGame/HUDManager.cpp` |
+
+## Замеры
+
+Всё пишется только в лог. `gre_frame_log 10` раз в 10 секунд записывает цену каждой части кадра. Переменная среды `GRE_SAMPLER=10` добавляет, где проводят время главный и второй потоки, какие кадры длиннее 50 мс и почему. Выключатели для сравнения: `gre_tree_batches`, `gre_texture_stream`, `gre_geometry_stream`. Лимит полных текстур в мегабайтах — `gre_texture_budget`.
 
 `GammaPostR4.bytecode.h` собран из `engine/GammaPostR4.hlsl` и `engine/GammaContactR4.hlsl` командой `./tools/build-r4-post.ps1`.
 

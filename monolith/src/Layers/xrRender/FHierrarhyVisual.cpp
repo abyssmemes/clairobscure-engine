@@ -48,14 +48,15 @@ void FHierrarhyVisual::Load(const char* N, IReader* data, u32 dwFlags)
 	{
 		// From Link
 		u32 cnt = data->r_u32();
-		children.resize(cnt);
+		children.reserve(cnt);
 		for (u32 i = 0; i < cnt; i++)
 		{
 #ifdef _EDITOR
 			THROW;
 #else
 			u32 ID = data->r_u32();
-			children[i] = ::Render->getVisual(ID);
+			if (GammaWorld::loading && !GammaWorld::loading->visual(ID)) continue; // stands on a neighbour
+			children.push_back(::Render->getVisual(ID));
 #endif
 		}
 		bDontDelete = TRUE;

@@ -327,6 +327,22 @@ IC void CBackend::Render(D3DPRIMITIVETYPE T, u32 baseV, u32 startV, u32 countV, 
 	PGO(Msg("PGO:DIP:%dv/%df",countV,PC));
 }
 
+#ifdef USE_DX11
+IC void CBackend::RenderInstanced(u32 baseV, u32 countV, u32 startI, u32 PC, u32 count)
+{
+	stat.calls++;
+	stat.verts += countV * count;
+	stat.polys += PC * count;
+	ApplyPrimitieTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+	SRVSManager.Apply();
+	ApplyRTandZB();
+	ApplyVertexLayout();
+	StateManager.Apply();
+	constants.flush();
+	HW.pContext->DrawIndexedInstanced(PC * 3, count, startI, baseV, 0);
+}
+#endif
+
 IC void CBackend::Render(D3DPRIMITIVETYPE T, u32 startV, u32 PC)
 {
 	//	TODO: DX10: Remove triangle fan usage from the engine

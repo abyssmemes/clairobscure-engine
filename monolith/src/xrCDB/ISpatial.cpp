@@ -190,6 +190,11 @@ void ISpatial_DB::initialize(Fbox& BB)
 
 		bbc.set(0, 0, 0); // generic
 		bbd.set(1024, 1024, 1024); // generic
+		if (GammaWorld::active())
+		{
+			BB.getcenter(bbc);
+			while (bbd.x * 2 < _max(BB.max.x - BB.min.x, BB.max.z - BB.min.z)) bbd.mul(2.f);
+		}
 
 		allocator_pool.reserve(128);
 		m_center.set(bbc);

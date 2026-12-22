@@ -1,4 +1,5 @@
 #include "stdafx.h"
+#include "GammaTextures.h"
 #include "../../xrEngine/igame_persistent.h"
 #include "../../xrEngine/environment.h"
 
@@ -272,6 +273,12 @@ void CRenderTarget::phase_combine()
 		dxEnvDescriptorMixerRender& envdescren = *(dxEnvDescriptorMixerRender*)(&*envdesc.m_pDescriptorMixer);
 
 		// Setup textures
+		if (!_menu_pp)
+		{
+			for (u32 sky = 0; sky < 2; ++sky)
+				if (envdescren.sky_r_textures_env[sky].second)
+					GammaTextures::need(*envdescren.sky_r_textures_env[sky].second, true);
+		}
 		ID3DBaseTexture* e0 = _menu_pp ? 0 : envdescren.sky_r_textures_env[0].second->surface_get();
 		ID3DBaseTexture* e1 = _menu_pp ? 0 : envdescren.sky_r_textures_env[1].second->surface_get();
 		t_envmap_0->surface_set(e0);

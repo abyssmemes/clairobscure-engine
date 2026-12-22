@@ -43,6 +43,9 @@ public:
 	R_dsgraph::mapHUD_T mapHUD;
 	R_dsgraph::mapHUD_T mapCamAttached;
 	R_dsgraph::mapLOD_T mapLOD;
+	// Immovable things of the second pass, found on the way by the first one.
+	xr_vector<dxRender_Visual*> forwardStatic;
+	u32 forwardFrame = u32(-1);
 	R_dsgraph::mapSorted_T mapDistort;
 	R_dsgraph::mapHUD_T mapHUDSorted;
 	R_dsgraph::mapHUD_T mapCamAttachedSorted;

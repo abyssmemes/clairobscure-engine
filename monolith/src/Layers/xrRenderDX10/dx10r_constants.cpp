@@ -374,9 +374,14 @@ BOOL R_constant_table::parse(void* _desc, u32 destination)
 		//	Parse single constant table
 		ID3DShaderReflectionConstantBuffer* pTable = 0;
 
-		for (u16 iBuf = 0; iBuf < ShaderDesc.ConstantBuffers; ++iBuf)
+		u16 iBuf = 0;
+		for (u32 iTable = 0; iTable < ShaderDesc.ConstantBuffers; ++iTable)
 		{
-			pTable = pReflection->GetConstantBufferByIndex(iBuf);
+			pTable = pReflection->GetConstantBufferByIndex(iTable);
+			// Structured buffers are listed here too, but hold no constants.
+			D3D_SHADER_BUFFER_DESC tableDesc;
+			if (pTable && SUCCEEDED(pTable->GetDesc(&tableDesc)) && tableDesc.Type != D3D_CT_CBUFFER &&
+				tableDesc.Type != D3D_CT_TBUFFER) continue;
 			if (pTable)
 			{
 				//	Encode buffer index into destination
@@ -394,6 +399,7 @@ BOOL R_constant_table::parse(void* _desc, u32 destination)
 				parseConstants(pTable, updatedDest);
 				ref_cbuffer tempBuffer = dxRenderDeviceRender::Instance().Resources->_CreateConstantBuffer(pTable);
 				m_CBTable.push_back(cb_table_record(uiBufferIndex, tempBuffer));
+				++iBuf;
 			}
 		}
 	}

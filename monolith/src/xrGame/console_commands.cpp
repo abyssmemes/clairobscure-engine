@@ -917,7 +917,7 @@ public:
 			return;
 		}
 
-		Console->Execute("stat_memory");
+		// Counting the memory walks through millions of blocks and stopped the game at every save.
 
 		string_path S, S1;
 		S[0] = 0;

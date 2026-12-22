@@ -55,6 +55,7 @@ private:
 	IReader* m_reader; // level graph virtual storage
 	CHeader* m_header; // level graph header
 	CVertex* m_nodes; // nodes array
+	xr_vector<NodeCompressed> m_wide; // nodes of a version 10 file
 	xr_vector<bool> m_access_mask;
 	GameGraph::_LEVEL_ID m_level_id; // unique level identifier
 	u32 m_row_length;

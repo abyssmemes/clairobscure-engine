@@ -13,6 +13,9 @@
 #include "../xrRender/dxRenderDeviceRender.h"
 
 #include "StateManager/dx10ShaderResourceStateCache.h"
+#if RENDER==R_R4
+#include "../xrRenderPC_R4/GammaTextures.h"
+#endif
 
 #define		PRIORITY_HIGH	12
 #define		PRIORITY_NORMAL	8
@@ -125,6 +128,19 @@ ID3DBaseTexture* CTexture::surface_get()
 	return pSurface;
 }
 
+#if RENDER==R_R4
+void CTexture::stream_show(ID3DBaseTexture* surface, ID3DShaderResourceView* view, u32 bytes)
+{
+	if (surface) surface->AddRef();
+	if (view) view->AddRef();
+	_RELEASE(m_pSRView);
+	_RELEASE(pSurface);
+	pSurface = surface;
+	m_pSRView = view;
+	flags.MemoryUsage = bytes;
+}
+#endif
+
 void CTexture::PostLoad()
 {
 	if (pTheora) bind = fastdelegate::FastDelegate1<u32>(this, &CTexture::apply_theora);
@@ -227,6 +243,9 @@ void CTexture::Apply(u32 dwStage)
 {
 	if (flags.bLoadedAsStaging)
 		ProcessStaging();
+#if RENDER==R_R4
+	if (stream) GammaTextures::use(*this);
+#endif
 
 	//if( !RImplementation.o.dx10_msaa )
 	//   VERIFY( !((!pSurface)^(!m_pSRView)) );	//	Both present or both missing
@@ -542,7 +561,12 @@ void CTexture::Load()
 		// Normal texture
 		u32 mem = 0;
 		//pSurface = ::RImplementation.texture_load	(*cName,mem);
+#if RENDER==R_R4
+		bool streamed = false;
+		pSurface = GammaTextures::load(*this, *cName, mem, streamed);
+#else
 		pSurface = ::RImplementation.texture_load(*cName, mem, true);
+#endif
 
 		if (GetUsage() == D3D_USAGE_STAGING)
 		{
@@ -592,6 +616,10 @@ void CTexture::Unload()
 #endif // DEBUG
 	_RELEASE(pSurface);
 	_RELEASE(m_pSRView);
+#if RENDER==R_R4
+	GammaTextures::forget(*this);
+	stream_width = stream_height = 0;
+#endif
 
 	xr_delete(pAVI);
 	xr_delete(pTheora);
@@ -610,6 +638,13 @@ void CTexture::desc_update()
 		{
 			ID3DTexture2D* T = (ID3DTexture2D*)pSurface;
 			T->GetDesc(&desc);
+#if RENDER==R_R4
+			if (stream && stream_width)
+			{
+				desc.Width = stream_width;
+				desc.Height = stream_height;
+			}
+#endif
 		}
 	}
 }

@@ -8,6 +8,7 @@
 #include "../console_vars.h"
 #include "../phworld.h"
 #include "../../xrcdb/xr_area.h"
+#include "../../xrcdb/GammaCollision.h"
 #include "../../xrEngine/gamemtllib.h"
 #ifdef DEBUG
 #include "../debug_output.h"
@@ -92,7 +93,14 @@ IC int dcTriListCollider::dSortTriPrimitiveCollide(
 	//VERIFY( g_pGameLevel );
 	CDB::TRI* T_array = inl_ph_world().ObjectSpace().GetStaticTris();
 	const Fvector* V_array = inl_ph_world().ObjectSpace().GetStaticVerts();
-	if (no_last_pos || !last_box.contains(box))
+	const bool forgotten = data->cashed_changed != GammaCollision::changed;
+	if (forgotten)
+	{
+		// Some of the remembered triangles are not in memory any more.
+		data->pushing_neg = data->pushing_b_neg = false;
+		data->cashed_changed = GammaCollision::changed;
+	}
+	if (forgotten || no_last_pos || !last_box.contains(box))
 	{
 		Fvector aabb;
 		aabb.set(AABB);

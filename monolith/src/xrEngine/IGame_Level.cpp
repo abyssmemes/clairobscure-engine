@@ -11,6 +11,7 @@
 #include "CameraManager.h"
 #include "xr_object.h"
 #include "feel_sound.h"
+#include "../xrCDB/GammaCollision.h"
 
 #include "../xrCore/profiler.h"
 
@@ -88,6 +89,7 @@ bool IGame_Level::Load(u32 dwNum)
 
 	// Initialize level data
 	pApp->Level_Set(dwNum);
+	GammaWorld::open();
 	string_path temp;
 	if (!FS.exist(temp, "$level$", "level.ltx"))
 		Debug.fatal(DEBUG_INFO, "Can't find level configuration file '%s'.", temp);
@@ -193,6 +195,7 @@ void IGame_Level::OnFrame()
 
 	// Update all objects
 	VERIFY(bReady);
+	GammaCollision::update(Device.vCameraPosition);
 	Objects.Update(false);
 	g_hud->OnFrame();
 

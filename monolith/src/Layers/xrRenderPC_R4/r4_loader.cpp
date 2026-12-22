@@ -20,6 +20,9 @@
 #include <malloc.h>
 #pragma warning(pop)
 
+#include "GammaGeometry.h"
+#include "GammaTrees.h"
+
 void CRender::level_Load(IReader* fs)
 {
 	R_ASSERT(0!=g_pGameLevel);
@@ -29,15 +32,65 @@ void CRender::level_Load(IReader* fs)
 	pApp->LoadBegin();
 	dxRenderDeviceRender::Instance().Resources->DeferredLoad(TRUE);
 	IReader* chunk;
+	const bool world = GammaWorld::active();
+	if (world) GammaGeometry::enabled = 1; // the whole world does not fit any other way
+
+	// Calls f(reader, location) for the level itself or for every location of the world.
+	auto each = [&](auto f)
+	{
+		if (!world) return f(*fs, (const GammaWorld::Location*)nullptr);
+		for (const auto& l : GammaWorld::locations)
+		{
+			IReader* r = GammaWorld::read(l, "level");
+			R_ASSERT2(r, l.name.c_str());
+			GammaWorld::shift = l.offset;
+			GammaWorld::loading = &l;
+			f(*r, &l);
+			GammaWorld::loading = nullptr;
+			FS.r_close(r);
+		}
+		GammaWorld::shift.set(0, 0, 0);
+	};
+	struct Bases
+	{
+		Base base;
+		u32 root;
+	};
+	xr_vector<Bases> bases;
+	auto where = [](const GammaWorld::Location* l, LPCSTR file, string_path& name)
+	{
+		if (l) return GammaWorld::path(name, *l, file);
+		xr_strcpy(name, file);
+		return LPCSTR(name);
+	};
+	base = Base{};
+	CTimer clock;
+	clock.Start();
+
+	// Components
+	Wallmarks = xr_new<CWallmarksEngine>();
+	Details = xr_new<CDetailManager>();
+
+	u32 step = 0;
+	each([&](IReader& level, const GammaWorld::Location* location)
+	{
+	base.shaders = Shaders.size();
+	base.visuals = Visuals.size();
+	base.swis = SWIs.size();
+	base.buffers[0][1] = nDC.size();
+	base.buffers[0][0] = nIB.size();
+	base.buffers[1][1] = xDC.size();
+	base.buffers[1][0] = xIB.size();
+	IReader* const fs = &level;
 
 	// Shaders
 	//	g_pGamePersistent->LoadTitle		("st_loading_shaders");
-	g_pGamePersistent->LoadTitle();
+	if (!step) g_pGamePersistent->LoadTitle();
 	{
 		chunk = fs->open_chunk(fsL_SHADERS);
 		R_ASSERT2(chunk, "Level doesn't builded correctly.");
 		u32 count = chunk->r_u32();
-		Shaders.resize(count);
+		Shaders.resize(base.shaders + count);
 		for (u32 i = 0; i < count; i++) // skip first shader as "reserved" one
 		{
 			string512 n_sh, n_tlist;
@@ -48,23 +101,23 @@ void CRender::level_Load(IReader* fs)
 			LPSTR delim = strchr(n_sh, '/');
 			*delim = 0;
 			xr_strcpy(n_tlist, delim + 1);
-			Shaders[i] = dxRenderDeviceRender::Instance().Resources->Create(n_sh, n_tlist);
+			if (location) GammaWorld::rename(n_tlist, sizeof(n_tlist), *location);
+			Shaders[base.shaders + i] = dxRenderDeviceRender::Instance().Resources->Create(n_sh, n_tlist);
 		}
 		chunk->close();
 	}
-
-	// Components
-	Wallmarks = xr_new<CWallmarksEngine>();
-	Details = xr_new<CDetailManager>();
 
 	if (!g_dedicated_server)
 	{
 		// VB,IB,SWI
 		//		g_pGamePersistent->LoadTitle("st_loading_geometry");
-		g_pGamePersistent->LoadTitle();
+		if (!step) g_pGamePersistent->LoadTitle();
+		LPCSTR folder = location ? "$game_levels$" : "$level$";
+		string_path name;
 		{
-			CStreamReader* geom = FS.rs_open("$level$", "level.geom");
+			CStreamReader* geom = FS.rs_open(folder, where(location, "level.geom", name));
 			R_ASSERT2(geom, "level.geom");
+			if (GammaGeometry::enabled) GammaGeometry::open(folder, name, false);
 			LoadBuffers(geom,FALSE);
 			LoadSWIs(geom);
 			FS.r_close(geom);
@@ -72,18 +125,28 @@ void CRender::level_Load(IReader* fs)
 
 		//...and alternate/fast geometry
 		{
-			CStreamReader* geom = FS.rs_open("$level$", "level.geomx");
+			CStreamReader* geom = FS.rs_open(folder, where(location, "level.geomx", name));
 			R_ASSERT2(geom, "level.geomX");
+			if (GammaGeometry::enabled) GammaGeometry::open(folder, name, true);
 			LoadBuffers(geom,TRUE);
 			FS.r_close(geom);
 		}
 
 		// Visuals
 		//		g_pGamePersistent->LoadTitle("st_loading_spatial_db");
-		g_pGamePersistent->LoadTitle();
+		if (!step) g_pGamePersistent->LoadTitle();
 		chunk = fs->open_chunk(fsL_VISUALS);
 		LoadVisuals(chunk);
 		chunk->close();
+	}
+	bases.push_back({base, 0});
+	if (location) Msg("* GRE world: %s, %.1f s", location->name.c_str(), clock.GetElapsed_sec());
+	++step;
+	});
+
+	if (!g_dedicated_server)
+	{
+		if (GammaGeometry::active()) GammaGeometry::finish();
 
 		// Details
 		//		g_pGamePersistent->LoadTitle("st_loading_details");
@@ -94,7 +157,18 @@ void CRender::level_Load(IReader* fs)
 	// Sectors
 	//	g_pGamePersistent->LoadTitle("st_loading_sectors_portals");
 	g_pGamePersistent->LoadTitle();
-	LoadSectors(fs);
+	{
+		CDB::Collector portals;
+		u32 i = 0;
+		each([&](IReader& level, const GammaWorld::Location* location)
+		{
+			base = bases[i++].base;
+			base.portals = Portals.size();
+			LoadSectors(&level, location, portals);
+		});
+		base = Base{};
+		FinishSectors(portals);
+	}
 
 	// 3D Fluid
 	Load3DFluid();
@@ -104,7 +178,8 @@ void CRender::level_Load(IReader* fs)
 
 	// Lights
 	// pApp->LoadTitle			("Loading lights...");
-	LoadLights(fs);
+	each([&](IReader& level, const GammaWorld::Location*) { Lights.Load(&level); });
+	Lights.LoadHemi();
 
 	// End
 	pApp->LoadEnd();
@@ -155,6 +230,8 @@ void CRender::level_Unload()
 		xr_delete(Visuals[I]);
 	}
 	Visuals.clear();
+	GammaGeometry::close();
+	GammaTrees::clear();
 
 	//*** SWI
 	for (I = 0; I < SWIs.size(); I++)xr_free(SWIs[I].sw);
@@ -207,8 +284,9 @@ void CRender::LoadBuffers(CStreamReader* base_fs, BOOL _alternative)
 		CStreamReader* fs = base_fs->open_chunk(fsL_VB);
 		R_ASSERT2(fs, "Could not load geometry. File 'level.geom?' corrupted.");
 		u32 count = fs->r_u32();
-		_DC.resize(count);
-		_VB.resize(count);
+		const u32 first = _DC.size();
+		_DC.resize(first + count);
+		_VB.resize(first + count);
 		u32 bufferSize = (MAXD3DDECLLENGTH + 1) * sizeof(D3DVERTEXELEMENT9);
 		D3DVERTEXELEMENT9* dcl = (D3DVERTEXELEMENT9*)_alloca(bufferSize);
 		for (u32 i = 0; i < count; i++)
@@ -219,8 +297,8 @@ void CRender::LoadBuffers(CStreamReader* base_fs, BOOL _alternative)
 			fs->advance(-(int)bufferSize);
 
 			u32 dcl_len = D3DXGetDeclLength(dcl) + 1;
-			_DC[i].resize(dcl_len);
-			fs->r(_DC[i].begin(), dcl_len * sizeof(D3DVERTEXELEMENT9));
+			_DC[first + i].resize(dcl_len);
+			fs->r(_DC[first + i].begin(), dcl_len * sizeof(D3DVERTEXELEMENT9));
 
 			// count, size
 			u32 vCount = fs->r_u32();
@@ -236,9 +314,15 @@ void CRender::LoadBuffers(CStreamReader* base_fs, BOOL _alternative)
 			//_VB[i]->Unlock		();
 			//	TODO: DX10: Check fragmentation.
 			//	Check if buffer is less then 2048 kb
+			if (GammaGeometry::active())
+			{
+				GammaGeometry::buffer(!!_alternative, true, fs->tell(), vCount, vSize);
+				fs->advance(vCount * vSize);
+				continue;
+			}
 			BYTE* pData = xr_alloc<BYTE>(vCount * vSize);
 			fs->r(pData, vCount * vSize);
-			dx10BufferUtils::CreateVertexBuffer(&_VB[i], pData, vCount * vSize);
+			dx10BufferUtils::CreateVertexBuffer(&_VB[first + i], pData, vCount * vSize);
 			xr_free(pData);
 
 			//			fs->advance			(vCount*vSize);
@@ -250,7 +334,8 @@ void CRender::LoadBuffers(CStreamReader* base_fs, BOOL _alternative)
 	{
 		CStreamReader* fs = base_fs->open_chunk(fsL_IB);
 		u32 count = fs->r_u32();
-		_IB.resize(count);
+		const u32 first = _IB.size();
+		_IB.resize(first + count);
 		for (u32 i = 0; i < count; i++)
 		{
 			u32 iCount = fs->r_u32();
@@ -266,9 +351,15 @@ void CRender::LoadBuffers(CStreamReader* base_fs, BOOL _alternative)
 
 			//	TODO: DX10: Check fragmentation.
 			//	Check if buffer is less then 2048 kb
+			if (GammaGeometry::active())
+			{
+				GammaGeometry::buffer(!!_alternative, false, fs->tell(), iCount, 2);
+				fs->advance(iCount * 2);
+				continue;
+			}
 			BYTE* pData = xr_alloc<BYTE>(iCount * 2);
 			fs->r(pData, iCount * 2);
-			dx10BufferUtils::CreateIndexBuffer(&_IB[i], pData, iCount * 2);
+			dx10BufferUtils::CreateIndexBuffer(&_IB[first + i], pData, iCount * 2);
 			xr_free(pData);
 
 			//			fs().advance		(iCount*2);
@@ -296,13 +387,6 @@ void CRender::LoadVisuals(IReader* fs)
 	}
 }
 
-void CRender::LoadLights(IReader* fs)
-{
-	// lights
-	Lights.Load(fs);
-	Lights.LoadHemi();
-}
-
 struct b_portal
 {
 	u16 sector_front;
@@ -310,15 +394,17 @@ struct b_portal
 	svector<Fvector, 6> vertices;
 };
 
-void CRender::LoadSectors(IReader* fs)
+void CRender::LoadSectors(IReader* fs, const GammaWorld::Location* location, CDB::Collector& CL)
 {
 	// allocate memory for portals
 	u32 size = fs->find_chunk(fsL_PORTALS);
 	R_ASSERT(0==size%sizeof(b_portal));
 	u32 count = size / sizeof(b_portal);
-	Portals.resize(count);
+	Portals.resize(base.portals + count);
 	for (u32 c = 0; c < count; c++)
-		Portals[c] = xr_new<CPortal>();
+		Portals[base.portals + c] = xr_new<CPortal>();
+	auto global = [&](u32 own) { return location ? location->sector(own) : own; };
+	if (location && Sectors.empty()) Sectors.push_back(xr_new<CSector>()); // the open air
 
 	// load sectors
 	IReader* S = fs->open_chunk(fsL_SECTORS);
@@ -327,8 +413,18 @@ void CRender::LoadSectors(IReader* fs)
 		IReader* P = S->open_chunk(i);
 		if (0 == P) break;
 
+		if (location && i == location->outdoor)
+		{
+			// The open air of the world consists of the open air of all locations.
+			CSector part;
+			part.load(*P);
+			((CSector*)Sectors[0])->join(part);
+			P->close();
+			continue;
+		}
 		CSector* __S = xr_new<CSector>();
 		__S->load(*P);
+		R_ASSERT2(Sectors.size() == global(i), "The list of the world does not match the location");
 		Sectors.push_back(__S);
 
 		P->close();
@@ -338,22 +434,38 @@ void CRender::LoadSectors(IReader* fs)
 	// load portals
 	if (count)
 	{
-		CDB::Collector CL;
+		CDB::Collector own;
 		fs->find_chunk(fsL_PORTALS);
 		for (u32 i = 0; i < count; i++)
 		{
 			b_portal P;
 			fs->r(&P, sizeof(P));
-			CPortal* __P = (CPortal*)Portals[i];
+			for (auto& v : P.vertices) v.add(GammaWorld::shift);
+			CPortal* __P = (CPortal*)Portals[base.portals + i];
 			__P->Setup(P.vertices.begin(), P.vertices.size(),
-			           (CSector*)getSector(P.sector_front),
-			           (CSector*)getSector(P.sector_back));
+			           (CSector*)getSector(global(P.sector_front)),
+			           (CSector*)getSector(global(P.sector_back)));
 			for (u32 j = 2; j < P.vertices.size(); j++)
-				CL.add_face_packed_D(
+				own.add_face_packed_D(
 					P.vertices[0], P.vertices[j - 1], P.vertices[j],
-					u32(i)
+					base.portals + i
 				);
 		}
+		CL.append(own);
+	}
+}
+
+void CRender::FinishSectors(CDB::Collector& CL)
+{
+	if (GammaWorld::active())
+	{
+		// Everything outside hangs on one node.
+		auto* root = (FHierrarhyVisual*)Models->Instance_Create(MT_HIERRARHY);
+		((CSector*)Sectors[0])->finish(*root);
+		Visuals.push_back(root);
+	}
+	if (Portals.size())
+	{
 		if (CL.getTS() < 2)
 		{
 			Fvector v1, v2, v3;
@@ -387,18 +499,11 @@ void CRender::LoadSWIs(CStreamReader* base_fs)
 		CStreamReader* fs = base_fs->open_chunk(fsL_SWIS);
 		u32 item_count = fs->r_u32();
 
-		xr_vector<FSlideWindowItem>::iterator it = SWIs.begin();
-		xr_vector<FSlideWindowItem>::iterator it_e = SWIs.end();
-
-		for (; it != it_e; ++it)
-			xr_free((*it).sw);
-
-		SWIs.clear_not_free();
-
-		SWIs.resize(item_count);
+		const u32 first = SWIs.size();
+		SWIs.resize(first + item_count);
 		for (u32 c = 0; c < item_count; c++)
 		{
-			FSlideWindowItem& swi = SWIs[c];
+			FSlideWindowItem& swi = SWIs[first + c];
 			swi.reserved[0] = fs->r_u32();
 			swi.reserved[1] = fs->r_u32();
 			swi.reserved[2] = fs->r_u32();

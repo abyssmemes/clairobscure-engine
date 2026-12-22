@@ -321,6 +321,9 @@ public:
 #endif
 
 	ICF void set_VS(ref_vs& _vs);
+#ifdef USE_DX11
+	IC void RenderInstanced(u32 baseV, u32 countV, u32 startI, u32 PC, u32 count); // triangle lists
+#endif
 #if defined(USE_DX10) || defined(USE_DX11)
 	ICF void set_VS(SVS* _vs);
 protected: //	In DX10 we need input shader signature which is stored in ref_vs

@@ -40,8 +40,8 @@
 | 17 | Детальные текстуры и параллакс | `GammaDetailR4.inl` | сравнить с GAMMA |
 | 18 | Локальные источники света и тени ламп | `GammaLights*`, `GammaLightR4.*`, `GammaLampShadows.inl` | перенести |
 | 19 | Погодные профили и циклы | `GammaWeather*` | связать с погодой GAMMA и редактором |
-| 20 | Общие координаты двух уровней, стыки, секторы | `GammaAtlas*`, `GammaSeam.inl`, `GammaSpatial.*`, `GammaPortals.inl` | основа бесшовного мира |
-| 21 | Подгрузка регионов, текстур и коллизии | `GammaRegionPlan.h`, `GammaMapStream.inl`, `GammaLevelResidency.inl`, `GammaCollisionPages.inl` | основа бесшовного мира |
+| 20 | Общие координаты двух уровней, стыки, секторы | `GammaAtlas*`, `GammaSeam.inl`, `GammaSpatial.*`, `GammaPortals.inl` | не берём: в Monolith сделано заново, [единый мир](world-map.md) |
+| 21 | Подгрузка регионов, текстур и коллизии | `GammaRegionPlan.h`, `GammaMapStream.inl`, `GammaLevelResidency.inl`, `GammaCollisionPages.inl` | не берём: в Monolith своя подгрузка, `GammaGeometry`, `GammaTextures`, `GammaCollision` |
 | 22 | Маршруты NPC между уровнями и постоянные ID | `GammaNavigation.*`, `GammaRegistry*`, `GammaResidents.*` | основа бесшовного мира |
 | 23 | Сохранение мира с несколькими регионами | `GammaSave.*` | основа бесшовного мира |
 | 24 | Исправления утечек и ускорение ядра | `Gamma*Release.inl`, `GammaSoundIndex.inl`, `GammaShaderVm.inl`, `GammaFramePacer.h` | проверить, есть ли проблема в Monolith |

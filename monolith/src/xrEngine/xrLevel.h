@@ -113,40 +113,21 @@ struct hdrNODES
 #pragma pack(push,1)
 #pragma pack(1)
 #ifndef _EDITOR
+// In memory every number has its full size, so one map can cover the whole world.
+// Files of version 10 (23 bytes for a node) are widened when they are read; version 11 is stored this way.
 class NodePosition
 {
-	u8 data[5];
+	u32 m_xz;
+	u16 m_y;
 
-	ICF void xz(u32 value)
-	{
-		CopyMemory(data, &value, 3);
-	}
-
-	ICF void y(u16 value)
-	{
-		CopyMemory(data + 3, &value, 2);
-	}
+	ICF void xz(u32 value) { m_xz = value; }
+	ICF void y(u16 value) { m_y = value; }
 
 public:
-	ICF u32 xz() const
-	{
-		return ((*((u32*)data)) & 0x00ffffff);
-	}
-
-	ICF u32 x(u32 row) const
-	{
-		return (xz() / row);
-	}
-
-	ICF u32 z(u32 row) const
-	{
-		return (xz() % row);
-	}
-
-	ICF u32 y() const
-	{
-		return (*((u16*)(data + 3)));
-	}
+	ICF u32 xz() const { return m_xz; }
+	ICF u32 x(u32 row) const { return m_xz / row; }
+	ICF u32 z(u32 row) const { return m_xz % row; }
+	ICF u32 y() const { return m_y; }
 
 	friend class CLevelGraph;
 	friend struct CNodePositionCompressor;
@@ -155,49 +136,10 @@ public:
 
 struct NodeCompressed
 {
-public:
-	u8 data[12];
 private:
+	u32 links[4];
 
-	ICF void link(u8 link_index, u32 value)
-	{
-		value &= 0x007fffff;
-		switch (link_index)
-		{
-		case 0:
-			{
-				value |= (*(u32*)data) & 0xff800000;
-				CopyMemory(data, &value, sizeof(u32));
-				break;
-			}
-		case 1:
-			{
-				value <<= 7;
-				value |= (*(u32*)(data + 2)) & 0xc000007f;
-				CopyMemory(data + 2, &value, sizeof(u32));
-				break;
-			}
-		case 2:
-			{
-				value <<= 6;
-				value |= (*(u32*)(data + 5)) & 0xe000003f;
-				CopyMemory(data + 5, &value, sizeof(u32));
-				break;
-			}
-		case 3:
-			{
-				value <<= 5;
-				value |= (*(u32*)(data + 8)) & 0xf000001f;
-				CopyMemory(data + 8, &value, sizeof(u32));
-				break;
-			}
-		}
-	}
-
-	ICF void light(u8 value)
-	{
-		data[10] |= value << 4;
-	}
+	ICF void link(u8 link_index, u32 value) { links[link_index] = value; }
 
 public:
 	struct SCover
@@ -232,27 +174,8 @@ public:
 	SCover low;
 	u16 plane;
 	NodePosition p;
-	// 32 + 16 + 40 + 92 = 180 bits = 24.5 bytes => 25 bytes
 
-	ICF u32 link(u8 index) const
-	{
-		switch (index)
-		{
-		case 0:
-			return ((*(u32*)data) & 0x007fffff);
-		case 1:
-			return (((*(u32*)(data + 2)) >> 7) & 0x007fffff);
-		case 2:
-			return (((*(u32*)(data + 5)) >> 6) & 0x007fffff);
-		case 3:
-			return (((*(u32*)(data + 8)) >> 5) & 0x007fffff);
-		default:
-			NODEFAULT;
-		}
-#ifdef DEBUG
-        return (0);
-#endif
-	}
+	ICF u32 link(u8 index) const { return links[index]; }
 
 	friend class CLevelGraph;
 	friend struct CNodeCompressed;
@@ -382,7 +305,8 @@ typedef SNodePositionOld NodePosition;
 const u32 XRCL_CURRENT_VERSION = 18; //17; // input
 const u32 XRCL_PRODUCTION_VERSION = 14; // output
 const u32 CFORM_CURRENT_VERSION = 4;
-const u32 MAX_NODE_BIT_COUNT = 23;
+const u32 MAX_NODE_BIT_COUNT = 31;
 const u32 XRAI_CURRENT_VERSION = 10;
+const u32 XRAI_WIDE_VERSION = 11;
 
 #endif // xrLevelH

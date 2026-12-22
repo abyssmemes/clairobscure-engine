@@ -2,6 +2,7 @@
 //#include "igame_level.h"
 
 #include "xr_area.h"
+#include "GammaCollision.h"
 #include "../xrengine/xr_object.h"
 #include "../xrengine/xrLevel.h"
 #include "../xrengine/xr_collide_form.h"
@@ -38,6 +39,7 @@ CObjectSpace::CObjectSpace():
 //----------------------------------------------------------------------
 CObjectSpace::~CObjectSpace()
 {
+	GammaCollision::close();
 	//moved to ~IGameLevel
 	//	Sound->set_geometry_occ		(NULL);
 	//	Sound->set_handler			(NULL);
@@ -104,6 +106,14 @@ int CObjectSpace::GetNearest(xr_vector<CObject*>& q_nearest, ICollisionForm* obj
 
 void CObjectSpace::Load(CDB::build_callback build_callback)
 {
+	if (GammaWorld::active())
+	{
+		GammaCollision::open(Static, build_callback);
+		for (const auto& l : GammaWorld::locations) m_BoundingVolume.merge(l.bounds);
+		g_SpatialSpace->initialize(m_BoundingVolume);
+		g_SpatialSpacePhysic->initialize(m_BoundingVolume);
+		return;
+	}
 	Load("$level$", "level.cform", build_callback);
 }
 

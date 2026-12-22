@@ -1,0 +1,58 @@
+-- Test only: how much of a frame every script of the player takes.
+local spent,calls,since,frames={},{},nil,0
+local clock=os.clock
+local function add(name,t) spent[name]=(spent[name] or 0)+clock()-t; calls[name]=(calls[name] or 0)+1 end
+local function timed(name,f)
+    return function(...)
+        local t=clock()
+        local a,b,c,d=f(...)
+        add(name,t)
+        return a,b,c,d
+    end
+end
+local names={}
+local function name_of(f)
+    if type(f)~="function" then return "object" end
+    if not names[f] then local i=debug.getinfo(f,"S"); names[f]=tostring(i.short_src):match("([^\\/]+)$")..":"..tostring(i.linedefined) end
+    return names[f]
+end
+local function report()
+    local now=clock()
+    if not since then since=now end
+    frames=frames+1
+    if now-since<10 then return end
+    local list={}
+    for k,v in pairs(spent) do list[#list+1]={k,v} end
+    table.sort(list,function(a,b) return a[2]>b[2] end)
+    for i=1,math.min(#list,45) do printf("GRE scripts: %s ms per frame, %s calls: %s",math.floor(list[i][2]*100000/frames)/100,math.floor(calls[list[i][1]]*10/frames)/10,list[i][1]) end
+    spent,calls,since,frames={},{},now,0
+end
+function on_game_start()
+    if not debug or not debug.getupvalue then printf("GRE scripts: no debug library"); return end
+    local lists
+    for i=1,20 do local n,v=debug.getupvalue(axr_main.make_callback,i); if n=="intercepts" then lists=v end end
+    if not lists then printf("GRE scripts: no list of callbacks"); return end
+    axr_main.make_callback=function(name,...)
+        local all=lists[name]
+        if not all then return end
+        for f in pairs(all) do
+            local t=clock()
+            if type(f)=="function" then f(...) elseif f[name] then f[name](f,...) end
+            add(name.." "..name_of(f),t)
+        end
+        if name=="actor_on_update" then report() end
+    end
+    _G.ProcessEventQueue=timed("ProcessEventQueue",ProcessEventQueue)
+    for _,n in ipairs{"task_manager.get_task_manager","level_weathers.get_weather_manager","itms_manager.get_item_processor"} do
+        local m,f=n:match("(.+)%.(.+)")
+        local get,done=_G[m][f],{}
+        _G[m][f]=function(...)
+            local o=get(...)
+            if o and not done[o] then done[o]=true; local u=o.update; o.update=timed(n,u) end
+            return o
+        end
+    end
+    xr_sound.update=timed("xr_sound.update",xr_sound.update)
+    local u=bind_stalker.actor_binder.update
+    bind_stalker.actor_binder.update=timed("actor_binder:update (all)",u)
+end

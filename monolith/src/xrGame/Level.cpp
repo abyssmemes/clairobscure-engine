@@ -1,4 +1,5 @@
 #include "pch_script.h"
+#include "../xrCore/GammaSampler.h"
 #include "xrEngine/FDemoRecord.h"
 #include "xrEngine/FDemoPlay.h"
 #include "xrEngine/Environment.h"
@@ -963,6 +964,7 @@ void CLevel::OnFrame()
 			GameTaskManager().UpdateTasks();
 		}
 	}
+	destroy_orphans();
 	// Inherited update
 	inherited::OnFrame();
 	// Draw client/server stats
@@ -1089,10 +1091,44 @@ void CLevel::OnFrame()
 
 int psLUA_GCSTEP = 300;
 
+// An owner may leave in the very moment when his new thing arrives. The thing goes with him,
+// otherwise it keeps a pointer to what is no more.
+void CLevel::destroy_orphans()
+{
+	if (!checkOrphans) return;
+	checkOrphans = false;
+	xr_vector<CObject*> lost;
+	for (u32 i = 0, n = Objects.o_count(); i < n; ++i)
+	{
+		CObject* O = Objects.o_get_by_iterator(i);
+		if (O->H_Parent() && !O->getDestroy() && (O->H_Parent()->getDestroy() || O->H_Root()->getDestroy())) lost.push_back(O);
+	}
+	for (CObject* O : lost)
+	{
+		if (!O->H_Parent()) continue;
+		Msg("* %s leaves together with its owner %s", *O->cName(), *O->H_Parent()->cName());
+		NET_Packet P;
+		P.write_start();
+		P.read_start();
+		P.w_u16(u16(O->ID()));
+		P.w_u8(1);
+		cl_Process_Event(u16(O->H_Parent()->ID()), GE_DESTROY_REJECT, P);
+	}
+}
+
 void CLevel::script_gc()
 {
 	PROF_EVENT();
-	lua_gc(ai().script_engine().lua(), LUA_GCSTEP, psLUA_GCSTEP);
+	GammaSampler::Part part("script memory");
+	// The end of every round of cleaning stops everything for a moment, so rounds begin only
+	// when enough rubbish has gathered.
+	static int clean = 0;
+	lua_State* lua = ai().script_engine().lua();
+	const int now = lua_gc(lua, LUA_GCCOUNT, 0);
+	if (now < clean) clean = now;
+	if (clean && now < clean + _max(clean / 2, 24 * 1024)) return;
+	if (lua_gc(lua, LUA_GCSTEP, psLUA_GCSTEP)) clean = lua_gc(lua, LUA_GCCOUNT, 0);
+	else clean = _min(clean, now - _max(clean / 2, 24 * 1024)); // go on until the round is over
 }
 
 #ifdef DEBUG_PRECISE_PATH

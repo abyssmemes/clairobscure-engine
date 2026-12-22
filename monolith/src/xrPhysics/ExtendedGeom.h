@@ -128,6 +128,7 @@ struct dxGeomUserData
 	CObjectContactCallback* object_callbacks;
 	u16 element_position;
 	u16 bone_id;
+	u32 cashed_changed; // GammaCollision::changed when the triangles were found
 	xr_vector<int> cashed_tries;
 	Fvector last_aabb_size;
 	Fvector last_aabb_pos;
@@ -202,6 +203,7 @@ IC void dGeomCreateUserData(dxGeom* geom)
 	(dGeomGetUserData(geom))->bone_id = u16(-1);
 	(dGeomGetUserData(geom))->callback_data = NULL;
 
+	(dGeomGetUserData(geom))->cashed_changed = 0;
 	(dGeomGetUserData(geom))->last_aabb_size.set(0, 0, 0);
 	//((dxGeomUserData*)dGeomGetData(geom))->ContactsParameters::mu=1.f;
 	//((dxGeomUserData*)dGeomGetData(geom))->ContactsParameters::damping=1.f;
@@ -288,6 +290,7 @@ IC void dGeomUserDataResetLastPos(dxGeom* geom)
 	(dGeomGetUserData(geom))->pushing_b_neg = false;
 	(dGeomGetUserData(geom))->b_static_colide = true;
 
+	(dGeomGetUserData(geom))->cashed_changed = 0;
 	(dGeomGetUserData(geom))->last_aabb_size.set(0, 0, 0);
 }
 

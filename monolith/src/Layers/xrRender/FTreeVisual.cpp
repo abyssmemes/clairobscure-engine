@@ -9,6 +9,13 @@
 #include "../../build_config_defines.h"
 
 #include "ftreevisual.h"
+#if RENDER==R_R4
+#include "../xrRenderPC_R4/GammaGeometry.h"
+#include "../xrRenderPC_R4/GammaTrees.h"
+#define GAMMA_GEOMETRY(mesh) GammaGeometry::get(mesh)
+#else
+#define GAMMA_GEOMETRY(mesh) &*(mesh).rm_geom
+#endif
 
 shared_str m_xform;
 shared_str m_xform_v;
@@ -56,8 +63,9 @@ void FTreeVisual::Load(const char* N, IReader* data, u32 dwFlags)
 
 		VERIFY(NULL==p_rm_Vertices);
 
+		const u32 vertexBuffer = ID;
 		p_rm_Vertices = RImplementation.getVB(ID);
-		p_rm_Vertices->AddRef();
+		if (p_rm_Vertices) p_rm_Vertices->AddRef();
 
 		// indices
 		dwPrimitives = 0;
@@ -68,13 +76,17 @@ void FTreeVisual::Load(const char* N, IReader* data, u32 dwFlags)
 
 		VERIFY(NULL==p_rm_Indices);
 		p_rm_Indices = RImplementation.getIB(ID);
-		p_rm_Indices->AddRef();
+		if (p_rm_Indices) p_rm_Indices->AddRef();
+#if RENDER==R_R4
+		if (GammaGeometry::active()) GammaGeometry::add(this, this, vertexBuffer, ID, false);
+#endif
 	}
 
 	// load tree-def
 	R_ASSERT(data->find_chunk(OGF_TREEDEF2));
 	{
 		data->r(&xform, sizeof(xform));
+		xform.c.add(GammaWorld::shift);
 		data->r(&c_scale, sizeof(c_scale));
 		c_scale.rgb.mul(.5f);
 		c_scale.hemi *= .5f;
@@ -86,8 +98,12 @@ void FTreeVisual::Load(const char* N, IReader* data, u32 dwFlags)
 		//Msg				("hemi[%f / %f], sun[%f / %f]",c_scale.hemi,c_bias.hemi,c_scale.sun,c_bias.sun);
 	}
 
+#if RENDER==R_R4
+	GammaTrees::add(*this);
+#endif
+
 	// Geom
-	rm_geom.create(vFormat, p_rm_Vertices, p_rm_Indices);
+	if (p_rm_Vertices) rm_geom.create(vFormat, p_rm_Vertices, p_rm_Indices);
 
 	// Get constants
 	m_xform = "m_xform";
@@ -267,6 +283,7 @@ void FTreeVisual::Copy(dxRender_Visual* pSrc)
 	PCOPY(dwPrimitives);
 
 	PCOPY(xform);
+	PCOPY(number);
 	PCOPY(c_scale);
 	PCOPY(c_bias);
 }
@@ -294,8 +311,10 @@ void FTreeVisual_ST::Load(const char* N, IReader* data, u32 dwFlags)
 
 void FTreeVisual_ST::Render(float LOD)
 {
+	SGeometry* geom = GAMMA_GEOMETRY(*this);
+	if (!geom) return;
 	inherited::Render(LOD);
-	RCache.set_Geometry(rm_geom);
+	RCache.set_Geometry(geom);
 	RCache.Render(D3DPT_TRIANGLELIST, vBase, 0, vCount, iBase, dwPrimitives);
 	RCache.stat.r.s_flora.add(vCount);
 }
@@ -330,11 +349,15 @@ void FTreeVisual_PM::Load(const char* N, IReader* data, u32 dwFlags)
 	{
 		u32 ID = data->r_u32();
 		pSWI = RImplementation.getSWI(ID);
+		for (u32 i = 0; i < (*pSWI).count; ++i)
+			iSpan = _max(iSpan, (*pSWI).sw[i].offset + u32((*pSWI).sw[i].num_tris) * 3);
 	}
 }
 
 void FTreeVisual_PM::Render(float LOD)
 {
+	SGeometry* geom = GAMMA_GEOMETRY(*this);
+	if (!geom) return;
 	inherited::Render(LOD);
 	int lod_id = last_lod;
 	if (LOD >= 0.f)
@@ -344,9 +367,16 @@ void FTreeVisual_PM::Render(float LOD)
 	}
 	VERIFY(lod_id>=0 && lod_id<int(pSWI->count));
 	FSlideWindow& SW = pSWI->sw[lod_id];
-	RCache.set_Geometry(rm_geom);
+	RCache.set_Geometry(geom);
 	RCache.Render(D3DPT_TRIANGLELIST, vBase, 0, SW.num_verts, iBase + SW.offset, SW.num_tris);
 	RCache.stat.r.s_flora.add(SW.num_verts);
+}
+
+FTreeVisual::Piece FTreeVisual_PM::piece(float LOD)
+{
+	if (LOD >= 0.f) last_lod = iFloor((1.f - LOD) * float(pSWI->count - 1) + 0.5f);
+	const FSlideWindow& SW = pSWI->sw[last_lod];
+	return {iBase + SW.offset, SW.num_tris, SW.num_verts};
 }
 
 void FTreeVisual_PM::Copy(dxRender_Visual* pSrc)

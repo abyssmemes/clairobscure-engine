@@ -227,7 +227,40 @@ namespace R_dsgraph
 	typedef FixedMAP<float, _MatrixItemS, render_allocator> HUDMask_T;
 	typedef HUDMask_T::TNode HUDMask_Node;
 
+#if RENDER==R_R4
+	// Thousands of flat trees: a plain list, put in order once.
+	struct mapLOD_T
+	{
+		struct TNode
+		{
+			float key;
+			_LodItem val;
+		};
+		xr_vector<TNode> all;
+
+		TNode* insertInAnyWay(float key)
+		{
+			all.push_back({key, {}});
+			return &all.back();
+		}
+		template <typename T>
+		void getLR(T& out)
+		{
+			std::sort(all.begin(), all.end(), [](const TNode& a, const TNode& b) { return a.key < b.key; });
+			for (const TNode& n : all) out.push_back(n.val);
+		}
+		template <typename T>
+		void getRL(T& out)
+		{
+			std::sort(all.begin(), all.end(), [](const TNode& a, const TNode& b) { return a.key > b.key; });
+			for (const TNode& n : all) out.push_back(n.val);
+		}
+		void clear() { all.clear_not_free(); }
+		void destroy() { all.clear(); }
+	};
+#else
 	typedef FixedMAP<float, _LodItem, render_allocator> mapLOD_T;
+#endif
 	typedef mapLOD_T::TNode mapLOD_Node;
 
 	typedef FixedMAP<float, _MatrixItemS, render_allocator> mapLandscape_T;

@@ -1,5 +1,9 @@
 #include "stdafx.h"
 #include "GammaPostR4.h"
+#include "GammaFrameLog.h"
+#include "GammaGeometry.h"
+#include "GammaTextures.h"
+#include "GammaTrees.h"
 #include "../../xrEngine/igame_persistent.h"
 #include "../xrRender/FBasicVisual.h"
 #include "../../xrEngine/customhud.h"
@@ -81,7 +85,10 @@ void CRender::render_main(Fmatrix& m_ViewProjection, bool _fportals)
 		);
 
 		// Determine visibility for static geometry hierrarhy
-		for (u32 s_it = 0; s_it < PortalTraverser.r_sectors.size(); s_it++)
+		const bool known = !pmask[0] && pmask[1] && phase == PHASE_NORMAL && forwardFrame == Device.dwFrame;
+		if (known)
+			for (dxRender_Visual* V : forwardStatic) r_dsgraph_insert_static(V);
+		else for (u32 s_it = 0; s_it < PortalTraverser.r_sectors.size(); s_it++)
 		{
 			CSector* sector = (CSector*)PortalTraverser.r_sectors[s_it];
 			dxRender_Visual* root = sector->root();
@@ -224,6 +231,9 @@ extern u32 g_r;
 void CRender::Render()
 {
 	PIX_EVENT(CRender_Render);
+	GammaTextures::update();
+	GammaGeometry::update();
+	GammaTrees::report();
 
 	VERIFY(0 == mapDistort.size() + mapHUDDistort.size());
 
@@ -262,6 +272,8 @@ void CRender::Render()
 	// Msg						("sstatic: %s, sun: %s",o.sunstatic?;"true":"false", bSUN?"true":"false");
 
 	// HOM
+	GammaFrameLog::begin();
+	GammaFrameLog::mark("occluders");
 	ViewBase.CreateFromMatrix(Device.mFullTransform, FRUSTUM_P_LRTB + FRUSTUM_P_FAR);
 	View = 0;
 	if (!ps_r2_ls_flags.test(R2FLAG_EXP_MT_CALC))
@@ -282,6 +294,7 @@ void CRender::Render()
 			Device.fASPECT, VIEWPORT_NEAR,
 			z_distance * g_pGamePersistent->Environment().CurrentEnv->far_plane);
 		m_zfill.mul(m_project, Device.mView);
+		GammaFrameLog::mark("depth calc");
 		r_pmask(true, false); // enable priority "0"
 		set_Recorder(NULL);
 		phase = PHASE_SMAP;
@@ -292,6 +305,7 @@ void CRender::Render()
 		// flush
 		Target->phase_scene_prepare();
 		RCache.set_ColorWriteEnable(FALSE);
+		GammaFrameLog::mark("depth draw");
 		r_dsgraph_render_graph(0);
 		RCache.set_ColorWriteEnable();
 	}
@@ -302,6 +316,7 @@ void CRender::Render()
 
 	//*******
 	// Sync point
+	GammaFrameLog::mark("wait");
 	Device.Statistic->RenderDUMP_Wait_S.Begin();
 	if (ps_r2_qsync)
 	{
@@ -327,8 +342,11 @@ void CRender::Render()
 
 	//******* Main calc - DEFERRER RENDERER
 	// Main calc
+	GammaFrameLog::mark("scene calc");
 	Device.Statistic->RenderCALC.Begin();
 	r_pmask(true, false, true); // enable priority "0",+ capture wmarks
+	forwardStatic.clear();
+	forwardFrame = Device.dwFrame;
 	if (bSUN) set_Recorder(&main_coarse_structure);
 	else set_Recorder(NULL);
 	phase = PHASE_NORMAL;
@@ -380,12 +398,16 @@ void CRender::Render()
 	{
 		PIX_EVENT(DEFER_PART0_NO_SPLIT);
 		// level, DO NOT SPLIT
+		GammaFrameLog::mark("scene static");
 		Target->phase_scene_begin();
 		r_dsgraph_render_hud();
 		if (!Device.m_SecondViewport.IsSVPFrame() && !o.dx10_msaa) GammaPostR4::markWeapon(HW.pContext, HW.pBaseZB, Device.dwFrame);
 		r_dsgraph_render_graph(0);
+		GammaFrameLog::mark("scene lods");
 		r_dsgraph_render_lods(true, true);
+		GammaFrameLog::mark("scene grass");
 		if (Details) Details->Render();
+		GammaFrameLog::mark("scene land");
 		if (ps_r2_ls_flags.test(R2FLAG_TERRAIN_PREPASS)) r_dsgraph_render_landscape(1, true);
 		Target->phase_scene_end();
 	}
@@ -393,6 +415,7 @@ void CRender::Render()
 	{
 		PIX_EVENT(DEFER_PART0_SPLIT);
 		// level, SPLIT
+		GammaFrameLog::mark("scene static");
 		Target->phase_scene_begin();
 		r_dsgraph_render_graph(0);
 		Target->disable_aniso();
@@ -406,6 +429,7 @@ void CRender::Render()
 		HW.pContext->CopyResource(RImplementation.Target->rt_tempzb->pSurface, zbuffer_res);
 	}
 
+	GammaFrameLog::mark("light tests");
 	//******* Occlusion testing of volume-limited light-sources
 	Target->phase_occq();
 	LP_normal.clear();
@@ -484,8 +508,11 @@ void CRender::Render()
 		Target->phase_scene_begin();
 		r_dsgraph_render_hud();
 		if (!Device.m_SecondViewport.IsSVPFrame() && !o.dx10_msaa) GammaPostR4::markWeapon(HW.pContext, HW.pBaseZB, Device.dwFrame);
+		GammaFrameLog::mark("scene lods");
 		r_dsgraph_render_lods(true, true);
+		GammaFrameLog::mark("scene grass");
 		if (Details) Details->Render();
+		GammaFrameLog::mark("scene land");
 		if (ps_r2_ls_flags.test(R2FLAG_TERRAIN_PREPASS)) r_dsgraph_render_landscape(1, true);
 		Target->phase_scene_end();
 	}
@@ -528,10 +555,12 @@ void CRender::Render()
 	//	TODO: DX10: Implement DX10 rain.
 	if (ps_r2_ls_flags.test(R3FLAG_DYN_WET_SURF))
 	{
+		GammaFrameLog::mark("rain");
 		PIX_EVENT(DEFER_RAIN);
 		render_rain();
 	}
 
+	GammaFrameLog::mark("contact shadows");
 	{
 		// Save previus and current matrices
 		{
@@ -599,6 +628,7 @@ void CRender::Render()
 		Target->accum_direct_blend();
 	}
 
+	GammaFrameLog::mark("emissive");
 	{
 		PIX_EVENT(DEFER_SELF_ILLUM);
 		Target->phase_accumulator();
@@ -630,6 +660,7 @@ void CRender::Render()
 	// Lighting, non dependant on OCCQ
 	{
 		PIX_EVENT(DEFER_LIGHT_NO_OCCQ);
+		GammaFrameLog::mark("lights");
 		Target->phase_accumulator();
 		HOM.Disable();
 		render_lights(LP_normal);
@@ -649,8 +680,10 @@ void CRender::Render()
 	// Postprocess
 	{
 		PIX_EVENT(DEFER_LIGHT_COMBINE);
+		GammaFrameLog::mark("combine");
 		Target->phase_combine();
 	}
+	GammaFrameLog::end();
 
 	if (Details)
 		Details->details_clear();
@@ -669,13 +702,16 @@ void CRender::render_forward()
 		// level
 		r_pmask(false, true); // enable priority "1"
 		phase = PHASE_NORMAL;
+		GammaFrameLog::mark("forward calc");
 		render_main(Device.mFullTransform, false); //
 		//	Igor: we don't want to render old lods on next frame.
 		mapLOD.clear();
+		GammaFrameLog::mark("forward draw");
 		r_dsgraph_render_graph(1); // normal level, secondary priority
 		PortalTraverser.fade_render(); // faded-portals
 		r_dsgraph_render_sorted(); // strict-sorted geoms
 		//g_pGamePersistent->Environment().RenderLast(); // rain/thunder-bolts
+		GammaFrameLog::mark("postprocess");
 	}
 
 	RImplementation.o.distortion = FALSE; // disable distorion

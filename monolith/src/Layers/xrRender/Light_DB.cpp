@@ -19,16 +19,15 @@ void CLight_DB::Load(IReader* fs)
 	IReader* F = 0;
 
 	// Lights itself
-	sun_original = NULL;
-	sun_adapted = NULL;
 	{
 		F = fs->open_chunk(fsL_LIGHT_DYNAMIC);
 
-		u32 size = F->length();
+		// Land between locations has no lamps.
+		u32 size = F ? F->length() : 0;
 		u32 element = sizeof(Flight) + 4;
 		u32 count = size / element;
 		VERIFY(count*element == size);
-		v_static.reserve(count);
+		v_static.reserve(v_static.size() + count);
 		for (u32 i = 0; i < count; i++)
 		{
 			Flight Ldata;
@@ -44,6 +43,13 @@ void CLight_DB::Load(IReader* fs)
 			u32 controller = 0;
 			F->r(&controller, 4);
 			F->r(&Ldata, sizeof(Flight));
+			Ldata.position.add(GammaWorld::shift);
+			// One sun for the whole world.
+			if (Ldata.type == D3DLIGHT_DIRECTIONAL && sun_original)
+			{
+				ref_light unused(L);
+				continue;
+			}
 			if (Ldata.type == D3DLIGHT_DIRECTIONAL)
 			{
 				Fvector tmp_R;
@@ -79,7 +85,7 @@ void CLight_DB::Load(IReader* fs)
 			}
 		}
 
-		F->close();
+		if (F) F->close();
 	}
 	R_ASSERT2(sun_original && sun_adapted, "Where is sun?");
 
@@ -104,13 +110,10 @@ void CLight_DB::Load(IReader* fs)
 #if RENDER != R_R1
 void CLight_DB::LoadHemi()
 {
-	string_path fn_game;
-	if (FS.exist(fn_game, "$level$", "build.lights"))
+	GammaWorld::each("build.lights", [&](IReader& file)
 	{
-		IReader* F = FS.r_open(fn_game);
-
 		{
-			IReader* chunk = F->open_chunk(1); //Hemispheric light chunk
+			IReader* chunk = file.open_chunk(1); //Hemispheric light chunk
 
 			if (chunk)
 			{
@@ -118,12 +121,13 @@ void CLight_DB::LoadHemi()
 				u32 element = sizeof(R_Light);
 				u32 count = size / element;
 				VERIFY(count*element == size);
-				v_hemi.reserve(count);
+				v_hemi.reserve(v_hemi.size() + count);
 				for (u32 i = 0; i < count; i++)
 				{
 					R_Light Ldata;
 
 					chunk->r(&Ldata, sizeof(R_Light));
+					Ldata.position.add(GammaWorld::shift);
 
 					if (Ldata.type == D3DLIGHT_POINT)
 						//if (Ldata.type!=0)
@@ -153,9 +157,7 @@ void CLight_DB::LoadHemi()
 				chunk->close();
 			}
 		}
-
-		FS.r_close(F);
-	}
+	});
 }
 #endif
 

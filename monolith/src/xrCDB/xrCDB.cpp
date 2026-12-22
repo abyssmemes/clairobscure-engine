@@ -56,11 +56,35 @@ MODEL::~MODEL()
 {
 	syncronize(); // maybe model still in building
 	status = S_INIT;
+	if (!pages.empty())
+	{
+		VirtualFree(tris, 0, MEM_RELEASE);
+		VirtualFree(verts, 0, MEM_RELEASE);
+		tris = 0;
+		verts = 0;
+		return;
+	}
 	CDELETE(tree);
 	CFREE(tris);
 	tris_count = 0;
 	CFREE(verts);
 	verts_count = 0;
+}
+
+void MODEL::reserve(u32 page_count, u32 vert_count, u32 tri_count)
+{
+	R_ASSERT(S_INIT == status);
+	// Addresses for the whole world, memory only for what is loaded.
+	verts = (Fvector*)VirtualAlloc(NULL, vert_count * sizeof(Fvector), MEM_RESERVE, PAGE_READWRITE);
+	tris = (TRI*)VirtualAlloc(NULL, tri_count * sizeof(TRI), MEM_RESERVE, PAGE_READWRITE);
+	R_ASSERT(verts && tris);
+	verts_count = vert_count;
+	tris_count = tri_count;
+	Page empty;
+	empty.box.invalidate();
+	empty.tree = 0;
+	pages.assign(page_count, empty);
+	status = S_READY;
 }
 
 struct BTHREAD_params
@@ -186,6 +210,7 @@ u32 MODEL::memory()
 	}
 	u32 V = verts_count * sizeof(Fvector);
 	u32 T = tris_count * sizeof(TRI);
+	if (!tree) return 0;
 	return tree->GetUsedBytes() + V + T + sizeof(*this) + sizeof(*tree);
 }
 

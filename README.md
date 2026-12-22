@@ -14,6 +14,7 @@
 | --- | --- |
 | [monolith](monolith/GAMMA-RAY.md) | Основной движок: Monolith (Modded Exes) с нашими изменениями |
 | `sdk/ix` | Наши доработки редактора на базе IX-Ray SDK |
+| `sdk/world` | Скрипты единого мира, [как он собирается](design/world-map.md) |
 | `tools` | Сборка, проверки и подготовка данных |
 | `design` | План, аудит GAMMA и описания систем |
 | `engine`, `Advanced-X-Ray` | Прежний движок AXR. Только источник кода, [удалим после переноса](design/axr-donor.md) |
@@ -36,7 +37,11 @@
 ./tools/editor.ps1
 ```
 
-Экспорт карт в Monolith и запуск игры из редактора ещё не готовы. Это [веха Б](design/sdk-roadmap.md#milestones).
+Редактор открывает локации установленной GAMMA. Им можно управлять через [MCP](tools/sdk-mcp/README.md).
+
+```powershell
+./tools/editor-project.ps1 -Open
+```
 
 ## Основа проекта
 

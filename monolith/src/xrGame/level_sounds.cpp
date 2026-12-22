@@ -16,6 +16,7 @@ void SStaticSound::Load(IReader& F)
 	F.r_stringZ(wav_name);
 	m_Source.create(wav_name.c_str(), st_Effect, sg_SourceType);
 	F.r_fvector3(m_Position);
+	m_Position.add(GammaWorld::shift);
 	m_Volume = F.r_float();
 	m_Freq = F.r_float();
 	m_ActiveTime.x = F.r_u32();
@@ -161,18 +162,16 @@ void CLevelSoundManager::Load()
 {
 	// static level sounds
 	VERIFY(m_StaticSounds.empty());
-	string_path fn;
-	if (FS.exist(fn, "$level$", "level.snd_static"))
+	GammaWorld::each("level.snd_static", [&](IReader& file)
 	{
-		IReader* F = FS.r_open(fn);
+		IReader* F = &file;
 		u32 chunk = 0;
 		for (IReader* OBJ = F->open_chunk_iterator(chunk); OBJ; OBJ = F->open_chunk_iterator(chunk, OBJ))
 		{
 			m_StaticSounds.push_back(SStaticSound());
 			m_StaticSounds.back().Load(*OBJ);
 		}
-		FS.r_close(F);
-	}
+	});
 
 	// music
 	m_CurrentTrack = -1;

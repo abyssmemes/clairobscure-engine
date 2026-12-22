@@ -13,6 +13,12 @@
 #include "fvisual.h"
 
 #include "../xrRenderDX10/dx10BufferUtils.h"
+#if RENDER==R_R4
+#include "../xrRenderPC_R4/GammaGeometry.h"
+#define GAMMA_GEOMETRY(mesh) GammaGeometry::get(mesh)
+#else
+#define GAMMA_GEOMETRY(mesh) &*(mesh).rm_geom
+#endif
 
 //////////////////////////////////////////////////////////////////////
 // Construction/Destruction
@@ -25,8 +31,8 @@ Fvisual::Fvisual() : dxRender_Visual()
 
 Fvisual::~Fvisual()
 {
-	HW.stats_manager.decrement_stats_vb(p_rm_Vertices);
-	HW.stats_manager.decrement_stats_ib(p_rm_Indices);
+	if (p_rm_Vertices) HW.stats_manager.decrement_stats_vb(p_rm_Vertices);
+	if (p_rm_Indices) HW.stats_manager.decrement_stats_ib(p_rm_Indices);
 	xr_delete(m_fast);
 }
 
@@ -54,8 +60,9 @@ void Fvisual::Load(const char* N, IReader* data, u32 dwFlags)
 
 		VERIFY(NULL==p_rm_Vertices);
 
+		const u32 vertexBuffer = ID;
 		p_rm_Vertices = RImplementation.getVB(ID);
-		p_rm_Vertices->AddRef();
+		if (p_rm_Vertices) p_rm_Vertices->AddRef();
 		vFormat = RImplementation.getVB_Format(ID);
 		loaded_v = true;
 
@@ -67,7 +74,10 @@ void Fvisual::Load(const char* N, IReader* data, u32 dwFlags)
 
 		VERIFY(NULL==p_rm_Indices);
 		p_rm_Indices = RImplementation.getIB(ID);
-		p_rm_Indices->AddRef();
+		if (p_rm_Indices) p_rm_Indices->AddRef();
+#endif
+#if RENDER==R_R4
+		if (GammaGeometry::active()) GammaGeometry::add(this, this, vertexBuffer, ID, false);
 #endif
 #if (RENDER==R_R2) || (RENDER==R_R3) || (RENDER==R_R4)
 		// check for fast-vertices
@@ -86,8 +96,9 @@ void Fvisual::Load(const char* N, IReader* data, u32 dwFlags)
 			m_fast->vCount = def().r_u32();
 
 			VERIFY(NULL==m_fast->p_rm_Vertices);
+			const u32 fastBuffer = ID;
 			m_fast->p_rm_Vertices = RImplementation.getVB(ID, true);
-			m_fast->p_rm_Vertices->AddRef();
+			if (m_fast->p_rm_Vertices) m_fast->p_rm_Vertices->AddRef();
 			fmt = RImplementation.getVB_Format(ID, true);
 
 			// indices
@@ -98,9 +109,13 @@ void Fvisual::Load(const char* N, IReader* data, u32 dwFlags)
 
 			VERIFY(NULL==m_fast->p_rm_Indices);
 			m_fast->p_rm_Indices = RImplementation.getIB(ID, true);
-			m_fast->p_rm_Indices->AddRef();
+			if (m_fast->p_rm_Indices) m_fast->p_rm_Indices->AddRef();
 
 			// geom
+#if RENDER==R_R4
+			if (GammaGeometry::active()) GammaGeometry::add(m_fast, this, fastBuffer, ID, true);
+			else
+#endif
 			m_fast->rm_geom.create(fmt, m_fast->p_rm_Vertices, m_fast->p_rm_Indices);
 		}
 #endif // (RENDER==R_R2) || (RENDER==R_R3) || (RENDER==R_R4)
@@ -205,6 +220,10 @@ void Fvisual::Load(const char* N, IReader* data, u32 dwFlags)
 
 	if (dwFlags & VLOAD_NOVERTICES)
 		return;
+#if RENDER==R_R4
+	else if (!p_rm_Vertices)
+		return; // still on disk
+#endif
 	else
 		rm_geom.create(vFormat, p_rm_Vertices, p_rm_Indices);
 }
@@ -214,13 +233,17 @@ void Fvisual::Render(float)
 #if (RENDER==R_R2) || (RENDER==R_R3) || (RENDER==R_R4)
 	if (m_fast && RImplementation.phase == CRender::PHASE_SMAP && !RCache.is_TessEnabled())
 	{
-		RCache.set_Geometry(m_fast->rm_geom);
+		SGeometry* geom = GAMMA_GEOMETRY(*m_fast);
+		if (!geom) return;
+		RCache.set_Geometry(geom);
 		RCache.Render(D3DPT_TRIANGLELIST, m_fast->vBase, 0, m_fast->vCount, m_fast->iBase, m_fast->dwPrimitives);
 		RCache.stat.r.s_static.add(m_fast->vCount);
 	}
 	else
 	{
-		RCache.set_Geometry(rm_geom);
+		SGeometry* geom = GAMMA_GEOMETRY(*this);
+		if (!geom) return;
+		RCache.set_Geometry(geom);
 		RCache.Render(D3DPT_TRIANGLELIST, vBase, 0, vCount, iBase, dwPrimitives);
 		RCache.stat.r.s_static.add(vCount);
 	}

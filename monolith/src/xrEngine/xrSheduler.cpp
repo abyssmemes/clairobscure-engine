@@ -361,6 +361,9 @@ void CSheduler::ProcessStep()
 		float scale = T.Object->shedule_Scale();
 		u32 dwUpdate = dwMin + iFloor(float(dwMax - dwMin) * scale);
 		clamp(dwUpdate, u32(_max(dwMin, u32(20))), dwMax);
+		// Thousands of zones of the one world lie far away. Nobody lives there while the player is not near,
+		// so there is nothing for them to notice. The scale is the distance in units of 200 m.
+		if (scale > 2.25f && GammaWorld::active()) dwUpdate = 15000 + (u32(size_t(T.Object) >> 4) & 8191);
 
 
 		m_current_step_obj = T.Object;
@@ -479,6 +482,15 @@ void CSheduler::Update()
 		T.Object->shedule_Update(Elapsed);
 		T.dwTimeOfLastExecute = dwTime;
 	}
+
+	// The player jumped to another place: those who slept there have to notice it.
+	static Fvector eye = {0, 0, 0};
+	if (GammaWorld::active() && eye.distance_to_sqr(Device.vCameraPosition) > 100.f * 100.f)
+	{
+		for (Item& item : Items) item.dwTimeForExecute = _min(item.dwTimeForExecute, dwTime + ::Random.randI(1000));
+		std::make_heap(Items.begin(), Items.end());
+	}
+	eye = Device.vCameraPosition;
 
 	// Normal (sheduled)
 	ProcessStep();

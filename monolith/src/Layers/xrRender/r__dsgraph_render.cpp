@@ -7,6 +7,9 @@
 #include "../../xrEngine/CustomHUD.h"
 
 #include "FBasicVisual.h"
+#if RENDER==R_R4
+#include "../xrRenderPC_R4/GammaTrees.h"
+#endif
 
 using namespace R_dsgraph;
 
@@ -30,6 +33,9 @@ void __fastcall mapNormal_Render(mapNormalItems& N)
 {
 	// *** DIRECT ***
 	std::sort(N.begin(), N.end(), cmp_normal_items);
+#if RENDER==R_R4
+	if (GammaTrees::draw(N)) return;
+#endif
 	_NormalItem *I = &*N.begin(), *E = &*N.end();
 	for (; I != E; I++)
 	{
@@ -423,6 +429,9 @@ void R_dsgraph_structure::r_dsgraph_render_graph(u32 _priority, bool _clear)
 					{
 						mapNormalCS::TNode* Ncs = nrmCS[cs_id];
 						RCache.set_Constants(Ncs->key);
+#if RENDER==R_R4
+						GammaTrees::pass(Nvs->key, Ncs->key);
+#endif
 
 						mapNormalStates& states = Ncs->val;
 						states.ssa = 0;

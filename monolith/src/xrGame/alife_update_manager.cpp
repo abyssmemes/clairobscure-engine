@@ -7,6 +7,7 @@
 ////////////////////////////////////////////////////////////////////////////
 
 #include "stdafx.h"
+#include "../xrCore/GammaSampler.h"
 #include "alife_update_manager.h"
 #include "alife_simulator_header.h"
 #include "alife_time_manager.h"
@@ -52,7 +53,11 @@ public:
 
 	IC void operator()(CALifeLevelRegistry::_iterator& i, u64 cycle_count) const
 	{
-		m_switch_manager->switch_object((*i).second);
+		CSE_ALifeDynamicObject* object = (*i).second;
+		string256 name = "";
+		if (GammaSampler::active()) xr_sprintf(name, "%s, online %d", object->name_replace(), int(object->m_bOnline));
+		GammaSampler::Part part(name);
+		m_switch_manager->switch_object(object);
 	}
 };
 
@@ -86,6 +91,8 @@ CALifeUpdateManager::~CALifeUpdateManager()
 
 float CALifeUpdateManager::shedule_Scale()
 {
+	// The whole world is looked over in small pieces, so the pieces have to come often.
+	if (GammaWorld::active()) return 0.f;
 	return (.5f); // (schedule_min + schedule_max)*0.5f
 }
 
@@ -93,6 +100,7 @@ void CALifeUpdateManager::update_switch()
 {
 	init_ef_storage();
 
+	GammaSampler::Part part("life: near or far");
 	START_PROFILE("ALife/switch")
 		;
 		graph().level().update(CSwitchPredicate(this), Device.dwPrecacheFrame > 0);
@@ -104,6 +112,7 @@ void CALifeUpdateManager::update_scheduled(bool init_ef)
 	if (init_ef)
 		init_ef_storage();
 
+	GammaSampler::Part part("life: squads and places");
 	START_PROFILE("ALife/scheduled")
 		;
 		scheduled().update();
@@ -113,6 +122,8 @@ void CALifeUpdateManager::update_scheduled(bool init_ef)
 void CALifeUpdateManager::update()
 {
 	update_switch();
+	static u32 turn = 0;
+	if (GammaWorld::active() && ++turn % 8) return; // squads keep their old pace
 	update_scheduled(false);
 }
 
@@ -143,7 +154,10 @@ void CALifeUpdateManager::shedule_Update(u32 dt)
 
 void CALifeUpdateManager::set_process_time(int microseconds)
 {
-	graph().set_process_time(float(microseconds) - float(microseconds) * update_monster_factor() / 1000000.f);
+	// Without the brackets the limit was 900 seconds, so every object of the world was looked over at once.
+	// One world has many times more to look over than a location, so its piece is larger.
+	if (GammaWorld::active()) microseconds = _max(microseconds, 3000);
+	graph().set_process_time((float(microseconds) - float(microseconds) * update_monster_factor()) / 1000000.f);
 }
 
 void CALifeUpdateManager::objects_per_update(const u32& objects_per_update)

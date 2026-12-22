@@ -39,6 +39,7 @@ void FLOD::Load(LPCSTR N, IReader* data, u32 dwFlags)
 	{
 		data->r(facets[f].v, sizeof(facets[f].v));
 		_vertex* v = facets[f].v;
+		for (int i = 0; i < 4; ++i) v[i].v.add(GammaWorld::shift);
 
 		Fvector N, T;
 		N.set(0, 0, 0);

@@ -5,6 +5,75 @@
 
 #include "soundrender_core.h"
 #include "soundrender_source.h"
+#include <string>
+#include <unordered_map>
+
+// What is written in the head of every sound file, kept between runs of the game. A person who appears
+// near the player brings hundreds of sounds, and opening all of them stopped the picture.
+namespace
+{
+struct Head
+{
+	u32 size, changed; // of the file it was read from
+	WAVEFORMATEX format;
+	u32 bytes, type;
+	float time, volume, nearest, farthest, heard;
+};
+
+constexpr u32 HeadsVersion = 0x47535231;
+constexpr LPCSTR HeadsFile = "gre_sounds.bin";
+std::unordered_map<std::string, Head> heads;
+xrCriticalSection headsGuard;
+bool headsRead = false;
+u32 headsNew = 0;
+
+void read_heads()
+{
+	headsRead = true;
+	string_path name;
+	FS.update_path(name, "$app_data_root$", HeadsFile);
+	FILE* f = fopen(name, "rb");
+	if (!f) return;
+	u32 start[3] = {};
+	if (fread(start, sizeof(start), 1, f) == 1 && start[0] == HeadsVersion && start[1] == sizeof(Head))
+		for (u32 i = 0; i < start[2]; ++i)
+		{
+			u16 length = 0;
+			Head h;
+			if (fread(&length, 2, 1, f) != 1 || length >= sizeof(string_path)) break;
+			std::string key(length, ' ');
+			if (fread(&key[0], 1, length, f) != length || fread(&h, sizeof(h), 1, f) != 1) break;
+			heads[key] = h;
+		}
+	fclose(f);
+}
+
+void write_heads()
+{
+	headsNew = 0;
+	string_path name;
+	FS.update_path(name, "$app_data_root$", HeadsFile);
+	FILE* f = fopen(name, "wb");
+	if (!f) return;
+	const u32 start[3] = {HeadsVersion, u32(sizeof(Head)), u32(heads.size())};
+	fwrite(start, sizeof(start), 1, f);
+	for (auto& [key, h] : heads)
+	{
+		const u16 length = u16(key.size());
+		fwrite(&length, 2, 1, f);
+		fwrite(key.data(), 1, length, f);
+		fwrite(&h, sizeof(h), 1, f);
+	}
+	fclose(f);
+}
+}
+
+void CSoundRender_Core::save_heads()
+{
+	headsGuard.Enter();
+	if (headsNew) write_heads();
+	headsGuard.Leave();
+}
 
 //	SEEK_SET	0	File beginning
 //	SEEK_CUR	1	Current file pointer position
@@ -64,6 +133,28 @@ void CSoundRender_Source::decompress(u32 line, OggVorbis_File* ovf)
 bool CSoundRender_Source::LoadWave(LPCSTR pName)
 {
 	pname = pName;
+	const CLocatorAPI::file* info = FS.exist(pName);
+	if (info)
+	{
+		headsGuard.Enter();
+		if (!headsRead) read_heads();
+		const auto found = heads.find(pName);
+		const bool known = found != heads.end() && found->second.size == info->size_real && found->second.changed == info->modif;
+		if (known)
+		{
+			const Head& h = found->second;
+			m_wformat = h.format;
+			dwBytesTotal = h.bytes;
+			fTimeTotal = h.time;
+			m_fBaseVolume = h.volume;
+			m_fMinDist = h.nearest;
+			m_fMaxDist = h.farthest;
+			m_fMaxAIDist = h.heard;
+			m_uGameType = h.type;
+		}
+		headsGuard.Leave();
+		if (known) return true;
+	}
 
 	// Load file into memory and parse WAV-format
 	OggVorbis_File ovf;
@@ -155,6 +246,13 @@ bool CSoundRender_Source::LoadWave(LPCSTR pName)
 	ov_clear(&ovf);
 	FS.r_close(wave);
 
+	if (info)
+	{
+		headsGuard.Enter();
+		heads[pName] = {info->size_real, info->modif, m_wformat, dwBytesTotal, m_uGameType, fTimeTotal, m_fBaseVolume, m_fMinDist, m_fMaxDist, m_fMaxAIDist};
+		++headsNew;
+		headsGuard.Leave();
+	}
 	return true;
 }
 

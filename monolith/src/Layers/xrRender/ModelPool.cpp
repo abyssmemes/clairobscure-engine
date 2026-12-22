@@ -110,7 +110,7 @@ dxRender_Visual* CModelPool::Instance_Load(const char* N, BOOL allow_register, b
 	// Load data from MESHES or LEVEL
 	if (!FS.exist(N))
 	{
-		if (!FS.exist(fn, "$level$", name))
+		if (!FS.exist(fn, "$level$", name) && !(GammaWorld::active() && FS.exist(fn, "$game_levels$", name)))
 			if (!FS.exist(fn, "$game_meshes$", name))
 			{
 #ifdef _EDITOR

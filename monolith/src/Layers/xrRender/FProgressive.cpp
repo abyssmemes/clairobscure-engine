@@ -7,6 +7,12 @@
 
 #include "../../xrEngine/fmesh.h"
 #include "FProgressive.h"
+#if RENDER==R_R4
+#include "../xrRenderPC_R4/GammaGeometry.h"
+#define GAMMA_GEOMETRY(mesh) GammaGeometry::get(mesh)
+#else
+#define GAMMA_GEOMETRY(mesh) &*(mesh).rm_geom
+#endif
 
 //////////////////////////////////////////////////////////////////////
 // Construction/Destruction
@@ -47,6 +53,8 @@ void FProgressive::Load(const char* N, IReader* data, u32 dwFlags)
 	VERIFY(NULL==nSWI.sw);
 	nSWI.sw = xr_alloc<FSlideWindow>(nSWI.count);
 	lods().r(nSWI.sw, nSWI.count * sizeof(FSlideWindow));
+	for (u32 i = 0; i < nSWI.count; ++i)
+		iSpan = _max(iSpan, nSWI.sw[i].offset + u32(nSWI.sw[i].num_tris) * 3);
 
 	// fast
 #if RENDER!=R_R1
@@ -64,6 +72,8 @@ void FProgressive::Load(const char* N, IReader* data, u32 dwFlags)
 		VERIFY(NULL==xSWI->sw);
 		xSWI->sw = xr_alloc<FSlideWindow>(xSWI->count);
 		def().r(xSWI->sw, xSWI->count * sizeof(FSlideWindow));
+		for (u32 i = 0; i < (*xSWI).count; ++i)
+			m_fast->iSpan = _max(m_fast->iSpan, (*xSWI).sw[i].offset + u32((*xSWI).sw[i].num_tris) * 3);
 	}
 #endif
 }
@@ -76,7 +86,9 @@ void FProgressive::Render(float LOD)
 		int lod_id = iFloor((1.f - clampr(LOD, 0.f, 1.f)) * float(xSWI->count - 1) + 0.5f);
 		VERIFY(lod_id>=0 && lod_id<int(xSWI->count));
 		FSlideWindow& SW = xSWI->sw[lod_id];
-		RCache.set_Geometry(m_fast->rm_geom);
+		SGeometry* geom = GAMMA_GEOMETRY(*m_fast);
+		if (!geom) return;
+		RCache.set_Geometry(geom);
 		RCache.Render(D3DPT_TRIANGLELIST, m_fast->vBase, 0, SW.num_verts, m_fast->iBase + SW.offset, SW.num_tris);
 		RCache.stat.r.s_static.add(SW.num_verts);
 	}
@@ -91,7 +103,9 @@ void FProgressive::Render(float LOD)
 		}
 		VERIFY(lod_id>=0 && lod_id<int(nSWI.count));
 		FSlideWindow& SW = nSWI.sw[lod_id];
-		RCache.set_Geometry(rm_geom);
+		SGeometry* geom = GAMMA_GEOMETRY(*this);
+		if (!geom) return;
+		RCache.set_Geometry(geom);
 		RCache.Render(D3DPT_TRIANGLELIST, vBase, 0, SW.num_verts, iBase + SW.offset, SW.num_tris);
 		RCache.stat.r.s_static.add(SW.num_verts);
 	}

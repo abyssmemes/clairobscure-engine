@@ -416,6 +416,7 @@
     <ClCompile Include="xrCDB_ray.cpp" />
     <ClCompile Include="xrXRC.cpp" />
     <ClCompile Include="xr_area.cpp" />
+    <ClCompile Include="GammaCollision.cpp" />
     <ClCompile Include="xr_area_query.cpp" />
     <ClCompile Include="xr_area_raypick.cpp" />
   </ItemGroup>

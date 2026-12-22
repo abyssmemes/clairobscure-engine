@@ -10,6 +10,7 @@
 #include "xrServer_Objects_ALife.h"
 #include "alife_simulator.h"
 #include "alife_schedule_registry.h"
+#include "../xrCore/GammaWorld.h"
 #include "alife_graph_registry.h"
 #include "alife_object_registry.h"
 #include "level_graph.h"
@@ -127,6 +128,14 @@ bool CSE_ALifeDynamicObject::synchronize_location()
 	return (true);
 }
 
+// Many objects never leave memory while their location is loaded. In the one world all locations are loaded,
+// so such objects live only around the player. Zones stay: they cost little, reach far, and many scripts rely on them.
+static bool far_away(CSE_ALifeDynamicObject* object, float farther)
+{
+	if (!GammaWorld::active() || smart_cast<CSE_ALifeSpaceRestrictor*>(object)) return false;
+	return object->alife().graph().actor()->o_Position.distance_to(object->o_Position) > 250.f * farther;
+}
+
 void CSE_ALifeDynamicObject::try_switch_online()
 {
 	CSE_ALifeSchedulable* schedulable = smart_cast<CSE_ALifeSchedulable*>(this);
@@ -150,7 +159,8 @@ void CSE_ALifeDynamicObject::try_switch_online()
 
 	if (!can_switch_offline())
 	{
-		alife().switch_online(this);
+		if (far_away(this, 1.f)) on_failed_switch_online();
+		else alife().switch_online(this);
 		return;
 	}
 
@@ -165,7 +175,7 @@ void CSE_ALifeDynamicObject::try_switch_online()
 
 void CSE_ALifeDynamicObject::try_switch_offline()
 {
-	if (!can_switch_offline())
+	if (!can_switch_offline() && !far_away(this, 1.2f))
 		return;
 
 	if (!can_switch_online())

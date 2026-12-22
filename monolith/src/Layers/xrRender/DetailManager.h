@@ -176,6 +176,10 @@ public:
 	DetailHeader dtH;
 	DetailSlot* dtSlots; // note: pointer into VFS
 	DetailSlot DS_empty;
+	int m_location; // of the one world
+	Fvector m_shift; // where the location stands
+	int nearest(const Fvector& eye) const;
+	void follow(const Fvector& eye);
 
 public:
 	DetailVec objects;

@@ -85,6 +85,8 @@ void CDetail::Load(IReader* S)
 	string256 fnT, fnS;
 	S->r_stringZ(fnS, sizeof(fnS));
 	S->r_stringZ(fnT, sizeof(fnT));
+	if (GammaWorld::active())
+		GammaWorld::rename(fnT, sizeof(fnT), GammaWorld::locations[RImplementation.Details->m_location]);
 	shader.create(fnS, fnT);
 
 	// Params

@@ -298,6 +298,7 @@ DEFINE_VECTOR(xr_rtoken, RTokenVec, RTokenVecIt);
 # include "ELocatorAPI.h"
 #else
 # include "LocatorAPI.h"
+# include "GammaWorld.h"
 #endif
 #include "FileSystem.h"
 #include "FTimer.h"

@@ -3,6 +3,7 @@
 #include "xr_ioconsole.h"
 #include "xr_input.h"
 #include "../xrCore/profiler.h"
+#include "../xrCore/GammaSampler.h"
 
 #pragma warning(disable:4995)
 // mmsystem.h
@@ -98,6 +99,7 @@ void CRenderDevice::Clear()
 extern void CheckPrivilegySlowdown();
 
 
+extern u32 g_screenmode;
 void CRenderDevice::End(void)
 {
 	PROF_EVENT();
@@ -141,7 +143,9 @@ void CRenderDevice::End(void)
 
 			CheckPrivilegySlowdown();
 
-			if (g_pGamePersistent->GameType() == 1) //haCk
+			// A game that works in the background is never told that its window became active,
+			// so nothing would take it off this pause.
+			if (g_pGamePersistent->GameType() == 1 && !(psDeviceFlags2.test(rsAlwaysActive) && g_screenmode != 2)) //haCk
 			{
 				WINDOWINFO wi;
 				GetWindowInfo(m_hWnd, &wi);
@@ -168,9 +172,12 @@ void CRenderDevice::End(void)
 
 volatile u32 mt_Thread_marker = 0x12345678;
 
+static float secondThreadMs = 0;
+
 void mt_Thread(void* ptr)
 {
 	auto& device = *static_cast<CRenderDevice*>(ptr);
+	GammaSampler::start("second");
 	while (true)
 	{
 		PROF_EVENT();
@@ -191,6 +198,8 @@ void mt_Thread(void* ptr)
 		mt_Thread_marker = device.dwFrame;
 		STOP_PROFILE;
 
+		CTimer timer;
+		timer.Start();
 		START_PROFILE("Process seqParallel");
 		for (u32 pit = 0; pit < device.seqParallel.size(); pit++)
 			device.seqParallel[pit]();
@@ -201,6 +210,7 @@ void mt_Thread(void* ptr)
 		device.seqFrameMT.Process(rp_Frame);
 		STOP_PROFILE;
 
+		secondThreadMs = timer.GetElapsed_sec() * 1000.f;
 		START_PROFILE("Synchronization");
 		// now we give control to device - signals that we are ended our work
 		device.mt_csEnter.Leave();
@@ -352,7 +362,10 @@ void CRenderDevice::on_idle()
 		g_SASH.StartBenchmark();
 	}
 
+	CTimer slow;
+	slow.Start();
 	FrameMove();
+	const float slowMove = slow.GetElapsed_sec() * 1000.f;
 
 	// Precache
 	if (dwPrecacheFrame)
@@ -465,9 +478,27 @@ void CRenderDevice::on_idle()
 	// *** Suspend threads
 	// Capture startup point
 	// Release end point - allow thread to wait for startup point
+	const float slowRender = slow.GetElapsed_sec() * 1000.f - slowMove;
 	START_PROFILE("Suspend threads");
 	mt_csEnter.Enter();
 	mt_csLeave.Leave();
+	if (GammaSampler::active() && !dwPrecacheFrame)
+	{
+		static u32 frames = 0, long_ = 0;
+		static float sum[4] = {};
+		const float all = slow.GetElapsed_sec() * 1000.f;
+		const float now[] = {slowMove, slowRender, all - slowMove - slowRender, secondThreadMs};
+		for (int i = 0; i < 4; ++i) sum[i] += now[i];
+		if (all > 50.f && ++long_ < 12)
+			Msg("GRE long frame: %.0f ms: world %.0f, picture %.0f, wait %.0f, second thread %.0f", all, now[0], now[1], now[2], now[3]);
+		if (++frames == 300)
+		{
+			Msg("GRE threads: world %.1f, picture %.1f, wait %.1f, second thread %.1f ms, long frames %u of 300",
+				sum[0] / 300, sum[1] / 300, sum[2] / 300, sum[3] / 300, long_);
+			frames = long_ = 0;
+			for (float& s : sum) s = 0;
+		}
+	}
 	STOP_PROFILE;
 
 	// Ensure, that second thread gets chance to execute anyway
@@ -583,6 +614,7 @@ void CRenderDevice::Run()
 	seqAppStart.Process(rp_AppStart);
 
 	m_pRender->ClearTarget();
+	GammaSampler::start("main");
 	message_loop();
 	seqAppEnd.Process(rp_AppEnd);
 	// Stop Balance-Thread

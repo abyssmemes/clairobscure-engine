@@ -341,7 +341,7 @@ void CObjectList::net_Unregister(CObject* O)
 
 int g_Dump_Export_Obj = 0;
 
-u32 CObjectList::net_Export(NET_Packet* _Packet, u32 start, u32 max_object_size)
+u32 CObjectList::net_Export(NET_Packet* _Packet, u32 start, u32 max_object_size, bool nearOnly)
 {
 	if (g_Dump_Export_Obj) Msg("---- net_export --- ");
 
@@ -352,6 +352,9 @@ u32 CObjectList::net_Export(NET_Packet* _Packet, u32 start, u32 max_object_size)
 		CObject* P = (start < objects_active.size())
 			             ? objects_active[start]
 			             : objects_sleeping[start - objects_active.size()];
+		// Thousands of far zones of the one world do not change.
+		if (nearOnly && GammaWorld::active() && (start + Device.dwFrame) % 64 &&
+			P->Position().distance_to_sqr(Device.vCameraPosition) > 450.f * 450.f) continue;
 		if (P->net_Relevant() && !P->getDestroy())
 		{
 			Packet.w_u16(u16(P->ID()));

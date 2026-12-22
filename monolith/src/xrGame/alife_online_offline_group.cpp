@@ -220,7 +220,10 @@ void CSE_ALifeOnlineOfflineGroup::try_switch_offline()
 		return;
 
 	if (!can_switch_offline())
+	{
+		inherited1::try_switch_offline();
 		return;
+	}
 
 	if (!can_switch_online())
 	{

@@ -7,6 +7,7 @@
 #include "../../xrEngine/xrLevel.h"
 #include "../../xrEngine/xr_object.h"
 #include "fbasicvisual.h"
+#include "FHierrarhyVisual.h"
 #include "../../xrEngine/IGame_Persistent.h"
 #include "dxRenderDeviceRender.h"
 
@@ -262,6 +263,28 @@ void CSector::traverse(CFrustum& F, _scissor& R_scissor)
 	}
 }
 
+void CSector::join(CSector& part)
+{
+	m_portals.insert(m_portals.end(), part.m_portals.begin(), part.m_portals.end());
+	m_parts.push_back(part.m_root);
+	part.m_portals.clear();
+	part.m_root = nullptr;
+}
+
+void CSector::finish(FHierrarhyVisual& root)
+{
+	root.vis.box.invalidate();
+	for (auto* part : m_parts)
+	{
+		root.children.push_back(part);
+		root.vis.box.merge(part->vis.box);
+	}
+	root.vis.box.getsphere(root.vis.sphere.P, root.vis.sphere.R);
+	root.bDontDelete = TRUE;
+	m_root = &root;
+	m_parts.clear();
+}
+
 void CSector::load(IReader& fs)
 {
 	// Assign portal polygons
@@ -271,7 +294,11 @@ void CSector::load(IReader& fs)
 	m_portals.reserve(count);
 	while (count)
 	{
-		u16 ID = fs.r_u16();
+#if RENDER == R_R4
+		const u32 ID = RImplementation.base.portals + fs.r_u16();
+#else
+		const u32 ID = fs.r_u16();
+#endif
 		CPortal* P = (CPortal*)RImplementation.getPortal(ID);
 		m_portals.push_back(P);
 		count--;

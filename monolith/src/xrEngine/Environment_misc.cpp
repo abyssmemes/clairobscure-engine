@@ -610,10 +610,9 @@ CEnvAmbient* CEnvironment::AppendEnvAmb(const shared_str& sect)
 void CEnvironment::mods_load()
 {
 	Modifiers.clear_and_free();
-	string_path path;
-	if (FS.exist(path, "$level$", "level.env_mod"))
+	GammaWorld::each("level.env_mod", [&](IReader& file)
 	{
-		IReader* fs = FS.r_open(path);
+		IReader* fs = &file;
 		u32 id = 0;
 		u32 ver = 0x0015;
 		u32 sz;
@@ -628,12 +627,12 @@ void CEnvironment::mods_load()
 			{
 				CEnvModifier E;
 				E.load(fs, ver);
+				E.position.add(GammaWorld::shift);
 				Modifiers.push_back(E);
 			}
 			id++;
 		}
-		FS.r_close(fs);
-	}
+	});
 
 	load_level_specific_ambients();
 }

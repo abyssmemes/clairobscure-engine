@@ -13,8 +13,13 @@ class CKinematicsAnimated;
 class CKinematics;
 class IParticleCustom;
 
+struct GammaChunk;
+
 struct IRender_Mesh
 {
+	GammaChunk* chunk = nullptr; // level geometry read from disk on demand, see GammaGeometry.h
+	u32 iSpan = 0; // indices used by all levels of detail
+
 	// format
 	ref_geom rm_geom;
 

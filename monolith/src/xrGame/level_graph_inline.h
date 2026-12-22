@@ -48,7 +48,7 @@ ICF u32 CLevelGraph::vertex(const CVertex& vertex_r) const
 
 IC void CLevelGraph::unpack_xz(const CLevelGraph::CPosition& vertex_position, u32& x, u32& z) const
 {
-	VERIFY(vertex_position.xz() < (1 << MAX_NODE_BIT_COUNT) - 1);
+	VERIFY(vertex_position.xz() < (1u << MAX_NODE_BIT_COUNT) - 1);
 	x = vertex_position.xz() / m_row_length;
 	z = vertex_position.xz() % m_row_length;
 }
@@ -102,7 +102,7 @@ IC const CLevelGraph::CPosition& CLevelGraph::vertex_position(CLevelGraph::CPosi
 	int pxz = iFloor((source_position.x - header().box().min.x) / header().cell_size() + .5f) * m_row_length + iFloor(
 		(source_position.z - header().box().min.z) / header().cell_size() + .5f);
 	int py = iFloor(65535.f * (source_position.y - header().box().min.y) / header().factor_y() + EPS_S);
-	VERIFY(pxz < (1 << MAX_NODE_BIT_COUNT) - 1);
+	VERIFY(pxz < (1u << MAX_NODE_BIT_COUNT) - 1);
 	dest_position.xz(u32(pxz));
 	clamp(py, 0, 65535);
 	dest_position.y(u16(py));
@@ -206,7 +206,7 @@ IC bool CLevelGraph::inside(const u32 vertex_id, const Fvector2& position) const
 {
 	int pxz = iFloor((position.x - header().box().min.x) / header().cell_size() + .5f) * m_row_length + iFloor(
 		(position.y - header().box().min.z) / header().cell_size() + .5f);
-	VERIFY(pxz < (1 << MAX_NODE_BIT_COUNT) - 1);
+	VERIFY(pxz < (1u << MAX_NODE_BIT_COUNT) - 1);
 	bool b = vertex(vertex_id)->position().xz() == u32(pxz);
 	return (b);
 }
@@ -601,7 +601,7 @@ IC bool CLevelGraph::valid_vertex_position(const Fvector& position) const
 	if (!(iFloor((position.x - box->min.x) / header().cell_size() + .5f) < (int)m_column_length))
 		return (false);
 
-	return ((vertex_position(position).xz() < (1 << MAX_NODE_BIT_COUNT) - 1));
+	return ((vertex_position(position).xz() < (1u << MAX_NODE_BIT_COUNT) - 1));
 }
 
 
@@ -663,26 +663,22 @@ template <typename P>
 IC void CLevelGraph::iterate_vertices(const Fvector& min_position, const Fvector& max_position,
                                       const P& predicate) const
 {
-	CVertex *I, *E;
-
-	if (valid_vertex_position(min_position))
-		I = std::lower_bound(m_nodes, m_nodes + header().vertex_count(), vertex_position(min_position).xz(),
-		                     &vertex::predicate2);
-	else
-		I = m_nodes;
-
-	if (valid_vertex_position(max_position))
+	// Column by column: a column of the whole world is much longer than any place asked for.
+	const Fbox& box = header().box();
+	const float size = header().cell_size();
+	const int x0 = _max(0, iFloor((min_position.x - box.min.x) / size + .5f));
+	const int x1 = _min(int(m_column_length) - 1, iFloor((max_position.x - box.min.x) / size + .5f));
+	const int z0 = _max(0, iFloor((min_position.z - box.min.z) / size + .5f));
+	const int z1 = _min(int(m_row_length) - 1, iFloor((max_position.z - box.min.z) / size + .5f));
+	if (z0 > z1) return;
+	CVertex *I = m_nodes, *const end = m_nodes + header().vertex_count();
+	for (int x = x0; x <= x1; ++x)
 	{
-		E = std::upper_bound(m_nodes, m_nodes + header().vertex_count(), vertex_position(max_position).xz(),
-		                     &vertex::predicate);
-		if (E != (m_nodes + header().vertex_count()))
-			++E;
+		const u32 first = u32(x) * m_row_length + z0, last = u32(x) * m_row_length + z1;
+		I = std::lower_bound(I, end, first, &vertex::predicate2);
+		for (; I != end && I->position().xz() <= last; ++I)
+			predicate(*I);
 	}
-	else
-		E = m_nodes + header().vertex_count();
-
-	for (; I != E; ++I)
-		predicate(*I);
 }
 
 IC u32 CLevelGraph::max_x() const

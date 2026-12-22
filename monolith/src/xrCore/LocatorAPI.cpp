@@ -1023,7 +1023,48 @@ void CLocatorAPI::file_list_close(xr_vector<char*>*& lst)
 	}
 }
 
+// Settings with a mask in their name are looked for again for every person who appears.
+// The list of files hardly ever changes, so answers are kept until it does.
+namespace
+{
+struct Listed
+{
+	size_t files; // how many files were known then
+	FS_FileSet found;
+};
+xr_map<xr_string, Listed> listed;
+xrCriticalSection listedGuard;
+}
+
+void CLocatorAPI::forget_lists()
+{
+	listedGuard.Enter();
+	listed.clear();
+	listedGuard.Leave();
+}
+
 int CLocatorAPI::file_list(FS_FileSet& dest, LPCSTR path, u32 flags, LPCSTR mask)
+{
+	if (!mask || !dest.empty()) return search_files(dest, path, flags, mask);
+	string16 kind;
+	xr_sprintf(kind, "|%u|", flags);
+	xr_string key(path);
+	key += kind;
+	key += mask;
+	listedGuard.Enter();
+	const auto it = listed.find(key);
+	const bool known = it != listed.end() && it->second.files == m_files.size();
+	if (known) dest = it->second.found;
+	listedGuard.Leave();
+	if (known) return dest.size();
+	const int count = search_files(dest, path, flags, mask);
+	listedGuard.Enter();
+	listed[key] = {m_files.size(), dest};
+	listedGuard.Leave();
+	return count;
+}
+
+int CLocatorAPI::search_files(FS_FileSet& dest, LPCSTR path, u32 flags, LPCSTR mask)
 {
 	R_ASSERT(path);
 	VERIFY(flags);
@@ -1593,6 +1634,7 @@ void CLocatorAPI::file_rename(LPCSTR src, LPCSTR dest, bool bOwerwrite)
 		char* str = LPSTR(S->name);
 		xr_free(str);
 		m_files.erase(S);
+		forget_lists();
 		// insert updated item
 		new_desc.name = xr_strlwr(xr_strdup(dest));
 		m_files.insert(new_desc);

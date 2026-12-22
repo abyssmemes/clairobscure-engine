@@ -161,13 +161,18 @@ public:
 	R_occlusion HWOCC;
 
 	// Global vertex-buffer container
-	xr_vector<FSlideWindowItem> SWIs;
+	xr_deque<FSlideWindowItem> SWIs; // meshes keep pointers, so items must not move
 	xr_vector<ref_shader> Shaders;
 	typedef svector<D3DVERTEXELEMENT9,MAXD3DDECLLENGTH + 1> VertexDeclarator;
 	xr_vector<VertexDeclarator> nDC, xDC;
 	xr_vector<ID3DVertexBuffer*> nVB, xVB;
 	xr_vector<ID3DIndexBuffer*> nIB, xIB;
 	xr_vector<dxRender_Visual*> Visuals;
+	// Numbers inside the files of a location count from here while it is loading.
+	struct Base
+	{
+		u32 shaders, visuals, portals, swis, buffers[2][2]; // [alternative][vertices]
+	} base{};
 	CPSLibrary PSLibrary;
 
 	CDetailManager* Details;
@@ -201,9 +206,9 @@ private:
 	// Loading / Unloading
 	void LoadBuffers(CStreamReader* fs, BOOL _alternative);
 	void LoadVisuals(IReader* fs);
-	void LoadLights(IReader* fs);
 	void LoadPortals(IReader* fs);
-	void LoadSectors(IReader* fs);
+	void LoadSectors(IReader* fs, const GammaWorld::Location* location, CDB::Collector& portals);
+	void FinishSectors(CDB::Collector& portals);
 	void LoadSWIs(CStreamReader* fs);
 	void Load3DFluid();
 

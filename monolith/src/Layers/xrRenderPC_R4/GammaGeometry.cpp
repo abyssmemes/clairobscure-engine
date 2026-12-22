@@ -1,0 +1,532 @@
+#include "stdafx.h"
+#pragma hdrstop
+#include "GammaGeometry.h"
+#include "GammaFrameLog.h"
+#include "GammaTextures.h"
+#include "../xrRenderDX10/dx10BufferUtils.h"
+#include "../../xrEngine/igame_persistent.h"
+#include "../../xrEngine/environment.h"
+#include "../../xrEngine/xrLevel.h"
+#include <algorithm>
+#include <array>
+#include <condition_variable>
+#include <map>
+#include <memory>
+#include <mutex>
+#include <thread>
+#include <vector>
+
+namespace GammaGeometry
+{
+int enabled = 1;
+
+namespace
+{
+constexpr float Cell = 64.f; // side of the square whose meshes share a chunk
+constexpr u32 ChunkBytes = 1024 * 1024;
+constexpr float Near = 260.f; // kept on every side so that a quick turn is not empty
+constexpr float FastNear = 220.f; // the same for the simple copies that throw shadows
+constexpr float Behind = 90.f; // what is out of view waits as if it were that much farther
+constexpr float TextureView = 420.f; // textures are prepared this far in the view, and less by Behind elsewhere
+constexpr float TextureNear = 40.f; // and in full size this far
+constexpr u32 Readers = 2;
+constexpr float TreeNear = 130.f; // farther trees are flat pictures
+constexpr float Margin = 0.45f; // radians added on each side of the view
+constexpr u32 Hold = 30000; // ms without a look before the chunk is released
+constexpr u32 Ahead = 48; // chunks given to the reader at once
+constexpr float Patience = 3.f; // ms per frame the picture may wait for far chunks
+constexpr float MustSee = 50.f; // closer chunks are always waited for
+
+struct Source
+{
+	u32 offset, count, stride;
+	u32 file; // which location
+};
+
+struct Piece // a part of the file that goes into a chunk
+{
+	u32 offset, size;
+	u32 file;
+};
+
+struct Plan
+{
+	bool alternative = false, trees = false;
+	u32 format = 0, stride = 0;
+	u32 vertexBytes = 0, indexBytes = 0;
+	std::vector<Piece> vertices, indices;
+	std::vector<Fsphere> places;
+	std::vector<ref_shader> shaders;
+	Fbox box;
+	u32 textured = 0; // when its textures were asked for
+	GammaChunk chunk;
+};
+
+struct Mesh
+{
+	IRender_Mesh* mesh;
+	ref_shader shader;
+	Fsphere place;
+	u32 vertices, indices;
+	bool alternative, tree;
+};
+
+struct Files
+{
+	CStreamReader* file[2]{};
+	CStreamReader* vertices[2]{};
+	CStreamReader* indices[2]{};
+
+	void open(int i, LPCSTR folder, LPCSTR name)
+	{
+		file[i] = FS.rs_open(folder, name);
+		R_ASSERT2(file[i], name);
+		vertices[i] = file[i]->open_chunk(fsL_VB);
+		indices[i] = file[i]->open_chunk(fsL_IB);
+		R_ASSERT2(vertices[i] && indices[i], name);
+	}
+
+	void close()
+	{
+		for (int i = 0; i < 2; ++i)
+		{
+			if (vertices[i]) vertices[i]->close();
+			if (indices[i]) indices[i]->close();
+			if (file[i]) FS.r_close(file[i]);
+			vertices[i] = indices[i] = file[i] = nullptr;
+		}
+	}
+};
+
+std::vector<Source> sources[2][2]; // [alternative][vertices]
+std::vector<Mesh> meshes;
+std::vector<std::unique_ptr<Plan>> plans;
+std::vector<Files> readerFiles[Readers], mainFiles; // of every location
+std::vector<Fvector> shifts; // place of every location
+std::vector<u8> mainScratch;
+
+std::thread reader[Readers];
+std::mutex guard;
+std::condition_variable wake;
+std::vector<Plan*> queue; // the most needed chunk is the last
+std::vector<Plan*> done;
+bool stopping = false, running = false;
+
+u32 unforeseen = 0;
+u32 turn = 0, waited = 0, waitedPeriod = 0, missed = 0, released = 0, loaded = 0;
+float waitedMs = 0, waitedMsPeriod = 0, worstMs = 0;
+u64 totalBytes = 0, residentBytes = 0, peakBytes = 0;
+u32 reported = 0, frame = 0;
+
+u32 bytes(const Plan& p) { return p.vertexBytes + p.indexBytes; }
+
+bool read(Plan& p, std::vector<Files>& files, std::vector<u8>& scratch)
+{
+	const int a = p.alternative;
+	auto fill = [&](bool vertices, const std::vector<Piece>& pieces, u32 size)
+	{
+		scratch.resize(size);
+		u32 at = 0;
+		for (const auto& piece : pieces)
+		{
+			CStreamReader* from = vertices ? files[piece.file].vertices[a] : files[piece.file].indices[a];
+			from->seek(int(piece.offset));
+			from->r(scratch.data() + at, piece.size);
+			// Trees have a transform of their own.
+			if (vertices && !p.trees && GammaWorld::active())
+			{
+				const Fvector& shift = shifts[piece.file];
+				for (u32 v = at; v < at + piece.size; v += p.stride) ((Fvector*)(scratch.data() + v))->add(shift);
+			}
+			at += piece.size;
+		}
+	};
+	fill(true, p.vertices, p.vertexBytes);
+	if (FAILED(dx10BufferUtils::CreateVertexBuffer(&p.chunk.vb, scratch.data(), p.vertexBytes))) return false;
+	fill(false, p.indices, p.indexBytes);
+	if (FAILED(dx10BufferUtils::CreateIndexBuffer(&p.chunk.ib, scratch.data(), p.indexBytes)))
+	{
+		_RELEASE(p.chunk.vb);
+		return false;
+	}
+	return true;
+}
+
+void work(u32 index)
+{
+	std::vector<u8> scratch;
+	std::unique_lock<std::mutex> lock(guard);
+	for (;;)
+	{
+		wake.wait(lock, [] { return stopping || !queue.empty(); });
+		if (stopping) return;
+		Plan* p = queue.back();
+		queue.pop_back();
+		int expected = GammaChunk::Queued;
+		if (!p->chunk.state.compare_exchange_strong(expected, GammaChunk::Loading)) continue;
+		lock.unlock();
+		const bool ok = read(*p, readerFiles[index], scratch);
+		lock.lock();
+		if (!ok) p->chunk.state = GammaChunk::Failed;
+		done.push_back(p);
+		wake.notify_all();
+	}
+}
+
+void publish(Plan& p)
+{
+	if (p.chunk.state == GammaChunk::Failed) return;
+	const auto& format = p.alternative ? RImplementation.xDC[p.format] : RImplementation.nDC[p.format];
+	p.chunk.geom.create(const_cast<D3DVERTEXELEMENT9*>(format.begin()), p.chunk.vb, p.chunk.ib);
+	p.chunk.state = GammaChunk::Ready;
+	residentBytes += bytes(p);
+	peakBytes = std::max(peakBytes, residentBytes);
+	++loaded;
+}
+
+void collect()
+{
+	std::vector<Plan*> ready;
+	{
+		std::lock_guard<std::mutex> lock(guard);
+		ready.swap(done);
+	}
+	for (Plan* p : ready) publish(*p);
+}
+
+void release(Plan& p)
+{
+	p.chunk.geom.destroy();
+	_RELEASE(p.chunk.vb);
+	_RELEASE(p.chunk.ib);
+	p.chunk.state = GammaChunk::Empty;
+	residentBytes -= bytes(p);
+	++released;
+}
+
+float distance(const Fbox& box, const Fvector& eye)
+{
+	Fvector d;
+	d.x = std::max({box.min.x - eye.x, 0.f, eye.x - box.max.x});
+	d.y = std::max({box.min.y - eye.y, 0.f, eye.y - box.max.y});
+	d.z = std::max({box.min.z - eye.z, 0.f, eye.z - box.max.z});
+	return d.magnitude();
+}
+
+struct View
+{
+	Fvector eye, look;
+	float half, range, depth;
+};
+
+// Distance to the nearest place of the chunk worth having, or a negative number.
+float wanted(const Plan& p, const View& view)
+{
+	const float reach = p.alternative ? FastNear : p.trees ? TreeNear : view.range;
+	if (distance(p.box, view.eye) > reach) return -1.f;
+	float best = -1.f;
+	for (const auto& place : p.places)
+	{
+		Fvector to;
+		to.sub(place.P, view.eye);
+		const float centre = to.magnitude(), away = std::max(0.f, centre - place.R);
+		if (away > reach || (best >= 0 && away >= best)) continue;
+		// Specks are not drawn at that distance anyway.
+		if (place.R < away * 0.008f) continue;
+		float rank = away;
+		if (away > MustSee && !p.alternative)
+		{
+			const float angle = acosf(clampr(to.dotproduct(view.look) / centre, -1.f, 1.f));
+			// The far border of the view is flat, so its corners reach farther than its middle.
+			if (centre * cosf(std::min(angle + Margin, PI_DIV_2)) - place.R > view.depth) continue;
+			if (angle - asinf(std::min(1.f, place.R / centre)) > view.half)
+			{
+				if (away > Near) continue;
+				rank += Behind;
+			}
+		}
+		if (best < 0 || rank < best) best = rank;
+	}
+	return best;
+}
+
+// Full textures come before the camera turns to the meshes.
+void textures(Plan& p, float away)
+{
+	for (auto& shader : p.shaders)
+		for (auto& element : shader->E)
+		{
+			if (!element) continue;
+			for (auto& pass : element->passes)
+				if (pass->T) for (auto& t : *pass->T) if (t.second && t.second->stream)
+				{
+					GammaTextures::still(*t.second);
+					if (away >= 0 && away < TextureView) GammaTextures::prepare(*t.second, away < TextureNear);
+				}
+		}
+}
+}
+
+bool active() { return running; }
+
+void open(LPCSTR folder, LPCSTR file, bool alternative)
+{
+	if (!running)
+	{
+		running = true;
+		stopping = false;
+		turn = waited = waitedPeriod = missed = released = loaded = 0;
+		waitedMs = waitedMsPeriod = worstMs = 0;
+		totalBytes = residentBytes = peakBytes = 0;
+	}
+	if (!alternative)
+	{
+		for (auto& f : readerFiles) f.emplace_back();
+		mainFiles.emplace_back();
+		shifts.push_back(GammaWorld::shift);
+	}
+	for (auto& f : readerFiles) f.back().open(alternative, folder, file);
+	mainFiles.back().open(alternative, folder, file);
+}
+
+void buffer(bool alternative, bool vertices, u32 offset, u32 count, u32 stride)
+{
+	sources[alternative][vertices].push_back({offset, count, stride, u32(mainFiles.size() - 1)});
+}
+
+void add(IRender_Mesh* mesh, dxRender_Visual* owner, u32 vertices, u32 indices, bool alternative)
+{
+	const auto& base = RImplementation.base.buffers[alternative];
+	meshes.push_back({mesh, owner->shader, owner->vis.sphere, base[1] + vertices, base[0] + indices, alternative,
+		owner->Type == MT_TREE_ST || owner->Type == MT_TREE_PM});
+}
+
+void finish()
+{
+	// Trees of one kind use the same part of the file.
+	struct Unit
+	{
+		u32 vertexCount = 0, indexCount = 0, first = 0;
+		std::vector<u32> users;
+	};
+	using Key = std::array<u32, 5>;
+	std::map<Key, Unit> units;
+	for (u32 i = 0; i < meshes.size(); ++i)
+	{
+		const auto& m = meshes[i];
+		auto& u = units[Key{u32(m.alternative), m.vertices, m.mesh->vBase, m.indices, m.mesh->iBase}];
+		u.vertexCount = std::max(u.vertexCount, m.mesh->vCount);
+		u.indexCount = std::max(u.indexCount, std::max(m.mesh->iCount, m.mesh->iSpan));
+		if (u.users.empty()) u.first = i;
+		u.users.push_back(i);
+	}
+
+	auto same = [](bool alternative, u32 a, u32 b)
+	{
+		auto& all = alternative ? RImplementation.xDC : RImplementation.nDC;
+		return all[a].size() == all[b].size() &&
+			!memcmp(all[a].begin(), all[b].begin(), all[a].size() * sizeof(D3DVERTEXELEMENT9));
+	};
+	std::map<std::array<int, 5>, Plan*> current;
+	for (auto& [key, u] : units)
+	{
+		const auto& m = meshes[u.first];
+		u32 format = 0;
+		while (!same(m.alternative, format, m.vertices)) ++format;
+		// Parts of one tree lie side by side in the file, so its order suits the trees.
+		const int x = m.tree ? 0 : iFloor(m.place.P.x / Cell), z = m.tree ? 0 : iFloor(m.place.P.z / Cell);
+		auto& plan = current[{int(m.alternative), int(m.tree), int(format), x, z}];
+		const auto& from = sources[m.alternative][1][m.vertices];
+		const auto& fromIndices = sources[m.alternative][0][m.indices];
+		R_ASSERT2(m.mesh->vBase + u.vertexCount <= from.count, "Level geometry: vertices outside the buffer");
+		R_ASSERT2(m.mesh->iBase + u.indexCount <= fromIndices.count, "Level geometry: indices outside the buffer");
+		const u32 size = u.vertexCount * from.stride + u.indexCount * 2;
+		if (!plan || bytes(*plan) + size > ChunkBytes)
+		{
+			plans.push_back(std::make_unique<Plan>());
+			plan = plans.back().get();
+			plan->alternative = m.alternative;
+			plan->trees = m.tree;
+			plan->format = format;
+			plan->stride = from.stride;
+			plan->box.invalidate();
+			plan->chunk.plan = u32(plans.size() - 1);
+		}
+		const u32 vBase = plan->vertexBytes / from.stride, iBase = plan->indexBytes / 2;
+		plan->vertices.push_back({from.offset + m.mesh->vBase * from.stride, u.vertexCount * from.stride, from.file});
+		plan->indices.push_back({fromIndices.offset + m.mesh->iBase * 2, u.indexCount * 2, fromIndices.file});
+		plan->vertexBytes += u.vertexCount * from.stride;
+		plan->indexBytes += u.indexCount * 2;
+		for (u32 i : u.users)
+		{
+			auto& user = meshes[i];
+			user.mesh->vBase = vBase;
+			user.mesh->iBase = iBase;
+			user.mesh->chunk = &plan->chunk;
+			plan->places.push_back(user.place);
+			if (!plan->alternative && user.shader &&
+				std::find(plan->shaders.begin(), plan->shaders.end(), user.shader) == plan->shaders.end())
+				plan->shaders.push_back(user.shader);
+			Fbox box;
+			box.set(user.place.P, user.place.P);
+			box.grow(user.place.R);
+			plan->box.merge(box);
+		}
+		totalBytes += size;
+	}
+	u64 trees = 0;
+	for (auto& p : plans) if (p->trees) trees += bytes(*p);
+	Msg("* GRE geometry: %u meshes, %u different, %u chunks, %u MB on disk, of them trees %u MB", u32(meshes.size()),
+		u32(units.size()), u32(plans.size()), u32(totalBytes >> 20), u32(trees >> 20));
+	meshes.clear();
+	meshes.shrink_to_fit();
+	for (auto& a : sources) for (auto& b : a) b.clear();
+	for (u32 i = 0; i < Readers; ++i) reader[i] = std::thread(work, i);
+}
+
+void close()
+{
+	if (!running) return;
+	{
+		std::lock_guard<std::mutex> lock(guard);
+		stopping = true;
+		queue.clear();
+	}
+	wake.notify_all();
+	for (auto& r : reader) if (r.joinable()) r.join();
+	done.clear();
+	for (auto& p : plans)
+	{
+		p->chunk.geom.destroy();
+		_RELEASE(p->chunk.vb);
+		_RELEASE(p->chunk.ib);
+	}
+	plans.clear();
+	meshes.clear();
+	for (auto& a : sources) for (auto& b : a) b.clear();
+	for (auto& all : readerFiles) for (auto& f : all) f.close();
+	for (auto& f : mainFiles) f.close();
+	for (auto& f : readerFiles) f.clear();
+	mainFiles.clear();
+	shifts.clear();
+	running = false;
+}
+
+SGeometry* demand(GammaChunk& chunk)
+{
+	chunk.used = Device.dwTimeContinual;
+	if (chunk.state == GammaChunk::Ready) return &*chunk.geom;
+	Plan& p = *plans[chunk.plan];
+	if (chunk.state == GammaChunk::Failed) return nullptr;
+	// The prediction was wrong: a jump of the camera or a slow disk. The picture waits only for what is close.
+	const float away = distance(p.box, Device.vCameraPosition);
+	if (away > MustSee || waitedMs > Patience)
+	{
+		++missed;
+		int empty = GammaChunk::Empty;
+		if (chunk.state.compare_exchange_strong(empty, GammaChunk::Queued))
+		{
+			if (GammaFrameLog::period > 0 && ++unforeseen < 6)
+				Msg("GRE geometry: unforeseen %s chunk, %.0f m, size %.0f m", p.alternative ? "shadow" : p.trees ? "tree" : "plain",
+					away, p.box.getradius());
+			std::lock_guard<std::mutex> lock(guard);
+			queue.push_back(&p);
+			wake.notify_one();
+		}
+		return nullptr;
+	}
+	CTimer timer;
+	timer.Start();
+	int expected = GammaChunk::Empty;
+	bool mine = chunk.state.compare_exchange_strong(expected, GammaChunk::Loading);
+	if (!mine && expected == GammaChunk::Queued)
+		mine = chunk.state.compare_exchange_strong(expected, GammaChunk::Loading);
+	if (mine)
+	{
+		if (!read(p, mainFiles, mainScratch)) chunk.state = GammaChunk::Failed;
+		publish(p);
+	}
+	else
+	{
+		{
+			std::unique_lock<std::mutex> lock(guard);
+			wake.wait(lock, [&] { return std::find(done.begin(), done.end(), &p) != done.end(); });
+		}
+		collect();
+	}
+	const float ms = timer.GetElapsed_sec() * 1000.f;
+	++waited;
+	++waitedPeriod;
+	waitedMs += ms;
+	waitedMsPeriod += ms;
+	return chunk.state == GammaChunk::Ready ? &*chunk.geom : nullptr;
+}
+
+void update()
+{
+	if (!running || frame == Device.dwFrame) return;
+	frame = Device.dwFrame;
+	worstMs = std::max(worstMs, waitedMs);
+	waitedMs = 0;
+	collect();
+
+	const u32 now = Device.dwTimeContinual;
+	View view;
+	view.eye = Device.vCameraPosition;
+	view.look = Device.vCameraDirection;
+	const float vertical = tanf(deg2rad(Device.fFOV) * .5f);
+	view.half = atanf(vertical * _sqrt(1.f + _sqr(1.f / Device.fASPECT))) + Margin;
+	view.depth = g_pGamePersistent->Environment().CurrentEnv->far_plane + 20.f;
+	view.range = view.depth / cosf(std::min(view.half - Margin, 1.2f));
+
+	// A quarter of the chunks is looked over in each frame.
+	static std::vector<std::pair<float, Plan*>> order;
+	order.clear();
+	turn = (turn + 1) & 3;
+	for (u32 i = turn; i < plans.size(); i += 4)
+	{
+		Plan& p = *plans[i];
+		const int state = p.chunk.state;
+		if (state == GammaChunk::Ready && !p.shaders.empty() && now - p.textured > (p.trees ? 2000u : 500u))
+		{
+			const float away = wanted(p, view);
+			textures(p, away);
+			p.textured = now;
+		}
+		if (state == GammaChunk::Ready && now - p.chunk.used < (p.trees ? 5000u : 1000u)) continue;
+		if (state != GammaChunk::Ready && state != GammaChunk::Empty) continue;
+		const float away = wanted(p, view);
+		if (state == GammaChunk::Ready)
+		{
+			if (away >= 0) p.chunk.used = now;
+			else if (now - p.chunk.used > Hold) release(p);
+		}
+		else if (away >= 0) order.push_back({away, &p});
+	}
+	if (!order.empty())
+	{
+		std::sort(order.begin(), order.end(), [](auto& a, auto& b) { return a.first > b.first; });
+		std::lock_guard<std::mutex> lock(guard);
+		const u32 room = queue.size() < Ahead ? Ahead - u32(queue.size()) : 0;
+		const u32 take = std::min(room, u32(order.size()));
+		for (u32 i = u32(order.size()) - take; i < order.size(); ++i)
+		{
+			auto& chunk = order[i].second->chunk;
+			chunk.used = now;
+			chunk.state = GammaChunk::Queued;
+			queue.push_back(order[i].second);
+		}
+	}
+	wake.notify_all();
+
+	if (GammaFrameLog::period > 0 && now - reported >= u32(GammaFrameLog::period) * 1000)
+	{
+		reported = now;
+		Msg("GRE geometry: %u of %u MB, peak %u, read %u, released %u, waited %u for %.1f ms, worst frame %.1f ms, missed %u",
+			u32(residentBytes >> 20), u32(totalBytes >> 20), u32(peakBytes >> 20), loaded, released, waitedPeriod,
+			waitedMsPeriod, worstMs, missed);
+		loaded = released = waitedPeriod = missed = unforeseen = 0;
+		waitedMsPeriod = worstMs = 0;
+	}
+}
+}

@@ -70,25 +70,30 @@ IC float Area(Fvector& v0, Fvector& v1, Fvector& v2)
 void CHOM::Load()
 {
 	// Find and open file
-	string_path fName;
-	FS.update_path(fName, "$level$", "level.hom");
-	if (!FS.exist(fName))
-	{
-		Msg(" WARNING: Occlusion map '%s' not found.", fName);
-		return;
-	}
-	Msg("* Loading HOM: %s", fName);
-
-	IReader* fs = FS.r_open(fName);
-	IReader* S = fs->open_chunk(1);
-
 	// Load tris and merge them
 	CDB::Collector CL;
-	while (!S->eof())
+	GammaWorld::each("level.hom", [&](IReader& file)
 	{
-		HOM_poly P;
-		S->r(&P, sizeof(P));
-		CL.add_face_packed_D(P.v1, P.v2, P.v3, P.flags, 0.01f);
+		IReader* S = file.open_chunk(1);
+		if (!S) return;
+		// Equal vertices only meet inside one location.
+		CDB::Collector own;
+		while (!S->eof())
+		{
+			HOM_poly P;
+			S->r(&P, sizeof(P));
+			P.v1.add(GammaWorld::shift);
+			P.v2.add(GammaWorld::shift);
+			P.v3.add(GammaWorld::shift);
+			own.add_face_packed_D(P.v1, P.v2, P.v3, P.flags, 0.01f);
+		}
+		S->close();
+		CL.append(own);
+	});
+	if (!CL.getTS())
+	{
+		Msg(" WARNING: Occlusion map not found.");
+		return;
 	}
 
 	// Determine adjacency
@@ -126,8 +131,6 @@ void CHOM::Load()
 	m_pModel = xr_new<CDB::MODEL>();
 	m_pModel->build(CL.getV(), int(CL.getVS()), CL.getT(), int(CL.getTS()));
 	bEnabled = TRUE;
-	S->close();
-	FS.r_close(fs);
 }
 
 void CHOM::Unload()

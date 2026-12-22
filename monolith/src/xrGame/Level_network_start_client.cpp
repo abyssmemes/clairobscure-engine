@@ -6,6 +6,9 @@
 #include "../xrEngine/igame_persistent.h"
 
 #include "ai_space.h"
+#include "alife_simulator.h"
+#include "alife_graph_registry.h"
+#include "xrServer_Objects_ALife_Monsters.h"
 #include "game_cl_base.h"
 #include "NET_Queue.h"
 #include "file_transfer.h"
@@ -123,6 +126,8 @@ bool CLevel::net_start_client3()
 
 		deny_m_spawn = FALSE;
 		// Load level
+		if (ai().get_alife() && ai().alife().graph().actor())
+			GammaWorld::start = ai().alife().graph().actor()->o_Position;
 		R_ASSERT2(Load(level_id), "Loading failed.");
 		map_data.m_level_geom_crc32 = 0;
 		if (!IsGameTypeSingle())

@@ -27,7 +27,11 @@
 #include <luabind/luabind.hpp>
 #include <luabind/function.hpp>
 
+#include <atomic>
+
 namespace luabind {
+
+    namespace detail { extern std::atomic<long> registries_opened; }
 
     void open(lua_State* L)
     {
@@ -40,6 +44,7 @@ namespace luabind {
         assert((detail::class_registry::get_registry(L) == 0) 
             && "you cannot call luabind::open() twice");
 
+        ++detail::registries_opened;
         lua_pushstring(L, "__luabind_classes");
         r = static_cast<detail::class_registry*>(
             lua_newuserdata(L, sizeof(detail::class_registry)));

@@ -85,12 +85,21 @@ public:
 void COLLIDER::frustum_query(const MODEL* m_def, const CFrustum& F)
 {
 	m_def->syncronize();
-
-	// Get nodes
-	const AABBNoLeafTree* T = (const AABBNoLeafTree*)m_def->tree->GetTree();
-	const AABBNoLeafNode* N = T->GetNodes();
-	const DWORD mask = F.getMask();
 	r_clear();
+	if (m_def->tree) return frustum_tree(m_def, ((const AABBNoLeafTree*)m_def->tree->GetTree())->GetNodes(), F);
+	for (const auto& page : m_def->pages)
+	{
+		const Opcode::OPCODE_Model* tree = page.tree;
+		if (!tree) continue;
+		frustum_tree(m_def, ((const AABBNoLeafTree*)tree->GetTree())->GetNodes(), F);
+		if ((frustum_mode & OPT_ONLYFIRST) && r_count()) return;
+	}
+}
+
+void COLLIDER::frustum_tree(const MODEL* m_def, const void* nodes, const CFrustum& F)
+{
+	const AABBNoLeafNode* N = (const AABBNoLeafNode*)nodes;
+	const DWORD mask = F.getMask();
 
 	// Binary dispatcher
 	if (frustum_mode & OPT_FULL_TEST)

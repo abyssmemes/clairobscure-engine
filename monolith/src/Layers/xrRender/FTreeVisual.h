@@ -5,8 +5,12 @@ struct FSlideWindowItem;
 
 #include "FBasicVisual.h"
 
+class FTreeVisual;
+namespace GammaTrees { void add(FTreeVisual& tree); }
+
 class FTreeVisual : public dxRender_Visual, public IRender_Mesh
 {
+	friend void GammaTrees::add(FTreeVisual& tree);
 private:
 	struct _5color
 	{
@@ -20,6 +24,9 @@ protected:
 	_5color c_bias;
 	Fmatrix xform;
 public:
+	struct Piece { u32 first, triangles, vertices; }; // of the shared geometry
+	u32 number = u32(-1); // in the buffer of all trees
+	virtual Piece piece(float LOD) { return {iBase, dwPrimitives, vCount}; }
 	virtual void Render(float LOD); // LOD - Level Of Detail  [0.0f - min, 1.0f - max], Ignored
 	virtual void Load(LPCSTR N, IReader* data, u32 dwFlags);
 	virtual void Copy(dxRender_Visual* pFrom);
@@ -62,6 +69,8 @@ public:
 private:
 	FTreeVisual_PM(const FTreeVisual_PM& other);
 	void operator=(const FTreeVisual_PM& other);
+public:
+	virtual Piece piece(float LOD);
 };
 
 const int FTreeVisual_tile = 16;

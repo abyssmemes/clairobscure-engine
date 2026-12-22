@@ -241,11 +241,20 @@ public:
 void COLLIDER::box_query(const MODEL* m_def, const Fvector& b_center, const Fvector& b_dim)
 {
 	m_def->syncronize();
-
-	// Get nodes
-	const AABBNoLeafTree* T = (const AABBNoLeafTree*)m_def->tree->GetTree();
-	const AABBNoLeafNode* N = T->GetNodes();
 	r_clear();
+	if (m_def->tree) return box_tree(m_def, ((const AABBNoLeafTree*)m_def->tree->GetTree())->GetNodes(), b_center, b_dim);
+	for (const auto& page : m_def->pages)
+	{
+		const Opcode::OPCODE_Model* tree = page.tree;
+		if (!tree) continue;
+		box_tree(m_def, ((const AABBNoLeafTree*)tree->GetTree())->GetNodes(), b_center, b_dim);
+		if ((box_mode & OPT_ONLYFIRST) && r_count()) return;
+	}
+}
+
+void COLLIDER::box_tree(const MODEL* m_def, const void* nodes, const Fvector& b_center, const Fvector& b_dim)
+{
+	const AABBNoLeafNode* N = (const AABBNoLeafNode*)nodes;
 
 	// Binary dispatcher
 	if (box_mode & OPT_FULL_TEST)

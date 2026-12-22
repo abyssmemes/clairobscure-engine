@@ -3,6 +3,9 @@
 #pragma once
 
 #include "../../xrCore/xr_resource.h"
+#include <memory>
+
+namespace GammaTextures { struct Entry; }
 
 class ENGINE_API CAviPlayerCustom;
 class CTheoraSurface;
@@ -78,6 +81,12 @@ private:
 
 	//	Class data
 public: //	Public class members (must be encapsulated furthur)
+#if defined(USE_DX11)
+	std::shared_ptr<GammaTextures::Entry> stream; // large texture read on demand
+	void stream_show(ID3DBaseTexture* surface, ID3DShaderResourceView* view, u32 bytes);
+	void stream_size(u32 width, u32 height) { stream_width = width; stream_height = height; }
+	u32 stream_width = 0, stream_height = 0; // of the full version
+#endif
 	struct
 	{
 		u32 bLoaded : 1;

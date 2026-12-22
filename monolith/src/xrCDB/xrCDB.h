@@ -80,7 +80,22 @@ namespace CDB
 		int tris_count;
 		Fvector* verts;
 		int verts_count;
+
+		// The one world: a tree for every location, null while the location is not in memory.
+		struct Page
+		{
+			Fbox box;
+			Opcode::OPCODE_Model* volatile tree;
+		};
+		xr_vector<Page> pages;
 	public:
+		void reserve(u32 page_count, u32 vert_count, u32 tri_count);
+		void page(u32 index, const Fbox& box, Opcode::OPCODE_Model* its_tree)
+		{
+			pages[index].box = box;
+			pages[index].tree = its_tree;
+		}
+
 		MODEL();
 		~MODEL();
 
@@ -148,6 +163,10 @@ namespace CDB
 
 		// Result management
 		xr_vector<RESULT> rd;
+
+		void ray_tree(const MODEL* m_def, const void* nodes, const Fvector& r_start, const Fvector& r_dir, float r_range);
+		void box_tree(const MODEL* m_def, const void* nodes, const Fvector& b_center, const Fvector& b_dim);
+		void frustum_tree(const MODEL* m_def, const void* nodes, const CFrustum& F);
 	public:
 		COLLIDER();
 		~COLLIDER();
@@ -190,6 +209,17 @@ namespace CDB
 		size_t getVS() { return verts.size(); }
 		TRI* getT() { return &*faces.begin(); }
 		size_t getTS() { return faces.size(); }
+
+		void append(const Collector& other)
+		{
+			const u32 base = u32(verts.size());
+			verts.insert(verts.end(), other.verts.begin(), other.verts.end());
+			for (TRI t : other.faces)
+			{
+				for (u32& v : t.verts) v += base;
+				faces.push_back(t);
+			}
+		}
 
 		void clear()
 		{

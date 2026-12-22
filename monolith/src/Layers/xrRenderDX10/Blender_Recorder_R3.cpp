@@ -8,6 +8,9 @@
 #include "../xrRender/dxRenderDeviceRender.h"
 
 #include "../xrRender/tss.h"
+#if RENDER==R_R4
+#include "../xrRenderPC_R4/GammaTrees.h"
+#endif
 
 void fix_texture_name(LPSTR fn);
 
@@ -262,6 +265,10 @@ void CBlender_Compile::r_End()
 {
 	SetMapping();
 	dest.constants = DEV->_CreateConstantTable(ctable);
+#if RENDER==R_R4
+	if (dest.vs && dest.vs->cName.size() && (!dest.gs || !dest.gs->gs) && (!dest.hs || !dest.hs->sh))
+		GammaTrees::prepare(*dest.vs->cName, &*dest.vs, &*dest.ps, &*dest.constants);
+#endif
 	dest.state = DEV->_CreateState(RS.GetContainer());
 	dest.T = DEV->_CreateTextureList(passTextures);
 	dest.C = 0;

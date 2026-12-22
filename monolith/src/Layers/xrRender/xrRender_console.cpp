@@ -3,6 +3,12 @@
 
 #include	"xrRender_console.h"
 #include	"dxRenderDeviceRender.h"
+#ifdef USE_DX11
+#include "../xrRenderPC_R4/GammaFrameLog.h"
+#include "../xrRenderPC_R4/GammaGeometry.h"
+#include "../xrRenderPC_R4/GammaTextures.h"
+#include "../xrRenderPC_R4/GammaTrees.h"
+#endif
 
 #include "../../build_config_defines.h"
 
@@ -1295,6 +1301,13 @@ void xrRender_initconsole()
 	Fvector4 twb_max = { 1.f, 1.f, 1.f, 1.f };
 	CMD4(CCC_Vector4, "r__bloom_weight", &ps_pp_bloom_weight, twb_min, twb_max);
 	CMD4(CCC_Vector4, "r__bloom_thresh", &ps_pp_bloom_thresh, twb_min, twb_max);
+#ifdef USE_DX11
+	CMD4(CCC_Integer, "gre_tree_batches", &GammaTrees::enabled, 0, 1);
+	CMD4(CCC_Integer, "gre_texture_stream", &GammaTextures::enabled, 0, 1); // applied when a texture is loaded
+	CMD4(CCC_Integer, "gre_texture_budget", &GammaTextures::budget, 256, 16384); // MB of full versions
+	CMD4(CCC_Integer, "gre_geometry_stream", &GammaGeometry::enabled, 0, 1); // applied when a level is loaded
+	CMD4(CCC_Integer, "gre_frame_log", &GammaFrameLog::period, 0, 60); // seconds between reports in the log
+#endif
 	CMD4(CCC_Integer, "r__nightvision", &ps_r2_nightvision, 0, 3); //For beef's nightvision shader or other stuff
 
 	CMD4(CCC_Integer, "r__fakescope", &scope_fake_enabled, 0, 1); //crookr for fake scope

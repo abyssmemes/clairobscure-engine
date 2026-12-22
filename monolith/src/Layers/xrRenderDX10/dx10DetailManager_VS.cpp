@@ -5,6 +5,10 @@
 #include "../../xrEngine/environment.h"
 
 #include "../xrRenderDX10/dx10BufferUtils.h"
+#if RENDER==R_R4
+#include "../xrRenderPC_R4/GammaTrees.h"
+#include "../../xrCore/GammaWork.h"
+#endif
 
 // Vars to store wind prev frame data ( Motion vectors )
 static u32 prev_frame = -1;
@@ -180,6 +184,63 @@ void CDetailManager::hw_Render_dump(const Fvector4& consts, const Fvector4& wave
 	c_ambient.set(desc.ambient.x, desc.ambient.y, desc.ambient.z);
 	c_hemi.set(desc.hemi_color.x, desc.hemi_color.y, desc.hemi_color.z);
 
+#if RENDER==R_R4
+	// The plants of a kind are cut into jobs; every job fills its own part of the buffer and is one call.
+	struct Job
+	{
+		GammaTrees::GrassDraw draw;
+		u32 from, to;
+	};
+	static xr_vector<Job> jobs;
+	jobs.clear();
+	u32 plants = 0;
+	for (u32 O = 0; O < objects.size(); O++)
+	{
+		const xr_vector<SlotItemVec*>& vis = list[O];
+		for (u32 i = 0; i < vis.size();)
+		{
+			Job job = {{O, plants, 0}, i, i};
+			while (job.to < vis.size() && plants - job.draw.first < 2048) plants += u32(vis[job.to++]->size());
+			i = job.to;
+			if (plants != job.draw.first) jobs.push_back(job);
+		}
+	}
+	u32 firstPlant = 0;
+	GammaTrees::Grass* memory = GammaTrees::grassMap(plants, firstPlant);
+	if (memory)
+	{
+		GammaWork::parallel(jobs.size(), [&](u32 index)
+		{
+			Job& job = jobs[index];
+			GammaTrees::Grass* to = memory + job.draw.first;
+			u32 count = 0;
+			for (u32 i = job.from; i < job.to; ++i)
+				for (SlotItem* item : *list[job.draw.kind][i])
+				{
+					SlotItem& Instance = *item;
+					Instance.alpha += GoToValue(Instance.alpha, Instance.alpha_target);
+					float scale = Instance.scale_calculated;
+					if (fade_distance <= -1)
+						scale *= 1.0f - Instance.position.distance_to_xz_sqr(light_position) * 0.005f;
+					else if (Instance.distance > fade_distance)
+						scale *= 1.0f - abs(Instance.distance - fade_distance) * 0.005f;
+					if (scale <= 0 || Instance.alpha <= 0) break;
+					const Fmatrix& M = Instance.mRotY;
+					GammaTrees::Grass& g = to[count++];
+					g.x.set(M._11 * scale, M._21 * scale, M._31 * scale, M._41);
+					g.y.set(M._12 * scale, M._22 * scale, M._32 * scale, M._42);
+					g.z.set(M._13 * scale, M._23 * scale, M._33 * scale, M._43);
+					g.light.set(Instance.c_sun, Instance.c_sun, Instance.c_sun, Instance.c_hemi);
+					g.ground.set(Instance.normal.x, Instance.normal.y, Instance.normal.z, Instance.alpha);
+				}
+			job.draw.first += firstPlant;
+			job.draw.count = count;
+		});
+		GammaTrees::grassUnmap();
+	}
+	u32 job = 0;
+#endif
+
 	// Iterate
 	for (u32 O = 0; O < objects.size(); O++)
 	{
@@ -192,6 +253,10 @@ void CDetailManager::hw_Render_dump(const Fvector4& consts, const Fvector4& wave
 				// Setup matrices + colors (and flush it as necessary)
 				//RCache.set_Element				(Object.shader->E[lod_id]);
 				RCache.set_Element(Object.shader->E[lod_id], iPass);
+#if RENDER==R_R4
+				const SPass& pass = *Object.shader->E[lod_id]->passes[iPass];
+				const bool many = memory && GammaTrees::grassPass(&*pass.vs, &*pass.constants);
+#endif
 				RImplementation.apply_lmaterial();
 
 				//	This could be cached in the corresponding consatant buffer
@@ -246,6 +311,22 @@ void CDetailManager::hw_Render_dump(const Fvector4& consts, const Fvector4& wave
 						}
 					}
 				}
+
+#if RENDER==R_R4
+				if (many)
+				{
+					while (job < jobs.size() && jobs[job].draw.kind < O) ++job;
+					for (u32 i = job; i < jobs.size() && jobs[i].draw.kind == O; ++i)
+					{
+						const auto& draw = jobs[i].draw;
+						if (!draw.count) continue;
+						GammaTrees::grassDraw(draw, vOffset, Object.number_vertices, iOffset, Object.number_indices / 3);
+						Device.Statistic->RenderDUMP_DT_Count += draw.count;
+						RCache.stat.r.s_details.add(draw.count * Object.number_vertices);
+					}
+					continue;
+				}
+#endif
 
 				Fvector4* c_ExData = 0;
 				{

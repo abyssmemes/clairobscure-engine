@@ -1110,6 +1110,8 @@ void CRender::init_cacades()
 	/// 	m_sun_cascades[m_sun_cascades.size()-1].size = 80;
 }
 
+#include "GammaFrameLog.h"
+
 void CRender::render_sun_cascades()
 {
 	bool b_need_to_render_sunshafts = RImplementation.Target->need_to_render_sunshafts();
@@ -1126,6 +1128,9 @@ void CRender::render_sun_cascades()
 
 void CRender::render_sun_cascade(u32 cascade_ind)
 {
+	static const char* const calc[] = {"sun 1 calc", "sun 2 calc", "sun 3 calc", "sun 4 calc"};
+	static const char* const draw[] = {"sun 1 draw", "sun 2 draw", "sun 3 draw", "sun 4 draw"};
+	GammaFrameLog::mark(calc[_min(cascade_ind, 3u)]);
 	light* fuckingsun = (light*)Lights.sun_adapted._get();
 
 	// calculate view-frustum bounds in world space
@@ -1383,9 +1388,11 @@ void CRender::render_sun_cascade(u32 cascade_ind)
 			RCache.set_xform_world(Fidentity);
 			RCache.set_xform_view(Fidentity);
 			RCache.set_xform_project(fuckingsun->X.D.combine);
+			GammaFrameLog::mark(draw[_min(cascade_ind, 3u)]);
 			r_dsgraph_render_graph(0);
 			if (psDeviceFlags2.test(rsGrassShadow) && cascade_ind <= ps_ssfx_grass_shadows.x)
 			{
+				GammaFrameLog::mark("sun grass");
 				Details->fade_distance = dm_fade * dm_fade * ps_ssfx_grass_shadows.y;
 				Details->Render();
 			}
@@ -1406,6 +1413,7 @@ void CRender::render_sun_cascade(u32 cascade_ind)
 		r_pmask(true, false);
 	}
 
+	GammaFrameLog::mark("sun light");
 	// Accumulate
 	Target->phase_accumulator();
 

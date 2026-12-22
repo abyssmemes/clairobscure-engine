@@ -4,6 +4,7 @@
 
 #include "stdafx.h"
 #pragma hdrstop
+#include "../../xrCore/GammaSampler.h"
 
 #include "DetailManager.h"
 #include "cl_intersect.h"
@@ -80,6 +81,8 @@ CDetailManager::CDetailManager()
 {
 	dtFS = 0;
 	dtSlots = 0;
+	m_location = -1;
+	m_shift.set(0, 0, 0);
 	soft_Geom = 0;
 	hw_Geom = 0;
 	hw_BatchSize = 0;
@@ -183,19 +186,33 @@ void dump	(CDetailManager::vis_list& lst)
 void CDetailManager::Load()
 {
 	// Open file stream
-	if (!FS.exist("$level$", "level.details"))
+	if (GammaWorld::active())
 	{
-		dtFS = NULL;
-		return;
+		if (m_location < 0) m_location = nearest(GammaWorld::start);
+		const auto& l = GammaWorld::locations[m_location];
+		m_shift = l.offset;
+		dtFS = GammaWorld::read(l, "level.details");
+		if (!dtFS) return;
 	}
+	else
+	{
+		if (!FS.exist("$level$", "level.details"))
+		{
+			dtFS = NULL;
+			return;
+		}
 
-	string_path fn;
-	FS.update_path(fn, "$level$", "level.details");
-	dtFS = FS.r_open(fn);
+		string_path fn;
+		FS.update_path(fn, "$level$", "level.details");
+		dtFS = FS.r_open(fn);
+	}
 
 	// Header
 	dtFS->r_chunk_safe(0, &dtH, sizeof(dtH));
 	R_ASSERT(dtH.version == DETAIL_VERSION);
+	// Places of locations are multiples of a slot.
+	dtH.offs_x -= iFloor(m_shift.x / dm_slot_size + .5f);
+	dtH.offs_z -= iFloor(m_shift.z / dm_slot_size + .5f);
 	u32 m_count = dtH.object_count;
 
 	// Models
@@ -241,8 +258,53 @@ void CDetailManager::Load()
 	swing_desc[1].speed = pSettings->r_float("details", "swing_fast_speed");
 }
 #endif
+int CDetailManager::nearest(const Fvector& eye) const
+{
+	int best = 0;
+	float away = flt_max;
+	for (u32 i = 0; i < GammaWorld::locations.size(); ++i)
+	{
+		const auto& l = GammaWorld::locations[i];
+		// The land carries the grass of the locations around too.
+		if (GammaWorld::land && !l.land) continue;
+		float d = l.distance(eye);
+		if (d <= 0.f)
+		{
+			// Inside of two at once: the one with the nearer middle.
+			const float x = (l.walk.min.x + l.walk.max.x) * .5f - eye.x, z = (l.walk.min.y + l.walk.max.y) * .5f - eye.z;
+			d = -1.f / (1.f + _sqrt(x * x + z * z));
+		}
+		if (d < away) away = d, best = i;
+	}
+	return best;
+}
+
+void CDetailManager::follow(const Fvector& eye)
+{
+	if (!GammaWorld::active()) return;
+	const int to = nearest(eye);
+	if (to == m_location) return;
+	MT.Enter();
+	Unload();
+	m_location = to;
+	Load();
+	m_frame_calc = 0;
+	MT.Leave();
+	Msg("* GRE world: grass of %s", GammaWorld::locations[to].name.c_str());
+}
+
 void CDetailManager::Unload()
 {
+	if (!dtFS) return;
+	cache_task.clear();
+	for (u32 i = 0; i < dm_cache_size; ++i)
+	{
+		auto& slot = cache_pool[i];
+		slot.type = stReady;
+		slot.frame = 0;
+		for (auto& part : slot.G)
+			for (auto& list : part.r_items) list.clear();
+	}
 	if (UseVS()) hw_Unload();
 	else soft_Unload();
 
@@ -454,7 +516,11 @@ void __stdcall CDetailManager::MT_CALC()
 	if (!psDeviceFlags.is(rsDetails)) return;
 #endif
 
-	MT.Enter();
+	GammaSampler::Part part("grass places");
+	{
+		GammaSampler::Part waiting("grass waits for the picture");
+		MT.Enter();
+	}
 	if (m_frame_calc != RDEVICE.dwFrame)
 		if ((m_frame_rendered + 1) == RDEVICE.dwFrame) //already rendered
 		{
@@ -464,7 +530,10 @@ void __stdcall CDetailManager::MT_CALC()
 			int s_z = iFloor(EYE.z / dm_slot_size + .5f);
 
 			RDEVICE.Statistic->RenderDUMP_DT_Cache.Begin();
-			cache_Update(s_x, s_z, EYE, dm_max_decompress);
+			{
+				GammaSampler::Part unpack("grass unpacking");
+				cache_Update(s_x, s_z, EYE, dm_max_decompress);
+			}
 			RDEVICE.Statistic->RenderDUMP_DT_Cache.End();
 
 			UpdateVisibleM();

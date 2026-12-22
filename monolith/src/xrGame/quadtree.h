@@ -35,33 +35,46 @@ public:
 		}
 	};
 
+	// Grows by blocks, so a map of any size fits.
 	template <typename T>
 	struct CFixedStorage
 	{
-		T* m_objects;
+		xr_vector<T*> m_blocks;
 		T* m_free;
-		u32 m_max_object_count;
+		u32 m_block_size;
 
-		IC CFixedStorage(u32 max_object_count) :
-			m_max_object_count(max_object_count)
+		IC CFixedStorage(u32 block_size) :
+			m_free(0),
+			m_block_size(block_size)
 		{
-			m_objects = xr_alloc<T>(m_max_object_count);
-			T* B = 0;
-			T* I = m_objects;
-			T* E = m_objects + m_max_object_count;
-			for (; I != E; B = I, ++I)
-				I->next() = B;
-			m_free = E - 1;
+			grow();
 		}
 
 		virtual ~CFixedStorage()
 		{
-			xr_free(m_objects);
+			for (T*& block : m_blocks)
+				xr_free(block);
+		}
+
+		IC void link(T* block)
+		{
+			for (u32 i = 0; i < m_block_size; ++i)
+			{
+				block[i].next() = m_free;
+				m_free = block + i;
+			}
+		}
+
+		IC void grow()
+		{
+			m_blocks.push_back(xr_alloc<T>(m_block_size));
+			link(m_blocks.back());
 		}
 
 		IC T* get_object()
 		{
-			VERIFY(m_free);
+			if (!m_free)
+				grow();
 			T* node = m_free;
 			m_free = m_free->next();
 			ZeroMemory(node, sizeof(T));
@@ -70,12 +83,9 @@ public:
 
 		IC void clear()
 		{
-			T* B = 0;
-			T* I = m_objects;
-			T* E = m_objects + m_max_object_count;
-			m_free = E - 1;
-			for (; I != E; ++I)
-				I->next() = B;
+			m_free = 0;
+			for (T* block : m_blocks)
+				link(block);
 		}
 
 		IC void remove(T*& node)
