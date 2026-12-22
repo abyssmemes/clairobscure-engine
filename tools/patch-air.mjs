@@ -187,6 +187,20 @@ static struct GammaOpticsBinder : public R_constant_setup {
     }],
     [/CRenderTarget::~CRenderTarget\s*\(\s*\)\s*\{/,s=>s+'\n    if(GammaPlayActive)GammaLevelResidency::reportTargets(*this,"end");\n    extern void GammaReleaseVolume();GammaReleaseVolume();\n    extern void GammaReleasePost();GammaReleasePost();\n    if(!gammaReady)return;']
   ]);
+  patch(r4+'r4_rendertarget_phase_ss_sunshafts.cpp',[
+    [/#include "stdafx.h"/,s=>s+'\n#include "GammaShaftsR4.inl"'],
+    [/void CRenderTarget::phase_sunshafts[\s\S]+$/,s=>{
+      const draw=/RCache.set_c\("c_sunshafts", params\);/g;
+      if(s.match(draw)?.length!==4)throw Error('Unexpected screen shaft draws');
+      return s.replace(draw,m=>m+'\n    GammaShaftsR4::bindOptics();');
+    }],
+    [/params.x = env.m_fSunShaftsIntensity\*4;/,()=> 'params.x=env.m_fSunShaftsIntensity*4.f*GammaShaftsR4::share(false);'],
+    [/params.y = ps_r2_ss_sunshafts_length;/,()=> 'params.y=GammaShaftsR4::managed()?ps_gamma_shafts.y:ps_r2_ss_sunshafts_length;'],
+    [/params.w = ps_r2_ss_sunshafts_radius;/,()=> 'params.w=GammaShaftsR4::managed()?ps_gamma_shafts.z:ps_r2_ss_sunshafts_radius;'],
+    [/HW.pContext->CopyResource\(rt_Generic_0->pTexture->surface_get\(\), rt_Generic->pTexture->surface_get\(\)\);/,()=>
+      'HW.pContext->CopyResource(rt_Generic_0->pSurface,rt_Generic->pSurface);\n'+
+      '    if(GammaRainTiming::inspectShafts)GammaRainTiming::shafts(rt_sunshafts_1->pSurface,false);']
+  ]);
   patch(r4+'r4_rendertarget_accum_direct.cpp',[
     // The cascade and volumetric passes consume the same cuboid. Its
     // index range is not necessarily the first allocation of the frame.
@@ -200,7 +214,15 @@ static struct GammaOpticsBinder : public R_constant_setup {
     }],
     [/void CRenderTarget::accum_direct_volumetric\s*\([^\n]+?&mShadow\)/,s=>s.slice(0,-1)+', const u32 firstIndex)'],
     [/void CRenderTarget::accum_direct_volumetric[\s\S]+$/,s=>s.replace('Offset,0,8,0,16','Offset,0,8,firstIndex,_countof(facetable)')],
-    [/#include "..\/..\/xrEngine\/environment.h"/,s=>s+'\n#include "GammaVolumeHostR4.inl"'],
+    [/#include "..\/..\/xrEngine\/environment.h"/,s=>s+'\n#include "GammaVolumeHostR4.inl"\n#include "GammaShaftsR4.inl"'],
+    [/if \(!\(ps_sunshafts_mode == R2SS_VOLUMETRIC .*?\)\)/,()=>'if (!GammaShaftsR4::volume())'],
+    [/\/\/RCache.set_c\s*\("Ldynamic_dir",\s*L_dir.x,L_dir.y,L_dir.z,0 \);/,()=>
+      'GammaShaftsR4::bindOptics();\n        Fvector direction; Device.mView.transform_dir(direction,fuckingsun->direction);\n'+
+      '        RCache.set_c("Ldynamic_dir",direction.x,direction.y,direction.z,0.f);\n'+
+      '        const float intensity=g_pGamePersistent->Environment().CurrentEnv->m_fSunShaftsIntensity*GammaShaftsR4::share(true);\n'+
+      '        RCache.set_c("sun_shafts_intensity",intensity,intensity,intensity,0.f);'],
+    [/Offset,0,8,firstIndex,_countof\(facetable\)\);/,s=>s+
+      '\n           if(GammaRainTiming::inspectShafts)GammaRainTiming::shafts(rt_Generic_2->pSurface,true);'],
     [/void CRenderTarget::accum_direct\s*\([\s\S]+/,s=>{
       let count=0;
       const changed=s.replace(/m_shadow.mul\s*\(xf_project,\s*xf_invview\);/g,m=>{
@@ -337,7 +359,9 @@ static struct GammaOpticsBinder : public R_constant_setup {
     [/phase_flares\(\);/,s=>s+'\n    if(!_menu_pp)GammaPostR4::combine(rt_Position?rt_Position->pTexture->get_SRView():nullptr);'],
     [/void\s+CRenderTarget::phase_combine\s*\(\s*\)\s*\{/,s=>s+'\n    GammaVolumeR4::SkyBinding gammaSky;\n    const bool gammaBelow=GammaAtlasR4::sheltered();\n    const bool gammaLens=GammaPlayActive&&g_pGameLevel&&RImplementation.currentViewPort==MAIN_VIEWPORT&&!RImplementation.o.dx10_msaa&&strstr(Core.Params,"-gamma_scatter")&&GammaPostR4::controlsDof();'],
     [/g_pGamePersistent->Environment\(\)\.RenderLast\(\);/,s=>'if(!gammaBelow) '+s],
-    [/if \(ps_r_sun_shafts > 0 &&/,s=>s.replace('if (','if (!gammaBelow && ')],
+    [/#include "..\/..\/xrEngine\/environment.h"/,s=>s+'\n#include "GammaShaftsR4.inl"'],
+    [/if \(ps_r_sun_shafts > 0 && .*?R2SS_COMBINE_SUNSHAFTS\)\)/,()=>
+      'GammaShaftsR4::report();\n        if (!gammaBelow && ps_r_sun_shafts > 0 && !m_bCubemapScreenshotInProcess && GammaShaftsR4::screen())'],
     [/if \(ps_r2_postscreen_flags\.test\(R2FLAG_RAIN_DROPS\)/,s=>s.replace('if (','if (!gammaBelow && ')],
     [/g_pGamePersistent->Environment\(\)\.RenderFlares\(\);/,s=>'if(!gammaBelow) '+s],
     [/RCache.set_Element\s*\(s_combine->E\[0\]\s*\);/,s=>'GammaVolumeR4::Binding gammaVolume;\n        '+s],

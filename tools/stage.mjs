@@ -180,7 +180,11 @@ patch('Environment.cpp',[
   [/wetness_accum -= 0\.000425f;/,()=> 'wetness_accum -= 0.000425f * GammaWeatherR4::wetnessStep();'],
   [/#include "stdafx.h"/,s=>s+'\n#include "GammaPlay.h"'],
   [/void CEnvironment::OnFrame\s*\(\)/,s=>'#include "GammaWeatherR4.inl"\n'+s],
-  [/calculate_dynamic_sun_dir\s*\(\s*\);/,s=>s+'\n    GammaWeatherR4::update(CurrentEnv,wetness_accum);\n    if(GammaPlayActive&&CurrentEnv){\n        const float prior=CurrentEnv->fog_density;\n        GammaPlayActive->lighting(GammaPlayActive->self,&CurrentEnv->sun_color.x,&CurrentEnv->fog_density,&CurrentEnv->ambient.x,&CurrentEnv->fog_color.x);\n        if(CurrentEnv->fog_density!=prior){\n            if(prior>0.f)CurrentEnv->lowland_fog_density*=CurrentEnv->fog_density/prior;\n            CurrentEnv->fog_near=(1.f-CurrentEnv->fog_density)*.85f*CurrentEnv->fog_distance;\n        }\n    }']
+  // A dry open sky must not inherit lightning from the underlying AXR
+  // descriptor. A bolt already in flight still finishes in OnFrame.
+  [/eff_Thunderbolt->OnFrame\s*\(t_id,/,s=>
+    'if(gammaWeatherActive && CurrentEnv->rain_density<=0.f && CurrentEnv->clouds_color.w<.5f)t_id=shared_str();\n    '+s],
+  [/calculate_dynamic_sun_dir\s*\(\s*\);/,s=>s+'\n    const bool gammaWeatherActive=GammaWeatherR4::update(CurrentEnv,wetness_accum);\n    if(GammaPlayActive&&CurrentEnv){\n        const float prior=CurrentEnv->fog_density;\n        GammaPlayActive->lighting(GammaPlayActive->self,&CurrentEnv->sun_color.x,&CurrentEnv->fog_density,&CurrentEnv->ambient.x,&CurrentEnv->fog_color.x);\n        if(CurrentEnv->fog_density!=prior){\n            if(prior>0.f)CurrentEnv->lowland_fog_density*=CurrentEnv->fog_density/prior;\n            CurrentEnv->fog_near=(1.f-CurrentEnv->fog_density)*.85f*CurrentEnv->fog_distance;\n        }\n    }']
 ]);
 for(const file of ['GammaHorizon.cpp','GammaHorizon.h','GammaTerrainPaint.inl','GammaHeightFile.h','GammaGroundPages.h','GammaFramePacer.h','GammaVideo.h','GammaHeadroom.h','GammaRegionPlan.h','GammaMemoryMonitor.inl','GammaLanding.inl','GammaDetail.h','GammaPageFeedback.h','GammaBackend12.h','GammaDevelop12.h','GammaUpscale12.h','GammaWaterTrail.h','GammaLightGrid.h','GammaScattering.h'])put(file,readFileSync('engine/'+file));
 put('GammaForest.inl',readFileSync('engine/GammaForest.inl'));
@@ -1318,6 +1322,14 @@ patch(r4+'r4.cpp',[
     '    if(pTarget[0]==\'p\' && gammaManaged && (!_stricmp(name,"ssfx_ao")||!_stricmp(name,"ssfx_ao_blur"))){\n'+
     '        if(!GammaOcclusionR4::adapt(pSrcData,SrcDataLen,gammaTerrain,name[7]!=0)){Msg("! Gamma AO: unsupported %s",name);return E_FAIL;}\n'+
     '        pSrcData=reinterpret_cast<const DWORD*>(gammaTerrain.data());SrcDataLen=UINT(gammaTerrain.size());\n    }\n'+
+    `    if(pTarget[0]=='p' && gammaManaged && (!_stricmp(name,"ogse_sunshafts_blur") ||
+        !_stricmp(name,"ogse_sunshafts_final") || !strncmp(name,"accum_volumetric_sun_",21))){
+        if(!GammaScatterR4::prepareShafts(pSrcData,SrcDataLen,gammaTerrain)){
+            Msg("! Gamma shafts: unsupported shader %s",name);return E_FAIL;
+        }
+        pSrcData=reinterpret_cast<const DWORD*>(gammaTerrain.data());SrcDataLen=UINT(gammaTerrain.size());
+    }
+`+
     '    const bool gammaScatter=strstr(Core.Params,"-gamma_scatter")!=nullptr;\n'+
     '    const bool gammaWater=strstr(name,"water") && (gammaScatter||strstr(Core.Params,"-gamma_gre")||strstr(Core.Params,"-gamma_weather"));\n'+
     '    if(pTarget[0]==\'v\' && gammaWater && GammaScatterR4::waterVertex(pSrcData,SrcDataLen,gammaTerrain)){\n'+
@@ -1443,7 +1455,7 @@ patch('../Layers/xrRenderDX10/dx10Texture.cpp',[
 put(r4+'GammaPortals.inl',readFileSync('engine/GammaPortals.inl'));
 put(r4+'GammaBridge.inc',bridgeShaders());
 put(r4+'GammaScatterR4.inc',scatterR4Shaders());
-for(const name of ['GammaScattering.h','GammaScatterR4.h','GammaScatterR4.inl','GammaWetR4.inl','GammaDetailR4.inl','GammaGradeR4.inl','GammaAoPhaseR4.inl','GammaOcclusionR4.inl','GammaSsrR4.inl','GammaRainTimingR4.inl','GammaGpuBudget.inl'])
+for(const name of ['GammaScattering.h','GammaScatterR4.h','GammaScatterR4.inl','GammaWetR4.inl','GammaDetailR4.inl','GammaGradeR4.inl','GammaAoPhaseR4.inl','GammaOcclusionR4.inl','GammaShaftsR4.inl','GammaSsrR4.inl','GammaRainTimingR4.inl','GammaGpuBudget.inl'])
   put(r4+name,readFileSync('engine/'+name));
 for(const file of ['GammaAirApi.h','GammaAirRuntime.h','GammaAirHost.inl','GammaAirConfig.cpp','GammaLightsR4.h','GammaLightsR4.inl'])
   put(file,readFileSync('engine/'+file));

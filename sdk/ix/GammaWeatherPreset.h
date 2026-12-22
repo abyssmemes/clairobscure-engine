@@ -6,6 +6,9 @@
 namespace GammaSDK {
 #include "../../engine/GammaWeatherProfile.inl"
 
+inline constexpr const char* shaftModes[]={"Renderer settings","Screen space","Volumetric","Combined"};
+static_assert(std::size(shaftModes)==WeatherProfile::schema[WeatherProfile::ShaftMode][1]+1);
+
 inline bool sdkTestFolder(const fs::path& dir) {
     const auto leaf=dir.filename().wstring();
     return dir.parent_path().filename()=="gre-check-sdk" && leaf.size()==16 &&
@@ -161,6 +164,9 @@ struct Environment {
             selected->profile.values[WeatherProfile::AoRadius]=27;
             selected->profile.values[WeatherProfile::AoRange]=35;
             selected->profile.values[WeatherProfile::SunContact]=65;
+            selected->profile.values[WeatherProfile::ShaftMode]=3;
+            selected->profile.values[WeatherProfile::ShaftLength]=113;
+            selected->profile.values[WeatherProfile::ShaftRadius]=96;
             selected->profile.wetPreset();
             selected->profile.values[WeatherProfile::PuddleGloss]=58;
             selected->profile.values[WeatherProfile::PuddleRipples]=84;
@@ -206,7 +212,8 @@ struct Environment {
             selected->profile.values[WeatherProfile::BrightMs]!=410 || selected->profile.values[WeatherProfile::DarkMs]!=1650 ||
             selected->profile.values[WeatherProfile::Occlusion]!=1 || selected->profile.values[WeatherProfile::AoStrength]!=83 ||
             selected->profile.values[WeatherProfile::AoRadius]!=27 || selected->profile.values[WeatherProfile::AoRange]!=35 ||
-            selected->profile.values[WeatherProfile::SunContact]!=65) return false;
+            selected->profile.values[WeatherProfile::SunContact]!=65 || selected->profile.values[WeatherProfile::ShaftMode]!=3 ||
+            selected->profile.values[WeatherProfile::ShaftLength]!=113 || selected->profile.values[WeatherProfile::ShaftRadius]!=96) return false;
         const auto original=selected->profile;
         if (selected->importFrom(folder/"invalid.grw") ||
             memcmp(original.values,selected->profile.values,sizeof(original.values))) return false;

@@ -111,6 +111,18 @@ static int checkSurface(GammaR4::Session* session,bool reflections=false,bool co
     weather.preset(0);
     weather.values[WeatherProfile::Wet]=100;
     weather.values[WeatherProfile::Rain]=0;
+    const bool shafts=wcsstr(GetCommandLineW(),L"--gre-shafts")!=nullptr;
+    if(shafts){
+        weather.values[WeatherProfile::Elevation]=11;
+        weather.values[WeatherProfile::Azimuth]=-10;
+        weather.values[WeatherProfile::Intensity]=78;
+        weather.values[WeatherProfile::Cloud]=8;
+        weather.values[WeatherProfile::Speed]=weather.values[WeatherProfile::Gusts]=0;
+        weather.values[WeatherProfile::EyeAdaptation]=1;
+        weather.values[WeatherProfile::Metering]=weather.values[WeatherProfile::Bloom]=0;
+        weather.values[WeatherProfile::ShaftMode]=3;
+        weather.values[WeatherProfile::Shafts]=0;
+    }
     if(wcsstr(GetCommandLineW(),L"--gre-ao")){
         weather.values[WeatherProfile::Elevation]=65;
         weather.values[WeatherProfile::Azimuth]=105;
@@ -145,7 +157,8 @@ static int checkSurface(GammaR4::Session* session,bool reflections=false,bool co
     auto frames=[&](int count,int turn=0,double interval=1./60,bool sky=false){
         for(int i=0;i<count;++i){
             GammaPlay::Input input{};
-            if(sky){if(camera.dy<.3f)input.dy=-20;}
+            if(shafts){if(camera.dy<.17f)input.dy=-10;}
+            else if(sky){if(camera.dy<.3f)input.dy=-20;}
             else if(camera.dy>(water?-.39f:reflections?-.25f:wcsstr(GetCommandLineW(),L"--gre-ao")?-.48f:-.72f))input.dy=water?12:reflections?18:60;
             input.dx=turn;
             GammaR4::input(session,input);
@@ -164,6 +177,55 @@ static int checkSurface(GammaR4::Session* session,bool reflections=false,bool co
         if(!wcsstr(GetCommandLineW(),water?L"--inspect-water":L"--inspect-ssr"))return true;
         return saveFrame(path,dims,rgba);
     };
+    if(shafts){
+        auto run=runScript(session,"shafts");
+        if(dims[0]!=1280 || dims[1]!=720 || !run(R"(
+            assert(not level.gamma_set_surface("Shafts",201))
+            assert(not level.gamma_set_surface("ShaftMode",4))
+            assert(not level.gamma_set_surface("ShaftLength",19))
+            assert(not level.gamma_set_surface("ShaftRadius",201))
+            db.actor:set_actor_position(vector():set(-120,19.81,-348))
+            db.actor:set_actor_direction(0)
+            return 1
+        )")||!frames(170))return 143;
+        const auto start=camera;
+        fprintf(stderr,"R4 shafts camera %.3f %.3f %.3f\n",start.dx,start.dy,start.dz);
+        const char* names[]={"base.bmp","screen.bmp","volume.bmp","both.bmp","short.bmp","reset.bmp"};
+        std::vector<unsigned char> shots[6];
+        for(int i=0;i<6;i++){
+            char code[360];
+            std::snprintf(code,sizeof code,
+                "assert(level.gamma_set_surface('ShaftMode',%d)) assert(level.gamma_set_surface('Shafts',%d)) "
+                "assert(level.gamma_set_surface('ShaftLength',%d)) assert(level.gamma_set_surface('ShaftRadius',%d)) return 1",
+                i==1||i==4?1:i==2?2:3,i==0||i==5?0:100,i==4?30:100,i==4?55:100);
+            if(!run(code)||!frames(5))return 144;
+            if(std::abs(camera.x-start.x)+std::abs(camera.y-start.y)+std::abs(camera.z-start.z)>.01f ||
+               std::abs(camera.dy-start.dy)+std::abs(camera.dx-start.dx)>.001f)return 145;
+            shots[i]=rgba;
+            if(wcsstr(GetCommandLineW(),L"--inspect-shafts")&&!saveFrame(names[i],dims,rgba))return 146;
+        }
+        for(int i:{1,2,3,4}){
+            int stable=0,darker=0,lighter=0,clipped=0;
+            double sum=0;
+            for(unsigned y=65;y<570;++y)for(unsigned x=265;x<1040;++x){
+                const auto p=4*(1280*y+x)+1;
+                if(std::abs(int(shots[0][p])-int(shots[5][p]))>2)continue;
+                ++stable;
+                const int diff=int(shots[i][p])-int(shots[0][p]);
+                darker+=diff<=-3;
+                lighter+=diff>=3;
+                clipped+=shots[i][p]>=254 && shots[0][p]<250;
+                sum+=diff;
+            }
+            fprintf(stderr,"R4 shafts %s stable=%d darker=%d lighter=%d clipped=%d gain=%.2f\n",
+                names[i],stable,darker,lighter,clipped,sum/std::max(1,stable));
+        }
+        if(!run("db.actor:set_actor_direction(3.14159) return 1")||!frames(24)||camera.dz<.8f)return 148;
+        if(!run("assert(level.gamma_set_surface('ShaftMode',1)) assert(level.gamma_set_surface('Shafts',93)) return 1")||
+            !frames(8)||camera.dz<.8f)return 149;
+        if(!run("level.gamma_reset_surface() return 1")||!frames(5))return 147;
+        return 0;
+    }
     if(wcsstr(GetCommandLineW(),L"--gre-ao")){
         auto run=runScript(session,"occlusion");
         if(dims[0]!=1280||dims[1]!=720||!run(R"(
@@ -1187,7 +1249,7 @@ int wmain(int argc,wchar_t** argv)
     int packet[WeatherProfile::words+1]{};
     std::copy_n(p.values,WeatherProfile::Count,packet+1);
     const auto* bytes=reinterpret_cast<const unsigned char*>(packet);
-    const int lengths[]={WeatherProfile::SkyX,WeatherProfile::StartHour,WeatherProfile::WetMaterials,WeatherProfile::ObjectGloss,WeatherProfile::SSRStrength,WeatherProfile::WaterOptics,WeatherProfile::DetailTextures,WeatherProfile::ParallaxMaps,WeatherProfile::ColorGrading,WeatherProfile::EyeAdaptation,WeatherProfile::Occlusion,WeatherProfile::Count};
+    const int lengths[]={WeatherProfile::SkyX,WeatherProfile::StartHour,WeatherProfile::WetMaterials,WeatherProfile::ObjectGloss,WeatherProfile::SSRStrength,WeatherProfile::WaterOptics,WeatherProfile::DetailTextures,WeatherProfile::ParallaxMaps,WeatherProfile::ColorGrading,WeatherProfile::EyeAdaptation,WeatherProfile::Occlusion,WeatherProfile::ShaftMode,WeatherProfile::Count};
     packet[WeatherProfile::ObjectGloss+1]=35;
     packet[WeatherProfile::WaterOptics+1]=1;
     packet[WeatherProfile::WaterWaves+1]=43;
@@ -1201,7 +1263,10 @@ int wmain(int argc,wchar_t** argv)
     packet[WeatherProfile::BrightMs+1]=480;
     packet[WeatherProfile::Occlusion+1]=1;
     packet[WeatherProfile::AoRange+1]=25;
-    for(int version=0;version!=12;++version){
+    packet[WeatherProfile::ShaftMode+1]=3;
+    packet[WeatherProfile::ShaftLength+1]=139;
+    packet[WeatherProfile::ShaftRadius+1]=70;
+    for(int version=0;version!=13;++version){
         packet[0]=version>=9?0x41575247+((version-9)<<24):0x31575247+(version<<24);
         const unsigned size=(1+lengths[version])*sizeof(int);
         WeatherProfile imported;
@@ -1213,7 +1278,10 @@ int wmain(int argc,wchar_t** argv)
             imported.values[WeatherProfile::ParallaxMaps]!=(version>=8) || imported.values[WeatherProfile::ObjectHeight]!=(version>=8?27:35) ||
             imported.values[WeatherProfile::ColorGrading]!=(version>=9) || imported.values[WeatherProfile::LutSecond]!=(version>=9?3:1) ||
             imported.values[WeatherProfile::EyeAdaptation]!=(version>=10) || imported.values[WeatherProfile::BrightMs]!=(version>=10?480:350) ||
-            imported.values[WeatherProfile::Occlusion]!=(version==11) || imported.values[WeatherProfile::AoRange]!=(version==11?25:32) ||
+            imported.values[WeatherProfile::Occlusion]!=(version>=11) || imported.values[WeatherProfile::AoRange]!=(version>=11?25:32) ||
+            imported.values[WeatherProfile::ShaftMode]!=(version==12?3:0) ||
+            imported.values[WeatherProfile::ShaftLength]!=(version==12?139:100) ||
+            imported.values[WeatherProfile::ShaftRadius]!=(version==12?70:100) ||
             imported.values[WeatherProfile::ObjectDrops]!=100 || imported.values[WeatherProfile::ObjectRunoff]!=100 ||
             !GammaR4::profile(session,bytes,size) || GammaR4::profile(session,bytes,size-1) ||
             GammaR4::profile(session,bytes,size+1))return 7;
@@ -1279,6 +1347,7 @@ int wmain(int argc,wchar_t** argv)
         if(argc>3&&!wcscmp(argv[3],L"--disarm"))return checkDisarm(session);
         if(argc>3&&!wcscmp(argv[3],L"--state"))return checkState(session);
         if(argc>3&&!wcscmp(argv[3],L"--events"))return checkEvents(session);
+        if(argc>3&&!wcscmp(argv[3],L"--gre-shafts"))return checkSurface(session);
         if(argc>3&&!wcscmp(argv[3],L"--gre-ao"))return checkSurface(session);
         if(argc>3&&!wcscmp(argv[3],L"--gre-eye"))return checkSurface(session);
         if(argc>3&&!wcscmp(argv[3],L"--gre-grade"))return checkSurface(session);

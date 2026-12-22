@@ -3,6 +3,7 @@
 #include <wrl/client.h>
 #include <unordered_map>
 #include <DirectXPackedVector.h>
+extern ENGINE_API Fvector4 ps_gamma_shafts;
 extern ENGINE_API Fvector4 ps_gamma_occlusion;
 extern ENGINE_API Fvector4 ps_gamma_eye;
 extern ENGINE_API float ps_gamma_meter;
@@ -44,6 +45,21 @@ namespace GammaRainTiming {
             read(static_cast<const unsigned char*>(pixels.pData)+y*pixels.RowPitch,y);
         HW.pContext->Unmap(crop.Get(),0);
         return true;
+    }
+    extern const bool inspectShafts=wcsstr(GetCommandLineW(),L"--gre-shafts")!=nullptr;
+    void shafts(ID3D11Texture2D* texture,bool volume){
+        double sum=0;
+        unsigned lit=0,bad=0;
+        if(readCrop(texture,volume?DXGI_FORMAT_R16G16B16A16_FLOAT:DXGI_FORMAT_R8G8B8A8_UNORM,
+            [&](const unsigned char* row,unsigned){
+                for(unsigned x=0;x<cropW;++x){
+                    const float g=volume?DirectX::PackedVector::XMConvertHalfToFloat(
+                        reinterpret_cast<const unsigned short*>(row)[4*x+1]):row[4*x+1]/255.f;
+                    if(!std::isfinite(g)||g<0)++bad;
+                    sum+=g;lit+=g>.0001f;
+                }
+            }))Msg("* GRE shaft frame=%u mode=%.0f pass=%s pixels=%u sum=%.5f invalid=%u",
+                Device.dwFrame,::ps_gamma_shafts.x,volume?"volume":"screen",lit,sum,bad);
     }
     const bool inspectAo=wcsstr(GetCommandLineW(),L"--gre-ao")!=nullptr;
     void sampleSun(ID3D11Texture2D* light,float green){

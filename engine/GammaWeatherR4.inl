@@ -1,7 +1,10 @@
-// Optional GRWC adapter. Called after the native weather mixer, before the
+// Optional GRWD adapter. Called after the native weather mixer, before the
 // rain and render callbacks. No Godot dependency or per-frame file access.
 // A negative amplitude preserves the original water path (including GRW1-6).
 // Negative gain preserves the standard R4/Horizon routing.
+// x = profile mode (0 keeps the renderer choice), y/z = screen length/radius,
+// w = authored strength before daylight modulation (-1 inherits the weather).
+ENGINE_API Fvector4 ps_gamma_shafts = {0.f,1.f,1.f,-1.f};
 ENGINE_API Fvector4 ps_gamma_occlusion = {-1.f,.35f,32.f,.6f};
 ENGINE_API Fvector4 ps_gamma_eye = {-1.f,350.f,1200.f,1.f};
 ENGINE_API float ps_gamma_meter = 0.f;
@@ -26,6 +29,7 @@ struct Surface {
         if(!key)return false;
         int index=-1;
 #define WET_FIELD(name,label) if(!strcmp(key,#name))index=W::name;
+        WET_FIELD(Shafts,"")
         WET_FIELD(Exposure,"")
         WET_FIELD(Bloom,"")
 #include "GammaWetFields.inc"
@@ -40,6 +44,8 @@ struct Surface {
             return v?v-1+W::schema[i][0]:profile?profile->values[i]:W::schema[i][2];
         };
         auto f=[&](int i){return .01f*float(get(i));};
+        ps_gamma_shafts.set(float(get(W::ShaftMode)),f(W::ShaftLength),f(W::ShaftRadius),
+            profile||overrides[W::Shafts]?f(W::Shafts):-1.f);
         ps_gamma_occlusion.set(get(W::Occlusion)?f(W::AoStrength):-1.f,f(W::AoRadius),
             float(get(W::AoRange)),f(W::SunContact));
         ps_gamma_meter=f(W::Metering);
@@ -110,7 +116,8 @@ struct Adapter : WeatherProfile {
         e.hemi_color.x*=ambient;e.hemi_color.y*=ambient;e.hemi_color.z*=ambient;
         e.sky_color.mul(ambient);
         e.clouds_color.w=saturate(f(Cloud)+(f(CloudPeak)-f(Cloud))*front);
-        e.m_fSunShaftsIntensity=f(Shafts)*direct;
+        const int shaftOverride=surface.overrides[Shafts];
+        e.m_fSunShaftsIntensity=(shaftOverride?.01f*float(shaftOverride-1):f(Shafts))*direct;
         e.wind_direction=values[Heading]*rad;
         e.wind_velocity=f(Speed)*10.f*(1.f+.35f*f(Gusts)*std::sin(seconds*1.13f));
         e.rain_density=saturate(f(Rain)+(f(RainPeak)-f(Rain))*rain+.25f*f(Drizzle));
@@ -128,7 +135,7 @@ struct Adapter : WeatherProfile {
         e.lowland_fog_density=(.00255f*mist+.00115f*f(Bank))/column;
         if(!logged){
             if(seedWetness)wetness=f(Wet);
-            Msg("* Gamma weather: GRWC mist %d haze %d rain %d shafts %d wetMaterials %d gloss %d objects %d %d %d",values[Mist],values[Haze],values[Rain],values[Shafts],values[WetMaterials],values[PuddleGloss],values[ObjectGloss],values[ObjectDrops],values[ObjectRunoff]);
+            Msg("* Gamma weather: GRWD mist %d haze %d rain %d shafts %d wetMaterials %d gloss %d objects %d %d %d",values[Mist],values[Haze],values[Rain],values[Shafts],values[WetMaterials],values[PuddleGloss],values[ObjectGloss],values[ObjectDrops],values[ObjectRunoff]);
             logged=true;
         }
     }
@@ -163,9 +170,11 @@ static const WeatherProfile* mix(CEnvDescriptorMixer* env,float& wetness){
     }
     return nullptr;
 }
-static void update(CEnvDescriptorMixer* env,float& wetness){
+static bool update(CEnvDescriptorMixer* env,float& wetness){
     const auto* profile=mix(env,wetness);
     surface.publish(profile,env?env->rain_density:0.f);
+    if(env && !profile && ps_gamma_shafts.w>=0.f)env->m_fSunShaftsIntensity=ps_gamma_shafts.w;
+    return profile!=nullptr;
 }
 }
 ENGINE_API bool GammaSetSurface(const char* field,int value){
@@ -174,6 +183,7 @@ ENGINE_API bool GammaSetSurface(const char* field,int value){
 }
 ENGINE_API void GammaResetSurface(){
     GammaWeatherR4::surface={};
+    ps_gamma_shafts.set(0.f,1.f,1.f,-1.f);
     ps_gamma_eye.x=ps_gamma_occlusion.x=-1.f;
     ps_gamma_grade.x=-1.f;
     ps_gamma_water.x=-1.f;

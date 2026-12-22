@@ -1,11 +1,12 @@
 #requires -Version 7.0
-param([switch]$Occlusion,[switch]$HorizonAo,[scriptblock]$InspectAo,[switch]$Eye,[switch]$HorizonEye,[scriptblock]$InspectEye,[switch]$Grade,[switch]$NativeLut,[scriptblock]$InspectGrade,[string]$RainReference,[switch]$Details,[switch]$Water,[switch]$HorizonWater,[scriptblock]$InspectWater,[string]$SsrReference,[scriptblock]$InspectSsr,[switch]$SsrTiming,[switch]$Reflections,[switch]$Puddles,[switch]$Shelter,[scriptblock]$InspectShelter,[switch]$RainTiming,[switch]$Surfaces,[switch]$Hands,[switch]$Events,[switch]$State,[switch]$Disarm)
+param([switch]$Shafts,[switch]$HorizonShafts,[scriptblock]$InspectShafts,[switch]$Occlusion,[switch]$HorizonAo,[scriptblock]$InspectAo,[switch]$Eye,[switch]$HorizonEye,[scriptblock]$InspectEye,[switch]$Grade,[switch]$NativeLut,[scriptblock]$InspectGrade,[string]$RainReference,[switch]$Details,[switch]$Water,[switch]$HorizonWater,[scriptblock]$InspectWater,[string]$SsrReference,[scriptblock]$InspectSsr,[switch]$SsrTiming,[switch]$Reflections,[switch]$Puddles,[switch]$Shelter,[scriptblock]$InspectShelter,[switch]$RainTiming,[switch]$Surfaces,[switch]$Hands,[switch]$Events,[switch]$State,[switch]$Disarm)
 if($InspectShelter){$Shelter=$true}
 if($HorizonWater){$Water=$true}
 if($NativeLut -or $InspectGrade){$Grade=$true}
 if($InspectEye -or $HorizonEye){$Eye=$true}
 if($HorizonAo -or $InspectAo){$Occlusion=$true}
-if(([int]$Occlusion.IsPresent+[int]$Eye.IsPresent+[int]$Grade.IsPresent+[int][bool]$RainReference+[int]$Details.IsPresent+[int]$Water.IsPresent+[int][bool]$SsrReference+[int]$SsrTiming.IsPresent+[int]$Reflections.IsPresent+[int]$Puddles.IsPresent+[int]$Shelter.IsPresent+[int]$RainTiming.IsPresent+[int]$Hands.IsPresent+[int]$Surfaces.IsPresent+[int]$Events.IsPresent+[int]$State.IsPresent+[int]$Disarm.IsPresent) -gt 1){throw 'Select one test path'}
+if($HorizonShafts -or $InspectShafts){$Shafts=$true}
+if(([int]$Shafts.IsPresent+[int]$Occlusion.IsPresent+[int]$Eye.IsPresent+[int]$Grade.IsPresent+[int][bool]$RainReference+[int]$Details.IsPresent+[int]$Water.IsPresent+[int][bool]$SsrReference+[int]$SsrTiming.IsPresent+[int]$Reflections.IsPresent+[int]$Puddles.IsPresent+[int]$Shelter.IsPresent+[int]$RainTiming.IsPresent+[int]$Hands.IsPresent+[int]$Surfaces.IsPresent+[int]$Events.IsPresent+[int]$State.IsPresent+[int]$Disarm.IsPresent) -gt 1){throw 'Select one test path'}
 $ErrorActionPreference='Stop'
 $root=[IO.Path]::GetFullPath("$PSScriptRoot/..")
 $runtime="$root\.build\gre-source\bin\GammaXR"
@@ -43,6 +44,11 @@ Invoke-GreTestWorkspace sdk {
         }
         $log="$logs/lua-compat.log"
         $options=@("$runtime\GammaXR.dll",'--gre-basic-r4')
+        if($Shafts){
+            if($HorizonShafts){$options[1]='--gre-horizon-r4'}
+            $options+='--gre-shafts'
+            if($InspectShafts){$options+='--inspect-shafts'}
+        }
         if($Occlusion){
             if($HorizonAo){$options[1]='--gre-horizon-r4'}
             $options+='--gre-ao'
@@ -103,6 +109,13 @@ Invoke-GreTestWorkspace sdk {
                 Get-ChildItem "$scratch/mfs_userdata/logs" -File -Filter '*.log' -ErrorAction SilentlyContinue | ForEach-Object {Get-Content $_.FullName -Tail 48}
                 throw "GRE Lua $reason"
             }
+        }
+        if($Shafts){
+            Get-Content $log | Select-String 'R4 shafts' | ForEach-Object {$_.Line}
+            $rays=@(Get-ChildItem "$scratch/mfs_userdata/logs" -File -Filter '*.log' |
+                Select-String 'GRE shaft frame=|Gamma shafts:|error X|Gamma shader incompatible' | ForEach-Object {$_.Line})
+            $rays | Select-Object -Last 32
+            if($InspectShafts -and !$probe.ExitCode){foreach($shot in 'base','screen','volume','both','short','reset'){& $InspectShafts "$scratch/$shot.bmp"}}
         }
         if($Occlusion){
             Get-Content $log | Select-String 'R4 AO' | ForEach-Object {$_.Line}

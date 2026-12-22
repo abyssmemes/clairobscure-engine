@@ -10,6 +10,79 @@ static bool includeOne(const DWORD* input,std::string& wrapper,const char* name)
     wrapper.replace(at,marker.size(),(const char*)bytes,size);
     fs.Close(bytes);return true;
 }
+// Adapt only the AXR passes that already sample sky visibility and the sun
+// shadow map. Their targets, MSAA layout, weather colour and blend stay native.
+static bool prepareShafts(const DWORD* input,UINT length,std::string& s){
+    s.assign(reinterpret_cast<const char*>(input),length);
+    if(s.find("gammaShaftOptics")!=std::string::npos)return false;
+    const bool volume=includeOne(input,s,"accum_volumetric_sun.ps");
+    if(volume){
+        const auto at=s.find("// Fade Weapon");
+        if(at==std::string::npos)return false;
+        s.insert(at,R"shaft(
+    // The stock integral has constant total weight even if a wall is 2 m
+    // away. Accumulate light only over the visible segment through the air.
+    [branch] if(gammaShaftOptics.x>0){
+        float d=depth<.0001?100.:length(P);
+        float air=1-exp2(-gammaShaftOptics.y*max(0,d-.9));
+        float3 ray=P*rsqrt(max(1e-6,dot(P,P)));
+        float mu=depth<.0001?saturate(-Ldynamic_dir.z):saturate(dot(ray,-Ldynamic_dir.xyz));
+        float phase=.08+.92*pow(mu,10);
+        max_density*=air*phase*gammaShaftOptics.z*(depth<.0001?.23:1.);
+        density=max_density/RAY_SAMPLES;
+    }
+    )shaft");
+    }else{
+        const auto at=s.find("// dist to the sun");
+        const auto end=s.find("// sun-pixel vector",at);
+        if(end==std::string::npos)return false;
+        // Project a direction at infinity. No far-plane division near zenith
+        // and no loss of precision when the camera is far from the origin.
+        s.replace(at,end-at,R"shaft(
+    float4 projected=mul(m_VP,float4(-L_sun_dir_w,0));
+    float2 sunUV=float2(.5,-.5)*projected.xy/max(.001,projected.w)+.5;
+    )shaft");
+        const auto marker=s.find("sun_pos_screen.xy");
+        if(marker==std::string::npos)return false;
+        s.replace(marker,sizeof("sun_pos_screen.xy")-1,"sunUV");
+        if(s.find("ray_fade")!=std::string::npos){
+            const auto pos=s.find("// adjust sampling");
+            if(pos==std::string::npos)return false;
+            s.insert(pos,R"shaft(
+    [branch] if(gammaShaftOptics.x>0){
+        // Normalized radial kernel. The old 2/NUM scaling amplified a
+        // uniform sky at every iteration. Preserve partial branch coverage.
+        float2 delta=sun_vec_screen*(.48*c_sunshafts.z*c_sunshafts.y/max(1,NUM-1));
+        float v=depth.x;
+        float weight=1;
+        for(int k=1;k<NUM;++k){
+            float2 uv=tc+k*delta;
+            if(any(uv<0)||any(uv>1))break;
+            float w=1.-k/NUM;
+            v+=s_sun_shafts.SampleLevel(smp_rtlinear,uv,0).x*w;
+            weight+=w;
+        }
+        float radius=length(sun_vec_screen*float2(screen_res.x/screen_res.y,1));
+        float gate=1.-smoothstep(.03,.86*c_sunshafts.w,radius);
+        return float4((v/weight*gate*saturate(angle_cos)).xxx,depth.w);
+    }
+    )shaft");
+        }else{
+            if(!GammaOcclusionR4::replace(s,"normalize(sunUV - I.tc0.xy)",
+                "(sunUV-I.tc0.xy)/max(.0001,length(sunUV-I.tc0.xy))"))return false;
+            const auto pos=s.find("float3 Color =  img +");
+            if(pos==std::string::npos)return false;
+            s.insert(pos,R"shaft(
+    if(gammaShaftOptics.x>0){
+        float air=is_sky(dep)?.28:(1-exp2(-gammaShaftOptics.y*max(0,dep-.9)));
+        cSunShafts.xyz*=air*gammaShaftOptics.z;
+    }
+    )shaft");
+        }
+    }
+    s.insert(0,"uniform float4 gammaShaftOptics;\n");
+    return true;
+}
 // Share the shadow and cookie across MSAA subsamples of an additive fog
 // slice. Preserve fractional coverage at geometry edges by testing every
 // depth sample. The regular opaque and alpha-tested passes are untouched.

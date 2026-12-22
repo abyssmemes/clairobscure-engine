@@ -198,6 +198,25 @@ int main(int argc,char** argv){
     bodyForInclude=body;
     ComPtr<ID3D11Device> dev;ComPtr<ID3D11DeviceContext> ctx;
     assert(SUCCEEDED(D3D11CreateDevice(nullptr,D3D_DRIVER_TYPE_HARDWARE,nullptr,0,nullptr,0,D3D11_SDK_VERSION,&dev,nullptr,&ctx)));
+    if(requested("shafts")){
+        unsigned count=0;
+        for(const char* name:{"ogse_sunshafts_blur.ps","ogse_sunshafts_final.ps","accum_volumetric_sun_nomsaa.ps",
+                              "accum_volumetric_sun_msaa.ps","accum_volumetric_sun_minmax.ps"}){
+            const auto path=shaderPath+name;
+            std::ifstream file(path,std::ios::binary);
+            std::string input(std::istreambuf_iterator<char>(file),{}),source,duplicate;
+            assert(prepareShafts((const DWORD*)input.data(),UINT(input.size()),source));
+            assert(!prepareShafts((const DWORD*)source.data(),UINT(source.size()),duplicate));
+            for(int quality=1;quality<=3;++quality)for(bool msaa:{false,true}){
+                auto code=compile("#define SUN_SHAFTS_QUALITY "+std::to_string(quality)+"\n"+source,path.c_str(),"ps_5_0",msaa);
+                ComPtr<ID3D11PixelShader> ps;
+                assert(SUCCEEDED(dev->CreatePixelShader(code->GetBufferPointer(),code->GetBufferSize(),nullptr,&ps)));
+                ++count;
+            }
+        }
+        printf("R4 sun shafts: %u shader variants\n",count);
+        return 0;
+    }
     if(requested("occlusion")){
         unsigned count=0;
         for(auto name:{"ssfx_ao.ps","ssfx_ao_blur.ps","combine_1_nomsaa.ps","combine_1_msaa.ps",

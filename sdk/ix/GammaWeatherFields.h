@@ -55,7 +55,19 @@ inline void drawWeatherProperties(){
         };
         group("Sun and sky",P::Azimuth,P::Exposure);
         group("Camera",P::Exposure,P::Haze);
-        group("Fog and shafts",P::Haze,P::Heading);
+        group("Fog",P::Haze,P::Shafts);
+        if(ImGui::CollapsingHeader("Sun shafts")){
+            auto& v=draft.profile.values;
+            if(ImGui::Combo("Mode##shafts",&v[P::ShaftMode],shaftModes,IM_ARRAYSIZE(shaftModes)))draft.enabled=true;
+            auto slider=[&](const char* label,int key){
+                if(ImGui::SliderInt(label,&v[key],P::schema[key][0],P::schema[key][1],"%d%%",ImGuiSliderFlags_AlwaysClamp))draft.enabled=true;
+            };
+            slider("Strength##shafts",P::Shafts);
+            ImGui::BeginDisabled(v[P::ShaftMode]!=1 && v[P::ShaftMode]!=3);
+            slider("Screen length",P::ShaftLength);
+            slider("Screen radius",P::ShaftRadius);
+            ImGui::EndDisabled();
+        }
         group("Wind and particles",P::Heading,P::Wet);
         group("Surface and cloud layers",P::Wet,P::BeamX);
         group("Local atmosphere",P::BeamX,P::StartHour);
@@ -99,7 +111,7 @@ inline void drawWeatherProperties(){
         surfaceGroup("Parallax mapping","Override parallax settings",P::ParallaxMaps,P::ColorGrading);
         surfaceGroup("Color grading","Override color grading",P::ColorGrading,P::EyeAdaptation);
         surfaceGroup("Eye adaptation","Override R4 eye adaptation",P::EyeAdaptation,P::Occlusion);
-        surfaceGroup("Occlusion","Override R4 occlusion",P::Occlusion,P::Count);
+        surfaceGroup("Occlusion","Override R4 occlusion",P::Occlusion,P::ShaftMode);
         ImGui::EndDisabled();
     }
     if (active && !draft.invalid && (before.second!=draft.enabled ||
