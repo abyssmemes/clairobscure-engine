@@ -114,8 +114,34 @@ Invoke-GreTestWorkspace sdk {
             Get-Content $log | Select-String 'R4 shafts' | ForEach-Object {$_.Line}
             $rays=@(Get-ChildItem "$scratch/mfs_userdata/logs" -File -Filter '*.log' |
                 Select-String 'GRE shaft frame=|Gamma shafts:|error X|Gamma shader incompatible' | ForEach-Object {$_.Line})
-            $rays | Select-Object -Last 32
-            if($InspectShafts -and !$probe.ExitCode){foreach($shot in 'base','screen','volume','both','short','reset'){& $InspectShafts "$scratch/$shot.bmp"}}
+            $rays | Where-Object {$_ -notmatch 'GRE shaft frame='}
+            if(!$probe.ExitCode){
+                if($rays -match 'error X|incompatible|invalid=[1-9]|sum=[^0-9]'){throw 'Invalid shaft pass'}
+                $draws=@{}
+                foreach($line in $rays){
+                    if($line -notmatch 'GRE shaft frame=(\d+) mode=(\d+) pass=(\w+)'){continue}
+                    $frame=$Matches[1]
+                    $mode=$Matches[2]
+                    $pass=$Matches[3]
+                    if(!$draws.ContainsKey($frame)){$draws[$frame]=@{mode=$mode}}
+                    $draw=$draws[$frame]
+                    if($draw.mode -ne $mode -or $draw[$pass]){throw "Duplicate or inconsistent shaft pass at $frame"}
+                    $draw[$pass]=$true
+                }
+                $counts=@{ '1'=0; '2'=0; '3'=0 }
+                foreach($draw in $draws.Values){
+                    if(!$counts.ContainsKey($draw.mode) -or
+                        [bool]$draw.screen -ne ($draw.mode -ne '2') -or
+                        [bool]$draw.volume -ne ($draw.mode -ne '1')){throw 'Shaft mode does not match GPU passes'}
+                    $counts[$draw.mode]++
+                }
+                # 5 normal + 5 short, 5 volumetric, 5 hybrid + 10 settling + 32 turning + 4 readback.
+                # Neither the disabled sweeps nor the view facing away should submit screen rays.
+                if($counts['1'] -ne 10 -or $counts['2'] -ne 5 -or $counts['3'] -ne 51){
+                    throw "Unexpected shaft draws: screen=$($counts['1']) volume=$($counts['2']) hybrid=$($counts['3'])"
+                }
+            }
+            if($InspectShafts -and !$probe.ExitCode){foreach($shot in 'base','screen','volume','both','short','reset','turn'){& $InspectShafts "$scratch/$shot.bmp"}}
         }
         if($Occlusion){
             Get-Content $log | Select-String 'R4 AO' | ForEach-Object {$_.Line}

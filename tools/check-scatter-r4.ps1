@@ -24,9 +24,10 @@ try{
     if($LASTEXITCODE){throw 'R4 scatter test compilation failed'}
     $options=@(if($Shafts){'shafts'};if($Occlusion){'occlusion'};if($Grade){'grade'};if($Details){'details'};if($Terrain){'terrain'};if($Water){'water'};if($Light){'light'})
     if($ProfileRoot){
-        if(!$Details -and !$Terrain -and !$Water){throw 'Use -ProfileRoot with -Terrain, -Details or -Water'}
+        if(!$Details -and !$Terrain -and !$Water -and !$Shafts){throw 'Use -ProfileRoot with -Shafts, -Terrain, -Details or -Water'}
         . "$PSScriptRoot/gre-shader-reference.ps1"
         $inputFiles='deffer_terrain_high_flat_d.ps','screenspace_common_ripples.h','settings_screenspace_puddles.h','settings_screenspace_terrain.h'
+        if($Shafts){$inputFiles='accum_volumetric_sun.ps'}
         if($Details){$inputFiles='sload.h','check_screenspace.h','check_screenspace_ES.h'}
         if($Water){
             $options+='water-reference'

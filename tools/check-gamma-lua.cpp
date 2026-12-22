@@ -154,10 +154,10 @@ static int checkSurface(GammaR4::Session* session,bool reflections=false,bool co
     unsigned dims[3]{};
     GammaPlay::Camera camera{};
     std::vector<unsigned char> rgba;
-    auto frames=[&](int count,int turn=0,double interval=1./60,bool sky=false){
+    auto frames=[&](int count,int turn=0,double interval=1./60,bool sky=false,int pitch=0){
         for(int i=0;i<count;++i){
             GammaPlay::Input input{};
-            if(shafts){if(camera.dy<.17f)input.dy=-10;}
+            if(shafts)input.dy=pitch;
             else if(sky){if(camera.dy<.3f)input.dy=-20;}
             else if(camera.dy>(water?-.39f:reflections?-.25f:wcsstr(GetCommandLineW(),L"--gre-ao")?-.48f:-.72f))input.dy=water?12:reflections?18:60;
             input.dx=turn;
@@ -188,6 +188,9 @@ static int checkSurface(GammaR4::Session* session,bool reflections=false,bool co
             db.actor:set_actor_direction(0)
             return 1
         )")||!frames(170))return 143;
+        // SetActorDirection resets pitch. Apply a fixed input sequence instead
+        // of accumulating pitch while waiting for an asynchronous readback.
+        if(!frames(11,0,1./60,false,-10)||!frames(10)||camera.dy<.18f||camera.dy>.21f)return 158;
         const auto start=camera;
         fprintf(stderr,"R4 shafts camera %.3f %.3f %.3f\n",start.dx,start.dy,start.dz);
         const char* names[]={"base.bmp","screen.bmp","volume.bmp","both.bmp","short.bmp","reset.bmp"};
@@ -204,6 +207,7 @@ static int checkSurface(GammaR4::Session* session,bool reflections=false,bool co
             shots[i]=rgba;
             if(wcsstr(GetCommandLineW(),L"--inspect-shafts")&&!saveFrame(names[i],dims,rgba))return 146;
         }
+        double gain[5]{};
         for(int i:{1,2,3,4}){
             int stable=0,darker=0,lighter=0,clipped=0;
             double sum=0;
@@ -219,7 +223,74 @@ static int checkSurface(GammaR4::Session* session,bool reflections=false,bool co
             }
             fprintf(stderr,"R4 shafts %s stable=%d darker=%d lighter=%d clipped=%d gain=%.2f\n",
                 names[i],stable,darker,lighter,clipped,sum/std::max(1,stable));
+            gain[i]=sum/std::max(1,stable);
+            if(stable<150000 || clipped>stable/1000 || lighter<stable/50 || gain[i]<.25)return 150;
         }
+        // A combined pass must not apply both full exposures, nor ignore one of them.
+        if(!(gain[4]<gain[1]*.65 && gain[1]<gain[3] && gain[3]<gain[2]))return 151;
+
+        // Replay the same mouse input, bracketing a hybrid sweep with two unlit sweeps.
+        // Measure the shaft contribution at matching poses, rejecting animated pixels.
+        constexpr int steps=32;
+        struct Sample { bool outbound; GammaPlay::Camera eye; std::vector<unsigned char> green; };
+        std::vector<Sample> path[3];
+        for(int pass=0;pass<3;++pass){
+            if(!run(pass==1?"assert(level.gamma_set_surface('Shafts',100)) return 1":
+                            "level.gamma_reset_surface() return 1") || !frames(10))return 152;
+            for(int t=0;t<steps+4;++t){
+                // Play readback is non-blocking. Give reference poses time to reach
+                // the CPU, while keeping the lit trajectory at full camera speed.
+                if(!frames(1,t>=steps?0:t<steps/2?6:-6) || (pass!=1 && !frames(3)))return 153;
+                const auto& last=path[pass].empty()?start:path[pass].back().eye;
+                if(std::hypot(camera.dx-last.dx,camera.dz-last.dz)<.001f)continue;
+                if(std::abs(camera.dy-start.dy)>.001f || std::hypot(camera.x-start.x,camera.z-start.z)>.01f ||
+                   std::abs(camera.y-start.y)>.01f)return 154;
+                const bool outbound=camera.dx>last.dx;
+                auto& point=path[pass].emplace_back();
+                point.outbound=outbound;
+                point.eye=camera;
+                for(unsigned y=65;y<570;y+=4)for(unsigned x=265;x<1040;x+=4)
+                    point.green.push_back(rgba[4*(1280*y+x)+1]);
+                if(pass==1 && t==steps/2 && wcsstr(GetCommandLineW(),L"--inspect-shafts") &&
+                   !saveFrame("turn.bmp",dims,rgba))return 155;
+            }
+        }
+        // Match monotonically so a pose on the way out cannot be reused on return.
+        auto match=[&](int pass,size_t& next,const Sample& lit)->const Sample*{
+            for(size_t i=next;i<path[pass].size();++i){
+                const auto& sample=path[pass][i];
+                if(sample.outbound==lit.outbound && std::hypot(sample.eye.dx-lit.eye.dx,sample.eye.dz-lit.eye.dz)<.001f){
+                    next=i+1;
+                    return &sample;
+                }
+            }
+            return nullptr;
+        };
+        double minGain=255,maxJump=0,prev=0,travel=0;
+        size_t a=0,b=0;
+        int matched=0;
+        for(const auto& lit:path[1]){
+            auto before=match(0,a,lit),after=match(2,b,lit);
+            if(!before || !after)continue;
+            travel=std::max(travel,double(std::hypot(lit.eye.dx-start.dx,lit.eye.dz-start.dz)));
+            int stable=0,clipped=0;
+            double sum=0;
+            for(size_t p=0;p<lit.green.size();++p){
+                const int off=before->green[p],on=lit.green[p],reset=after->green[p];
+                if(std::abs(off-reset)>2)continue;
+                ++stable;
+                sum+=on-.5*(off+reset);
+                clipped+=on>=254 && std::max(off,reset)<250;
+            }
+            if(stable<8000 || clipped>stable/1000)return 156;
+            const double mean=sum/stable;
+            if(matched++)maxJump=std::max(maxJump,std::abs(mean-prev));
+            minGain=std::min(minGain,mean);
+            prev=mean;
+        }
+        fprintf(stderr,"R4 shafts sweep poses=%zu/%zu/%zu matched=%d travel=%.4f minimum=%.2f maxJump=%.2f\n",
+            path[0].size(),path[1].size(),path[2].size(),matched,travel,minGain,maxJump);
+        if(matched<steps*3/4 || travel<.18 || minGain<1. || maxJump>gain[3]*.3)return 157;
         if(!run("db.actor:set_actor_direction(3.14159) return 1")||!frames(24)||camera.dz<.8f)return 148;
         if(!run("assert(level.gamma_set_surface('ShaftMode',1)) assert(level.gamma_set_surface('Shafts',93)) return 1")||
             !frames(8)||camera.dz<.8f)return 149;

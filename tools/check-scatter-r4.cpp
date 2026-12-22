@@ -186,6 +186,72 @@ static void skyPixel(ID3D11Device* d,ID3D11DeviceContext* c,ID3DBlob* code,ID3D1
     const float expected=std::min(.58f,rgba[2]*.74f);
     assert(std::abs(opacity-expected)<.0001f);
 }
+// Feed the three real integrators identical depth, phase, visibility and fog.
+// No SSFX shadow extension here: that variant is not present in the MO2 provider.
+static void compareShafts(ID3D11Device* d,ID3D11DeviceContext* ctx,const char* gammaPath,
+                          ID3D11Buffer* output,ID3D11Buffer* read,ID3D11UnorderedAccessView* uav){
+    auto load=[](const std::string& path){
+        std::ifstream file(path,std::ios::binary);
+        assert(file);
+        return std::string(std::istreambuf_iterator<char>(file),{});
+    };
+    auto integrator=[](const std::string& src,const char* name){
+        const auto begin=src.find("float\tcoeff");
+        const auto end=src.find("#endif",src.find("return float4(result, 0);",begin));
+        assert(begin!=std::string::npos && end!=std::string::npos);
+        auto body=src.substr(begin,end-begin);
+        if(body.find("#ifdef ES_PSEUDO_PBR")!=std::string::npos)body+="\n#endif\n";
+        return std::string("float4 ")+name+R"(
+            (float3 P, float4 gammaShaftOptics){
+                float4 J0=0;
+        )"+body+"\n}\n";
+    };
+    auto wrapper=load(shaderPath+"accum_volumetric_sun_nomsaa.ps");
+    std::string r4;
+    assert(prepareShafts((const DWORD*)wrapper.data(),UINT(wrapper.size()),r4));
+    const std::string source=R"(
+        #define RAY_SAMPLES 30
+        static const float sun_shafts_intensity=1;
+        static const float3 Ldynamic_color=1;
+        static const float3 Ldynamic_dir=float3(0,0,-1);
+        static const float4 fog_params=0;
+        static const float4x4 m_shadow=float4x4(0,0,0,.5,0,0,0,.5,0,0,.01,0,0,0,0,1);
+        float sample_hw_pcf(float4 p,float4 unused){return p.z<.2 ? 1.0:0.0;}
+    )"+integrator(load(shaderPath+"accum_volumetric_sun.ps"),"axr")+
+       integrator(load(gammaPath),"gammaProfile")+integrator(r4,"gre")+R"(
+        RWStructuredBuffer<float> results:register(u0);
+        [numthreads(8,1,1)]
+        void main(uint id:SV_DispatchThreadID){
+            float z=id==0?.7:id==1?2:id==2?8:id==3?16:id==4?40:id==5?0:16;
+            float3 P=float3(id==6?16:0,0,z);
+            float4 optics=float4(1,.03,id==7?.08:.6,0);
+            results[id]=axr(P,optics).x;
+            results[id+8]=gammaProfile(P,optics).x;
+            results[id+16]=gre(P,optics).x;
+            results[id+24]=gre(P,0).x;
+        }
+    )";
+    auto code=compile(source,"ShaftComparison","cs_5_0");
+    ComPtr<ID3D11ComputeShader> cs;
+    assert(SUCCEEDED(d->CreateComputeShader(code->GetBufferPointer(),code->GetBufferSize(),nullptr,&cs)));
+    ctx->CSSetShader(cs.Get(),nullptr,0);
+    ctx->CSSetUnorderedAccessViews(0,1,&uav,nullptr);
+    ctx->Dispatch(1,1,1);
+    ID3D11UnorderedAccessView* none=nullptr;
+    ctx->CSSetUnorderedAccessViews(0,1,&none,nullptr);
+    ctx->CopyResource(read,output);
+    D3D11_MAPPED_SUBRESOURCE map{};
+    assert(SUCCEEDED(ctx->Map(read,0,D3D11_MAP_READ,0,&map)));
+    auto v=(const float*)map.pData;
+    for(int i=0;i<8;++i){
+        printf("Shaft case %d AXR %.4f GAMMA %.4f GRE %.4f inherit %.4f\n",i,v[i],v[i+8],v[i+16],v[i+24]);
+        assert(v[i]>0 && std::abs(v[i]-v[i+8])<.0001f && std::abs(v[i]-v[i+24])<.0001f);
+        assert(v[i+16]>=0 && v[i+16]<v[i]);
+    }
+    assert(v[16]==0 && v[17]>0 && v[17]<v[18] && v[18]<v[19]);
+    assert(v[20]>0 && v[4]<v[3] && v[21]>0 && v[22]<v[19] && v[23]<v[19]);
+    ctx->Unmap(read,0);
+}
 int main(int argc,char** argv){
     assert(argc>=2);
     shaderPath=argv[1];shaderPath.resize(shaderPath.find_last_of("/\\")+1);
@@ -198,6 +264,15 @@ int main(int argc,char** argv){
     bodyForInclude=body;
     ComPtr<ID3D11Device> dev;ComPtr<ID3D11DeviceContext> ctx;
     assert(SUCCEEDED(D3D11CreateDevice(nullptr,D3D_DRIVER_TYPE_HARDWARE,nullptr,0,nullptr,0,D3D11_SDK_VERSION,&dev,nullptr,&ctx)));
+    auto createResults=[&](ComPtr<ID3D11Buffer>& output,ComPtr<ID3D11Buffer>& read,ComPtr<ID3D11UnorderedAccessView>& uav){
+        D3D11_BUFFER_DESC desc{};desc.ByteWidth=2048*4;desc.StructureByteStride=4;
+        desc.MiscFlags=D3D11_RESOURCE_MISC_BUFFER_STRUCTURED;desc.BindFlags=D3D11_BIND_UNORDERED_ACCESS;
+        assert(SUCCEEDED(dev->CreateBuffer(&desc,nullptr,&output)));
+        assert(SUCCEEDED(dev->CreateUnorderedAccessView(output.Get(),nullptr,&uav)));
+        desc.MiscFlags=desc.StructureByteStride=desc.BindFlags=0;
+        desc.CPUAccessFlags=D3D11_CPU_ACCESS_READ;desc.Usage=D3D11_USAGE_STAGING;
+        assert(SUCCEEDED(dev->CreateBuffer(&desc,nullptr,&read)));
+    };
     if(requested("shafts")){
         unsigned count=0;
         for(const char* name:{"ogse_sunshafts_blur.ps","ogse_sunshafts_final.ps","accum_volumetric_sun_nomsaa.ps",
@@ -215,6 +290,12 @@ int main(int argc,char** argv){
             }
         }
         printf("R4 sun shafts: %u shader variants\n",count);
+        if(argc==4){
+            ComPtr<ID3D11Buffer> output,read;
+            ComPtr<ID3D11UnorderedAccessView> uav;
+            createResults(output,read,uav);
+            compareShafts(dev.Get(),ctx.Get(),argv[3],output.Get(),read.Get(),uav.Get());
+        }else assert(argc==3);
         return 0;
     }
     if(requested("occlusion")){
@@ -390,14 +471,9 @@ void main(uint id:SV_DispatchThreadID){
 )","GammaFlux","cs_5_0");
     ComPtr<ID3D11ComputeShader> cs;
     assert(SUCCEEDED(dev->CreateComputeShader(kernel->GetBufferPointer(),kernel->GetBufferSize(),nullptr,&cs)));
-    D3D11_BUFFER_DESC desc{};desc.ByteWidth=2048*4;desc.StructureByteStride=4;
-    desc.MiscFlags=D3D11_RESOURCE_MISC_BUFFER_STRUCTURED;desc.BindFlags=D3D11_BIND_UNORDERED_ACCESS;
+    D3D11_BUFFER_DESC desc{};
     ComPtr<ID3D11Buffer> output,read;ComPtr<ID3D11UnorderedAccessView> uav;
-    assert(SUCCEEDED(dev->CreateBuffer(&desc,nullptr,&output)));
-    assert(SUCCEEDED(dev->CreateUnorderedAccessView(output.Get(),nullptr,&uav)));
-    desc.MiscFlags=desc.StructureByteStride=desc.BindFlags=0;
-    desc.CPUAccessFlags=D3D11_CPU_ACCESS_READ;desc.Usage=D3D11_USAGE_STAGING;
-    assert(SUCCEEDED(dev->CreateBuffer(&desc,nullptr,&read)));
+    createResults(output,read,uav);
     ctx->CSSetShader(cs.Get(),nullptr,0);ctx->CSSetUnorderedAccessViews(0,1,uav.GetAddressOf(),nullptr);
     ctx->Dispatch(32,1,1);
     ID3D11UnorderedAccessView* none=nullptr;ctx->CSSetUnorderedAccessViews(0,1,&none,nullptr);
