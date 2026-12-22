@@ -1,4 +1,5 @@
 #include "stdafx.h"
+#include "GammaBounce.h"
 #include "r4.h"
 #include "../xrRender/ResourceManager.h"
 #include "../xrRender/fbasicvisual.h"
@@ -198,6 +199,7 @@ void CRender::level_Unload()
 {
 	if (0 == g_pGameLevel) return;
 	if (!b_loaded) return;
+	GammaBounce::stop();
 
 	u32 I;
 

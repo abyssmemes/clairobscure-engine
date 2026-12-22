@@ -5,6 +5,7 @@
 #include "GammaMist.h"
 #include "GammaClouds.h"
 #include "GammaWater.h"
+#include "GammaBounce.h"
 #include "../../xrEngine/igame_persistent.h"
 #include "../../xrEngine/environment.h"
 
@@ -127,6 +128,8 @@ void CRenderTarget::phase_combine()
 			}
 		}
 	}
+
+	if (!_menu_pp) GammaBounce::draw();
 
 	FLOAT ColorRGBA[4] = {0.0f, 0.0f, 0.0f, 0.0f};
 	// low/hi RTs
