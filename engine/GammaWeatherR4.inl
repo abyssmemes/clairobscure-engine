@@ -27,7 +27,7 @@ struct Surface {
         overrides[index-W::WetMaterials]=value+1;
         return true;
     }
-    void publish(const WeatherProfile* profile) const {
+    void publish(const WeatherProfile* profile,float rain) const {
         auto get=[&](int i){
             const int v=overrides[i-W::WetMaterials];
             return v?v-1:profile?profile->values[i]:W::schema[i][2];
@@ -43,8 +43,15 @@ struct Surface {
             f(W::WaterRefraction),f(W::WaterTurbidity),f(W::WaterReflection));
         if(!get(W::WetMaterials)){ps_gamma_wet_shape.x=0.f;return;}
         ps_gamma_ssr.set(f(W::SSRStrength),f(W::SSRResolution),f(W::SSRBlur),f(W::SSRHistory));
+        // Only the extra specular response of falling rain has inertia. The
+        // film still comes from AXR wetness, cover is evaluated per pixel,
+        // and splash normals stop on the first frame without precipitation.
+        // Ripple animation speed must not set the intensity of the film.
+        const float recent=ps_gamma_wet_shape.x>0.f
+            ? rain+(ps_gamma_wet_objects.w-rain)*std::exp(-Device.fTimeDelta/.45f)
+            : rain;
         ps_gamma_wet_shape.set(1.f,f(W::PuddleScale),f(W::PuddleSize),f(W::PuddleEdge));
-        ps_gamma_wet_objects.set(f(W::ObjectGloss),f(W::ObjectDrops),f(W::ObjectRunoff),0.f);
+        ps_gamma_wet_objects.set(f(W::ObjectGloss),f(W::ObjectDrops),f(W::ObjectRunoff),recent);
         ps_gamma_wet_response.set(f(W::PuddleGloss),f(W::GroundFilm),f(W::PuddleRipples),f(W::TerrainRelief));
     }
 };
@@ -105,7 +112,6 @@ struct Adapter : WeatherProfile {
         // distance * height below the ceiling, so its coefficient is per m².
         const float column=(std::max)(1.f,std::abs(e.lowland_fog_height));
         e.lowland_fog_density=(.00255f*mist+.00115f*f(Bank))/column;
-        surface.publish(this);
         if(!logged){
             if(seedWetness)wetness=f(Wet);
             Msg("* Gamma weather: GRW9 mist %d haze %d rain %d shafts %d wetMaterials %d gloss %d objects %d %d %d",values[Mist],values[Haze],values[Rain],values[Shafts],values[WetMaterials],values[PuddleGloss],values[ObjectGloss],values[ObjectDrops],values[ObjectRunoff]);
@@ -113,18 +119,17 @@ struct Adapter : WeatherProfile {
         }
     }
 };
-static void update(CEnvDescriptorMixer* env,float& wetness){
-    surface.publish(nullptr);
+static const WeatherProfile* mix(CEnvDescriptorMixer* env,float& wetness){
     if(GammaPlayActive&&env&&g_pGameLevel){
         static Adapter live(true);
         int next[WeatherProfile::Count]{};
         auto* host=GammaPlayActive;
         if(!host->profile(host->self,next,WeatherProfile::Count)){
             live.ready=false;
-            return;
+            return nullptr;
         }
         for(int i=0;i<WeatherProfile::Count;i++)
-            if(next[i]<WeatherProfile::schema[i][0]||next[i]>WeatherProfile::schema[i][1])return;
+            if(next[i]<WeatherProfile::schema[i][0]||next[i]>WeatherProfile::schema[i][1])return nullptr;
         if(!live.ready||memcmp(live.values,next,sizeof(next))){
             if(!live.ready||live.values[WeatherProfile::StartHour]!=next[WeatherProfile::StartHour])
                 live.start=Device.fTimeGlobal;
@@ -134,13 +139,19 @@ static void update(CEnvDescriptorMixer* env,float& wetness){
             std::copy_n(next,WeatherProfile::Count,live.values);
         }
         live.apply(*env,wetness);
-        return;
+        return &live;
     }
     static const bool enabled=strstr(Core.Params,"-gamma_weather")||strstr(Core.Params,"-gamma_godot_weather");
     if(enabled&&env&&g_pGameLevel){
         static Adapter profile;
         profile.apply(*env,wetness);
+        if(profile.ready)return &profile;
     }
+    return nullptr;
+}
+static void update(CEnvDescriptorMixer* env,float& wetness){
+    const auto* profile=mix(env,wetness);
+    surface.publish(profile,env?env->rain_density:0.f);
 }
 }
 ENGINE_API bool GammaSetSurface(const char* field,int value){

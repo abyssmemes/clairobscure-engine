@@ -84,6 +84,25 @@ static auto runScript(GammaR4::Session* session,const char* scenario)
     };
 }
 
+static bool saveFrame(const char* path,const unsigned* dims,const std::vector<unsigned char>& rgba)
+{
+    BITMAPFILEHEADER header{};
+    BITMAPINFOHEADER info{};
+    header.bfType=0x4d42;
+    header.bfOffBits=sizeof(header)+sizeof(info);
+    header.bfSize=header.bfOffBits+DWORD(rgba.size());
+    info.biSize=sizeof(info);
+    info.biWidth=LONG(dims[0]);info.biHeight=-LONG(dims[1]);
+    info.biPlanes=1;info.biBitCount=32;
+    auto pixels=rgba;
+    for(size_t i=0;i<pixels.size();i+=4)std::swap(pixels[i],pixels[i+2]);
+    FILE* out=nullptr;
+    if(fopen_s(&out,path,"wbx"))return false;
+    const bool ok=fwrite(&header,sizeof(header),1,out)==1 && fwrite(&info,sizeof(info),1,out)==1 &&
+        fwrite(pixels.data(),1,pixels.size(),out)==pixels.size();
+    return fclose(out)==0 && ok;
+}
+
 // Render two identical controls and a reversible surface change on Zaton.
 // Only count pixels whose response exceeds temporal noise in both directions.
 static int checkSurface(GammaR4::Session* session,bool reflections=false,bool compare=false,bool water=false,bool details=false)
@@ -134,21 +153,7 @@ static int checkSurface(GammaR4::Session* session,bool reflections=false,bool co
     // Optional final-colour review inside the isolated test directory.
     auto capture=[&](const char* path){
         if(!wcsstr(GetCommandLineW(),water?L"--inspect-water":L"--inspect-ssr"))return true;
-        BITMAPFILEHEADER header{};
-        BITMAPINFOHEADER info{};
-        header.bfType=0x4d42;
-        header.bfOffBits=sizeof(header)+sizeof(info);
-        header.bfSize=header.bfOffBits+DWORD(rgba.size());
-        info.biSize=sizeof(info);
-        info.biWidth=LONG(dims[0]);info.biHeight=-LONG(dims[1]);
-        info.biPlanes=1;info.biBitCount=32;
-        auto pixels=rgba;
-        for(size_t i=0;i<pixels.size();i+=4)std::swap(pixels[i],pixels[i+2]);
-        FILE* out=nullptr;
-        if(fopen_s(&out,path,"wbx"))return false;
-        const bool ok=fwrite(&header,sizeof(header),1,out)==1 && fwrite(&info,sizeof(info),1,out)==1 &&
-            fwrite(pixels.data(),1,pixels.size(),out)==pixels.size();
-        return fclose(out)==0 && ok;
+        return saveFrame(path,dims,rgba);
     };
     if(details){
         auto run=runScript(session,"details");
@@ -416,7 +421,7 @@ static int checkSurface(GammaR4::Session* session,bool reflections=false,bool co
 // surfaces are stacked metal decks. The road at (-120,-348) is asphalt.
 // Compare the final image without rain, then isolate the gloss channel in
 // the G-buffer during precipitation. Keep splash normals off for that pass.
-static int checkShelter(GammaR4::Session* session,bool pools)
+static int checkShelter(GammaR4::Session* session,bool pools,bool compare=false)
 {
     WeatherProfile weather;
     weather.preset(0);
@@ -431,7 +436,11 @@ static int checkShelter(GammaR4::Session* session,bool pools)
         packet[WeatherProfile::ObjectDrops+1]=packet[WeatherProfile::ObjectRunoff+1]=rain?0:100;
         return GammaR4::profile(session,reinterpret_cast<const unsigned char*>(packet),sizeof(packet));
     };
-    if(!setRain(pools))return 25;
+    if(compare){
+        packet[WeatherProfile::ObjectGloss+1]=0;
+        packet[WeatherProfile::ObjectDrops+1]=packet[WeatherProfile::ObjectRunoff+1]=0;
+        if(!GammaR4::profile(session,reinterpret_cast<const unsigned char*>(packet),sizeof(packet)))return 25;
+    }else if(!setRain(pools))return 25;
     auto run=runScript(session,pools?"puddles":"shelter");
     GammaPlay::Camera camera{};
     unsigned dims[3]{};
@@ -456,6 +465,25 @@ static int checkShelter(GammaR4::Session* session,bool pools)
     for(auto site:sites){
         char code[256];
         std::snprintf(code,sizeof code,"db.actor:set_actor_position(vector():set(%.3f,%.3f,%.3f)) return 1",site.x,site.y+.08f,site.z);
+        if(compare){
+            if(!strcmp(site.name,"asphalt"))continue;
+            auto apply=[&](int wet,int rain,int strength){
+                packet[WeatherProfile::Wet+1]=wet;
+                packet[WeatherProfile::Rain+1]=rain;
+                packet[WeatherProfile::ObjectGloss+1]=strength;
+                return GammaR4::profile(session,reinterpret_cast<const unsigned char*>(packet),sizeof(packet));
+            };
+            if(!apply(100,0,0)||!run(code)||!frames(90))return 110;
+            if(std::abs(camera.x-site.x)>.3f||std::abs(camera.z+site.z)>.3f||
+                std::abs(camera.y-site.y-1.65f)>.15f)return 111;
+            for(int wet:{25,75}){
+                // Consecutive profiles with the same seed preserve the accumulator.
+                // One second of rain followed by a second of evaporation.
+                if(!apply(wet,100,100)||!frames(60)||!apply(wet,0,100)||!frames(60))return 112;
+            }
+            if(!apply(50,0,50)||!frames(16)||!apply(50,0,0)||!frames(16))return 113;
+            continue;
+        }
         if(pools){
             if(!run(code)||!frames(90)||std::abs(camera.x-site.x)>.3f||std::abs(camera.z+site.z)>.3f||
                std::abs(camera.y-site.y-1.65f)>.15f)return 34;
@@ -487,6 +515,11 @@ static int checkShelter(GammaR4::Session* session,bool pools)
             std::snprintf(code,sizeof code,"assert(level.gamma_set_surface('%s',%d)) return level.rain_wetness()",key,i==2?100:0);
             if(!run(code)||!frames(10))return 28;
             shots[i]=pixels;
+            if((i==1||i==2)&&wcsstr(GetCommandLineW(),L"--inspect-shelter")){
+                char image[64];
+                std::snprintf(image,sizeof image,"%s-%d.bmp",site.name,i);
+                if(!saveFrame(image,dims,pixels))return 114;
+            }
         }
         unsigned changed=0,stable=0;
         double sum=0;
@@ -1036,6 +1069,7 @@ int wmain(int argc,wchar_t** argv)
         if(argc>3&&!wcscmp(argv[3],L"--disarm"))return checkDisarm(session);
         if(argc>3&&!wcscmp(argv[3],L"--state"))return checkState(session);
         if(argc>3&&!wcscmp(argv[3],L"--events"))return checkEvents(session);
+        if(argc>3&&!wcscmp(argv[3],L"--gre-rain-compare"))return checkShelter(session,false,true);
         if(argc>3&&!wcscmp(argv[3],L"--gre-wet-shelter"))return checkShelter(session,false);
         if(argc>3&&!wcscmp(argv[3],L"--gre-ssr-compare"))return checkSurface(session,true,true);
         if(argc>3&&!wcscmp(argv[3],L"--gre-ssr-pairs"))return checkSurface(session,true);

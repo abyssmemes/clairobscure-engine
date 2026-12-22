@@ -2,6 +2,7 @@
 // The Horizon timer polls completed slots without flushing or waiting for the GPU.
 #include <wrl/client.h>
 #include <unordered_map>
+#include <DirectXPackedVector.h>
 extern ENGINE_API Fvector4 ps_gamma_ssr;
 extern ENGINE_API Fvector4 ps_gamma_wet_shape;
 extern ENGINE_API Fvector4 ps_gamma_wet_response;
@@ -13,6 +14,7 @@ namespace GammaRainTiming {
     extern const bool enabled=wcsstr(GetCommandLineW(),L"--gre-rain-timing")!=nullptr;
     // Test-only readback before lighting. A dark floor alone cannot establish
     // whether the rain shadow actually blocked the G-buffer gloss contribution.
+    static const bool inspectRain=wcsstr(GetCommandLineW(),L"--gre-rain-compare")!=nullptr;
     static const bool inspectGloss=wcsstr(GetCommandLineW(),L"--gre-wet-shelter")!=nullptr;
     static const bool inspectPools=wcsstr(GetCommandLineW(),L"--gre-puddles")!=nullptr;
     extern const bool inspectSsr=wcsstr(GetCommandLineW(),L"--gre-ssr-pairs")!=nullptr;
@@ -78,6 +80,33 @@ namespace GammaRainTiming {
         },520,440))return;
         Msg("* GRE SSR compare frame=%u covered=%u moved=%u r4=%u axr=%u gamma=%u peak=%u stable=%u",
             Device.dwFrame,covered,moved,sums[0],sums[1],sums[2],peak,stable);
+    }
+    // In the isolated comparison the two normal effects are off. The test
+    // shader uses the unused RGB of the accumulator for the two references
+    // and a validity marker. Alpha remains the real film applied by R4.
+    static void sampleRain(ID3D11Texture2D* patch){
+        if(ps_gamma_wet_shape.x<.5f||ps_gamma_wet_objects.y!=0||ps_gamma_wet_objects.z!=0)return;
+        auto& env=g_pGamePersistent->Environment();
+        if(env.wetness_accum<EPS_L)return;
+        double sum[3]={};
+        unsigned valid=0,bad=0;
+        if(!readCrop(patch,DXGI_FORMAT_R16G16B16A16_FLOAT,[&](const unsigned char* row,unsigned){
+            for(unsigned x=0;x<cropW;++x){
+                unsigned short p[4];
+                memcpy(p,row+x*8,sizeof(p));
+                if(p[2]!=0x4000)continue; // exactly 2, outside the normal vector range
+                ++valid;
+                for(unsigned c=0;c<3;++c){
+                    float v=DirectX::PackedVector::XMConvertHalfToFloat(p[c==2?3:c]);
+                    if(!(v>=0 && v<=.201f))++bad;
+                    else sum[c]+=v;
+                }
+            }
+        }))return;
+        double scale=valid?1./valid:0.;
+        Msg("* GRE rain comparison y=%.2f rain=%.3f wet=%.6f strength=%.2f count=%u invalid=%u axr=%.6f gamma=%.6f r4=%.6f",
+            Device.vCameraPosition.y,env.CurrentEnv->rain_density,env.wetness_accum,ps_gamma_wet_objects.x,
+            valid,bad,sum[0]*scale,sum[1]*scale,sum[2]*scale);
     }
     static void sampleGloss(ID3D11Texture2D* color){
         if(ps_gamma_wet_shape.x<.5f)return;

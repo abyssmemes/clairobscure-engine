@@ -43,7 +43,7 @@ static bool rain(const DWORD* bytes,UINT length,std::string& source){
     at=source.find(';',at);
     if(at==std::string::npos)return false;
     source.insert(at+1,R"wet(
-    float objectFilm = gammaRainFilm(rain_params.y, RainInt, Cover, WorldN.y, p_len,
+    float objectFilm = gammaRainFilm(rain_params.y, gammaWetObjects.w, Cover, WorldN.y, p_len,
         RainFallof.z, gbd.gloss, is_terrain, is_flora, gammaWetObjects.x);
     [branch] if (gammaProfile && (is_terrain || is_flora || RainInt <= 0 ||
         !any(gammaWetObjects.yz) || Cover <= 0 || p_len >= RainFallof.z))

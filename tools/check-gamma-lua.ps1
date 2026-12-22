@@ -1,7 +1,8 @@
 #requires -Version 7.0
-param([switch]$Details,[switch]$Water,[switch]$HorizonWater,[scriptblock]$InspectWater,[string]$SsrReference,[scriptblock]$InspectSsr,[switch]$SsrTiming,[switch]$Reflections,[switch]$Puddles,[switch]$Shelter,[switch]$RainTiming,[switch]$Surfaces,[switch]$Hands,[switch]$Events,[switch]$State,[switch]$Disarm)
+param([string]$RainReference,[switch]$Details,[switch]$Water,[switch]$HorizonWater,[scriptblock]$InspectWater,[string]$SsrReference,[scriptblock]$InspectSsr,[switch]$SsrTiming,[switch]$Reflections,[switch]$Puddles,[switch]$Shelter,[scriptblock]$InspectShelter,[switch]$RainTiming,[switch]$Surfaces,[switch]$Hands,[switch]$Events,[switch]$State,[switch]$Disarm)
+if($InspectShelter){$Shelter=$true}
 if($HorizonWater){$Water=$true}
-if(([int]$Details.IsPresent+[int]$Water.IsPresent+[int][bool]$SsrReference+[int]$SsrTiming.IsPresent+[int]$Reflections.IsPresent+[int]$Puddles.IsPresent+[int]$Shelter.IsPresent+[int]$RainTiming.IsPresent+[int]$Hands.IsPresent+[int]$Surfaces.IsPresent+[int]$Events.IsPresent+[int]$State.IsPresent+[int]$Disarm.IsPresent) -gt 1){throw 'Select one test path'}
+if(([int][bool]$RainReference+[int]$Details.IsPresent+[int]$Water.IsPresent+[int][bool]$SsrReference+[int]$SsrTiming.IsPresent+[int]$Reflections.IsPresent+[int]$Puddles.IsPresent+[int]$Shelter.IsPresent+[int]$RainTiming.IsPresent+[int]$Hands.IsPresent+[int]$Surfaces.IsPresent+[int]$Events.IsPresent+[int]$State.IsPresent+[int]$Disarm.IsPresent) -gt 1){throw 'Select one test path'}
 $ErrorActionPreference='Stop'
 $root=[IO.Path]::GetFullPath("$PSScriptRoot/..")
 $runtime="$root\.build\gre-source\bin\GammaXR"
@@ -45,6 +46,11 @@ Invoke-GreTestWorkspace sdk {
             $options+='--gre-water'
             if($InspectWater){$options+='--inspect-water'}
         }
+        if($RainReference){
+            . "$PSScriptRoot/gre-shader-reference.ps1"
+            New-GreRainComparison $RainReference $scratch
+            $options+='--gre-rain-compare'
+        }
         if($SsrReference){
             . "$PSScriptRoot/gre-shader-reference.ps1"
             New-GreSsrComparison $SsrReference $scratch
@@ -54,7 +60,10 @@ Invoke-GreTestWorkspace sdk {
         if($SsrTiming){$options+='--gre-ssr-timing'}
         if($Reflections){$options+='--gre-ssr-pairs'}
         if($Puddles){$options+='--gre-puddles'}
-        if($Shelter){$options+='--gre-wet-shelter'}
+        if($Shelter){
+            $options+='--gre-wet-shelter'
+            if($InspectShelter){$options+='--inspect-shelter'}
+        }
         if($RainTiming){$options+='--gre-rain-timing'}
         if($Surfaces){$options+='--surfaces'}
         if($Hands){$options+='--hands'}
@@ -105,6 +114,7 @@ Invoke-GreTestWorkspace sdk {
             }
             throw "GRE Lua exited $($probe.ExitCode)"
         }
+        if($RainReference){ Test-GreRainComparison "$scratch/mfs_userdata/logs" }
         if($SsrReference){
             $rows=@(Get-ChildItem "$scratch/mfs_userdata/logs" -File -Filter '*.log' | Select-String 'GRE SSR compare' | ForEach-Object {
                 if($_.Line -notmatch 'covered=(\d+) moved=(\d+) r4=(\d+) axr=(\d+) gamma=(\d+) peak=(\d+) stable=(\d+)'){throw $_.Line}
@@ -198,6 +208,9 @@ Invoke-GreTestWorkspace sdk {
             }
         }
         if($Shelter){
+            if($InspectShelter){
+                foreach($pic in Get-ChildItem $scratch -Filter '*.bmp' | Sort-Object Name){& $InspectShelter $pic.FullName}
+            }
             $wet=@(Get-ChildItem "$scratch/mfs_userdata/logs" -File -Filter '*.log' |
                 Select-String -Pattern 'GRE wet buffer film=([\d.]+) object=([\d.]+) gloss=([\d.]+)' |
                 ForEach-Object {

@@ -69,3 +69,108 @@ function New-GreSsrComparison([string]$ProfileRoot,[string]$scratch){
     [IO.File]::WriteAllText("$dir/gre_ssr_compare.h",$result)
     [IO.File]::WriteAllText("$dir/ssfx_ssr.ps",$axr.Replace('// Accumulation','#include "gre_ssr_compare.h"'+[Environment]::NewLine+'// Accumulation'))
 }
+
+# Compare the actual material film before rain_apply_gloss, using a shared
+# G-buffer, light, wetness accumulator and rain depth map. No first person
+# pixels are admissible. The isolated run disables splash and runoff, leaving
+# the RGB normal output unused by R4. Alpha is still drawn as usual.
+function New-GreRainComparison([string]$ProfileRoot,[string]$scratch){
+    $paths=@(Get-GreShaderReference $ProfileRoot @('rain_patch_normal.ps','shadow.h'))
+    $r3="$PSScriptRoot/../Advanced-X-Ray/Game/CallOfPripyat/gamedata/shaders/r3"
+    $axr=[IO.File]::ReadAllText("$r3/rain_patch_normal.ps")
+    $gamma=[IO.File]::ReadAllText($paths[0])
+    function Get-RainCode([string]$body,[string]$pattern){
+        $hits=[regex]::Matches($body,$pattern)
+        if($hits.Count -ne 1){throw "Unrecognised rain code $pattern"}
+        $hits[0].Value
+    }
+    # The two reference shaders share a four tap lookup. Do not assume
+    # that remains true if the profile or the base renderer is updated.
+    foreach($pattern in 'float4\s+test\s*\(float4 tc, float2 offset\)[^}]+}','float shadow_rain\([^}]+}'){
+        $a=Get-RainCode ([IO.File]::ReadAllText("$r3/shadow.h")) $pattern
+        $b=Get-RainCode ([IO.File]::ReadAllText($paths[1])) $pattern
+        if(($a -replace '\s','') -cne ($b -replace '\s','')){throw 'Rain projection changed'}
+    }
+    function Get-FilmCode([string]$source,[string]$output){
+        $hud=Get-RainCode $source 'float HUD_Attenuation\s*=[^;]+;'
+        $hud=$hud.Replace('s_hud_mask.Sample(smp_nofilter, tc).b','0.0f')
+        $body=Get-RainCode $source 'float Gloss = [\s\S]+?(?=return float4\( _N.xyz, Gloss \);)'
+        $sample=Get-RainCode $source 'float Cover = shadow_rain\([^;]+;'
+        $state=Get-RainCode $source 'float Wetness\s*=[^;]+;[\s\S]*?float RainInt\s*=[^;]+;'
+        # Keep the R4 injection point unique even if source formatting changes.
+        $state=$state -creplace '\bRainInt\b','referenceRain'
+        $body=$body -creplace '\bRainInt\b','referenceRain'
+        $weights=Get-RainCode $source 'float3 weights = WorldN.xyz[^;]+;'
+        @"
+        {
+            $sample
+            $state
+            $weights
+            $hud
+            $body
+            $output = Gloss;
+        }
+"@
+    }
+    $compare=@"
+    if (gammaProfile && !any(gammaWetObjects.yz)) {
+        float legacy, modern;
+        $(Get-FilmCode $axr 'legacy')
+        $(Get-FilmCode $gamma 'modern')
+        _N = float3(legacy,modern,(!is_terrain && !is_flora && p_len>=1.3f && p_len<3.0f)?2.0f:0.0f);
+    }
+"@
+    $dir=[IO.Directory]::CreateDirectory("$scratch/gamedata/shaders/r3").FullName
+    $anchor=Get-RainCode $axr 'float RainInt = clamp\([^;]+;'
+    [IO.File]::WriteAllText("$dir/rain_patch_normal.ps",$axr.Replace($anchor,$compare+[Environment]::NewLine+$anchor))
+}
+
+function Test-GreRainComparison([string]$dir){
+    $rows=@(Get-ChildItem $dir -File -Filter '*.log' | Select-String 'GRE rain comparison' | ForEach-Object {
+        if($_.Line -notmatch 'y=([-\d.]+) rain=([\d.]+) wet=([\d.]+) strength=([\d.]+) count=(\d+) invalid=(\d+) axr=([\d.]+) gamma=([\d.]+) r4=([\d.]+)'){throw $_.Line}
+        if([int]$Matches[6]){throw $_.Line}
+        if([int]$Matches[5] -gt 36000){
+            [pscustomobject]@{Y=[double]$Matches[1];Rain=[double]$Matches[2];Wet=[double]$Matches[3];Strength=[double]$Matches[4];AXR=[double]$Matches[7];Gamma=[double]$Matches[8];R4=[double]$Matches[9]}
+        }
+    })
+    foreach($side in 'deck','shelter'){
+        $site=@($rows | Where-Object { [math]::Abs($_.Y-$(if($side -eq 'deck'){3.61}else{.31})) -lt .15 })
+        $disabled=@($site | Where-Object { $_.Strength -eq 0 -and $_.Wet -lt .51 })
+        $half=@($site | Where-Object Strength -eq .5)
+        if($disabled.Count -lt 10 -or $half.Count -lt 10){throw "Missing $side samples ($($rows.Count) valid frames, $($site.Count) here)"}
+        if(($disabled.R4|Measure-Object -Maximum).Maximum -gt .0001){throw 'Disabled gloss still active'}
+        foreach($wet in .25,.75){
+            foreach($rain in 1,0){
+                $series=@($site|Where-Object {$_.Rain -eq $rain -and $_.Strength -eq 1 -and $_.Wet -ge $wet-.005 -and $_.Wet -lt $wet+.06})
+                if($series.Count -lt 55){throw "Incomplete $side $wet $rain series $($series.Count)"}
+                $first=$series[0];$last=$series[-1]
+                Write-Host "$side rain=$rain wet=$($first.Wet) -> $($last.Wet) AXR=$($first.AXR) -> $($last.AXR) GAMMA=$($first.Gamma) -> $($last.Gamma) R4=$($first.R4) -> $($last.R4)"
+                if($rain){$peak=$last}
+                else{
+                    if([math]::Abs($peak.Wet-$first.Wet-.000425) -gt .00001){throw 'Rain stop reset the wetness accumulator'}
+                    if($side -eq 'deck'){
+                        $jump=1-$first.R4/$peak.R4
+                        $stock=1-$first.AXR/$peak.AXR
+                        Write-Host ('Rain stop, AXR {0:P2}, R4 {1:P2}' -f $stock,$jump)
+                        if($jump -lt 0 -or $jump -gt .025 -or $stock -lt .20){throw 'Discontinuous rain film or invalid reference'}
+                    }
+                }
+                $step=if($rain){.000775}else{-.000425}
+                if([math]::Abs($last.Wet-$first.Wet-$step*($series.Count-1)) -gt .001){throw 'Unexpected rain accumulation rate'}
+                foreach($frame in $series){
+                    if([math]::Abs($frame.AXR-$frame.Gamma) -gt .0002){throw 'Unexpected difference between stock and GAMMA film'}
+                    if($side -eq 'shelter' -and $frame.R4 -gt .001){throw 'Roof leaks'}
+                }
+                if($side -eq 'deck'){
+                    if($first.R4 -lt .02 -or ($last.R4-$first.R4)*[math]::Sign($step) -lt .001){throw 'Open deck response missing'}
+                    if($first.Gamma -lt .02){throw 'Missing reference film'}
+                }
+            }
+        }
+        foreach($sample in $half){
+            $scaled=$sample.R4/$sample.Wet
+            if($side -eq 'deck' -and ($scaled -lt .070 -or $scaled -gt .085)){throw 'Wrong half strength on deck'}
+            if($side -eq 'shelter' -and $sample.R4 -gt .001){throw 'Roof leaks at half strength'}
+        }
+    }
+}
