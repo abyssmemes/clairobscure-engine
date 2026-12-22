@@ -405,11 +405,12 @@ public:
             auto shine=insert("surface_DetailGloss",1220,792);
             auto last=shine;
             int offset=0;
-            const int settings[]={1,14,11,32,47,17,23,38,1,73,1,3,42,1,-50,58,61,230,840};
+            const int settings[]={1,14,11,32,47,17,23,38,1,73,1,3,42,1,-50,58,61,230,840,1,92,39,21,74};
             for(const char* key:{"surface_ParallaxMaps","surface_ObjectSteps","surface_ObjectRange","surface_ObjectHeight",
                     "surface_ObjectAO","surface_TerrainSteps","surface_TerrainRange","surface_TerrainHeight",
                     "surface_ColorGrading","surface_LutStrength","surface_LutFirst","surface_LutSecond","surface_LutBlend",
-                    "surface_EyeAdaptation","surface_Exposure","surface_Bloom","surface_Metering","surface_BrightMs","surface_DarkMs"}){
+                    "surface_EyeAdaptation","surface_Exposure","surface_Bloom","surface_Metering","surface_BrightMs","surface_DarkMs",
+                    "surface_Occlusion","surface_AoStrength","surface_AoRadius","surface_AoRange","surface_SunContact"}){
                 auto node=insert(key,436+196*(offset%5),968+176*(offset/5));
                 if(!node||!connect(last*16+2,node*16+1))return false;
                 graph.nodes.at(node).value=settings[offset++];
@@ -450,7 +451,7 @@ public:
     bool verifyFile() const {
         BP::Graph disk;
         return BP::Graph::read(file,disk) && disk.encode()==graph.encode() &&
-            graph.nodes.size()==(file.stem()=="storm"?51:10) && graph.edges.size()==(file.stem()=="storm"?50:12) &&
+            graph.nodes.size()==(file.stem()=="storm"?56:10) && graph.edges.size()==(file.stem()=="storm"?55:12) &&
             tiles.size()==graph.nodes.size() && Links.size()==graph.edges.size() &&
             graph.nodes.at(5).y==(file.stem()=="storm"?385:96);
     }

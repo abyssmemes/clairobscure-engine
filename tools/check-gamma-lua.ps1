@@ -1,10 +1,11 @@
 #requires -Version 7.0
-param([switch]$Eye,[switch]$HorizonEye,[scriptblock]$InspectEye,[switch]$Grade,[switch]$NativeLut,[scriptblock]$InspectGrade,[string]$RainReference,[switch]$Details,[switch]$Water,[switch]$HorizonWater,[scriptblock]$InspectWater,[string]$SsrReference,[scriptblock]$InspectSsr,[switch]$SsrTiming,[switch]$Reflections,[switch]$Puddles,[switch]$Shelter,[scriptblock]$InspectShelter,[switch]$RainTiming,[switch]$Surfaces,[switch]$Hands,[switch]$Events,[switch]$State,[switch]$Disarm)
+param([switch]$Occlusion,[switch]$HorizonAo,[scriptblock]$InspectAo,[switch]$Eye,[switch]$HorizonEye,[scriptblock]$InspectEye,[switch]$Grade,[switch]$NativeLut,[scriptblock]$InspectGrade,[string]$RainReference,[switch]$Details,[switch]$Water,[switch]$HorizonWater,[scriptblock]$InspectWater,[string]$SsrReference,[scriptblock]$InspectSsr,[switch]$SsrTiming,[switch]$Reflections,[switch]$Puddles,[switch]$Shelter,[scriptblock]$InspectShelter,[switch]$RainTiming,[switch]$Surfaces,[switch]$Hands,[switch]$Events,[switch]$State,[switch]$Disarm)
 if($InspectShelter){$Shelter=$true}
 if($HorizonWater){$Water=$true}
 if($NativeLut -or $InspectGrade){$Grade=$true}
 if($InspectEye -or $HorizonEye){$Eye=$true}
-if(([int]$Eye.IsPresent+[int]$Grade.IsPresent+[int][bool]$RainReference+[int]$Details.IsPresent+[int]$Water.IsPresent+[int][bool]$SsrReference+[int]$SsrTiming.IsPresent+[int]$Reflections.IsPresent+[int]$Puddles.IsPresent+[int]$Shelter.IsPresent+[int]$RainTiming.IsPresent+[int]$Hands.IsPresent+[int]$Surfaces.IsPresent+[int]$Events.IsPresent+[int]$State.IsPresent+[int]$Disarm.IsPresent) -gt 1){throw 'Select one test path'}
+if($HorizonAo -or $InspectAo){$Occlusion=$true}
+if(([int]$Occlusion.IsPresent+[int]$Eye.IsPresent+[int]$Grade.IsPresent+[int][bool]$RainReference+[int]$Details.IsPresent+[int]$Water.IsPresent+[int][bool]$SsrReference+[int]$SsrTiming.IsPresent+[int]$Reflections.IsPresent+[int]$Puddles.IsPresent+[int]$Shelter.IsPresent+[int]$RainTiming.IsPresent+[int]$Hands.IsPresent+[int]$Surfaces.IsPresent+[int]$Events.IsPresent+[int]$State.IsPresent+[int]$Disarm.IsPresent) -gt 1){throw 'Select one test path'}
 $ErrorActionPreference='Stop'
 $root=[IO.Path]::GetFullPath("$PSScriptRoot/..")
 $runtime="$root\.build\gre-source\bin\GammaXR"
@@ -42,6 +43,11 @@ Invoke-GreTestWorkspace sdk {
         }
         $log="$logs/lua-compat.log"
         $options=@("$runtime\GammaXR.dll",'--gre-basic-r4')
+        if($Occlusion){
+            if($HorizonAo){$options[1]='--gre-horizon-r4'}
+            $options+='--gre-ao'
+            if($InspectAo){$options+='--inspect-ao'}
+        }
         if($Eye){
             if($HorizonEye){$options[1]='--gre-horizon-r4'}
             $options+='--gre-eye'
@@ -97,6 +103,17 @@ Invoke-GreTestWorkspace sdk {
                 Get-ChildItem "$scratch/mfs_userdata/logs" -File -Filter '*.log' -ErrorAction SilentlyContinue | ForEach-Object {Get-Content $_.FullName -Tail 48}
                 throw "GRE Lua $reason"
             }
+        }
+        if($Occlusion){
+            Get-Content $log | Select-String 'R4 AO' | ForEach-Object {$_.Line}
+            $bindings=@(Get-ChildItem "$scratch/mfs_userdata/logs" -File -Filter '*.log' |
+                Select-String 'GRE sun frame=|Gamma AO:|error X|Gamma shader incompatible' | ForEach-Object {$_.Line})
+            $sun=@($bindings -match 'GRE sun frame=')
+            $sun | Select-Object -Last 1
+            if(!$probe.ExitCode -and ($sun.Count -lt 3 -or ($sun -match 'nan|inf') -or
+                @($sun -match 'pixels=[1-9][0-9]{4} ').Count -lt 2)){throw 'Missing direct sunlight on the open road'}
+            if($InspectAo -and !$probe.ExitCode){foreach($shot in 'base','occlusion','neutral','sun','reset'){& $InspectAo "$scratch/$shot.bmp"}}
+            if(!$probe.ExitCode -and (!($bindings -match 'Gamma AO: strength 1.00') -or ($bindings -match 'error X|incompatible'))){throw 'Failed AO binding'}
         }
         if($Eye){
             Get-Content $log | Select-String 'R4 eye' | ForEach-Object {$_.Line}

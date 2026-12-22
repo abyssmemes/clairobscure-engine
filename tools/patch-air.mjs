@@ -108,7 +108,7 @@ static struct GammaOpticsBinder : public R_constant_setup {
 } gammaOptics;
 #endif
 `+s],
-    [/r_Constant\("wind_params", &binder_wind_params\);/,s=>s+'\n#ifdef USE_DX11\n    r_Constant("m_v2w", &binder_m_v2w);\n    r_Constant("gammaWeatherOptics", &gammaOptics);\n    r_Constant("gammaEyeProfile", &binder_gamma_eye);\n    r_Constant("gammaGradeProfile", &binder_gamma_grade);\n    r_Constant("gammaDetailProfile", &binder_gamma_detail);\n    r_Constant("gammaWaterProfile", &binder_gamma_water);\n    r_Constant("gammaWetShape", &binder_gamma_wet_shape);\n    r_Constant("gammaWetResponse", &binder_gamma_wet_response);\n    r_Constant("gammaWetObjects", &binder_gamma_wet_objects);\n#endif']
+    [/r_Constant\("wind_params", &binder_wind_params\);/,s=>s+'\n#ifdef USE_DX11\n    r_Constant("m_v2w", &binder_m_v2w);\n    r_Constant("gammaWeatherOptics", &gammaOptics);\n    r_Constant("gammaSunContact", &binder_gamma_occlusion);\n    r_Constant("gammaOcclusion", &binder_gamma_occlusion);\n    r_Constant("gammaEyeProfile", &binder_gamma_eye);\n    r_Constant("gammaGradeProfile", &binder_gamma_grade);\n    r_Constant("gammaDetailProfile", &binder_gamma_detail);\n    r_Constant("gammaWaterProfile", &binder_gamma_water);\n    r_Constant("gammaWetShape", &binder_gamma_wet_shape);\n    r_Constant("gammaWetResponse", &binder_gamma_wet_response);\n    r_Constant("gammaWetObjects", &binder_gamma_wet_objects);\n#endif']
   ]);
   patch(r4+'xrRender_R4.vcxproj',[
     [/[\s\S]+/,s=>s.replaceAll('d3dx11.lib;','')],
@@ -117,7 +117,8 @@ static struct GammaOpticsBinder : public R_constant_setup {
   // Keep the original R4 resource creation sequence intact. The controller
   // and CPU post-process parameters are valid even without a raster pass.
   patch(r4+'r4_rendertarget.h',[
-    [/ref_rt\s+rt_LUM_pool\[/,s=>'bool gammaSingleEye=false;\n    '+s],
+    [/void\s+accum_direct_volumetric\s*\([^\n]+?&mShadow\)/,s=>s.slice(0,-1)+', const u32 firstIndex=0)'],
+    [/ref_rt\s+rt_LUM_pool\[/,s=>'u32 gammaAoFrame=0,gammaAoWidth=0,gammaAoHeight=0;\n    Fvector4 gammaAoLast={};\n    bool gammaSingleEye=false;\n    '+s],
     [/float\s+param_color_map_(?:influence);\s*float\s+param_color_map_interpolate;/,()=>
       'float param_color_map_influence=0.f,param_color_map_interpolate=0.f;'],
     [/color_map_manager\.SetTextures\(tex0, tex1\);/,()=> 'gammaMaps[0]=tex0;gammaMaps[1]=tex1;if(gammaReady)color_map_manager.SetTextures(tex0,tex1);'],
@@ -187,6 +188,18 @@ static struct GammaOpticsBinder : public R_constant_setup {
     [/CRenderTarget::~CRenderTarget\s*\(\s*\)\s*\{/,s=>s+'\n    if(GammaPlayActive)GammaLevelResidency::reportTargets(*this,"end");\n    extern void GammaReleaseVolume();GammaReleaseVolume();\n    extern void GammaReleasePost();GammaReleasePost();\n    if(!gammaReady)return;']
   ]);
   patch(r4+'r4_rendertarget_accum_direct.cpp',[
+    // The cascade and volumetric passes consume the same cuboid. Its
+    // index range is not necessarily the first allocation of the frame.
+    [/facetable\[16\]\[3\]/,()=>'facetable[][3]'],
+    [/void CRenderTarget::accum_direct_cascade[\s\S]+?void CRenderTarget::accum_direct_blend/,s=>{
+      const draw=/D3DPT_TRIANGLELIST,Offset,0,8,0,16/g;
+      if(s.match(draw)?.length!==4 || !/Index.Lock\s*\(sizeof\(facetable\)\/sizeof\(u16\),i_offset\)/.test(s))
+        throw Error('Unexpected R4 sun cascade index buffer');
+      return s.replace(draw,'D3DPT_TRIANGLELIST,Offset,0,8,i_offset,_countof(facetable)')
+        .replace('sub_phase, Offset, m_shadow);','sub_phase, Offset, m_shadow, i_offset);');
+    }],
+    [/void CRenderTarget::accum_direct_volumetric\s*\([^\n]+?&mShadow\)/,s=>s.slice(0,-1)+', const u32 firstIndex)'],
+    [/void CRenderTarget::accum_direct_volumetric[\s\S]+$/,s=>s.replace('Offset,0,8,0,16','Offset,0,8,firstIndex,_countof(facetable)')],
     [/#include "..\/..\/xrEngine\/environment.h"/,s=>s+'\n#include "GammaVolumeHostR4.inl"'],
     [/void CRenderTarget::accum_direct\s*\([\s\S]+/,s=>{
       let count=0;
@@ -200,7 +213,13 @@ static struct GammaOpticsBinder : public R_constant_setup {
         m=>m+'\n    GammaVolumeR4::SkyBinding gammaSky;');
     }]
   ]);
+  patch(r4+'r4_rendertarget_phase_ssao.cpp',[
+    [/void CRenderTarget::phase_ssfx_il\(\)/,s=>'#include "GammaAoPhaseR4.inl"\n'+s],
+    [/HW\.pContext->CopyResource\(rt_ssfx_il->pTexture->surface_get\(\), rt_ssfx_temp2->pTexture->surface_get\(\)\);/,()=>
+      'HW.pContext->CopyResource(rt_ssfx_il->pSurface,rt_ssfx_temp2->pSurface);']
+  ]);
   patch(r4+'blender_blur.cpp',[
+    [/"ssfx_ao_blur", FALSE, FALSE, FALSE\);\s*C\.r_dx10Texture\("ao_image", r2_RT_ssfx_temp3\);/,s=>s+'\n        C.r_dx10Texture("s_position",r2_RT_P);'],
     [/C\.r_dx10Texture\("ssr_image", r2_RT_ssfx\); \/\/ Prev Frame/,s=>s+'\n        C.r_dx10Texture("s_prev_pos", r2_RT_ssfx_prevPos);']
   ]);
   patch('../Layers/xrRender/rendertarget_phase_blur.cpp',[
@@ -271,6 +290,10 @@ static struct GammaOpticsBinder : public R_constant_setup {
       'if(ps_gamma_eye.x>=0.f)tonemap_amount=ps_gamma_meter;\n        '+s]
   ]);
   patch(r4+'r4_rendertarget_phase_combine.cpp',[
+    [/if\( RImplementation\.o\.ssao_hdao && RImplementation\.o\.ssao_ultra\)[\s\S]*?(?=\/\/ Save previus and current matrices)/,s=>
+      'if(ps_gamma_occlusion.x<0.f || RImplementation.currentViewPort!=MAIN_VIEWPORT){\n    '+s+'}\n    '],
+    [/\/\*if \(RImplementation\.o\.ssfx_ao[\s\S]*?\*\//,()=>
+      'if(ps_gamma_occlusion.x>0.f){ssfx_PrevPos_Requiered=true;phase_ssfx_ao();}'],
     // AXR clamps the AFR pool to at least two even on a single adapter.
     // Keep consecutive exposures in one chain. Seed the legacy chains on release.
     [/t_LUM_src->surface_set\s*\(rt_LUM_pool\[gpu_id/,s=>

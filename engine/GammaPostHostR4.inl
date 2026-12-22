@@ -6,6 +6,7 @@
 #include "../../xrEngine/IGame_Level.h"
 #include "../../xrEngine/customhud.h"
 extern ENGINE_API Fvector4 ps_gamma_eye;
+extern ENGINE_API Fvector4 ps_gamma_occlusion;
 namespace GammaPostR4 {
 #include "../../xrEngine/GammaWeatherProfile.inl"
 SkyOptions environment(){
@@ -92,7 +93,8 @@ struct LightBinding {
         const auto& r=Device.vCameraRight;
         auto sun=e.sun_dir;sun.normalize_safe();
         unsigned quality=0;
-        const unsigned flags=skyFlags(&quality);
+        unsigned flags=skyFlags(&quality);
+        if(ps_gamma_occlusion.x>=0.f)flags&=~GammaLightR4::Contact;
         if(!RCache.get_c("gammaSceneGrade")||!RCache.get_c("gammaSceneLight")){
             GammaLightR4::release();
             return;
@@ -144,7 +146,7 @@ static void combine(ID3D11ShaderResourceView* position){
     const auto& u=Device.vCameraTop;
     const auto& r=Device.vCameraRight;
     View v={{r.x,r.y,r.z,1.f/Device.mProject._11},{u.x,u.y,u.z,1.f/Device.mProject._22},
-        {f.x,f.y,f.z,0},{p.x,p.y,p.z,0},{1,1,1,0},Device.fTimeDelta,0,0,Device.dwFrame,contactFrame==Device.dwFrame};
+        {f.x,f.y,f.z,0},{p.x,p.y,p.z,0},{1,1,1,0},Device.fTimeDelta,0,0,Device.dwFrame,contactFrame==Device.dwFrame||ps_gamma_occlusion.x>=0.f};
     if(g_pGamePersistent&&g_pGamePersistent->m_pGShaderConstants)
         v.aim=std::clamp(g_pGamePersistent->m_pGShaderConstants->hud_params.x,0.f,1.f);
     using W=WeatherProfile;

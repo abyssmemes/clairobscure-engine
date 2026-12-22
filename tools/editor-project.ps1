@@ -270,12 +270,12 @@ if ($VerifyPlay -and $log) {
     if ($runs.Count -ne 2) {throw 'Expected two fresh AXR sessions'}
     if ($VerifyWeather) {
         $values=foreach ($run in $runs) {
-            $entry=Select-String -LiteralPath $run.FullName -Pattern 'Gamma weather: GRWB mist (\d+) haze 80 rain 95 shafts 20 wetMaterials 1 gloss 58 objects 67 42 81' -List
-            if (!$entry) {throw "Missing GRWB in $run"}
+            $entry=Select-String -LiteralPath $run.FullName -Pattern 'Gamma weather: GRWC mist (\d+) haze 80 rain 95 shafts 20 wetMaterials 1 gloss 58 objects 67 42 81' -List
+            if (!$entry) {throw "Missing GRWC in $run"}
             if (!(Select-String -LiteralPath $run.FullName -SimpleMatch 'Gamma terrain: bound gloss 0.58 film 0.25 ripple 0.84 relief 1.00' -Quiet)) {
                 throw "Missing R4 terrain constants in $run"
             }
-            foreach ($pom in 'Gamma eye: gain 1.189 bloom 0.48 meter 0.76 bright 410 dark 1650','Gamma LUT: strength 0.65 first 2 second 1 blend 0.37','Gamma POM: object steps 18 range 13 height 0.028 fourth 0.51','Gamma POM: terrain steps 15 range 21 height 0.042 fourth '){
+            foreach ($pom in 'Gamma AO: strength 0.83 radius 0.27 range 35 contact 0.65','Gamma eye: gain 1.189 bloom 0.48 meter 0.76 bright 410 dark 1650','Gamma LUT: strength 0.65 first 2 second 1 blend 0.37','Gamma POM: object steps 18 range 13 height 0.028 fourth 0.51','Gamma POM: terrain steps 15 range 21 height 0.042 fourth '){
                 if (!(Select-String -LiteralPath $run.FullName -SimpleMatch $pom -Quiet)){throw "Missing $pom in $run"}
             }
             if (!(Select-String -LiteralPath $run.FullName -SimpleMatch 'Gamma details: bound range 17 color 0.84 normal 0.65 gloss 0.39' -Quiet)) {
@@ -320,7 +320,7 @@ if ($VerifyGraph -and $LoadStart) {
     if (!$surfaceRuns.Count -or !(Select-String -LiteralPath $surfaceRuns.FullName -SimpleMatch 'Gamma terrain: bound gloss 0.76 film 0.25 ripple 1.32' -Quiet)) {
         throw 'Blueprint did not change R4 surface constants'
     }
-    foreach ($pom in 'Gamma eye: gain 0.707 bloom 0.58 meter 0.61 bright 230 dark 840','Gamma LUT: strength 0.73 first 1 second 3 blend 0.42','Gamma POM: object steps 14 range 11 height 0.032 fourth 0.47','Gamma POM: terrain steps 17 range 23 height 0.038 fourth '){
+    foreach ($pom in 'Gamma AO: strength 0.92 radius 0.39 range 21 contact 0.74','Gamma eye: gain 0.707 bloom 0.58 meter 0.61 bright 230 dark 840','Gamma LUT: strength 0.73 first 1 second 3 blend 0.42','Gamma POM: object steps 14 range 11 height 0.032 fourth 0.47','Gamma POM: terrain steps 17 range 23 height 0.038 fourth '){
         if (!(Select-String -LiteralPath $surfaceRuns.FullName -SimpleMatch $pom -Quiet)){throw "Blueprint did not bind $pom"}
     }
     if (!(Select-String -LiteralPath $surfaceRuns.FullName -SimpleMatch 'Gamma details: bound range 31 color 0.52 normal 0.78 gloss 0.44' -Quiet)) {

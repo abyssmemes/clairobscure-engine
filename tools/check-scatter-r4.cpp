@@ -198,6 +198,32 @@ int main(int argc,char** argv){
     bodyForInclude=body;
     ComPtr<ID3D11Device> dev;ComPtr<ID3D11DeviceContext> ctx;
     assert(SUCCEEDED(D3D11CreateDevice(nullptr,D3D_DRIVER_TYPE_HARDWARE,nullptr,0,nullptr,0,D3D11_SDK_VERSION,&dev,nullptr,&ctx)));
+    if(requested("occlusion")){
+        unsigned count=0;
+        for(auto name:{"ssfx_ao.ps","ssfx_ao_blur.ps","combine_1_nomsaa.ps","combine_1_msaa.ps",
+                "accum_sun_near_nomsaa_nominmax.ps","accum_sun_far_nomsaa.ps","accum_sun_near_msaa_minmax.ps","accum_sun_far_msaa.ps"}){
+            const auto path=shaderPath+name;
+            std::ifstream file(path,std::ios::binary);
+            std::string input(std::istreambuf_iterator<char>(file),{});
+            const bool phase=!strncmp(name,"ssfx_",5);
+            for(bool horizon:{false,true}){
+                std::string source;
+                bodyForInclude=body;
+                bool ok=phase?GammaOcclusionR4::adapt((const DWORD*)input.data(),UINT(input.size()),source,strstr(name,"blur")!=nullptr):
+                    GammaScatterR4::prepare((const DWORD*)input.data(),UINT(input.size()),source,horizon,true);
+                if(!ok){fprintf(stderr,"Cannot adapt %s\n",name);return 1;}
+                for(bool enhanced:{false,true}){
+                    auto code=compile(std::string(enhanced?"#define SSFX_SSS 1\n#define USE_R2_STATIC_SUN 1\n":"")+"#define SSFX_AO_QUALITY 4\n"+source,
+                        path.c_str(),"ps_5_0",phase?horizon:strstr(name,"_msaa")!=nullptr,enhanced);
+                    ComPtr<ID3D11PixelShader> ps;
+                    assert(SUCCEEDED(dev->CreatePixelShader(code->GetBufferPointer(),code->GetBufferSize(),nullptr,&ps)));
+                    ++count;
+                }
+            }
+        }
+        printf("R4 AO and contact: %u shader variants\n",count);
+        return 0;
+    }
     if(requested("grade")){
         unsigned count=0;
         for(auto variant:{"bloom_luminance_3.ps","combine_2_naa.ps","combine_2_naa_d.ps","combine_2_aa.ps","combine_2_aa_d.ps"}){

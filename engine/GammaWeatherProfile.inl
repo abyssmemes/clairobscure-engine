@@ -13,9 +13,9 @@ struct WeatherProfile {
     };
     int values[Count]{};
     void preset(int n){for(int i=0;i<Count;++i)values[i]=schema[i][2+n];}
-    static constexpr int magic=0x42575247; // GRWB, version 11
+    static constexpr int magic=0x43575247; // GRWC, version 12
     static constexpr int words=Count+1;
-    static_assert(WetMaterials==96 && ObjectGloss==104 && SSRStrength==107 && WaterOptics==111 && DetailTextures==116 && ParallaxMaps==121 && ColorGrading==129 && EyeAdaptation==134 && Count==138,"Version the weather format when extending it");
+    static_assert(WetMaterials==96 && ObjectGloss==104 && SSRStrength==107 && WaterOptics==111 && DetailTextures==116 && ParallaxMaps==121 && ColorGrading==129 && EyeAdaptation==134 && Occlusion==138 && Count==143,"Version the weather format when extending it");
     void wetPreset(){
         for(int i=WetMaterials;i<WaterOptics;++i)values[i]=schema[i][2];
         values[WetMaterials]=1;
@@ -24,7 +24,7 @@ struct WeatherProfile {
         const int count=header==0x31575247?SkyX:header==0x32575247?StartHour:
             header==0x33575247?WetMaterials:header==0x34575247?ObjectGloss:header==0x35575247?SSRStrength:
             header==0x36575247?WaterOptics:header==0x37575247?DetailTextures:header==0x38575247?ParallaxMaps:
-            header==0x39575247?ColorGrading:header==0x41575247?EyeAdaptation:header==magic?Count:0;
+            header==0x39575247?ColorGrading:header==0x41575247?EyeAdaptation:header==0x42575247?Occlusion:header==magic?Count:0;
         if(!count||!bytes||length!=sizeof(int)*count)return false;
         int data[Count]{};
         std::memcpy(data,bytes,length);

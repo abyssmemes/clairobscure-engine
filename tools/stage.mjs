@@ -1156,6 +1156,7 @@ patch('../Layers/xrRender/dxRainRender.cpp',[
 put(r4+'GammaFoliage.inl',readFileSync('engine/GammaFoliage.inl'));
 put('../Layers/xrRender/GammaLights.inl',readFileSync('engine/GammaLights.inl'));
 patch('../Layers/xrRender/Light_DB.cpp',[
+  [/sun_adapted->set_position\s*\(AP\s*\);/,s=>'AP.mad(Device.vCameraPosition,AD,-500.f);\n        '+s],
   [/#include "light_db.h"/,s=>s+'\n#include "../../xrCDB/GammaAtlas.h"\n#include "../../xrEngine/IGame_Level.h"'],
   [/R_ASSERT2\(sun_original && sun_adapted,"Where is sun\?"\);/,s=>s+'\n#include "GammaLights.inl"']
 ]);
@@ -1266,6 +1267,9 @@ patch(r4+'CSCompiler.cpp',[
     'if(auto* surface=texture->surface_get())surface->Release();\n    '+s]
 ]);
 patch(r4+'r4.cpp',[
+  // init_cacades() only resizes the array. A minimal startup profile never
+  // executes the SSFX console command that populates its projection sizes.
+  [/void\s+CRender::create\s*\(\s*\)\s*\{/,s=>s+'\n    init_cascades();'],
   [/void\s+CRender::destroy\s*\(\)\s*\{/,s=>s+'\n    GammaRainTiming::release();'],
   [/ShaderElement\*\s+CRender::rimp_select_sh_static\b[^]*?return pVisual->shader->E\[id\]/,s=>
     'namespace GammaRainTiming {extern const bool enabled;void release();void terrain(dxRender_Visual*,bool,float,float);}\n'+
@@ -1310,6 +1314,10 @@ patch(r4+'r4.cpp',[
         pSrcData=reinterpret_cast<const DWORD*>(gammaTerrain.data());SrcDataLen=UINT(gammaTerrain.size());
     }
 `+
+    '    const bool gammaManaged=strstr(Core.Params,"-gamma_gre")||strstr(Core.Params,"-gamma_weather");\n'+
+    '    if(pTarget[0]==\'p\' && gammaManaged && (!_stricmp(name,"ssfx_ao")||!_stricmp(name,"ssfx_ao_blur"))){\n'+
+    '        if(!GammaOcclusionR4::adapt(pSrcData,SrcDataLen,gammaTerrain,name[7]!=0)){Msg("! Gamma AO: unsupported %s",name);return E_FAIL;}\n'+
+    '        pSrcData=reinterpret_cast<const DWORD*>(gammaTerrain.data());SrcDataLen=UINT(gammaTerrain.size());\n    }\n'+
     '    const bool gammaScatter=strstr(Core.Params,"-gamma_scatter")!=nullptr;\n'+
     '    const bool gammaWater=strstr(name,"water") && (gammaScatter||strstr(Core.Params,"-gamma_gre")||strstr(Core.Params,"-gamma_weather"));\n'+
     '    if(pTarget[0]==\'v\' && gammaWater && GammaScatterR4::waterVertex(pSrcData,SrcDataLen,gammaTerrain)){\n'+
@@ -1349,8 +1357,8 @@ patch(r4+'r4.cpp',[
     '    }\n'+
     '    std::string gammaSource;\n'+
     '    const DWORD* gammaOriginal=pSrcData;const UINT gammaLength=SrcDataLen;\n'+
-    '    if(pTarget[0]==\'p\' && (gammaWater || (gammaScatter && (strstr(name,"combine_1")||strstr(name,"accum_")||strstr(name,"clouds")||strstr(name,"effects_rain")))) &&\n'+
-    '       GammaScatterR4::prepare(pSrcData,SrcDataLen,gammaSource,gammaScatter)){\n'+
+    '    if(pTarget[0]==\'p\' && (gammaWater || (gammaManaged && (strstr(name,"combine_1")||strstr(name,"accum_sun_near")||strstr(name,"accum_sun_far"))) || (gammaScatter && (strstr(name,"combine_1")||strstr(name,"accum_")||strstr(name,"clouds")||strstr(name,"effects_rain")))) &&\n'+
+    '       GammaScatterR4::prepare(pSrcData,SrcDataLen,gammaSource,gammaScatter,gammaManaged)){\n'+
     '        pSrcData=reinterpret_cast<const DWORD*>(gammaSource.data());SrcDataLen=UINT(gammaSource.size());\n'+
     '    }\n    '+s.replace("u32 const","u32")],
   [/&pErrorBuf\s*\);\s*(?=if \(SUCCEEDED\(_result\)\))/,s=>s+
@@ -1435,7 +1443,7 @@ patch('../Layers/xrRenderDX10/dx10Texture.cpp',[
 put(r4+'GammaPortals.inl',readFileSync('engine/GammaPortals.inl'));
 put(r4+'GammaBridge.inc',bridgeShaders());
 put(r4+'GammaScatterR4.inc',scatterR4Shaders());
-for(const name of ['GammaScattering.h','GammaScatterR4.h','GammaScatterR4.inl','GammaWetR4.inl','GammaDetailR4.inl','GammaGradeR4.inl','GammaSsrR4.inl','GammaRainTimingR4.inl','GammaGpuBudget.inl'])
+for(const name of ['GammaScattering.h','GammaScatterR4.h','GammaScatterR4.inl','GammaWetR4.inl','GammaDetailR4.inl','GammaGradeR4.inl','GammaAoPhaseR4.inl','GammaOcclusionR4.inl','GammaSsrR4.inl','GammaRainTimingR4.inl','GammaGpuBudget.inl'])
   put(r4+name,readFileSync('engine/'+name));
 for(const file of ['GammaAirApi.h','GammaAirRuntime.h','GammaAirHost.inl','GammaAirConfig.cpp','GammaLightsR4.h','GammaLightsR4.inl'])
   put(file,readFileSync('engine/'+file));
@@ -1538,6 +1546,7 @@ patch(r4+'r4_rendertarget_accum_spot.cpp',[
     '\n        }']
 ]);
 patch(r4+'r4_R_render.cpp',[
+  [/Target->accum_direct_blend\s*\(\);/,s=>s+'\n        if(GammaRainTiming::inspectAo)GammaRainTiming::sampleSun(Target->rt_Accumulator->pSurface,sun_color.g);'],
   [/#include "\.\.\/\.\.\/xrEngine\/x_ray\.h"/,s=>s+'\n#include "GammaRainTimingR4.inl"'],
   [/\brender_rain\(\);/,s=>String.raw`const bool measure=GammaRainTiming::enabled && currentViewPort==MAIN_VIEWPORT && ps_gamma_wet_shape.x>=.5f;
         if(measure)GammaRainTiming::begin();

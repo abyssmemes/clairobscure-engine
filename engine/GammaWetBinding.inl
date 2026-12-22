@@ -5,6 +5,14 @@ extern ENGINE_API Fvector4 ps_gamma_water;
 extern ENGINE_API Fvector4 ps_gamma_detail;
 extern ENGINE_API Fvector4 ps_gamma_grade;
 extern ENGINE_API Fvector4 ps_gamma_eye;
+extern ENGINE_API Fvector4 ps_gamma_occlusion;
+static struct GammaOcclusionBinder : public R_constant_setup {
+    void setup(R_constant* C) override {
+        const auto& a=ps_gamma_occlusion;
+        if(Render->currentViewPort!=MAIN_VIEWPORT)RCache.set_c(C,-1.f,0.f,0.f,0.f);
+        else RCache.set_c(C,a);
+    }
+} binder_gamma_occlusion;
 extern ENGINE_API float ps_gamma_meter;
 static struct GammaEyeBinder : public R_constant_setup {
     bool logged=false;

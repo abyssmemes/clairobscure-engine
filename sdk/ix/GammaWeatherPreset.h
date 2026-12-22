@@ -156,6 +156,11 @@ struct Environment {
             selected->profile.values[WeatherProfile::Metering]=76;
             selected->profile.values[WeatherProfile::BrightMs]=410;
             selected->profile.values[WeatherProfile::DarkMs]=1650;
+            selected->profile.values[WeatherProfile::Occlusion]=1;
+            selected->profile.values[WeatherProfile::AoStrength]=83;
+            selected->profile.values[WeatherProfile::AoRadius]=27;
+            selected->profile.values[WeatherProfile::AoRange]=35;
+            selected->profile.values[WeatherProfile::SunContact]=65;
             selected->profile.wetPreset();
             selected->profile.values[WeatherProfile::PuddleGloss]=58;
             selected->profile.values[WeatherProfile::PuddleRipples]=84;
@@ -198,7 +203,10 @@ struct Environment {
             selected->profile.values[WeatherProfile::LutBlend]!=37 ||
             selected->profile.values[WeatherProfile::EyeAdaptation]!=1 || selected->profile.values[WeatherProfile::Exposure]!=25 ||
             selected->profile.values[WeatherProfile::Bloom]!=48 || selected->profile.values[WeatherProfile::Metering]!=76 ||
-            selected->profile.values[WeatherProfile::BrightMs]!=410 || selected->profile.values[WeatherProfile::DarkMs]!=1650) return false;
+            selected->profile.values[WeatherProfile::BrightMs]!=410 || selected->profile.values[WeatherProfile::DarkMs]!=1650 ||
+            selected->profile.values[WeatherProfile::Occlusion]!=1 || selected->profile.values[WeatherProfile::AoStrength]!=83 ||
+            selected->profile.values[WeatherProfile::AoRadius]!=27 || selected->profile.values[WeatherProfile::AoRange]!=35 ||
+            selected->profile.values[WeatherProfile::SunContact]!=65) return false;
         const auto original=selected->profile;
         if (selected->importFrom(folder/"invalid.grw") ||
             memcmp(original.values,selected->profile.values,sizeof(original.values))) return false;

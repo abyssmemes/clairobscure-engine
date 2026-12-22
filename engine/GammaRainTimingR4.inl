@@ -3,6 +3,7 @@
 #include <wrl/client.h>
 #include <unordered_map>
 #include <DirectXPackedVector.h>
+extern ENGINE_API Fvector4 ps_gamma_occlusion;
 extern ENGINE_API Fvector4 ps_gamma_eye;
 extern ENGINE_API float ps_gamma_meter;
 extern ENGINE_API Fvector4 ps_gamma_ssr;
@@ -43,6 +44,18 @@ namespace GammaRainTiming {
             read(static_cast<const unsigned char*>(pixels.pData)+y*pixels.RowPitch,y);
         HW.pContext->Unmap(crop.Get(),0);
         return true;
+    }
+    const bool inspectAo=wcsstr(GetCommandLineW(),L"--gre-ao")!=nullptr;
+    void sampleSun(ID3D11Texture2D* light,float green){
+        if(::ps_gamma_occlusion.x<0 || ::ps_gamma_occlusion.w<=0)return;
+        double sum=0;unsigned lit=0;
+        if(readCrop(light,DXGI_FORMAT_R16G16B16A16_FLOAT,[&](const unsigned char* row,unsigned){
+            for(unsigned x=0;x<cropW;++x){
+                float y=DirectX::PackedVector::XMConvertHalfToFloat(((const unsigned short*)row)[4*x+1]);
+                sum+=y;lit+=y>.001f;
+            }
+        }))Msg("* GRE sun frame=%u light=%.3f contact=%.2f pixels=%u sum=%.5f",Device.dwFrame,green,
+            ::ps_gamma_occlusion.w,lit,sum);
     }
     void sampleEye(ID3D11Texture2D* exposure){
         if(ps_gamma_eye.x<0.f)return;

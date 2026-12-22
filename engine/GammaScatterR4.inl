@@ -1,4 +1,5 @@
 #include "GammaScatterR4.h"
+#include "GammaOcclusionR4.inl"
 namespace GammaScatterR4 {
 static bool includeOne(const DWORD* input,std::string& wrapper,const char* name){
     std::string marker=std::string("#include \"")+name+"\"";
@@ -32,7 +33,7 @@ static bool prepareVolume(std::string& s){
     s.erase(a,arg.size());
     return true;
 }
-static bool prepareDirect(const DWORD* input,std::string& wrapper){
+static bool prepareDirect(const DWORD* input,std::string& wrapper,bool horizon=true,bool managed=false){
     if(wrapper.find("#include \"accum_volumetric.ps\"")!=std::string::npos&&
        wrapper.find("#undef MSAA_OPTIMIZATION")==std::string::npos)
         return includeOne(input,wrapper,"accum_volumetric.ps")&&prepareVolume(wrapper);
@@ -43,6 +44,10 @@ static bool prepareDirect(const DWORD* input,std::string& wrapper){
         if(includeOne(input,wrapper,file)){expanded=true;break;}
     }
     if(!expanded)return false;
+    if(managed&&wrapper.find("SSFX_ScreenSpaceShadows")!=std::string::npos){
+        if(!GammaOcclusionR4::sun(wrapper))return false;
+        if(!horizon)return true;
+    }else if(!horizon)return false;
     if(wrapper.find("#include \"accum_base.ps\"")!=std::string::npos&&!includeOne(input,wrapper,"accum_base.ps"))return false;
     const bool point=wrapper.find("plight_local")!=std::string::npos;
     const auto at=wrapper.find(point?"plight_local":"plight_infinity");
@@ -91,7 +96,7 @@ static bool waterVertex(const DWORD* input,UINT length,std::string& result){
     result.swap(source);
     return true;
 }
-static bool prepare(const DWORD* input,UINT length,std::string& result,bool horizon=true){
+static bool prepare(const DWORD* input,UINT length,std::string& result,bool horizon=true,bool managed=false){
     std::string wrapper(reinterpret_cast<const char*>(input),length);
     if(wrapper.find("Texture2D\ts_clouds0")!=std::string::npos){
         const auto signature=wrapper.find("main(v2p I )");
@@ -142,7 +147,7 @@ static bool prepare(const DWORD* input,UINT length,std::string& result,bool hori
         result.swap(wrapper);return true;
     }
     if(wrapper.find("#include \"accum_")!=std::string::npos){
-        if(!prepareDirect(input,wrapper))return false;
+        if(!prepareDirect(input,wrapper,horizon,managed))return false;
         result.swap(wrapper);return true;
     }
     const bool water=wrapper.find("#include \"water.ps\"")!=std::string::npos;
@@ -157,7 +162,10 @@ static bool prepare(const DWORD* input,UINT length,std::string& result,bool hori
     if(water){
         if(!waterOptics(body,horizon))return false;
         if(horizon&&!injectWater(body))return false;
-    }else if(!inject(body))return false;
+    }else{
+        if(managed&&!GammaOcclusionR4::combine(body))return false;
+        if(horizon&&!inject(body))return false;
+    }
     wrapper.replace(at,strlen(marker),body);
     result.swap(wrapper);
     return true;

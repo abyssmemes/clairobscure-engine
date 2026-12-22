@@ -81,7 +81,8 @@ inline void drawWeatherProperties(){
             };
             static_assert(std::size(labels)==P::Count-P::WetMaterials);
             auto units=[](int i){
-                if(i==P::ObjectRange||i==P::TerrainRange||i==P::DetailRange)return "%d m";
+                if(i==P::AoRadius)return "%d cm";
+                if(i==P::AoRange||i==P::ObjectRange||i==P::TerrainRange||i==P::DetailRange)return "%d m";
                 if(i==P::BrightMs||i==P::DarkMs)return "%d ms";
                 if(i==P::LutFirst||i==P::LutSecond)return "%d";
                 if(i==P::ObjectSteps||i==P::TerrainSteps)return "%d";
@@ -97,7 +98,8 @@ inline void drawWeatherProperties(){
         surfaceGroup("Object detail textures","Override object details",P::DetailTextures,P::ParallaxMaps);
         surfaceGroup("Parallax mapping","Override parallax settings",P::ParallaxMaps,P::ColorGrading);
         surfaceGroup("Color grading","Override color grading",P::ColorGrading,P::EyeAdaptation);
-        surfaceGroup("Eye adaptation","Override R4 eye adaptation",P::EyeAdaptation,P::Count);
+        surfaceGroup("Eye adaptation","Override R4 eye adaptation",P::EyeAdaptation,P::Occlusion);
+        surfaceGroup("Occlusion","Override R4 occlusion",P::Occlusion,P::Count);
         ImGui::EndDisabled();
     }
     if (active && !draft.invalid && (before.second!=draft.enabled ||
