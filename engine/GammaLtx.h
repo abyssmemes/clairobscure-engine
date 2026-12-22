@@ -240,6 +240,8 @@ template<class Reader> struct Parser {
             if(text.empty())continue;
             if(text.compare(0,8,"#include")==0){
                 auto file=trim(text.substr(8));
+                if(file.size()>=2 && file.front()=='(' && file.back()==')')
+                    file=trim(file.substr(1,file.size()-2));
                 if(file.size()<3||file.front()!='"'||file.back()!='"')return fail("bad include",path,line);
                 auto key=resolve(dir,file.substr(1,file.size()-2));
                 if(key.empty())return fail("bad include path",path,line);

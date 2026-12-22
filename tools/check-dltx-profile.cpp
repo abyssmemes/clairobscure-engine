@@ -62,12 +62,13 @@ int auditProfile(bool (*checkIni)(const char*,const GammaLtx::Settings&),
         if(key.size()>12&&key.substr(0,8)=="configs/"&&key.substr(key.size()-4)==".ltx")
             files.emplace(key.substr(8),Input{{},archiveLayers.at(item.second.archive)});
     }
-    unsigned shaders=0,packedShaders=0;
+    unsigned shaders=0,packedShaders=0,scripts=0,packedScripts=0,emptyScripts=0;
     while(std::getline(std::cin,line)){
         const auto sep=line.find('|');
         if(sep==Text::npos)return 1;
         const auto key=line.substr(sep+1);
-        if(key.compare(0,11,"shaders/r3/")!=0||key.find("..")!=Text::npos)return 1;
+        const bool script=key.compare(0,8,"scripts/")==0;
+        if((!script && key.compare(0,11,"shaders/r3/")!=0)||key.find("..")!=Text::npos||key.find_first_of(":\\")!=Text::npos)return 1;
         const auto layer=std::stoul(line.substr(0,sep));
         const auto file=paths.at(layer)/"gamedata"/fs::u8path(key);
         Text bytes;
@@ -75,17 +76,26 @@ int auditProfile(bool (*checkIni)(const char*,const GammaLtx::Settings&),
             bytes.resize(static_cast<size_t>(fs::file_size(file)));
             if(!std::ifstream(file,std::ios::binary).read(bytes.data(),bytes.size()))return 1;
         }else{
-            if(layer!=paths.rbegin()->first || !db.find(key.c_str()))throw std::runtime_error("missing shader "+key);
+            if(layer!=paths.rbegin()->first || !db.find(key.c_str()))throw std::runtime_error("missing profile file "+key);
             bytes.resize(file_size(&db,key.c_str()));
             if(!read_file(&db,key.c_str(),reinterpret_cast<Byte*>(bytes.data()),bytes.size()))return 1;
-            ++packedShaders;
+            if(script)++packedScripts;
+            else ++packedShaders;
         }
         if(!checkFile(key.c_str(),bytes.data(),bytes.size()))
-            throw std::runtime_error("R3 VFS mismatch at "+key+" layer "+std::to_string(layer));
+            throw std::runtime_error("VFS mismatch at "+key+" layer "+std::to_string(layer));
+        if(script){
+            if(key=="scripts/_g.script" && bytes.find("function start_game_callback(")==Text::npos)
+                throw std::runtime_error("_G missing A-Life callback");
+            if(bytes.empty())++emptyScripts;
+            ++scripts;
+            continue;
+        }
         ++shaders;
     }
     std::cout<<"R3 byte matches="<<shaders<<" packed="<<packedShaders<<std::endl;
-    if(!packedShaders || shaders<=packedShaders)return 1;
+    std::cout<<"Lua byte matches="<<scripts<<" packed="<<packedScripts<<" empty="<<emptyScripts<<std::endl;
+    if(!packedShaders || shaders<=packedShaders || !packedScripts || scripts<=packedScripts)return 1;
     std::vector<Text> siblings;
     for(const auto& item:files)if(item.first.find('/')==Text::npos)siblings.push_back(item.first);
     auto patches=companions("system.ltx",siblings);

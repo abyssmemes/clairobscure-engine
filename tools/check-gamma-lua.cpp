@@ -1524,7 +1524,30 @@ int wmain(int argc,wchar_t** argv)
     if(wcsstr(GetCommandLineW(),L"--gre-gamma-boot")){
         if(!GammaR4::boot_menu(session))return 186;
         fprintf(stderr,"GRE gamma menu ready\n");
-        return 0;
+        if(!wcsstr(GetCommandLineW(),L"--gre-gamma-world"))return 0;
+        if(!GammaR4::start_world(session))return 187;
+        const auto deadline=GetTickCount64()+120000;
+        unsigned stage=~0u,frames=0;
+        while(GetTickCount64()<deadline){
+            GammaR4::Tick tick{};
+            if(!GammaR4::step(session,1./60,tick))return 188;
+            if(tick.loadStage!=stage){
+                stage=tick.loadStage;
+                fprintf(stderr,"GRE gamma load %u/%u frame=%u\n",stage,tick.loadTotal,tick.frame);
+            }
+            if(!tick.ready||tick.loading||++frames<30)continue;
+            GammaPlay::State state{};
+            GammaPlay::Reply reply{};
+            if(!GammaR4::state(session,state)||!state.population||!state.online)return 189;
+            if(!GammaR4::direct(session,"assert(db.actor and level.name()~='') return level.name()",reply)||reply.status){
+                fprintf(stderr,"GRE gamma actor check %d %s\n",reply.status,reply.text);
+                return 190;
+            }
+            fprintf(stderr,"GRE gamma world ready level=%s online=%u population=%u frame=%u\n",
+                reply.text,state.online,state.population,state.frame);
+            return GammaR4::leave_world(session)?0:191;
+        }
+        return 192;
     }
     // Feed the actual session the original prefix lengths. Older scenes
     // must not silently enable the new surface overrides.

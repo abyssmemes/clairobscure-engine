@@ -38,7 +38,34 @@ export const ownerEvents=[
 export function patchEvents(patch,put,read){
   for(const file of ['GammaEvents.h','GammaEvents.inl'])put('../xrGame/'+file,read('engine/'+file));
   put('../xrGame/GammaEvents.inc',Buffer.from('R"events('+read('engine/GammaEvents.lua','utf8')+')events"'));
+  // Keep the Lua error before Release resets the stack. No UI or second load.
+  put('../xrServerEntities/GammaProfileIni.inl',read('engine/GammaProfileIni.inl'));
+  patch('../xrServerEntities/script_ini_file_script.cpp',[
+    [/#include "script_ini_file.h"/,s=>s+'\n#include "GammaProfileIni.inl"'],
+    [/\/\/\.def\("save_as",\s*&CScriptIniFile::save_as\)/,()=>'.def("save_as", &GammaSaveProfileIni)']
+  ]);
+  patch('../xrServerEntities/script_storage.cpp',[
+    [/void CScriptStorage::reinit\s*\(\)/,s=>'extern "C" __declspec(dllimport) void GammaOpenLuaExtensions(lua_State*);\n'+s],
+    [/luajit::open_lib\s*\(lua\(\),\s*LUA_STRLIBNAME,\s*luaopen_string\);/,s=>s+
+      '\n\tif (FS.path_exist("$gre_gamma$")) GammaOpenLuaExtensions(lua());'],
+    ...['L','lua\\(\\)'].map(state=>[
+      new RegExp('if \\(l_iErrorCode\\) \\{\\s*#ifdef DEBUG\\s*print_output\\s*\\('+state+',caScriptName,l_iErrorCode\\);'),
+      s=>s.replace('{','{\n        if (FS.path_exist("$gre_gamma$")) {\n'+
+        '            const char* error = lua_tostring('+state.replaceAll('\\','')+', -1);\n'+
+        '            Msg("! GRE GAMMA Lua %s (%d): %.1024s", caScriptName, l_iErrorCode, error ? error : "non-string error");\n        }')
+    ])
+  ]);
   patch('../xrServerEntities/script_engine.cpp',[
+    // opt-in diagnostics for the native profile probe, with the same
+    // namespace lookup and load sequence as ordinary GRE Play.
+    [/ai\(\)\.script_engine\(\)\.process_file_if_exists\(lua_tostring\(L,2\),false\);\s*lua_rawget\s*\(L,1\);/,s=>
+      'const bool trace = wcsstr(GetCommandLineW(), L"--gre-gamma-world") != nullptr;\n'+
+      '\tif (trace) Msg("* GRE autoload request %.128s", lua_tostring(L,2));\n\t'+s+
+      '\n\tif (trace) Msg("* GRE autoload result %s", lua_typename(L,lua_type(L,-1)));'],
+    [/if \(!warn_if_not_exist && !FS\.exist\(S\)\) \{/,s=>s+
+      '\n            if (wcsstr(GetCommandLineW(), L"--gre-gamma-world")) Msg("* GRE script absent %s", S);'],
+    [/load_file_into_namespace\(S,\*file_name \? file_name : "_G"\);/,s=>
+      'const bool loaded = '+s+'\n\t\tif (wcsstr(GetCommandLineW(), L"--gre-gamma-world") || (!xr_strcmp(file_name, "_G") && FS.path_exist("$gre_gamma$"))) Msg("* GRE GAMMA Lua %s loaded=%d", file_name, int(loaded));'],
     [/process_file_if_exists\s*\("_G",false\);/,s=>s+
       '\n#ifdef XRGAME_EXPORTS\n    extern void GammaInstallEvents(lua_State*);\n    GammaInstallEvents(lua());\n#endif']
   ]);

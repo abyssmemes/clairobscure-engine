@@ -56,7 +56,30 @@ function Get-GreGammaProfile([string]$ProfileRoot){
     foreach($path in @($archives)+$loose.ToArray()){
         if($path -match '[^\x20-\x7e]|[;=|]' -or $path.Length -ge 256){throw "Unsupported AXR mount path $path"}
     }
-    [pscustomobject]@{Root=$source;Layers=$layers;Archives=$archives;Loose=$loose.ToArray();Descriptor=$descriptor}
+    $view=[ordered]@{}
+    foreach($root in $roots){
+        $userFile="$root\appdata\user.ltx"
+        if(![IO.File]::Exists($userFile)){continue}
+        # Import only camera values, never execute commands from the player's config.
+        foreach($line in [IO.File]::ReadLines($userFile)){
+            if($line -notmatch '^\s*(fov|hud_fov)\s+([0-9]+(?:\.[0-9]*)?|\.[0-9]+)\s*$'){continue}
+            $key=$Matches[1].ToLowerInvariant()
+            $value=[double]::Parse($Matches[2],[Globalization.CultureInfo]::InvariantCulture)
+            if(($key -eq 'fov' -and ($value -lt 5 -or $value -gt 180)) -or
+               ($key -eq 'hud_fov' -and ($value -lt .25 -or $value -gt .9))){
+                throw "Invalid camera setting $key in $userFile"
+            }
+            $view[$key]=$value
+        }
+        break
+    }
+    [pscustomobject]@{Root=$source;Layers=$layers;Archives=$archives;Loose=$loose.ToArray();Descriptor=$descriptor;View=$view}
+}
+
+function Get-GreGammaViewCommands($Profile){
+    foreach($entry in $Profile.View.GetEnumerator()){
+        $entry.Key+' '+$entry.Value.ToString([Globalization.CultureInfo]::InvariantCulture)
+    }
 }
 
 function New-GreGammaFileSystem($Profile,[string]$Workspace){

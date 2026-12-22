@@ -26,12 +26,13 @@ static bool GammaReadLayers(CInifile& ini, IReader& original, CInifile::allow_in
     const Text stem=lower(leaf.substr(0,leaf.size()-4));
     FS_FileSet files;
     FS.file_list(files,dir.c_str(),FS_ListFiles|FS_RootOnly,("mod_"+stem+"_*.ltx").c_str());
-    if(files.empty())return false;
-    FS.file_list(files,dir.c_str(),FS_ListFiles|FS_RootOnly,(stem+"_*.ltx").c_str());
+    const bool gamma=FS.path_exist("$gre_gamma$");
+    if(!files.empty())FS.file_list(files,dir.c_str(),FS_ListFiles|FS_RootOnly,(stem+"_*.ltx").c_str());
     std::vector<Text> names;
     for(const auto& file:files)names.push_back(file.name.c_str());
     auto patches=companions(leaf,names);
-    if(patches.empty())return false;
+    // Named profile configs can inherit or include masks without mod_*.ltx.
+    if(patches.empty() && !gamma)return false;
     for(auto& patch:patches)patch=folder+patch;
 
     // Apply the same include filter to mods and their nested includes. Preserve
@@ -64,7 +65,6 @@ static bool GammaReadLayers(CInifile& ini, IReader& original, CInifile::allow_in
     std::vector<Text> skipped;
     Origins origins;
     const bool trace=!!strstr(Core.Params,"-gamma_dltx_trace");
-    const bool gamma=FS.path_exist("$gre_gamma$");
     auto dependency=[](const Source& source,const Text& issue){
         Msg("DLTX GAMMA %s(%u) %s",source.path.c_str(),u32(source.line),issue.c_str());
     };

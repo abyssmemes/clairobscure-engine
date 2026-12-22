@@ -65,6 +65,7 @@ Invoke-GreTestWorkspace xray {
                 $layers | ForEach-Object {"$($_.ID)|$($_.Layer)"}
                 '--shaders'
                 Import-Csv "$root/design/gamma-audit/r3.csv" | ForEach-Object {"$($_.MO2_ID)|$($_.Path.Substring(9))"}
+                Import-Csv "$root/design/gamma-audit/script-loads.csv" | ForEach-Object {"$($_.MO2_ID)|scripts/$($_.Script).script"}
             ) | Set-Content -LiteralPath $reference -Encoding utf8NoBOM
             $lab=[IO.Directory]::CreateDirectory("$scratch/profile").FullName
             [void][IO.Directory]::CreateDirectory("$lab/mfs_userdata/logs")

@@ -150,8 +150,9 @@ $play | Set-Content -LiteralPath $playFile -Encoding ascii
 $user=Join-Path $projectDir 'mfs_userdata'
 $null=New-Item -ItemType Directory -Force -Path $user
 if (!(Test-Path -LiteralPath "$user/gamma-gre.ltx")) {
-    @('renderer renderer_r4','rs_fullscreen off','vid_mode 1280x720','rs_v_sync off','keypress_on_start 0','default_controls') |
-        Set-Content -LiteralPath "$user/gamma-gre.ltx" -Encoding ascii
+    $settings=@('renderer renderer_r4','rs_fullscreen off','vid_mode 1280x720','rs_v_sync off','keypress_on_start 0','default_controls')
+    if($GammaProfile){$settings+=@(Get-GreGammaViewCommands $profileData)}
+    $settings | Set-Content -LiteralPath "$user/gamma-gre.ltx" -Encoding ascii
 }
 if(!$Open -and !$VerifyTabs){return Get-Item -LiteralPath $dest}
 $exe=Get-Item -LiteralPath "$PSScriptRoot/../.build/ix-out/bin/RelWithDebInfo/GammaRayEditor.exe"

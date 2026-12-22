@@ -119,6 +119,21 @@ static bool checkIni(const char* path,const GammaLtx::Settings& expected)
         if(!ini.section_exist("wpn_mk47") || !ini.section_exist("actor_armor_isg_suit") ||
            ini.section_exist("scope_sks_b") || ini.section_exist("head_damage_005") ||
            !ini.section_exist("po4x34") || !ini.section_exist("po4x34_x"))return false;
+        // The active walking animation mod overrides the base definition.
+        const char* hud="hud_movement_layers";
+        for(int i=0;i<6;++i){
+            char key[32],motion[512];
+            xr_sprintf(key,"movement_layer_%d",i);
+            if(!ini.line_exist(hud,key))return false;
+            const char* def=ini.r_string(hud,key);
+            _GetItem(def,0,motion);
+            IReader* file=FS.r_open("$game_anims$",motion);
+            if(!file)return false;
+            const auto size=file->length();
+            FS.r_close(file);
+            if(!size || strncmp(motion,"movement\\",9))return false;
+            printf("GAMMA %s %s bytes=%u\n",key,def,unsigned(size));
+        }
         CXml xml;
         if(!xml.Load(CONFIG_PATH,"gameplay","info_alife_switch.xml",false))return false;
         unsigned missing=0;
@@ -171,6 +186,29 @@ static int profile()
     FS.update_path(settings,"$game_config$","AdvancedXRay.ltx");
     CInifile engine(settings);
     CHECK(engine.section_exist("global") && engine.section_exist("environment"));
+    // A-Life requests the same project rescan just before start_game_callback.
+    CHECK(FS.exist("$game_scripts$","sim_board.script"));
+    FS.get_path("$game_scripts$")->m_Flags.set(FS_Path::flNeedRescan,TRUE);
+    FS.rescan_pathes();
+    CHECK(FS.exist("$game_scripts$","sim_board.script"));
+    FS.update_path(settings,"$game_config$","icon_override\\icon_override.ltx");
+    CInifile icons(settings);
+    CHECK(icons.line_exist("toolkit_p","icons_texture"));
+    CHECK(!strcmp(icons.r_string("toolkit_p","icons_texture"),"ui\\gun_kits_icons"));
+    printf("Profile icon include sections=%u\n",icons.section_count());
+    FS.update_path(settings,"$game_config$","items\\weapon_fov_values.ltx");
+    CInifile scopes(settings);
+    CHECK(scopes.line_exist("bad_scopes","acog"));
+    FS.update_path(settings,"$game_config$","creatures\\damages.ltx");
+    CInifile damage(settings);
+    CHECK(!damage.section_exist("head_damage_017"));
+    CHECK(damage.line_exist("actor_armor_isg_seva","bip01_pelvis"));
+    CHECK(!strcmp(damage.r_string("actor_armor_isg_seva","bip01_pelvis"),
+                  damage.r_string("body_damage_017","bip01_pelvis")));
+    CHECK(!strcmp(damage.r_string("actor_armor_isg_seva","ap_scale"),"0.85"));
+    FS.update_path(settings,"$game_config$","environment\\weathers\\old_version_weather.ltx");
+    CInifile legacyWeather(settings);
+    CHECK(legacyWeather.section_count()>0);
     return auditProfile(checkIni,checkFile);
 }
 

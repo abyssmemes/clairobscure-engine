@@ -5,6 +5,7 @@ import {fileURLToPath} from 'node:url';
 import {join} from 'node:path';
 import {horizonShaders,bridgeShaders,scatterR4Shaders,volumeR4Shaders,waterR4Shaders,surfaceR4Shaders,cloudsR4Shaders} from './horizon-shaders.mjs';
 import {patchEvents,ownerEvents,hudEvents,eventHeader} from './patch-events.mjs';
+import {stageGammaLua} from './stage-gamma-lua.mjs';
 import {patchAir,airHeader,airWorld,saveAir,loadAir} from './patch-air.mjs';
 import {patchPhysics} from './patch-physics.mjs';
 
@@ -206,6 +207,7 @@ put('GammaThreadTrace.inl',readFileSync('engine/GammaThreadTrace.inl'));
 put('GammaWorkTag.h',readFileSync('engine/GammaWorkTag.h'));
 put('GammaFrameProfile.h',readFileSync('engine/GammaFrameProfile.h'));
 put('../xrGame/GammaSpawnStacks.inl',readFileSync('engine/GammaSpawnStacks.inl'));
+stageGammaLua(base,put,patch);
 put('../xrScripts/GammaBindTrace.h',readFileSync('engine/GammaBindTrace.h'));
 put('../xrScripts/GammaBindTrace.inl',readFileSync('engine/GammaBindTrace.inl'));
 patch('../xrScripts/luabind/src/class_rep.cpp',[
@@ -302,6 +304,21 @@ patchEvents(patch,put,readFileSync);
 put('../xrGame/GammaLevelLua.inl',readFileSync('engine/GammaLevelLua.inl'));
 for(const file of ['GammaDetectorLua.inl','GammaNightVision.inl','GammaHands.h','GammaHands.inl'])put('../xrGame/'+file,readFileSync('engine/'+file));
 patch('../xrGame/player_hud.cpp',[
+  // Monolith extends the six AXR slots with two optional idle layers.
+  [/player_hud\* g_player_hud = NULL;/,s=>'enum : int { gammaAimIdle = move_anms_end, gammaIdle, gammaLayerCount };\n'+s],
+  [/if \(pAdvancedSettings->section_exist\("hud_movement_layers"\)\)[\s\S]*?m_movement_layers\.push_back\(anm\);/,s=>
+    'const bool gammaLayers = FS.path_exist("$gre_gamma$");\n\t'+
+    'const auto* layerConfig = gammaLayers ? pSettings : pAdvancedSettings;\n\t'+
+    'const int layerCount = gammaLayers ? int(gammaLayerCount) : int(move_anms_end);\n\t'+
+    s.replaceAll('pAdvancedSettings->','layerConfig->').replaceAll('move_anms_end','layerCount')
+      .replace('R_ASSERT2(layerConfig->line_exist', 'if (gammaLayers && !layerConfig->line_exist("hud_movement_layers", temp)) {\n'+
+        '\t\t\t\tm_movement_layers.push_back(anm);\n\t\t\t\tcontinue;\n\t\t\t}\n\t\t\tR_ASSERT2(layerConfig->line_exist')
+      .replace('anm->Load(tmp);','anm->Load(tmp);\n\t\t\tif (gammaLayers) Msg("* GRE GAMMA HUD layer %d: %s", i, layer_def);')],
+  [/if \(pActor->AnyMove\(\) && need_blend\)[\s\S]*?if \(wep && wep->IsZoomed\(\)\)/,s=>
+    s.replace('if (pActor->AnyMove() && need_blend)','if (need_blend && (pActor->AnyMove() || m_movement_layers.size() == gammaLayerCount))')
+     .replace('if (wep && wep->IsZoomed())','if (m_movement_layers.size() == gammaLayerCount) {\n'+
+       '\t\t\tm_movement_layers[wep && wep->IsZoomed() ? gammaAimIdle : gammaIdle]->Play();\n'+
+       '\t\t\tif (!pActor->AnyMove()) return;\n\t\t}\n\t\tif (wep && wep->IsZoomed())')],
   [/player_hud\* g_player_hud = NULL;/,s=>s+'\n#include "GammaHands.inl"'],
   [/player_hud::~player_hud\(\)\s*\{/,s=>s+'\n    GammaHands::clear();'],
   [/::Render->add_Visual\s*\(m_model_2->dcast_RenderVisual\(\), true\);/,s=>s+
@@ -356,6 +373,10 @@ patch('../xrGame/key_binding_registrator_script.cpp',[
     '\n        def("bind_to_dik", &GammaBinding),\n        def("bind_to_dik", &GammaPrimaryBinding),']
 ]);
 patch('../xrGame/level_script.cpp',[
+  [/float get_time_factor\(\)\s*\{/,s=>s+
+    '\n    // GAMMA callbacks run on the server before the client game state exists.\n'+
+    '    if (g_pGameLevel && !Level().game && Level().Server && Level().Server->game && FS.path_exist("$gre_gamma$"))\n'+
+    '        return Level().Server->game->GetGameTimeFactor();'],
   // Upstream constructs both class bindings but discards their scope. Returning
   // an unregistered CEnvironment* through level.environment then aborts Lua.
   [/class_<CEnvDescriptor>\("CEnvDescriptor"\)[\s\S]*?\.def\("current",\s*current_environment\);/,s=>
@@ -392,6 +413,8 @@ patch('../xrGame/level_script.cpp',[
 // Each HUD layer owns exactly one animator. Keep AXR's allocator and make
 // the nested motion/envelope teardown run even on constructor failure.
 patch('../xrGame/player_hud.h',[
+  // CObjectAnimator initializes its name to "", including absent GAMMA slots.
+  [/if \(!anm->Name\(\)\)/,()=> 'if (!anm->Name() || !*anm->Name())'],
   [/#include "\.\.\/xrEngine\/ObjectAnimator.h"/,s=>s+'\n#include <memory>'],
   [/struct movement_layer\s*\{/,s=>
     'struct GammaAnimatorDelete {\n'+
@@ -466,7 +489,15 @@ patch('../xrGame/alife_object_registry.cpp',[
   [/#include "stdafx.h"/,s=>s+'\n#include "GammaRegistry.h"'],
   [/\+\+object_count;/,s=>s+'\n    GammaRegistry::capture(object->ID,object->ID_Parent,*object->s_name);']
 ]);
+// Embedded Play already reports loading through the host. Do not instantiate
+// the standalone CoP screen on a new game or a simulator restart.
+const standaloneLoadingScreen=[/pApp->SetLoadingScreen\(xr_new<UILoadingScreen>\(\)\);/,s=>'if (!GammaPlayActive) '+s];
+patch('../xrGame/game_sv_single.cpp',[
+  [/#include "stdafx.h"/,s=>s+'\n#include "../xrEngine/GammaPlay.h"'],
+  standaloneLoadingScreen
+]);
 patch('../xrGame/GamePersistent.cpp',[
+  standaloneLoadingScreen,
   [/#include "gamepersistent.h"/,s=>s+'\n#include "../xrEngine/GammaPlay.h"\n#include "saved_game_wrapper.h"'],
   [/CGamePersistent::CGamePersistent\(void\)\s*\{/,s=>s+[
     '',
@@ -685,6 +716,9 @@ patch('../xrCore/Xr_ini.cpp',[
     '#ifndef _EDITOR\n            if(!ReadOnly || !GammaReadLayers(*this,*R,allow_include_func))\n#endif\n            '+s]
 ]);
 patch('../xrCore/LocatorAPI.cpp',[
+  // A project directory rescan cannot rebuild the externally mounted MO2 layers.
+  [/void CLocatorAPI::rescan_path\(LPCSTR full_path, BOOL bRecurse\)\s*\{/,s=>s+'\n    const bool gammaProfile = path_exist("$gre_gamma$");'],
+  [/if \(entry.vfs!=0xFFFFFFFF\)\s*continue;/,s=>s+'\n        if (gammaProfile && entry.real_file_path.size()) continue;'],
   [/void CLocatorAPI::Register\s*\(LPCSTR name/,s=>readFileSync('engine/GammaVisualFilter.inl','utf8')+'\n'+s],
   [/desc.real_file_path = temp_file_name;/,s=>'if(gammaVisualMount && !GammaVisualAsset(temp_file_name + addon_base_path.length()))return;\n        '+s],
   [/archive_file_header header\{ \*hdr \};/,s=>s+'\n        if(gammaVisualMount && !GammaVisualAsset(header.name)) continue;'],
@@ -1017,7 +1051,16 @@ patch('../xrGame/PhysicsShellHolder.cpp',[
   [/CPHSynchronize\*\s+CPhysicsShellHolder::PHGetSyncItem\s*\(u16 item\)\s*\{/,s=>s+'\n    if(!m_pPhysicsShell){extern CPHSynchronize* GammaAssemblySync(CPhysicsShellHolder*,unsigned);\n        if(!item)if(auto* prop=GammaPropSync(this))return prop;\n        return GammaAssemblySync(this,item);\n    }'],
   [/void CPhysicsShellHolder::net_Destroy\(\)\s*\{/,s=>s+'\n    extern void GammaDetachBody(CPhysicsShellHolder*);\n    GammaDetachBody(this);\n    extern void GammaDetachMotion(CPhysicsShellHolder*);\n    GammaDetachMotion(this);']
 ]);
+patch('XR_IOConsole_get.cpp',[
+  [/vecCMD_CIT it = Commands\.find\( cmd \);/,s=>
+    'if (cmd && !xr_strcmp(cmd, "fov") && FS.path_exist("$gre_gamma$")) cmd = "cam_fov";\n\t'+s]
+]);
 patch('XR_IOConsole.cpp',[
+  // Resolve the same command as Lua. Keep a single canonical entry in cfg_save.
+  ...['\t','\t\t\t'].map(indent=>[
+    new RegExp('\n'+indent+'vecCMD_IT it = Commands\\.find\\( first \\);\\s*if \\( it != Commands\\.end\\(\\) \\)\\s*\\{\\s*IConsole_Command\\* cc = it->second;', 'm'),
+    ()=>'\n'+indent+'if (IConsole_Command* cc = GetCommand(first))\n'+indent+'{'
+  ]),
   [/#include "XR_IOConsole.h"/,s=>s+'\n#include "GammaPlay.h"'],
   [/void CConsole::OnRender\(\)\s*\{/,s=>s+'\n    if(GammaPlayActive)return;']
 ]);
