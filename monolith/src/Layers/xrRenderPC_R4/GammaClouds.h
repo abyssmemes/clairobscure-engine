@@ -15,6 +15,8 @@ struct Shade
 };
 const Shade& shade();
 
+ID3D11ShaderResourceView* dome(); // the whole sky, null = no clouds this frame
+const Fvector4* numbers(); // eye, sun, colours, layer and drift as in GammaCloudsShader.h, null = no clouds
 void step(); // once a frame before the sun
 void darken(); // the light of the sun is in the accumulator, that of the lamps is not
 void draw(); // over the sky, before the world

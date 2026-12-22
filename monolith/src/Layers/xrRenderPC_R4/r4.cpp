@@ -5,6 +5,7 @@
 #include "GammaAir.h"
 #include "GammaMist.h"
 #include "GammaClouds.h"
+#include "GammaWater.h"
 #include "GammaSmoke.h"
 #include "GammaTrees.h"
 #include "r4.h"
@@ -574,6 +575,7 @@ void CRender::destroy()
 	GammaAir::close();
 	GammaMist::close();
 	GammaClouds::close();
+	GammaWater::close();
 	GammaSmoke::close();
 	GammaTrees::destroy();
 	m_bMakeAsyncSS = false;
@@ -2046,6 +2048,7 @@ HRESULT CRender::shader_compile(
 		xr_strcat(file, extension);
 		xr_strcat(file, "\\");
 		xr_strcat(file, sh_name);
+		if (GammaWater::ours(name)) xr_strcat(file, make_string("_gre%08x", GammaWater::version()).c_str());
 		FS.update_path(file_name, "$app_data_root$", file);
 	}
 	else
@@ -2079,10 +2082,12 @@ HRESULT CRender::shader_compile(
 		includer Includer;
 		LPD3DBLOB pShaderBuf = NULL;
 		LPD3DBLOB pErrorBuf = NULL;
+		std::string text((LPCSTR)pSrcData, SrcDataLen);
+		if (pTarget[0] == 'p' && GammaWater::ours(name)) GammaWater::extend(name, text);
 		_result =
 			D3DCompile(
-				pSrcData,
-				SrcDataLen,
+				text.data(),
+				text.size(),
 				"", //NULL, //LPCSTR pFileName,	//	NVPerfHUD bug workaround.
 				defines, &Includer, pFunctionName,
 				pTarget,

@@ -12,6 +12,7 @@
 #include "ParticleEffect.h"
 #if RENDER==R_R4
 #include "../xrRenderPC_R4/GammaSmoke.h"
+#include "../xrRenderPC_R4/GammaWater.h"
 #endif
 
 using namespace PS;
@@ -508,6 +509,7 @@ void CParticleGroup::OnFrame(u32 u_dt)
 		float f_dt = float(u_dt) / 1000.f;
 #if RENDER==R_R4
 		if (m_smoke == -2) m_smoke = GammaSmoke::kind(m_Def->m_Name);
+		if (!m_smoked) GammaWater::splash(*m_Def->m_Name, m_InitialPosition);
 		GammaSmoke::burn(m_smoke, m_InitialPosition, f_dt, !m_smoked);
 		m_smoked = true;
 #endif

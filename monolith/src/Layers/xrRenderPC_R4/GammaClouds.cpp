@@ -271,6 +271,9 @@ const Shade& shade()
 	return out;
 }
 
+ID3D11ShaderResourceView* dome() { return active() ? gpu.domes.read : nullptr; }
+const Fvector4* numbers() { return active() ? &c.eye : nullptr; }
+
 void step()
 {
 	if (amount <= 0 || !g_pGameLevel || !g_pGamePersistent || Device.m_SecondViewport.IsSVPFrame() || RImplementation.o.dx10_msaa || !create()) return;

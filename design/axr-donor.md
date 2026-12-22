@@ -34,9 +34,9 @@
 | --- | --- | --- | --- |
 | 12 | Цвет, bloom, линза, автофокус, контактные тени | Уже в `monolith/src/Layers/xrRenderPC_R4/GammaPost*` | перенесено, проверено в кадре |
 | 13 | Рассеяние света и туман | `GammaScatter*`, `GammaVolume*` | не берём: сделано заново, `GammaMist` |
-| 14 | Облака | `GammaClouds*` | перенести |
-| 15 | Вода, преломление, следы на воде | `GammaWater*`, `GammaTrailR4.inl` | сравнить с SSFX в GAMMA, перенести лучшее |
-| 16 | Намокание и высыхание | `GammaWet*`, `GammaRainTimingR4.inl` | сравнить с GAMMA |
+| 14 | Облака | `GammaClouds*` | не берём: сделано заново, `GammaClouds` в Monolith |
+| 15 | Вода, преломление, следы на воде | `GammaWater*`, `GammaTrailR4.inl` | не берём: вода от SSFX, поверх неё `GammaWater` в Monolith |
+| 16 | Намокание и высыхание | `GammaWet*`, `GammaRainTimingR4.inl` | не берём: дождь от GAMMA, высыхание в `GammaWater` |
 | 17 | Детальные текстуры и параллакс | `GammaDetailR4.inl` | не берём: в GAMMA есть `ssfx_pom` |
 | 18 | Локальные источники света и тени ламп | `GammaLights*`, `GammaLightR4.*`, `GammaLampShadows.inl` | не берём: лампы с тенями рисует Monolith |
 | 19 | Погодные профили и циклы | `GammaWeather*` | не берём: погоду даёт GAMMA, поверх неё `GammaGlow`. Окно настройки — пункт 7 [графики](sdk-roadmap.md) |

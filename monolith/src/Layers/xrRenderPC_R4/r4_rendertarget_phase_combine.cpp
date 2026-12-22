@@ -4,6 +4,7 @@
 #include "GammaAir.h"
 #include "GammaMist.h"
 #include "GammaClouds.h"
+#include "GammaWater.h"
 #include "../../xrEngine/igame_persistent.h"
 #include "../../xrEngine/environment.h"
 
@@ -367,6 +368,7 @@ void CRenderTarget::phase_combine()
 
 		// Render Water SSR
 		RCache.set_xform_world(Fidentity);
+		GammaWater::bind();
 		RImplementation.r_dsgraph_render_water_ssr();
 
 		// Restore Viewport
@@ -389,6 +391,7 @@ void CRenderTarget::phase_combine()
 
 	// Final water rendering ( All the code above can be omitted if the Water module isn't installed )
 	RCache.set_xform_world(Fidentity);
+	GammaWater::bind();
 	RImplementation.r_dsgraph_render_water();
 	
 	{
