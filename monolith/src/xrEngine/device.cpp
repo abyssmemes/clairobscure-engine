@@ -1,4 +1,5 @@
 #include "stdafx.h"
+#include "GammaThanks.h"
 #include "../xrCDB/frustum.h"
 #include "xr_ioconsole.h"
 #include "xr_input.h"
@@ -161,6 +162,7 @@ void CRenderDevice::End(void)
 	if (g_SASH.IsBenchmarkRunning())
 		g_SASH.DisplayFrame(Device.fTimeGlobal);
 	m_pRender->End();
+	GammaThanks::frame();
 
 # ifdef INGAME_EDITOR
     if (load_finished && m_editor)

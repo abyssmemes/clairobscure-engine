@@ -1,4 +1,10 @@
-# Знак Gamma-Ray
+# Clair Obscure Project
+
+Актуальные материалы — [знак PNG](Clair-Obscure-Engine-Icon.png), [значок Windows](Clair-Obscure-Engine.ico) и [заставка движка](Clair-Obscure-Engine-Splash.png). См. [правила использования и названия компонентов](AGENTS.md).
+
+## Архив прежнего оформления Gamma-Ray
+
+Ниже сохранено описание файлов и сборок до переименования проекта.
 
 [PNG](gamma-ray.png) — оригинал 1254 × 1254. [ICO](gamma-ray.ico) — значок Windows в размерах 16, 20, 24, 32, 40, 48, 64, 96, 128 и 256 пикселей.
 

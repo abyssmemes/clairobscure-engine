@@ -115,7 +115,8 @@ void HUD_SOUND_ITEM::PlaySound(HUD_SOUND_ITEM& hud_snd,
 
 	hud_snd.m_activeSnd = &hud_snd.sounds[index];
 
-	if (hud_snd.m_b_exclusive)
+	// A far shot is still on its way when the next one starts, so it must not be cut.
+	if (hud_snd.m_b_exclusive && !sound_travel(position, flags))
 	{
 		hud_snd.m_activeSnd->snd.play_at_pos(const_cast<CObject*>(parent),
 		                                     flags & sm_2D ? Fvector().set(0, 0, 0) : position,

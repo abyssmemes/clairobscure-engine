@@ -799,10 +799,10 @@
     </ClCompile>
   </ItemGroup>
   <ItemGroup>
-    <Image Include="splash_xrcs_en.bmp">
+    <Image Include="clair_obscure_splash.bmp">
       <Filter>General\Resources</Filter>
     </Image>
-    <Image Include="stalker_cs.ico">
+    <Image Include="clair_obscure.ico">
       <Filter>General\Resources</Filter>
     </Image>
   </ItemGroup>

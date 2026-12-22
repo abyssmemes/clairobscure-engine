@@ -19,6 +19,7 @@
 #include "std_classes.h"
 #include "GameFont.h"
 #include "resource.h"
+#include "GammaThanks.h"
 #include "LightAnimLibrary.h"
 #include "../xrcdb/ispatial.h"
 #include "Text_Console.h"
@@ -150,7 +151,6 @@ struct _SoundProcessor : public pureFrame
 //////////////////////////////////////////////////////////////////////////
 // global variables
 ENGINE_API CApplication* pApp = NULL;
-static HWND logoWindow = NULL;
 
 int doLauncher();
 void doBenchmark(LPCSTR name);
@@ -585,6 +585,8 @@ void Startup()
 	}
 
 	// Initialize APP
+	extern u32 g_screenmode;
+	if (g_screenmode == 2) GammaThanks::close(); // nothing may lie over an exclusive screen
 	ShowWindow(Device.m_hWnd, SW_SHOWNORMAL);
 	Device.Create();
 
@@ -593,10 +595,6 @@ void Startup()
 	g_pGamePersistent = (IGame_Persistent*)NEW_INSTANCE(CLSID_GAME_PERSISTANT);
 	g_SpatialSpace = xr_new<ISpatial_DB>();
 	g_SpatialSpacePhysic = xr_new<ISpatial_DB>();
-
-	// Destroy LOGO
-	DestroyWindow(logoWindow);
-	logoWindow = NULL;
 
 	//Discord Rich Presence - Rezy
 	Init_Discord();
@@ -648,25 +646,6 @@ void Startup()
 	destroySound();
 
 	destroyEngine();
-}
-
-static INT_PTR CALLBACK logDlgProc(HWND hw, UINT msg, WPARAM wp, LPARAM lp)
-{
-	switch (msg)
-	{
-	case WM_DESTROY:
-		break;
-	case WM_CLOSE:
-		DestroyWindow(hw);
-		break;
-	case WM_COMMAND:
-		if (LOWORD(wp) == IDCANCEL)
-			DestroyWindow(hw);
-		break;
-	default:
-		return FALSE;
-	}
-	return TRUE;
 }
 
 // Always request high performance GPU
@@ -968,28 +947,8 @@ int APIENTRY WinMain_impl(HINSTANCE hInstance,
     g_dedicated_server = true;
 #endif // DEDICATED_SERVER
 
-	// Title window
-	logoWindow = CreateDialog(GetModuleHandle(NULL), MAKEINTRESOURCE(IDD_STARTUP), 0, logDlgProc);
-
-	HWND logoPicture = GetDlgItem(logoWindow, IDC_STATIC_LOGO);
-	RECT logoRect;
-	GetWindowRect(logoPicture, &logoRect);
-
-	SetWindowPos(
-		logoWindow,
-#ifndef DEBUG
-		HWND_TOPMOST,
-#else
-        HWND_NOTOPMOST,
-#endif // NDEBUG
-		0,
-		0,
-		logoRect.right - logoRect.left,
-		logoRect.bottom - logoRect.top,
-		SWP_NOMOVE | SWP_SHOWWINDOW // | SWP_NOSIZE
-	);
-
-	UpdateWindow(logoWindow);
+	if (!strstr(lpCmdLine, "-nosplash"))
+		GammaThanks::open(GetModuleHandle(NULL), LoadBitmap(GetModuleHandle(NULL), MAKEINTRESOURCE(IDB_BITMAP1)));
 
 	// AVI
 	g_bIntroFinished = TRUE;
@@ -1013,6 +972,7 @@ int APIENTRY WinMain_impl(HINSTANCE hInstance,
 	Core._initialize("xray", NULL, TRUE, fsgame[0] ? fsgame : NULL);
 
 	InitSettings();
+	GammaThanks::names();
 	Msg(XRAY_MONOLITH_VERSION);
 
 	{

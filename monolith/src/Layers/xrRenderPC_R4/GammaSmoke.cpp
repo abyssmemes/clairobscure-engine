@@ -7,6 +7,10 @@
 #include "../../xrEngine/GameMtlLib.h"
 #include "../../xrEngine/igame_level.h"
 #include "../../xrCDB/xr_area.h"
+#include "../../xrCDB/ISpatial.h"
+#include "../../Include/xrRender/Kinematics.h"
+#include "../../xrEngine/xr_object.h"
+#include "../../xrEngine/bone.h"
 #include "../../xrCore/GammaWorld.h"
 #include <d3dcompiler.h>
 #include <string>
@@ -162,6 +166,72 @@ void upload(const int (&at)[3], const u8* cells)
 	HW.pContext->UpdateSubresource(gpu.walls, 0, &box, cells, Brick, Brick * Brick);
 }
 
+// Doors, gates and shutters: any flat part of a moving object as large as a door leaf.
+struct Door
+{
+	Fmatrix place; // of the box in the world
+	Fvector half;
+	bool same(const Door& d) const { return place.c.similar(d.place.c, .03f) && place.i.similar(d.place.i, .03f) && place.k.similar(d.place.k, .03f); }
+	void around(Fbox& b) const
+	{
+		Fvector r;
+		for (int k = 0; k < 3; ++k) r[k] = _abs(place.i[k]) * half.x + _abs(place.j[k]) * half.y + _abs(place.k[k]) * half.z + Cell;
+		b.min.sub(place.c, r);
+		b.max.add(place.c, r);
+	}
+};
+std::vector<Door> doors;
+
+void forget(const Door& d)
+{
+	Fbox b;
+	d.around(b);
+	const float side = Brick * Cell;
+	for (int x = iFloor(b.min.x / side); x <= iFloor(b.max.x / side); ++x)
+		for (int y = iFloor(b.min.y / side); y <= iFloor(b.max.y / side); ++y)
+			for (int z = iFloor(b.min.z / side); z <= iFloor(b.max.z / side); ++z)
+			{
+				Place& p = bricks[u32(x) % (X / Brick)][u32(y) % (Y / Brick)][u32(z) % (Z / Brick)];
+				if (p.at[0] == x && p.at[1] == y && p.at[2] == z) p.known = false;
+			}
+}
+
+void findDoors(const Fvector& eye)
+{
+	static u32 next = 0;
+	if (Device.dwTimeGlobal < next) return;
+	next = Device.dwTimeGlobal + 150;
+	static xr_vector<ISpatial*> near_;
+	near_.clear();
+	g_SpatialSpace->q_box(near_, 0, STYPE_COLLIDEABLE, eye, Fvector().set(X * Cell / 2, Y * Cell / 2, Z * Cell / 2));
+	std::vector<Door> now;
+	for (ISpatial* s : near_)
+	{
+		CObject* o = s->dcast_CObject();
+		IKinematics* k = o && o->Visual() && !o->getDestroy() ? o->Visual()->dcast_PKinematics() : nullptr;
+		if (!k) continue;
+		for (u16 i = 0; i < k->LL_BoneCount(); ++i)
+		{
+			CBoneData& bone = k->LL_GetData(i);
+			if (bone.shape.type != SBoneShape::stBox || !k->LL_GetBoneVisible(i) || lets(bone.game_mtl_idx)) continue;
+			Door d;
+			d.half = bone.shape.box.m_halfsize;
+			const float thin = _min(d.half.x, _min(d.half.y, d.half.z)), tall = _max(d.half.x, _max(d.half.y, d.half.z));
+			if (thin > .2f || tall < .7f || d.half.x + d.half.y + d.half.z - thin - tall < .3f) continue;
+			Fmatrix box, model;
+			bone.shape.box.xform_get(box);
+			model.mul_43(k->LL_GetTransform(i), box);
+			d.place.mul_43(o->XFORM(), model);
+			if (_valid(d.place)) now.push_back(d);
+		}
+	}
+	auto missing = [](const Door& d, const std::vector<Door>& in) { return std::none_of(in.begin(), in.end(), [&](const Door& o) { return d.same(o); }); };
+	for (const Door& d : doors) if (missing(d, now)) forget(d);
+	for (const Door& d : now) if (missing(d, doors)) forget(d);
+	if (now.size() != doors.size() && GammaFrameLog::period) Msg("GRE smoke: %u doors around", u32(now.size()));
+	doors.swap(now);
+}
+
 void measure(const int (&at)[3])
 {
 	static CDB::COLLIDER query;
@@ -195,6 +265,22 @@ void measure(const int (&at)[3])
 				}
 	}
 	query.r_free();
+	for (const Door& d : doors)
+	{
+		Fbox b;
+		d.around(b);
+		if (b.max.x < from.x || b.max.y < from.y || b.max.z < from.z || b.min.x > from.x + side || b.min.y > from.y + side || b.min.z > from.z + side) continue;
+		for (int i = 0; i < Brick * Brick * Brick; ++i)
+		{
+			Fvector m = {(i % Brick + .5f) * Cell - .013f, (i / Brick % Brick + .5f) * Cell - .013f, (i / (Brick * Brick) + .5f) * Cell - .013f};
+			m.add(from).sub(d.place.c);
+			auto inside = [&](const Fvector& axis, float half)
+			{
+				return _abs(m.dotproduct(axis)) <= half + Cell * .5f * (_abs(axis.x) + _abs(axis.y) + _abs(axis.z));
+			};
+			if (inside(d.place.i, d.half.x) && inside(d.place.j, d.half.y) && inside(d.place.k, d.half.z)) cells[i] = 1;
+		}
+	}
 	upload(at, cells);
 }
 
@@ -283,6 +369,7 @@ void step(float wind_x, float wind_z)
 	}
 	// After so long nothing of it can be seen.
 	smoky = Device.dwTimeGlobal - lastSource < u32(leaves * 5000);
+	findDoors(Device.vCameraPosition);
 	walls(Device.vCameraPosition);
 
 	const float dt = _min(Device.fTimeDelta, 1 / 20.f);
@@ -360,6 +447,7 @@ void close()
 	_RELEASE(gpu.walls);
 	gpu.tried = gpu.ready = false;
 	smoky = false;
+	doors.clear();
 	for (auto& a : bricks) for (auto& b : a) for (Place& p : b) p = Place();
 }
 }

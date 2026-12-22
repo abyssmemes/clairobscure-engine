@@ -9,6 +9,7 @@
 #pragma once
 
 #include "sound_player.h"
+#include <unordered_map>
 
 class CSoundCollectionStorage
 {
@@ -20,6 +21,7 @@ public:
 
 private:
 	OBJECTS m_objects;
+	std::unordered_multimap<size_t, u32> m_places; // by the names, there are thousands of them
 
 public:
 	virtual ~CSoundCollectionStorage();

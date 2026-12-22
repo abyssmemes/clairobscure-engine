@@ -180,29 +180,45 @@ ISpatial_DB::~ISpatial_DB()
 	}
 }
 
+static void collect(ISpatial_NODE* N, xr_vector<ISpatial*>& items)
+{
+	items.insert(items.end(), N->items.begin(), N->items.end());
+	for (ISpatial_NODE* child : N->children)
+		if (child) collect(child, items);
+}
+
 void ISpatial_DB::initialize(Fbox& BB)
 {
-	if (0 == m_root)
+	Fvector center = {0, 0, 0};
+	float bounds = 1024;
+	if (GammaWorld::active())
 	{
-		// initialize
-		Fvector bbc, bbd;
-		BB.get_CD(bbc, bbd);
+		// Whatever lies outside is kept in one heap, and every search walks through all of it.
+		BB.getcenter(center);
+		while (bounds * 2 < _max(BB.max.x - BB.min.x, BB.max.z - BB.min.z)) bounds *= 2;
+	}
+	if (m_root && bounds <= m_bounds && center.similar(m_center)) return;
 
-		bbc.set(0, 0, 0); // generic
-		bbd.set(1024, 1024, 1024); // generic
-		if (GammaWorld::active())
-		{
-			BB.getcenter(bbc);
-			while (bbd.x * 2 < _max(BB.max.x - BB.min.x, BB.max.z - BB.min.z)) bbd.mul(2.f);
-		}
-
+	cs.Enter();
+	// The menu or the lamps of the level may have filled it already.
+	xr_vector<ISpatial*> items;
+	if (m_root)
+	{
+		collect(m_root, items);
+		for (ISpatial* s : items) remove(s);
+	}
+	else
+	{
 		allocator_pool.reserve(128);
-		m_center.set(bbc);
-		m_bounds = _max(_max(bbd.x, bbd.y), bbd.z);
-		rt_insert_object = NULL;
-		if (0 == m_root) m_root = _node_create();
+		m_root = _node_create();
 		m_root->_init(NULL);
 	}
+	m_center.set(center);
+	m_bounds = bounds;
+	rt_insert_object = NULL;
+	for (ISpatial* s : items) insert(s);
+	cs.Leave();
+	if (GammaWorld::active()) Msg("* GRE space: %.0f m around %.0f %.0f %.0f, moved %u", bounds, VPUSH(center), u32(items.size()));
 }
 
 ISpatial_NODE* ISpatial_DB::_node_create()

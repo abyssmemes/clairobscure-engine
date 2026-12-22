@@ -7,6 +7,14 @@
 #include "soundrender_emitter.h"
 
 float psSpeedOfSound = 1.f;
+float psSoundTravel = 343.f;
+
+float sound_travel(const Fvector& from, u32 flags)
+{
+	if (psSoundTravel < 1 || flags & (sm_2D | sm_Looped)) return 0;
+	const float time = SoundRender->listener_position().distance_to(from) / psSoundTravel;
+	return time > .06f ? time : 0; // nobody hears less
+}
 int psSoundTargets = 256;
 Flags32 psSoundFlags = {ss_Hardware | ss_EAX};
 float psSoundOcclusionScale = 0.5f;
@@ -358,6 +366,7 @@ void CSoundRender_Core::play_no_feedback(ref_sound& S, CObject* O, u32 flags, fl
 	S._p->fn_attached[0] = orig->fn_attached[0];
 	S._p->fn_attached[1] = orig->fn_attached[1];
 
+	if (pos && S._handle()->channels_num() == 1) delay += sound_travel(*pos, flags);
 	i_play(&S, flags & sm_Looped, delay);
 
 	if (flags & sm_2D || S._handle()->channels_num() == 2)
@@ -374,6 +383,7 @@ void CSoundRender_Core::play_at_pos(ref_sound& S, CObject* O, const Fvector& pos
 {
 	if (!bPresent || 0 == S._handle())return;
 	S._p->g_object = O;
+	if (S._handle()->channels_num() == 1) delay += sound_travel(pos, flags);
 	if (S._feedback()) ((CSoundRender_Emitter*)S._feedback())->rewind();
 	else i_play(&S, flags & sm_Looped, delay);
 

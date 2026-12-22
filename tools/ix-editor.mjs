@@ -406,12 +406,14 @@ hook('Editor/Utils/ContentView.cpp',[
 
 const art=resolve('branding').replaceAll('\\','/');
 source('src/Editors/LevelEditor/LevelEditor.rc',[
-  ['"le_icon.ico"','"'+art+'/gamma-ray.ico"']
+  ['"le_icon.ico"','"'+art+'/gamma-ray.ico"'],null,
+  ['/gamma-ray.ico"','/Clair-Obscure-Engine.ico"']
 ],'utf16le');
 source('src/Editors/xrECore/xrECore.rc',[
-  [/IDB_LE\s+PNG\s+"[^"]+"/,'IDB_LE PNG "'+art+'/splash.png"\n112 PNG "'+art+'/gamma-ray.png"']
+  [/IDB_LE\s+PNG\s+"[^"]+"/,'IDB_LE PNG "'+art+'/splash.png"\n112 PNG "'+art+'/gamma-ray.png"'],null,
+  ['/splash.png"','/Clair-Obscure-Engine-Icon.png"'],['/gamma-ray.png"','/Clair-Obscure-Engine-Icon.png"']
 ],'utf16le');
-hook('Editor/Scene/scene.cpp',[['IX-Ray Level Editor','Gamma Ray Editor']]);
+hook('Editor/Scene/scene.cpp',[['IX-Ray Level Editor','Gamma Ray Editor'],null,['Gamma Ray Editor','Clair Obscure SDK']]);
 core('device.cpp',[
   ['"IX-Ray Editor"','"Gamma Ray Editor"'],null,
   [/if \(EPrefs->start_maximized\)\s*SDL_MaximizeWindow\(g_AppInfo.Window\);[\s\S]*?SDL_RaiseWindow\(g_AppInfo.Window\);/,'if (!strstr(Core.Params, "-gamma-verify-tabs")) {\n\t\t$&\n\t}'],
@@ -493,7 +495,8 @@ core('device.cpp',[
             surface->Release();
         }
     }
-    $&`]
+    $&`],null,
+  ['"Gamma Ray Editor"','"Clair Obscure SDK"']
 ]);
 source('src/Editors/xrEUI/XrUIManager.cpp',[
   ['io.ConfigFlags |= ImGuiConfigFlags_ViewportsEnable;','io.ConfigFlags &= ~ImGuiConfigFlags_ViewportsEnable;'],null,
@@ -508,12 +511,14 @@ core('ui_main.cpp',[
   ['if (psDeviceFlags.is(rsDrawGrid))','if (ViewID==0 && psDeviceFlags.is(rsDrawGrid))']
 ]);
 source('src/Editors/xrEUI/Windows/Help.cpp',[
-  ['TextCentered("IX-Ray SDK 1.0");','TextCentered("Gamma Ray Editor");\n\t\tImGui::HyperLink("IX-Ray SDK", "https://github.com/ixray-team/ixray-1.6-stcop", true);']
+  ['TextCentered("IX-Ray SDK 1.0");','TextCentered("Gamma Ray Editor");\n\t\tImGui::HyperLink("IX-Ray SDK", "https://github.com/ixray-team/ixray-1.6-stcop", true);'],null,
+  ['Gamma Ray Editor','Clair Obscure SDK']
 ]);
 source('src/xrPlay/Splash.cpp',[
   ['WINDOW_HEIGHT = surface->h;', '$&\n#ifdef _EDITOR\n\t\tWINDOW_WIDTH = (std::min)(720, surface->w);\n\t\tWINDOW_HEIGHT = WINDOW_WIDTH * surface->h / surface->w;\n\t\tconst char* title = "Gamma Ray Editor";\n#else\n\t\tconst char* title = "IX-Ray Engine";\n#endif'],
   ['SDL_CreateWindowAndRenderer("IX-Ray Engine",','SDL_CreateWindowAndRenderer(title,'],
-  ['UpdatepProgressBar(progress_percent, SPLASH_STATUS);','#ifdef _EDITOR\n\t\t\tUpdatepProgressBar(progress_percent);\n#else\n\t\t\t$&\n#endif']
+  ['UpdatepProgressBar(progress_percent, SPLASH_STATUS);','#ifdef _EDITOR\n\t\t\tUpdatepProgressBar(progress_percent);\n#else\n\t\t\t$&\n#endif'],null,
+  ['Gamma Ray Editor','Clair Obscure SDK']
 ]);
 core('ELog.cpp',[['UILogForm::SetActive();','// Errors stay in the log until the user opens it.'],null,
   ['CLog ELog;','$&\n// A remote request must not stop on a modal box. Log it and answer Cancel.\nstatic bool quietDialogs=false;\nECORE_API void IXQuietDialogs(bool quiet) { quietDialogs=quiet; }'],

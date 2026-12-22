@@ -1,8 +1,8 @@
 <p align="center">
-  <img src="branding/gamma-ray.png" width="144" height="144" alt="Gamma-Ray">
+  <img src="branding/Clair-Obscure-Engine-Icon.png" width="144" height="144" alt="Clair Obscure Project">
 </p>
 
-# Gamma-Ray
+# Clair Obscure Project
 
 Движок и редактор для S.T.A.L.K.E.R. на основе технологий и ассетов Anomaly GAMMA. Цель — единый бесшовный мир с сильной графикой, один современный SDK и игра, которая ставится одним установщиком. Платформа — Windows x64.
 
@@ -45,4 +45,4 @@
 
 ## Основа проекта
 
-Gamma-Ray — неофициальный проект. Движок основан на [xray-monolith](https://github.com/themrdemonized/xray-monolith), редактор — на [IX-Ray](https://github.com/ixray-team/ixray-1.6-stcop). Лицензия движка — в [monolith/License.txt](monolith/License.txt).
+Clair Obscure Project — неофициальный проект. Прежнее название — Gamma-Ray, оно осталось в именах папок, файлов и команд. Движок основан на [xray-monolith](https://github.com/themrdemonized/xray-monolith), редактор — на [IX-Ray](https://github.com/ixray-team/ixray-1.6-stcop). Лицензия движка — в [monolith/License.txt](monolith/License.txt).
