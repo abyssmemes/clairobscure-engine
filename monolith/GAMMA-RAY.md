@@ -17,6 +17,7 @@
 | Места травы готовятся понемногу, сначала ближние | `src/Layers/xrRender/DetailManager_CACHE.cpp` |
 | Трава соседнего квадрата готовится заранее и подменяется целиком | `src/Layers/xrRender/DetailManager.cpp` |
 | Яркость дымки держится между долями яркости неба с учётом экспозиции | `src/Layers/xrRenderPC_R4/GammaHaze.cpp` |
+| Пыль, пыльца, листья, мошкара и светлячки считаются на видеокарте, правила в `gamma_ray\air.ltx`, команда `gre_air` | `src/Layers/xrRenderPC_R4/GammaAir.cpp`, `GammaAirShader.h` |
 | Файлы `mod_*.ltx` в папке погоды правят другую погоду, а не считаются новой | `src/xrEngine/Environment_misc.cpp` |
 | Прозрачное берётся из списка первого прохода, мир второй раз не обходится | `src/Layers/xrRender/r__dsgraph_build.cpp`, `src/Layers/xrRenderPC_R4/r4_R_render.cpp` |
 | Работа делится между ядрами: `GammaWork::parallel` | `src/xrCore/GammaWork.cpp` |

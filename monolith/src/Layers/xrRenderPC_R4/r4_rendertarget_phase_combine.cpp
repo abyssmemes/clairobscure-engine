@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "GammaTextures.h"
 #include "GammaHaze.h"
+#include "GammaAir.h"
 #include "../../xrEngine/igame_persistent.h"
 #include "../../xrEngine/environment.h"
 
@@ -430,6 +431,7 @@ void CRenderTarget::phase_combine()
 		//	TODO: DX10: CHeck this!
 		//g_pGamePersistent->Environment().RenderClouds	();
 		RImplementation.render_forward();
+		if (!_menu_pp) GammaAir::draw();
 		if (g_pGamePersistent) g_pGamePersistent->OnRenderPPUI_main(); // PP-UI
 	}
 

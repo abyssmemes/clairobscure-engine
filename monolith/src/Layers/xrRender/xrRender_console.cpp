@@ -8,6 +8,7 @@
 #include "../xrRenderPC_R4/GammaGeometry.h"
 #include "../xrRenderPC_R4/GammaTextures.h"
 #include "../xrRenderPC_R4/GammaTrees.h"
+#include "../xrRenderPC_R4/GammaAir.h"
 #endif
 
 #include "../../build_config_defines.h"
@@ -1306,6 +1307,7 @@ void xrRender_initconsole()
 	CMD4(CCC_Integer, "gre_texture_stream", &GammaTextures::enabled, 0, 1); // applied when a texture is loaded
 	CMD4(CCC_Integer, "gre_texture_budget", &GammaTextures::budget, 256, 16384); // MB of full versions
 	CMD4(CCC_Integer, "gre_geometry_stream", &GammaGeometry::enabled, 0, 1); // applied when a level is loaded
+	CMD4(CCC_Float, "gre_air", &GammaAir::amount, 0.f, 2.f); // dust, pollen, leaves, midges and fireflies
 	CMD4(CCC_Integer, "gre_frame_log", &GammaFrameLog::period, 0, 60); // seconds between reports in the log
 #endif
 	CMD4(CCC_Integer, "r__nightvision", &ps_r2_nightvision, 0, 3); //For beef's nightvision shader or other stuff

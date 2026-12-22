@@ -239,13 +239,18 @@ void CTexture::ProcessStaging()
 	_RELEASE(pTargetSurface);
 }
 
-void CTexture::Apply(u32 dwStage)
+void CTexture::prepare_view()
 {
 	if (flags.bLoadedAsStaging)
 		ProcessStaging();
 #if RENDER==R_R4
 	if (stream) GammaTextures::use(*this);
 #endif
+}
+
+void CTexture::Apply(u32 dwStage)
+{
+	prepare_view();
 
 	//if( !RImplementation.o.dx10_msaa )
 	//   VERIFY( !((!pSurface)^(!m_pSRView)) );	//	Both present or both missing

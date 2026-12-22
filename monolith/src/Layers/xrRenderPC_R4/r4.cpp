@@ -2,6 +2,7 @@
 #include "GammaFrameLog.h"
 #include "GammaTextures.h"
 #include "GammaHaze.h"
+#include "GammaAir.h"
 #include "GammaTrees.h"
 #include "r4.h"
 #include "../xrRender/fbasicvisual.h"
@@ -567,6 +568,7 @@ void CRender::destroy()
 	GammaFrameLog::release();
 	GammaTextures::close();
 	GammaHaze::close();
+	GammaAir::close();
 	GammaTrees::destroy();
 	m_bMakeAsyncSS = false;
 	FluidManager.Destroy();

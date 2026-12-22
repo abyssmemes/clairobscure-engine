@@ -1111,6 +1111,7 @@ void CRender::init_cacades()
 }
 
 #include "GammaFrameLog.h"
+#include "GammaAir.h"
 
 void CRender::render_sun_cascades()
 {
@@ -1435,6 +1436,7 @@ void CRender::render_sun_cascade(u32 cascade_ind)
 		Target->accum_direct_cascade(SE_SUN_FAR, m_sun_cascades[cascade_ind].xform,
 		                             m_sun_cascades[cascade_ind - 1].xform, m_sun_cascades[cascade_ind].bias);
 
+	if (cascade_ind < 2) GammaAir::shade(m_sun_cascades[cascade_ind].xform, cascade_ind == 0);
 	// Restore XForms
 	RCache.set_xform_world(Fidentity);
 	RCache.set_xform_view(Device.mView);

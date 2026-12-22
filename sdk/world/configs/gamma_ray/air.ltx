@@ -1,0 +1,88 @@
+; What flies in the air: when, where and in which weather.
+; amount       how many, 1 = the usual number
+; hours        starts, full, begins to fade, gone (over midnight: 21, 22, 27, 29)
+; other_hours  share at all other times
+; rain, fog    share in rain and in thick fog
+; wind         the same four points for the strength of the wind, 0..1
+; open, water, grass, crown, dry, indoors, lamps   where it lives, 0..1
+
+[dust]
+amount      = 1
+other_hours = 1
+rain        = 0.1
+fog         = 0.5
+wind        = 0, 0, 1, 1
+open        = 0.05
+dry         = 0.16
+indoors     = 1
+
+[pollen]
+amount      = 1
+hours       = 6, 9, 18, 20.5
+other_hours = 0.2
+rain        = 0
+fog         = 0.3
+wind        = 0, 0, 0.7, 1
+open        = 0.12
+grass       = 0.85
+crown       = 0.7
+
+[leaves]
+; only under trees with leaves; a strong wind also carries them over open places
+amount      = 1
+other_hours = 1
+rain        = 0.7
+wind        = -0.5, 0.6, 1, 1
+crown       = 1
+
+[midges]
+; clouds over water in calm evenings and mornings, around lamps at night
+amount      = 1
+hours       = 16, 18.5, 23, 25
+other_hours = 0.35
+rain        = 0
+fog         = 0.6
+wind        = 0, 0, 0.3, 0.6
+water       = 0.75
+grass       = 0.3
+lamps       = 0.9
+
+[fireflies]
+; warm dry calm nights
+amount      = 1
+hours       = 20.5, 22, 27, 28.5
+other_hours = 0
+rain        = 0
+fog         = 0.6
+wind        = 0, 0, 0.35, 0.7
+open        = 0.05
+water       = 0.7
+grass       = 0.4
+
+[areas]
+; x from, z from, x to, z to,  share of: dust, pollen, leaves, midges, fireflies
+; the last number, if any: red leaves fall at least so many in any weather, the wind only adds more
+jupiter             =  -754,  4382,   206,  5382,  1.6, 0.6, 0.6, 0.6, 0.4
+k00_marsh           = -1418,  -570,  -414,   406,  0.3, 0.7, 0.6, 2.0, 2.0
+k01_darkscape       =   844,  -546,  2116,   770,  0.6, 1.1, 1.4, 0.9, 1.2
+k02_trucks_cemetery =  1216,  2202,  1972,  3082,  1.8, 0.5, 0.4, 0.4, 0.2
+l01_escape          =  -292,  -484,   392,   716,  0.8, 1.3, 1.1, 1.0, 1.2
+l02_garbage         =  -274,  1038,   426,  1742,  2.2, 0.4, 0.4, 0.6, 0.2
+l03_agroprom        = -1034,   904,  -442,  1484,  1.1, 0.8, 0.8, 1.1, 0.7
+l04_darkvalley      =  1004,  1184,  1428,  1940,  0.8, 1.0, 1.0, 1.2, 1.0
+l05_bar             =  -486,  2022,   274,  2918,  1.8, 0.4, 0.5, 0.4, 0.1
+l06_rostok          =  -454,  2162,   -58,  2738,  2.0, 0.4, 0.5, 0.4, 0.1
+l07_military        =   -96,  3176,   520,  3712,  0.8, 1.1, 1.1, 1.0, 1.0
+l08_yantar          = -1272,  1976,  -724,  2476,  1.3, 0.5, 0.5, 1.2, 0.4
+l09_deadcity        = -1388,  2962,  -876,  3430,  1.7, 0.6, 0.8, 0.5, 0.3
+l10_limansk         = -1270,  4232, -1074,  5028,  1.4, 0.7, 0.9, 1.0, 0.6
+l10_radar           =   394,  3888,  1098,  4508,  1.0, 0.3, 0.4, 0.2, 0.1
+l10_red_forest      =  -898,  3700,  -354,  4360,  0.6, 0.7, 2.0, 0.8, 0.9, 1.0
+l11_hospital        =  -872,  5344,  -824,  5656,  1.8, 0.4, 0.8, 0.2, 0.1
+l11_pripyat         =   532,  4716,   904,  5512,  1.6, 0.8, 1.4, 0.4, 0.3
+l12_stancia         =  -370,  6658,   782,  7162,  2.0, 0.1, 0.2, 0.1, 0.0
+l12_stancia_2       =  -370,  7150,   758,  7618,  2.0, 0.1, 0.2, 0.1, 0.0
+l13_generators      =  -864,  7718,  -276,  8302,  1.2, 0.2, 0.2, 0.1, 0.1
+pripyat             =  1018,  4842,  1614,  5686,  1.6, 0.8, 1.4, 0.4, 0.3
+y04_pole            =   218,   620,   574,   924,  0.9, 1.5, 0.7, 0.9, 1.2
+zaton               =  -830,  5448,   398,  6724,  0.7, 0.8, 0.7, 1.7, 1.3

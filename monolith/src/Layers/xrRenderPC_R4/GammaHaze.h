@@ -7,6 +7,7 @@ class CEnvironment;
 namespace GammaHaze
 {
 void exposure(ID3DBaseTexture* pixel); // one pixel with the exposure just computed
+float exposure();
 void adjust(CEnvironment& env);
 void close();
 }

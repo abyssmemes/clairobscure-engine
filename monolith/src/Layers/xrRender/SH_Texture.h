@@ -67,6 +67,7 @@ public:
 
 #if defined(USE_DX10) || defined(USE_DX11)
 	ID3DShaderResourceView*				get_SRView() {return m_pSRView;}
+	void								prepare_view(); // for those who bind the view themselves
 #endif	//	USE_DX10
 
 private:

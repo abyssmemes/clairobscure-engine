@@ -123,6 +123,8 @@ void exposure(ID3DBaseTexture* pixel)
 	++taken;
 }
 
+float exposure() { return current; }
+
 void adjust(CEnvironment& env)
 {
 	if (!GammaWorld::active() || !env.Current[0] || !env.Current[1] || taken <= Delay) return;

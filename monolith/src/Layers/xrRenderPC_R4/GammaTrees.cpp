@@ -3,6 +3,7 @@
 #include "GammaTrees.h"
 #include "GammaGeometry.h"
 #include "GammaFrameLog.h"
+#include "GammaAir.h"
 #include "../xrRender/FTreeVisual.h"
 #include "../xrRender/ResourceManager.h"
 #include "../xrRender/dxRenderDeviceRender.h"
@@ -270,11 +271,13 @@ void add(FTreeVisual& tree)
 	t.sun.set(tree.c_scale.sun, tree.c_bias.sun, 0, 0);
 	tree.number = u32(trees.size());
 	trees.push_back(t);
+	GammaAir::tree(tree);
 }
 
 void clear()
 {
 	trees.clear();
+	GammaAir::clear();
 	uploaded = 0;
 	_RELEASE(treeView);
 	_RELEASE(treeBuffer);
