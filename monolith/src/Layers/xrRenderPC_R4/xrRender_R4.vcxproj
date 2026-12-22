@@ -739,6 +739,8 @@
     <ClCompile Include="GammaHaze.cpp" />
     <ClCompile Include="GammaAir.cpp" />
     <ClCompile Include="GammaMist.cpp" />
+    <ClCompile Include="GammaSmoke.cpp" />
+    <ClCompile Include="GammaGlow.cpp" />
     <ClCompile Include="GammaTrees.cpp" />
     <ClCompile Include="GammaPostR4.cpp"><PrecompiledHeader>NotUsing</PrecompiledHeader><ExceptionHandling>Sync</ExceptionHandling><PreprocessorDefinitions>GAMMA_MONOLITH;%(PreprocessorDefinitions)</PreprocessorDefinitions></ClCompile>
   </ItemGroup>

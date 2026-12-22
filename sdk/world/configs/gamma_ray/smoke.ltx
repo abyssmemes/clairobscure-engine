@@ -1,0 +1,21 @@
+; Smoke that stays in the air. It starts where GAMMA plays one of these particle effects.
+
+[smoke]
+stays         = 90   ; seconds, in this time indoors about two thirds are gone
+stays_outside = 4    ; the same under the sky
+spreads       = 0.8  ; square metres a second
+rises         = 0.35 ; metres a second
+
+; part of the name of the effect = how much, how wide in metres. The longest fitting name counts, 0 = no smoke
+[once]
+weapons\generic_shoot    = 0.09, 0.4
+weapons\generic_weapon00 = 0.09, 0.4
+smoke_particles          = 0.09, 0.4
+smoke_eft                = 0.08, 0.4
+flame_eft                = 0.09, 0.4
+explosions\              = 5, 1.4
+explosions\campfire_     = 0.3, 0.4
+explosions\effects\      = 0, 0
+
+[always]
+explosions\campfire      = 0.06, 0.35

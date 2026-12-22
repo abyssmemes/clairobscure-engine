@@ -5,6 +5,7 @@
 #include "GammaHaze.h"
 #include "GammaFrameLog.h"
 #include "GammaKeepState.h"
+#include "GammaLuck.h"
 #include "../xrRender/FTreeVisual.h"
 #include "../xrRender/ResourceManager.h"
 #include "../xrRender/dxRenderDeviceRender.h"
@@ -462,23 +463,12 @@ float span(const Fvector4& s, float v, bool circle)
 	return up * (s.w > s.z ? 1 - between(s.z, s.w, v) : v <= s.w ? 1.f : 0.f);
 }
 
-float chance(u32 a, u32 b)
-{
-	u32 h = a * 374761393u + b * 668265263u;
-	h = (h ^ (h >> 13)) * 1274126177u;
-	return float((h ^ (h >> 16)) & 0xffffff) / 0xffffff;
-}
-
 // Comes and goes by itself, so that the same weather is not always the same.
 float mood(const Rule& r, u32 kind, float hour)
 {
-	// A new day starts at noon: an evening and its night share their luck.
-	static const u32 seed = u32(time(nullptr));
-	static u32 day = 0;
-	static float before = hour;
-	if (before < 12 && hour >= 12) ++day;
-	before = hour;
-	if (r.days < 1 && chance(seed + day, kind + 11) >= r.days) return 0;
+	using GammaLuck::chance;
+	const u32 seed = GammaLuck::seed();
+	if (r.days < 1 && chance(GammaLuck::day(hour), kind + 11) >= r.days) return 0;
 	if (r.wave <= 0 || r.busy >= 1) return 1;
 	const float t = Device.fTimeGlobal / (r.wave * 60);
 	const u32 n = u32(t);

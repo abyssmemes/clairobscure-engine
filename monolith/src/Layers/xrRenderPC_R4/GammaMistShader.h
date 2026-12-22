@@ -16,6 +16,8 @@ cbuffer Mist : register(b0)
 	float4 skyColor; // w: how many lamps
 	float4 wind, landGrid, coverGrid; // coverGrid: xy corner, z height of its zero, w is it there
 	float4 jitter;
+	float4 glow; // own light of the mist by the ground
+	float4 smoke; // corner of its window in the world, w: is there any
 	int4 cascade;
 	float4 lampPos[16], lampDir[16], lampColor[16];
 }
@@ -40,6 +42,7 @@ Texture3D<float> noise : register(t4);
 Texture3D<float4> history : register(t5);
 Texture3D<float> sunSeen : register(t6);
 Texture3D<float4> lit : register(t7);
+Texture3D<float2> smokes : register(t8); // smoke, share of air in the cell
 SamplerComparisonState compare : register(s2);
 RWTexture3D<float> seen : register(u0);
 RWTexture3D<float4> result : register(u1);
@@ -113,6 +116,16 @@ void lightCS(uint3 id : SV_DispatchThreadID)
 	float ground = low.x * (1 + low.w * l.y) * exp(-max(over, 0) / low.y) * n;
 	float thin = haze.x * exp(-max(over, 0) / haze.y);
 	float density = lerp(haze.z, ground + thin, open);
+	float smoked = 0;
+	float3 in3 = (world - smoke.xyz) / float3(32, 16, 32);
+	if (smoke.w > 0 && all(abs(in3 - .5) < .5))
+	{
+		float2 s = smokes.SampleLevel(repeat, frac(world / float3(32, 16, 32)), 0);
+		float3 edge = abs(in3 - .5) * 2;
+		float curl = noise.SampleLevel(repeat, world * .11 + float3(0, -eye.w * .012, eye.w * .006), 0) * .6 +
+			noise.SampleLevel(repeat, world * .31 + float3(eye.w * .01, -eye.w * .03, 0), 0) * .4;
+		smoked = s.x / max(s.y, .15) * saturate((1 - max(edge.x, max(edge.y, edge.z))) * 6) * (.35 + 1.3 * curl);
+	}
 
 	float sun = sunSeen[id];
 	if (sun < 0)
@@ -125,7 +138,8 @@ void lightCS(uint3 id : SV_DispatchThreadID)
 	float3 light = skyColor.rgb * (sunColor.w * lerp(.12, 1, open));
 	light += sunColor.rgb * (sun * sunDir.w * (.05 + .2 * lobe(towards, .4) + .75 * lobe(towards, .78)));
 	light += lamps(p, ray);
-	float4 now = float4(light * density, density);
+	light += glow.rgb * (ground * open / max(density, 1e-6));
+	float4 now = float4(light * (density + smoked * .8), density + smoked);
 
 	// The same place a frame ago.
 	float3 q = place((id + .5) / SIZE) + moved.xyz;

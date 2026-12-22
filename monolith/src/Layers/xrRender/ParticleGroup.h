@@ -80,6 +80,8 @@ namespace PS
 		const CPGDef* m_Def;
 		float m_CurrentTime;
 		Fvector m_InitialPosition;
+		int m_smoke = -2; // number of its smoke in GammaSmoke, -2 = not asked yet
+		bool m_smoked = false; // since it was started
 	public:
 		DEFINE_VECTOR(dxRender_Visual*, VisualVec, VisualVecIt);
 

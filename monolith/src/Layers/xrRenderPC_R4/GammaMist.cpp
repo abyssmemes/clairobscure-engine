@@ -4,6 +4,8 @@
 #include "GammaMistShader.h"
 #include "GammaAir.h"
 #include "GammaHaze.h"
+#include "GammaGlow.h"
+#include "GammaSmoke.h"
 #include "GammaFrameLog.h"
 #include "GammaKeepState.h"
 #include "../../xrEngine/environment.h"
@@ -28,11 +30,11 @@ constexpr float Cell = 8.f, Unknown = -9000.f;
 struct Constants
 {
 	Fmatrix shadow;
-	Fvector4 right, up, front, right0, up0, front0, eye, moved, low, haze, sunDir, sunColor, skyColor, wind, landGrid, coverGrid, jitter;
+	Fvector4 right, up, front, right0, up0, front0, eye, moved, low, haze, sunDir, sunColor, skyColor, wind, landGrid, coverGrid, jitter, glow, smoke;
 	int cascade[4];
 	Fvector4 lampPos[Lamps], lampDir[Lamps], lampColor[Lamps];
 };
-static_assert(sizeof(Constants) == 64 + 17 * 16 + 16 + Lamps * 48, "constants of the mist");
+static_assert(sizeof(Constants) == 64 + 19 * 16 + 16 + Lamps * 48, "constants of the mist");
 
 struct Volume
 {
@@ -368,6 +370,20 @@ void weather(const Fvector& eye)
 	c.skyColor.x = linear(now.fog_color.x * tint.x);
 	c.skyColor.y = linear(now.fog_color.y * tint.y);
 	c.skyColor.z = linear(now.fog_color.z * tint.z);
+	if (const GammaGlow::Air& g = GammaGlow::air(); g.share > 0)
+	{
+		auto to = [&](float& v, float t) { v += (t - v) * g.share; };
+		to(c.low.x, c.low.x * g.low);
+		to(c.haze.x, amount * g.density);
+		to(c.haze.y, g.height);
+		to(c.sunDir.w, g.sun);
+		to(c.sunColor.w, g.around);
+		to(c.skyColor.x, c.skyColor.x * linear(g.shade.x));
+		to(c.skyColor.y, c.skyColor.y * linear(g.shade.y));
+		to(c.skyColor.z, c.skyColor.z * linear(g.shade.z));
+		c.glow.set(g.ground.x * g.share, g.ground.y * g.share, g.ground.z * g.share, 0);
+	}
+	else c.glow.set(0, 0, 0, 0);
 	const float angle = -now.wind_direction + PI_DIV_2, speed = .25f + 3 * wind;
 	c.wind.set(_cos(angle) * speed, _sin(angle) * speed, 0, 0);
 
@@ -414,7 +430,7 @@ void lamps(const Fvector& eye)
 	c.skyColor.w = float(count);
 }
 
-void compute(ID3D11ComputeShader* shader, ID3D11ShaderResourceView* const (&views)[8], ID3D11UnorderedAccessView* first,
+void compute(ID3D11ComputeShader* shader, ID3D11ShaderResourceView* const (&views)[9], ID3D11UnorderedAccessView* first,
 	ID3D11UnorderedAccessView* second, u32 depth)
 {
 	auto* x = HW.pContext;
@@ -426,15 +442,15 @@ void compute(ID3D11ComputeShader* shader, ID3D11ShaderResourceView* const (&view
 	x->CSGetShader(&before, nullptr, nullptr);
 	ID3D11SamplerState* samplers[] = {gpu.smooth, gpu.repeat, gpu.compare};
 	ID3D11UnorderedAccessView *writes[] = {first, second}, *none[2] = {};
-	ID3D11ShaderResourceView* empty[8] = {};
+	ID3D11ShaderResourceView* empty[9] = {};
 	x->CSSetShader(shader, nullptr, 0);
 	x->CSSetConstantBuffers(0, 1, &gpu.constants);
-	x->CSSetShaderResources(0, 8, views);
+	x->CSSetShaderResources(0, 9, views);
 	x->CSSetSamplers(0, 3, samplers);
 	x->CSSetUnorderedAccessViews(0, 2, writes, nullptr);
 	x->Dispatch(X / 8, (Y + 7) / 8, depth);
 	x->CSSetUnorderedAccessViews(0, 2, none, nullptr);
-	x->CSSetShaderResources(0, 8, empty);
+	x->CSSetShaderResources(0, 9, empty);
 	x->CSSetShader(before, nullptr, 0);
 	_RELEASE(before);
 }
@@ -497,8 +513,13 @@ void draw()
 	Fvector corner;
 	const bool known = GammaAir::cover(cover, corner);
 	c.coverGrid.set(corner.x, corner.z, corner.y, known);
+	GammaSmoke::step(c.wind.x, c.wind.y);
+	Fvector from;
+	ID3D11ShaderResourceView* smoke = GammaSmoke::view(from);
+	c.smoke.set(from.x, from.y, from.z, smoke != nullptr);
+	GammaFrameLog::mark("mist");
 	Volume &now = gpu.lit[turn & 1], &old = gpu.lit[~turn & 1];
-	compute(gpu.light, {nullptr, cover[0], cover[1], gpu.landView, gpu.noise.read, old.read, gpu.seen.read}, nullptr, now.write, Z / 8);
+	compute(gpu.light, {nullptr, cover[0], cover[1], gpu.landView, gpu.noise.read, old.read, gpu.seen.read, nullptr, smoke}, nullptr, now.write, Z / 8);
 	compute(gpu.sum, {nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, now.read}, nullptr, gpu.air.write, 1);
 	fresh = false;
 

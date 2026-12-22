@@ -1,0 +1,124 @@
+; Days when the air itself glows. Laid over the weathers of GAMMA, one after another, about a minute to come or to go.
+; hours        starts, full, begins to fade, gone (over midnight: 21, 22, 27, 29)
+; days         share of days when it happens
+; weathers     parts of the weather names it goes with; never in rain
+; places       names from mist.ltx, none = everywhere
+; sun          colour of the sun, sun_gain its brightness
+; sky, shade   tint of the sky with the far haze, tint of the light in the shadows; 1 = as the weather has it
+; far          the far haze comes so much closer
+; air          thickness of the glowing air, share of light lost in a metre; air_height metres
+; air_sun, air_around   its brightness in the sun and in the shadow
+; low          so many times more mist by the ground
+; ground_light own light of the mist by the ground
+
+; gre_glow_force shows one of them always: 1 blue_forest, 2 ember_dusk, 3 gold_dawn, 4 green_sun, 5 rose_mist, 6 silver_moon, 7 swamp_moon
+; (the alphabet decides the number), 0 = by this table
+
+[list]
+gold_dawn
+ember_dusk
+rose_mist
+green_sun
+blue_forest
+silver_moon
+swamp_moon
+
+[gold_dawn]
+hours        = 5, 6, 8.5, 10.5
+days         = 0.5
+weathers     = clear, partly
+sun          = 1, 0.70, 0.36
+sun_gain     = 1.15
+sky          = 1.05, 0.95, 0.82
+shade        = 0.74, 0.79, 0.90
+far          = 0.7
+air          = 0.008
+air_height   = 35
+air_sun      = 4.5
+air_around   = 0.40
+
+[ember_dusk]
+hours        = 17.5, 18.5, 20.5, 21.5
+days         = 0.5
+weathers     = clear, partly, cloudy
+sun          = 1, 0.50, 0.24
+sun_gain     = 1.15
+sky          = 1.1, 0.80, 0.68
+shade        = 0.66, 0.72, 0.86
+far          = 0.65
+air          = 0.010
+air_height   = 35
+air_sun      = 5
+air_around   = 0.40
+
+[rose_mist]
+hours        = 5, 6, 9, 11
+days         = 0.5
+weathers     = foggy
+sun          = 1, 0.58, 0.60
+sun_gain     = 1.2
+sky          = 1.08, 0.86, 0.96
+shade        = 0.80, 0.78, 1.0
+air          = 0.010
+air_height   = 25
+air_sun      = 4
+air_around   = 0.55
+
+[green_sun]
+hours        = 7, 9, 18, 20
+days         = 0.3
+weathers     = cloudy, partly, foggy
+places       = l08_yantar, l04_darkvalley, l10_limansk, l10_radar, l09_deadcity
+sun          = 0.74, 1, 0.46
+sun_gain     = 1.1
+sky          = 0.78, 0.98, 0.62
+shade        = 0.66, 0.80, 0.68
+far          = 0.6
+air          = 0.012
+air_height   = 40
+air_sun      = 5
+air_around   = 0.40
+
+[blue_forest]
+hours        = 8, 10, 17, 18.5
+days         = 0.3
+weathers     = cloudy, partly
+places       = k01_darkscape, k00_marsh, l07_military, l04_darkvalley, zaton
+sun          = 0.52, 0.80, 1
+sun_gain     = 1.1
+sky          = 0.70, 0.90, 1.03
+shade        = 0.60, 0.82, 1.0
+far          = 0.65
+air          = 0.012
+air_height   = 45
+air_sun      = 5
+air_around   = 0.45
+
+[silver_moon]
+hours        = 21.5, 23, 27, 28.5
+days         = 0.4
+weathers     = clear, partly
+sun          = 0.72, 0.84, 1
+sun_gain     = 1.8
+sky          = 0.95, 1.0, 1.1
+shade        = 0.9, 1.0, 1.2
+air          = 0.008
+air_height   = 30
+air_sun      = 5
+air_around   = 0.6
+
+[swamp_moon]
+hours        = 21.5, 23, 27, 28.5
+days         = 0.4
+weathers     = clear, partly, cloudy, foggy
+places       = k00_marsh, zaton, l08_yantar
+sun          = 0.66, 0.52, 1
+sun_gain     = 1.8
+sky          = 0.95, 0.80, 1.35
+shade        = 0.9, 0.85, 1.2
+air          = 0.009
+air_height   = 40
+air_sun      = 5
+air_around   = 0.6
+low          = 1.3
+ground_light = 0.004, 0.014, 0.003

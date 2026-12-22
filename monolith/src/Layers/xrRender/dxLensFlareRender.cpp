@@ -1,5 +1,8 @@
 #include "stdafx.h"
 #include "dxLensFlareRender.h"
+#if RENDER==R_R4
+#include "../xrRenderPC_R4/GammaGlow.h"
+#endif
 #include "../../xrEngine/xr_efflensflare.h"
 #include "../../xrEngine/iGame_persistent.h"
 #define MAX_Flares	24
@@ -101,6 +104,12 @@ void dxLensFlareRender::Render(CLensFlare& owner, BOOL bSun, BOOL bFlares, BOOL 
 			}
 		}
 		// gradient
+#if RENDER==R_R4
+		// It shows through leaves, and on the days of GammaGlow the air glows around the sun by itself.
+		const float dim = 1 - .8f * GammaGlow::air().share;
+#else
+		const float dim = 1;
+#endif
 		if (bGradient && (owner.fGradientValue >= EPS_L))
 		{
 			if (owner.m_Current->m_Flags.is(CLensFlareDescriptor::flGradient))
@@ -109,7 +118,7 @@ void dxLensFlareRender::Render(CLensFlare& owner, BOOL bSun, BOOL bFlares, BOOL 
 				vecSy.mul(owner.vecY, owner.m_Current->m_Gradient.fRadius * owner.fGradientValue * fDistance);
 
 				color.set(dwLight);
-				color.mul_rgba(owner.fGradientValue * owner.m_StateBlend);
+				color.mul_rgba(owner.fGradientValue * owner.m_StateBlend * dim);
 
 				u32 c = color.get();
 				pv->set(owner.vecLight.x + vecSx.x - vecSy.x, owner.vecLight.y + vecSx.y - vecSy.y,

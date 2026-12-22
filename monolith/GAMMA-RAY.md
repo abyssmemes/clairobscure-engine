@@ -19,6 +19,8 @@
 | Яркость дымки держится между долями яркости неба с учётом экспозиции | `src/Layers/xrRenderPC_R4/GammaHaze.cpp` |
 | Пыль, пыльца, листья, мошкара и светлячки считаются на видеокарте, правила в `gamma_ray\air.ltx`, команда `gre_air` | `src/Layers/xrRenderPC_R4/GammaAir.cpp`, `GammaAirShader.h` |
 | Объёмный туман с солнцем, тенями и лампами вместо лучей GAMMA, правила в `gamma_ray\mist.ltx`, команда `gre_mist` | `src/Layers/xrRenderPC_R4/GammaMist.cpp`, `GammaMistShader.h`, `GammaKeepState.h` |
+| Дни, когда воздух светится цветом солнца, поверх погод GAMMA, правила в `gamma_ray\glow.ltx`, команды `gre_glow`, `gre_glow_force` | `src/Layers/xrRenderPC_R4/GammaGlow.cpp`, `GammaLuck.h` |
+| Дым выстрелов и взрывов остаётся в помещениях, источники — частицы GAMMA, правила в `gamma_ray\smoke.ltx`, команда `gre_smoke` | `src/Layers/xrRenderPC_R4/GammaSmoke.cpp`, `GammaSmokeShader.h` |
 | Файлы `mod_*.ltx` в папке погоды правят другую погоду, а не считаются новой | `src/xrEngine/Environment_misc.cpp` |
 | Прозрачное берётся из списка первого прохода, мир второй раз не обходится | `src/Layers/xrRender/r__dsgraph_build.cpp`, `src/Layers/xrRenderPC_R4/r4_R_render.cpp` |
 | Работа делится между ядрами: `GammaWork::parallel` | `src/xrCore/GammaWork.cpp` |

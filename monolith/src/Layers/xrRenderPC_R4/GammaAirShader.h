@@ -96,7 +96,7 @@ void leaf(uint id, inout Speck s)
 			float r = 18 * pow(pick(turn, 20 + i), .7), angle = 6.2832 * pick(turn, 40 + i);
 			float2 q = eye.xz + r * float2(cos(angle), sin(angle));
 			float4 c = coverA.Load(cell(q));
-			bool crown = c.w > c.x + 2;
+			bool crown = c.w > c.x + 2 && coverB.Load(cell(q)).x > .4; // not through a roof
 			bool storm = i == 3 && (wind.w > .55 || pick(id, 12) < where2[2].w * .6) && coverB.Load(cell(q)).x > .8;
 			if (!crown && !storm) continue;
 			float from = crown ? max(c.z, c.x + 1.5) : c.x + .5, to = crown ? c.w : c.x + 7;
@@ -107,6 +107,12 @@ void leaf(uint id, inout Speck s)
 		return;
 	}
 	float open = coverB.Load(cell(s.p.xz)).x;
+	// Blown under a roof, or through a wall next to it.
+	for (int n = 0; n < 4; n++)
+	{
+		int3 near4 = cell(s.p.xz + float2(n & 1 ? 1 : -1, n & 2 ? 1 : -1));
+		if (coverB.Load(near4).x < .3 && s.p.y < coverA.Load(near4).y) { s.a = 0; return; }
+	}
 	float3 w = windAt(s.p.xz, max(open, .4));
 	float bottom = ground(s.p.xz) + .025;
 	if (s.p.y <= bottom)

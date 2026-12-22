@@ -10,6 +10,9 @@
 #include "ParticleGroup.h"
 #include "PSLibrary.h"
 #include "ParticleEffect.h"
+#if RENDER==R_R4
+#include "../xrRenderPC_R4/GammaSmoke.h"
+#endif
 
 using namespace PS;
 
@@ -503,6 +506,11 @@ void CParticleGroup::OnFrame(u32 u_dt)
 	{
 		float ct = m_CurrentTime;
 		float f_dt = float(u_dt) / 1000.f;
+#if RENDER==R_R4
+		if (m_smoke == -2) m_smoke = GammaSmoke::kind(m_Def->m_Name);
+		GammaSmoke::burn(m_smoke, m_InitialPosition, f_dt, !m_smoked);
+		m_smoked = true;
+#endif
 		for (CPGDef::EffectVec::const_iterator e_it = m_Def->m_Effects.begin(); e_it != m_Def->m_Effects.end(); e_it++)
 		{
 			if ((*e_it)->m_Flags.is(CPGDef::SEffect::flEnabled))
@@ -560,6 +568,7 @@ void CParticleGroup::UpdateParent(const Fmatrix& m, const Fvector& velocity, BOO
 BOOL CParticleGroup::Compile(CPGDef* def)
 {
 	m_Def = def;
+	m_smoke = -2;
 	// destroy existing
 	for (SItemVecIt i_it = items.begin(); i_it != items.end(); i_it++)
 		i_it->Clear();
@@ -580,6 +589,7 @@ BOOL CParticleGroup::Compile(CPGDef* def)
 
 void CParticleGroup::Play()
 {
+	m_smoked = false;
 	m_CurrentTime = 0;
 	m_RT_Flags.set(flRT_DefferedStop,FALSE);
 	m_RT_Flags.set(flRT_Playing,TRUE);
