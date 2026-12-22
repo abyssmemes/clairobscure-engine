@@ -26,11 +26,13 @@ namespace GammaRainTiming {
     extern const bool compareSsr=wcsstr(GetCommandLineW(),L"--gre-ssr-compare")!=nullptr;
     constexpr unsigned cropW=240,cropH=160;
     template<class Read>
-    static bool readCrop(ID3D11Texture2D* color,DXGI_FORMAT format,Read read,UINT x=520,UINT y0=200,bool scalar=false){
+    static bool readCrop(ID3D11Texture2D* color,DXGI_FORMAT format,Read read,UINT x=520,UINT y0=200,bool scalar=false,bool scope=false){
         if(!color)return false;
         D3D11_TEXTURE2D_DESC desc{};
         color->GetDesc(&desc);
-        if(desc.Width!=(scalar?1:1280) || desc.Height!=(scalar?1:720) || desc.SampleDesc.Count!=1 ||
+        if(scope?(x+cropW>desc.Width || y0+cropH>desc.Height):
+           (desc.Width!=(scalar?1:1280) || desc.Height!=(scalar?1:720)))return false;
+        if(desc.SampleDesc.Count!=1 ||
             desc.Format!=format)return false;
         if(!scalar){desc.Width=cropW;desc.Height=cropH;}
         desc.Usage=D3D11_USAGE_STAGING;desc.BindFlags=desc.MiscFlags=0;
@@ -82,6 +84,18 @@ namespace GammaRainTiming {
                 Device.dwFrame,ps_gamma_eye.x,ps_gamma_meter,Device.fTimeDelta,scale,ps_gamma_eye.w);
         },0,0,true);
     }
+    void sampleScopeSsr(ID3D11Texture2D* image,float divisor,float weight,bool save){
+        D3D11_TEXTURE2D_DESC desc{};
+        image->GetDesc(&desc);
+        const auto width=UINT(desc.Width/divisor),height=UINT(desc.Height/divisor);
+        unsigned covered=0;
+        const bool sampled=width>=cropW && height>=cropH && readCrop(image,DXGI_FORMAT_R8G8B8A8_UNORM,
+            [&](const unsigned char* row,unsigned){
+                for(unsigned i=0;i<cropW;i++)covered+=row[4*i+3]>0;
+            },(width-cropW)/2,height-cropH,false,true);
+        Msg("* GRE SSR scope frame=%u size=%ux%u weight=%.2f save=%d read=%d covered=%u",
+            Device.dwFrame,width,height,weight,int(save),int(sampled),covered);
+    }
     // Compare two draws of one frame before filtering. Only the history weight
     // changes. The second draw uses the scratch buffer reserved for blur.
     void sampleSsr(ID3D11Texture2D* blended,ID3D11Texture2D* raw,float divisor,float weight){
@@ -103,9 +117,34 @@ namespace GammaRainTiming {
         Msg("* GRE SSR pair frame=%u scale=%.2f weight=%.2f covered=%u changed=%u invalid=%u",
             Device.dwFrame,1.f/divisor,weight,covered,different,invalid);
     }
-    // Test shader stores one-step RGB errors of the three filters and an
-    // independent mask of pixels where the reflected depth just changed.
+    // Test-only side-by-side trace at the tree line. Both signals use the same
+    // G-buffer and camera. Only compare consecutive pixels still classified as foliage.
+    static void sampleTreeRays(ID3D11Texture2D* comparison){
+        static unsigned char prior[cropH][cropW][4]{};
+        unsigned leaves=0,lit=0,pairs=0,noise[2]={},power[2]={};
+        if(!readCrop(comparison,DXGI_FORMAT_R8G8B8A8_UNORM,[&](const unsigned char* p,unsigned y){
+            for(unsigned x=0;x<cropW;++x,p+=4){
+                auto old=prior[y][x];
+                if(p[3]){
+                    ++leaves;
+                    lit+=p[1]>0;
+                    const bool same=old[3] && abs(int(p[2])-int(old[2]))<3;
+                    pairs+=same;
+                    for(unsigned k=0;k<2;k++){
+                        power[k]+=p[k];
+                        if(same)noise[k]+=abs(int(old[k])-int(p[k]));
+                    }
+                }
+                memcpy(old,p,4);
+            }
+        },520,260))return;
+        Msg("* GRE SSR trees leaves=%u lit=%u pairs=%u change=%u/%u power=%u/%u",
+            leaves,lit,pairs,noise[0],noise[1],power[0],power[1]);
+    }
     void compareHistory(ID3D11Texture2D* comparison){
+        static const bool trees=wcsstr(GetCommandLineW(),L"--gre-ssr-trees")!=nullptr;
+        if(trees){sampleTreeRays(comparison);return;}
+        // RGB stores errors of the three filters. Alpha marks changed reflected depth.
         unsigned covered=0,moved=0,sums[3]={},peak=0,stable=0;
         if(!readCrop(comparison,DXGI_FORMAT_R8G8B8A8_UNORM,[&](const unsigned char* p,unsigned){
             for(unsigned x=0;x<cropW;++x,p+=4){

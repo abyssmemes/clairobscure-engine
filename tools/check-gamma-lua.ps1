@@ -1,12 +1,13 @@
 #requires -Version 7.0
-param([switch]$Shafts,[switch]$HorizonShafts,[scriptblock]$InspectShafts,[switch]$Occlusion,[switch]$HorizonAo,[scriptblock]$InspectAo,[switch]$Eye,[switch]$HorizonEye,[scriptblock]$InspectEye,[switch]$Grade,[switch]$NativeLut,[scriptblock]$InspectGrade,[string]$RainReference,[switch]$Details,[switch]$Water,[switch]$HorizonWater,[scriptblock]$InspectWater,[string]$SsrReference,[scriptblock]$InspectSsr,[switch]$SsrTiming,[switch]$Reflections,[switch]$Puddles,[switch]$Shelter,[scriptblock]$InspectShelter,[switch]$RainTiming,[switch]$Surfaces,[switch]$Hands,[switch]$Events,[switch]$State,[switch]$Disarm)
+param([switch]$Shafts,[switch]$HorizonShafts,[scriptblock]$InspectShafts,[switch]$Occlusion,[switch]$HorizonAo,[scriptblock]$InspectAo,[switch]$Eye,[switch]$HorizonEye,[scriptblock]$InspectEye,[switch]$Grade,[switch]$NativeLut,[scriptblock]$InspectGrade,[string]$RainReference,[switch]$Details,[switch]$Water,[switch]$HorizonWater,[scriptblock]$InspectWater,[string]$SsrReference,[scriptblock]$InspectSsr,[switch]$SsrTiming,[switch]$SsrTrees,[switch]$HorizonReflections,[switch]$Reflections,[switch]$Puddles,[switch]$Shelter,[scriptblock]$InspectShelter,[switch]$RainTiming,[switch]$Surfaces,[switch]$Hands,[switch]$Events,[switch]$State,[switch]$Disarm)
 if($InspectShelter){$Shelter=$true}
 if($HorizonWater){$Water=$true}
+if($HorizonReflections){$Reflections=$true}
 if($NativeLut -or $InspectGrade){$Grade=$true}
 if($InspectEye -or $HorizonEye){$Eye=$true}
 if($HorizonAo -or $InspectAo){$Occlusion=$true}
 if($HorizonShafts -or $InspectShafts){$Shafts=$true}
-if(([int]$Shafts.IsPresent+[int]$Occlusion.IsPresent+[int]$Eye.IsPresent+[int]$Grade.IsPresent+[int][bool]$RainReference+[int]$Details.IsPresent+[int]$Water.IsPresent+[int][bool]$SsrReference+[int]$SsrTiming.IsPresent+[int]$Reflections.IsPresent+[int]$Puddles.IsPresent+[int]$Shelter.IsPresent+[int]$RainTiming.IsPresent+[int]$Hands.IsPresent+[int]$Surfaces.IsPresent+[int]$Events.IsPresent+[int]$State.IsPresent+[int]$Disarm.IsPresent) -gt 1){throw 'Select one test path'}
+if(([int]$Shafts.IsPresent+[int]$Occlusion.IsPresent+[int]$Eye.IsPresent+[int]$Grade.IsPresent+[int][bool]$RainReference+[int]$Details.IsPresent+[int]$Water.IsPresent+[int][bool]$SsrReference+[int]$SsrTiming.IsPresent+[int]$SsrTrees.IsPresent+[int]$Reflections.IsPresent+[int]$Puddles.IsPresent+[int]$Shelter.IsPresent+[int]$RainTiming.IsPresent+[int]$Hands.IsPresent+[int]$Surfaces.IsPresent+[int]$Events.IsPresent+[int]$State.IsPresent+[int]$Disarm.IsPresent) -gt 1){throw 'Select one test path'}
 $ErrorActionPreference='Stop'
 $root=[IO.Path]::GetFullPath("$PSScriptRoot/..")
 $runtime="$root\.build\gre-source\bin\GammaXR"
@@ -32,6 +33,12 @@ Invoke-GreTestWorkspace sdk {
         Set-Content -LiteralPath "$config/mod_system_gre_test.ltx" -Value "![actor]`ngre_check=applied" -Encoding ascii
         if($Disarm){
             Add-Content -LiteralPath "$config/mod_system_gre_test.ltx" -Value "![burer_normal]`nweapon_drop_stamina_k=20" -Encoding ascii
+        }
+        if($Reflections){
+            # Exercise AXR's real zoom state machine with the Zaton starting weapon.
+            Add-Content -LiteralPath "$scratch/mfs_userdata/gamma-gre.ltx" -Value 'g_3d_scopes on' -Encoding ascii
+            Set-Content -LiteralPath "$config/mod_system_gre_scope.ltx" -Encoding ascii -Value @(
+                '![wpn_pm_actor]','scope_status=1','3d_fov=0.4','3d_zoom_factor=75','scope_texture=none')
         }
         if($Events){
             Add-Content -LiteralPath "$config/mod_system_gre_test.ltx" -Value "![wpn_pm_actor]`nenable_alternative_aim=true" -Encoding ascii
@@ -85,8 +92,16 @@ Invoke-GreTestWorkspace sdk {
             $options+='--gre-ssr-compare'
             if($InspectSsr){$options+='--inspect-ssr'}
         }
+        if($SsrTrees){
+            . "$PSScriptRoot/gre-shader-reference.ps1"
+            New-GreTreeComparison $scratch
+            $options+=@('--gre-ssr-compare','--gre-ssr-trees')
+        }
         if($SsrTiming){$options+='--gre-ssr-timing'}
-        if($Reflections){$options+='--gre-ssr-pairs'}
+        if($Reflections){
+            if($HorizonReflections){$options[1]='--gre-horizon-r4'}
+            $options+='--gre-ssr-pairs'
+        }
         if($Puddles){$options+='--gre-puddles'}
         if($Shelter){
             $options+='--gre-wet-shelter'
@@ -267,6 +282,42 @@ Invoke-GreTestWorkspace sdk {
                 foreach($shot in 'dry','wet','entry','center','exit'){& $InspectSsr "$scratch/$shot.bmp"}
             }
         }
+        if($SsrTrees){
+            $rows=@(Get-ChildItem "$scratch/mfs_userdata/logs" -File -Filter '*.log' | Select-String 'GRE SSR trees' |
+                ForEach-Object {
+                    if($_.Line -notmatch 'leaves=(\d+) lit=(\d+) pairs=(\d+) change=(\d+)/(\d+) power=(\d+)/(\d+)'){throw $_.Line}
+                    ,@([long]$Matches[1],[long]$Matches[2],[long]$Matches[3],[long]$Matches[4],[long]$Matches[5],[long]$Matches[6],[long]$Matches[7])
+                })
+            # Each site settles for 90 frames. Sample the last 24 frames at each
+            # heading, excluding turns, pitch changes and the first few readbacks.
+            $headings=6
+            $settle=90
+            $hold=32
+            $pitch=8
+            $first=$rows.Count - (3*$settle+$headings*(3*$hold+$pitch))
+            if($first -lt 0){throw "Missing SSR foliage samples ($($rows.Count))"}
+            foreach($kind in 'receiver','reflected'){
+                $total=[long[]]::new(7)
+                $sites=if($kind -eq 'receiver'){2}else{1}
+                $step=if($kind -eq 'receiver'){$hold}else{$hold+$pitch}
+                for($site=0;$site -lt $sites;$site++){
+                    $first+=$settle
+                    for($angle=0;$angle -lt $headings;$angle++){
+                        $first+=$step
+                        foreach($row in $rows[($first-24)..($first-1)]){
+                            for($k=0;$k -lt 7;$k++){$total[$k]+=$row[$k]}
+                        }
+                    }
+                }
+                "SSR $kind samples lit pairs change R4/AXR power R4/AXR $total"
+                # A black signal is perfectly stable. Require retained light as well.
+                $floor=if($kind -eq 'receiver'){.40}else{.90}
+                if($total[1] -lt 1000 -or $total[2] -lt 10000 -or $total[4] -le 0 -or
+                   $total[3] -ge $total[4] -or $total[5] -lt $floor*$total[6] -or $total[5] -gt 1.15*$total[6]){
+                    throw "Insufficient vegetation or unstable $kind reflection ($total)"
+                }
+            }
+        }
         if($Reflections){
             $passes=Get-ChildItem "$scratch/mfs_userdata/logs" -File -Filter '*.log' | Select-String 'Gamma SSR:'
             $passes.Line
@@ -288,6 +339,18 @@ Invoke-GreTestWorkspace sdk {
                 }
             }
             if(@($run | Where-Object Weight -eq '0.00').Count -lt 5 -or $run[-1].Weight -ne '0.00'){throw 'Expected SSR history off during return'}
+            $scopes=@(Get-ChildItem "$scratch/mfs_userdata/logs" -File -Filter '*.log' |
+                Select-String 'GRE SSR scope' | ForEach-Object {
+                    if($_.Line -notmatch 'frame=(\d+) size=(\d+x\d+) weight=0.00 save=0 read=1 covered=(\d+)'){throw $_.Line}
+                    [pscustomobject]@{Frame=[int]$Matches[1];Size=$Matches[2];Covered=[int]$Matches[3]}
+                })
+            if($scopes.Count -lt 3 -or @($scopes | Where-Object Covered -gt 0).Count -lt 3){throw 'Expected live secondary SSR during zoom'}
+            foreach($scope in $scopes){
+                $main=@($pairs | Where-Object Frame -eq $scope.Frame)
+                if($main.Count -ne 1 -or $main[0].Weight -ne '0.60'){throw "Lost primary SSR history at frame $($scope.Frame)"}
+            }
+            if($pairs[-1].Frame -le $scopes[-1].Frame -or $pairs[-1].Weight -ne '0.60'){throw 'Missing primary SSR after zoom release'}
+            "SSR scope $($scopes[0].Size) frames $($scopes.Count) peak coverage $(($scopes.Covered|Measure-Object -Maximum).Maximum)"
             foreach($preset in '1.00 scale 1.00 blur 0.25 history 0.60','1.00 scale 0.50 blur 0.00 history 0.60','1.00 scale 0.50 blur 0.00 history 0.00'){
                 if(!($passes.Line | Select-String -SimpleMatch "Gamma SSR: strength $preset" -Quiet)){throw "Expected SSR $preset"}
             }

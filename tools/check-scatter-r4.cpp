@@ -577,6 +577,13 @@ void main(uint id:SV_DispatchThreadID){
         id==4?0:1,id==3?1:0,id==5?0:1,id==2?.05:0).x;
     results[8+id]=gammaRainFilm(id==6?0:1,id==7?0:1,id==1?0:1,id==2?-1:1,
         id==3?300:5,250,.5f,id==4,id==5,1);
+    float2 uv=float2(.5,.5);
+    float edge=id<4?0.f:.02f;
+    if(id%4<2)uv.x=id%2?1-edge:edge;
+    else uv.y=id%2?1-edge:edge;
+    results[48+id]=gammaEdgeWeight(uv,float2(1280,720));
+    results[56+id]=gammaFoliageDetail(id%4==3?100:(id%4)*18,-.001f,id<4?1:2);
+    results[64+id]=gammaEdgeWeight(float2(.5f,id*.1f),float2(640,360));
     results[40+id]=gammaReachableHit(6,id<4?1:-1,4.0f+(id%4));
     results[32+id]=gammaColorConfidence(float3(.4f,.4f,.4f),float3(.4f+id*.05f,.4f,.4f));
     results[24+id]=gammaHistoryWeight(10,id==1?9:id==2?12:10,.20f,
@@ -605,6 +612,16 @@ void main(uint id:SV_DispatchThreadID){
     for(int i=0;i<8;++i)assert(values[40+i]==float(i>=2 && i<=6));
     assert(values[32]==1 && values[33]==1 && values[37]==0 && values[39]==0);
     for(int i=34;i<=37;++i)assert(values[i]<values[i-1]);
+    for(int i=0;i<4;++i){
+        assert(values[48+i]==0 && values[52+i]>0 && values[52+i]<1);
+        assert(std::abs(values[52+i]-values[52+(i^1)])<1e-5f);
+    }
+    assert(values[56]==1 && values[57]<1 && values[57]>values[58] && values[58]>0 && values[59]==0);
+    assert(values[60]==1 && values[61]==values[58] && values[62]==0 && values[63]==0);
+    assert(values[64]==0);
+    for(int i=1;i<8;++i)assert(values[64+i]==1);
+    printf("SSR edges %.3f %.3f foliage 18m %.3f 36m %.3f 100m %.3f\n",
+        values[52],values[54],values[57],values[58],values[59]);
     printf("SSR stable %.3f moving %.3f rejected depth, edge, fast pan and off\n",values[24],values[30]);
     printf("Rain gloss exposed %.3f sheltered %.3f drying %.3f\n",values[8],values[9],values[15]);
     printf("GGX dry %.4f wet %.4f roughened %.4f foliage %.4f\n",values[0],values[1],values[2],values[3]);

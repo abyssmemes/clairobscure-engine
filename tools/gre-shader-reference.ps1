@@ -18,6 +18,40 @@ function Get-GreShaderReference([string]$ProfileRoot,[string[]]$inputFiles){
     }
 }
 
+# Reuse the original AXR ray code in the isolated check. Only the comparison
+# draw writes packed measurements. Both passes use the same real G-buffer.
+function New-GreTreeComparison([string]$scratch){
+    $r3="$PSScriptRoot/../Advanced-X-Ray/Game/CallOfPripyat/gamedata/shaders/r3"
+    $axr=[IO.File]::ReadAllText("$r3/ssfx_ssr.ps")
+    $rays=[IO.File]::ReadAllText("$r3/screenspace_reflections.h")
+    $start=$rays.IndexOf('float4 SSFX_ssr_fast_ray(')
+    if($start -lt 0 -or !$axr.Contains('// Accumulation') -or !$axr.Contains('float4 main(p_screen I)')){
+        throw 'Missing AXR reflection source'
+    }
+    $reference=$rays.Substring($start).Replace('SSFX_ssr_fast_ray','greReferenceRay').Replace('SSFX_ScreenSpaceReflections','greReferenceTrace')
+    $measure=@"
+    if(gammaSSR.z>.5f){
+        bool road=ssr_setup.y<.01f;
+        if(road){
+            if(P.z<=1.3f || hitPoint.z<10 || !all(hitPoint.xy) || ssr_result.a<=.01f)return 0;
+            float4 object=SSFX_get_position(hitPoint.xy,0);
+            if(abs(gbuf_unpack_mtl(object.w)-MAT_FLORA)>.04f)return 0;
+        }else if(abs(mtl-MAT_FLORA)>.04f || P.z<2 || P.z>250)return 0;
+        float4 reference=0;
+        greReferenceTrace(I.tc0,float4(P,mtl),N,gloss,reference,0);
+        float3 w=float3(.2126,.7152,.0722);
+        float scale=road?4:32;
+        return float4(dot(ssr_result.rgb,w)*ssr_result.a*scale,
+                      dot(reference.rgb,w)*reference.a*scale,P.z/250,1);
+    }
+"@
+    $dir=[IO.Directory]::CreateDirectory("$scratch/gamedata/shaders/r3").FullName
+    [IO.File]::WriteAllText("$dir/gre_reference_ray.h",$reference)
+    [IO.File]::WriteAllText("$dir/gre_tree_measure.h",$measure)
+    $axr=$axr.Replace('float4 main(p_screen I)','#include "gre_reference_ray.h"'+[Environment]::NewLine+'float4 main(p_screen I)')
+    [IO.File]::WriteAllText("$dir/ssfx_ssr.ps",$axr.Replace('// Accumulation','#include "gre_tree_measure.h"'+[Environment]::NewLine+'// Accumulation'))
+}
+
 # Compare temporal stages on the same opaque world pixels, using exactly the
 # same current ray, depth, previous colour and matrices. No HUD or sky samples.
 function New-GreSsrComparison([string]$ProfileRoot,[string]$scratch){

@@ -3,6 +3,17 @@
 // previous main view. No extra render target or motion-vector pass.
 namespace GammaSsrR4 {
 static const char* geometry=R"ssr(
+// Do not mirror a reflected object when the ray leaves the camera frustum.
+// Express the border in pixels so its apparent width matches on all sides.
+float gammaEdgeWeight(float2 uv,float2 size) {
+    float2 border=min(uv,1.0f-uv)*size;
+    return smoothstep(.5f,max(2.f,.045f*min(size.x,size.y)),min(border.x,border.y));
+}
+// Projected width of one SSR texel at the receiver. Leaves smaller than
+// the footprint keep a soft environment response without tracing subpixel rays.
+float gammaFoliageDetail(float z,float pixelSlope,float divisor) {
+    return 1.0f-smoothstep(.012f,.065f,z*abs(pixelSlope)*divisor);
+}
 // The first sample past a silhouette can be metres in front of the
 // receiver. No forward-going ray from that surface could reach it.
 bool gammaReachableHit(float startZ,float directionZ,float hitZ) {
@@ -52,13 +63,37 @@ static bool adapt(const DWORD* bytes,UINT length,std::string& source,std::string
     // point at a different object. All changes are gated by gammaSSR.x.
     if(source.find("s_prev_pos")!=std::string::npos ||
        source.find("float4x4 m_previous;")==std::string::npos ||
+       !replace(rays,"ssr_ray.r_pos -= ssr_ray.r_step;",R"ssr(
+            if(gammaSSR.x>.5f)return 0;
+            ssr_ray.r_pos -= ssr_ray.r_step;)ssr") ||
+       !replace(rays,"if (refl_power > 0.02f)",R"ssr(
+        float detail=gammaSSR.x>.5f && m_flora ? gammaFoliageDetail(P.z,pos_decompression_params.w,ssr_setup.x) : 1.f;
+        if (refl_power > 0.02f && detail>0.f))ssr") ||
+       !replace(rays,"refl_ray = SSFX_get_image(hit_uv.xy, iSample);",R"ssr(
+        // Avoid snapping a fine branch to one of two adjacent screen texels.
+#ifndef USE_MSAA
+        if(gammaSSR.x>.5f)refl_ray=s_rimage.SampleLevel(smp_rtlinear,hit_uv.xy,0).rgb;
+        else
+#endif
+        refl_ray=SSFX_get_image(hit_uv.xy,iSample);)ssr") ||
+       !replace(rays,"reflection = lerp(reflection, refl_ray, HitFade);",R"ssr(
+        if(gammaSSR.x>.5f){
+            if(m_terrain)HitFade*=gammaEdgeWeight(hit_uv.xy,screen_res.xy/ssr_setup.x);
+            HitFade*=detail;
+        }
+        reflection = lerp(reflection, refl_ray, HitFade);)ssr") ||
+       !replace(rays,"refl_power *= ray_fade;",R"ssr(
+        if(gammaSSR.x>.5f && !m_terrain)
+            ray_fade=lerp(.35f,ray_fade*(all(hit_uv.xy)?gammaEdgeWeight(hit_uv.xy,screen_res.xy/ssr_setup.x):1.f),detail);
+        refl_power *= ray_fade;)ssr") ||
        !replace(rays,"float2 behind_hit = 0;","float2 behind_hit=0; float behindZ=0;") ||
        !replace(rays,"behind_hit = ssr_ray.r_pos;","behind_hit=ssr_ray.r_pos; behindZ=ray_check.y;") ||
        !replace(rays,"return float4(behind_hit, ray_check.y, sky_tc.y);",
                      "return float4(behind_hit, gammaSSR.x>.5f ? behindZ : ray_check.y, sky_tc.y);") ||
        !replace(rays,"inout float4 color, uint iSample","inout float4 color, out float3 hitPoint, uint iSample") ||
        !replace(rays,"float3 refl_ray;",R"ssr(
-        if(gammaSSR.x>.5f && all(hit_uv.xy) && !gammaReachableHit(P.z,reVec.z,hit_uv.z))
+        if(gammaSSR.x>.5f && (any(hit_uv.xy<0) || any(hit_uv.xy>=1) ||
+            (all(hit_uv.xy) && !gammaReachableHit(P.z,reVec.z,hit_uv.z))))
             hit_uv=0;
         hitPoint=hit_uv.xyz;
         float3 refl_ray;)ssr") ||

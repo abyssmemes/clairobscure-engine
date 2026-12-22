@@ -111,6 +111,7 @@ static int checkSurface(GammaR4::Session* session,bool reflections=false,bool co
     weather.preset(0);
     weather.values[WeatherProfile::Wet]=100;
     weather.values[WeatherProfile::Rain]=0;
+    const bool trees=wcsstr(GetCommandLineW(),L"--gre-ssr-trees")!=nullptr;
     const bool shafts=wcsstr(GetCommandLineW(),L"--gre-shafts")!=nullptr;
     if(shafts){
         weather.values[WeatherProfile::Elevation]=11;
@@ -157,7 +158,7 @@ static int checkSurface(GammaR4::Session* session,bool reflections=false,bool co
     auto frames=[&](int count,int turn=0,double interval=1./60,bool sky=false,int pitch=0){
         for(int i=0;i<count;++i){
             GammaPlay::Input input{};
-            if(shafts)input.dy=pitch;
+            if(shafts || trees)input.dy=pitch;
             else if(sky){if(camera.dy<.3f)input.dy=-20;}
             else if(camera.dy>(water?-.39f:reflections?-.25f:wcsstr(GetCommandLineW(),L"--gre-ao")?-.48f:-.72f))input.dy=water?12:reflections?18:60;
             input.dx=turn;
@@ -615,13 +616,32 @@ static int checkSurface(GammaR4::Session* session,bool reflections=false,bool co
         return failures?88:0;
     }
     if(reflections){
-        if(dims[0]!=1280 || dims[1]!=720 || camera.dy>-.2f)return 70;
+        if(dims[0]!=1280 || dims[1]!=720 || (!trees && camera.dy>-.2f))return 70;
         auto control=[&](const char* code){
             GammaPlay::Reply reply{};
             if(GammaR4::direct(session,code,reply)&&!reply.status)return true;
             fprintf(stderr,"SSR Lua status=%d %s\n",reply.status,reply.text);
             return false;
         };
+        if(trees){
+            // Visit each location once. Test both the canopy and its reflection
+            // at the road without moving the actor between these two brackets.
+            for(int site=0;site<3;++site){
+                const bool road=site==2;
+                if(!control(site==0?"db.actor:set_actor_position(vector():set(115,2.04,178)) return 1":
+                            site==1?"db.actor:set_actor_position(vector():set(-120,19.81,-348)) return 1":
+                            "assert(level.gamma_set_surface('SSRBlur',0)) return 1") || !frames(90))return 162;
+                if(std::hypot(camera.x-(site?-120:115),camera.z-(site?348:-178))>.3f)return 164;
+                for(float heading:{0.f,1.f,2.f,3.f,4.f,5.f}){
+                    char code[96];
+                    std::snprintf(code,sizeof code,"db.actor:set_actor_direction(%.2f) return 1",heading);
+                    if(!control(code)||(road&&!frames(8,0,1./60,false,13))||!frames(32))return 163;
+                    fprintf(stderr,"R4 trees site %d eye %.2f %.2f %.2f\n",site,camera.dx,camera.dy,camera.dz);
+                    if(std::abs(camera.dy-(road?-.186f:0.f))>.02f)return 165;
+                }
+            }
+            return 0;
+        }
         if(compare){
             if(!control("db.actor:set_actor_position(vector():set(-120,19.81,-348)) return 1") ||
                 !frames(90) || std::abs(camera.x+120)>.3f || std::abs(camera.z-348)>.3f)return 77;
@@ -699,6 +719,18 @@ static int checkSurface(GammaR4::Session* session,bool reflections=false,bool co
         fprintf(stderr,"R4 SSR moving camera displacement %.4f\n",travel);
         if(travel<.02f || !control("assert(level.gamma_set_surface('SSRHistory',0)) return 1") ||
             !frames(10,-4))return 76;
+        if(!control("assert(level.gamma_set_surface('SSRHistory',60)) assert(level.gamma_set_surface('SSRResolution',100)) return 1") ||
+            !frames(12))return 159;
+        if(!runScript(session,"SSR zoom")("return db.actor:active_item():section()"))return 160;
+        // The weapon controls the second camera and the engine controls its cadence.
+        // Keep the same wet material profile across both views and the release.
+        for(int i=0;i<90;++i){
+            GammaPlay::Input input{};
+            input.buttons=i<60?2:0;
+            GammaR4::input(session,input);
+            GammaR4::Tick tick{};
+            if(!GammaR4::step(session,1./60,tick))return 161;
+        }
         return 0;
     }
     std::vector<unsigned char> shots[4];

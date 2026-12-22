@@ -245,7 +245,7 @@ static struct GammaOpticsBinder : public R_constant_setup {
     [/C\.r_dx10Texture\("ssr_image", r2_RT_ssfx\); \/\/ Prev Frame/,s=>s+'\n        C.r_dx10Texture("s_prev_pos", r2_RT_ssfx_prevPos);']
   ]);
   patch('../Layers/xrRender/rendertarget_phase_blur.cpp',[
-    [/void CRenderTarget::phase_ssfx_ssr\(\)/,s=>'namespace GammaRainTiming {extern const bool inspectSsr,compareSsr;void compareHistory(ID3D11Texture2D*);void sampleSsr(ID3D11Texture2D*,ID3D11Texture2D*,float,float);}\n'+s],
+    [/void CRenderTarget::phase_ssfx_ssr\(\)/,s=>'namespace GammaRainTiming {extern const bool inspectSsr,compareSsr;void compareHistory(ID3D11Texture2D*);void sampleScopeSsr(ID3D11Texture2D*,float,float,bool);void sampleSsr(ID3D11Texture2D*,ID3D11Texture2D*,float,float);}\n'+s],
     [/void CRenderTarget::phase_ssfx_ssr\(\)\s*\{[\s\S]*?(?=void CRenderTarget::phase_ssfx_volumetric_blur)/,s=>{
       const replace=(re,value)=>{
         if(s.match(new RegExp(re.source,'g'))?.length!==1)throw Error('Unexpected SSR phase '+re);
@@ -280,7 +280,9 @@ static struct GammaOpticsBinder : public R_constant_setup {
       replace(/RCache\.set_Element\(s_ssfx_ssr->E\[0\]\);/,String.raw`RCache.set_Element(s_ssfx_ssr->E[0]);
     if(adapted)RCache.set_c("gammaSSR",profile?1.f:0.f,ps_gamma_ssr.x,0.f,0.f);
     if(profile && primary)m_previous.set(Matrix_previous);`);
-      replace(/HW\.pContext->CopyResource\(rt_ssfx->[^;]+;/,String.raw`if((GammaRainTiming::inspectSsr || GammaRainTiming::compareSsr) && primary && profile){
+      replace(/HW\.pContext->CopyResource\(rt_ssfx->[^;]+;/,String.raw`if(GammaRainTiming::inspectSsr && !primary && profile)
+        GammaRainTiming::sampleScopeSsr(rt_ssfx_temp2->pSurface,ScaleFactor,setup.z,gammaSsrDepth);
+    if((GammaRainTiming::inspectSsr || GammaRainTiming::compareSsr) && primary && profile){
         u_setrt(rt_ssfx_temp,0,0,HW.pBaseZB);
         if(ScaleFactor>1.f)HW.pContext->RSSetViewports(1,&VP_Scaled);
         if(GammaRainTiming::compareSsr)RCache.set_c("gammaSSR",1.f,ps_gamma_ssr.x,1.f,0.f);
