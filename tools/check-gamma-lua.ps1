@@ -1,9 +1,10 @@
 #requires -Version 7.0
-param([switch]$Grade,[switch]$NativeLut,[scriptblock]$InspectGrade,[string]$RainReference,[switch]$Details,[switch]$Water,[switch]$HorizonWater,[scriptblock]$InspectWater,[string]$SsrReference,[scriptblock]$InspectSsr,[switch]$SsrTiming,[switch]$Reflections,[switch]$Puddles,[switch]$Shelter,[scriptblock]$InspectShelter,[switch]$RainTiming,[switch]$Surfaces,[switch]$Hands,[switch]$Events,[switch]$State,[switch]$Disarm)
+param([switch]$Eye,[switch]$HorizonEye,[scriptblock]$InspectEye,[switch]$Grade,[switch]$NativeLut,[scriptblock]$InspectGrade,[string]$RainReference,[switch]$Details,[switch]$Water,[switch]$HorizonWater,[scriptblock]$InspectWater,[string]$SsrReference,[scriptblock]$InspectSsr,[switch]$SsrTiming,[switch]$Reflections,[switch]$Puddles,[switch]$Shelter,[scriptblock]$InspectShelter,[switch]$RainTiming,[switch]$Surfaces,[switch]$Hands,[switch]$Events,[switch]$State,[switch]$Disarm)
 if($InspectShelter){$Shelter=$true}
 if($HorizonWater){$Water=$true}
 if($NativeLut -or $InspectGrade){$Grade=$true}
-if(([int]$Grade.IsPresent+[int][bool]$RainReference+[int]$Details.IsPresent+[int]$Water.IsPresent+[int][bool]$SsrReference+[int]$SsrTiming.IsPresent+[int]$Reflections.IsPresent+[int]$Puddles.IsPresent+[int]$Shelter.IsPresent+[int]$RainTiming.IsPresent+[int]$Hands.IsPresent+[int]$Surfaces.IsPresent+[int]$Events.IsPresent+[int]$State.IsPresent+[int]$Disarm.IsPresent) -gt 1){throw 'Select one test path'}
+if($InspectEye -or $HorizonEye){$Eye=$true}
+if(([int]$Eye.IsPresent+[int]$Grade.IsPresent+[int][bool]$RainReference+[int]$Details.IsPresent+[int]$Water.IsPresent+[int][bool]$SsrReference+[int]$SsrTiming.IsPresent+[int]$Reflections.IsPresent+[int]$Puddles.IsPresent+[int]$Shelter.IsPresent+[int]$RainTiming.IsPresent+[int]$Hands.IsPresent+[int]$Surfaces.IsPresent+[int]$Events.IsPresent+[int]$State.IsPresent+[int]$Disarm.IsPresent) -gt 1){throw 'Select one test path'}
 $ErrorActionPreference='Stop'
 $root=[IO.Path]::GetFullPath("$PSScriptRoot/..")
 $runtime="$root\.build\gre-source\bin\GammaXR"
@@ -41,6 +42,11 @@ Invoke-GreTestWorkspace sdk {
         }
         $log="$logs/lua-compat.log"
         $options=@("$runtime\GammaXR.dll",'--gre-basic-r4')
+        if($Eye){
+            if($HorizonEye){$options[1]='--gre-horizon-r4'}
+            $options+='--gre-eye'
+            if($InspectEye){$options+='--inspect-eye'}
+        }
         if($Grade){
             $options+='--gre-grade'
             if($InspectGrade){$options+='--inspect-grade'}
@@ -90,6 +96,46 @@ Invoke-GreTestWorkspace sdk {
                 Get-Content $log -Tail 8
                 Get-ChildItem "$scratch/mfs_userdata/logs" -File -Filter '*.log' -ErrorAction SilentlyContinue | ForEach-Object {Get-Content $_.FullName -Tail 48}
                 throw "GRE Lua $reason"
+            }
+        }
+        if($Eye){
+            Get-Content $log | Select-String 'R4 eye' | ForEach-Object {$_.Line}
+            $eyeLog=@(Get-ChildItem "$scratch/mfs_userdata/logs" -File -Filter '*.log' |
+                Select-String 'GRE eye frame|Gamma eye:|error X|unsupported shader' | ForEach-Object {$_.Line})
+            if($InspectEye -and !$probe.ExitCode){foreach($shot in 'base','glow','reset','sky','ground'){& $InspectEye "$scratch/$shot.bmp"}}
+            if(!$probe.ExitCode){
+                $samples=@($eyeLog -match 'GRE eye frame')
+                if($samples.Count -ne 608 -or ($eyeLog -match 'error X|unsupported shader')){throw "Bad exposure run ($($samples.Count) samples)"}
+                $worst=0.
+                $scale=0.
+                $i=0
+                # One second at +1 EV then one at -1 EV per frame interval.
+                foreach($hz in 30,60,120){
+                    foreach($target in 2.,0.5){
+                        for($frame=0;$frame -lt $hz;$frame++){
+                            if($samples[$i] -notmatch 'gain=([\d.]+) meter=0.000 dt=([\d.]+) scale=([\d.]+) bloom=0.000' -or
+                               [double]$Matches[1] -ne $target -or [math]::Abs([double]$Matches[2]-1./$hz) -gt .000001){throw $samples[$i]}
+                            $prior=$scale
+                            $scale=[double]$Matches[3]
+                            if($i -gt 0){
+                                $tau=if($target -lt $prior){.2}else{.45}
+                                $expected=$target+($prior-$target)*[math]::Exp(-1./($hz*$tau))
+                                $worst=[math]::Max($worst,[math]::Abs($scale-$expected))
+                            }
+                            ++$i
+                        }
+                    }
+                }
+                if($worst -gt .0001){throw "Exposure step error $worst"}
+                $values=foreach($j in 479,483,487,547,607){
+                    if($samples[$j] -notmatch 'meter=([\d.]+) dt=[\d.]+ scale=([\d.]+) bloom=([\d.]+)'){throw $samples[$j]}
+                    $meter=if($j -gt 487){.7}else{0.}
+                    $bloom=if($j -eq 483){1.5}else{0.}
+                    if([double]$Matches[1] -ne $meter -or [double]$Matches[3] -ne $bloom){throw $samples[$j]}
+                    [double]$Matches[2]
+                }
+                if(($values[0..2] | Where-Object {[math]::Abs($_-1.) -gt .001}) -or $values[4]-$values[3] -lt .02){throw "Bad metering $values"}
+                "R4 eye max error $worst, manual / glow / reset / sky / ground $values"
             }
         }
         if($Grade -and (Test-Path "$scratch/mfs_userdata/logs")){

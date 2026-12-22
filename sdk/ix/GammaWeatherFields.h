@@ -51,7 +51,7 @@ inline void drawWeatherProperties(){
         auto group=[&](const char* label,int first,int end){
             if(!ImGui::CollapsingHeader(label))return;
             for(int i=first;i<end;++i)
-                if(ImGui::SliderInt(fields[i],&draft.profile.values[i],P::schema[i][0],P::schema[i][1],"%d",ImGuiSliderFlags_AlwaysClamp)) draft.enabled=true;
+                if(ImGui::SliderInt(fields[i],&draft.profile.values[i],P::schema[i][0],P::schema[i][1],i==P::Exposure?"%d / 100 EV":i==P::Bloom?"%d%%":"%d",ImGuiSliderFlags_AlwaysClamp)) draft.enabled=true;
         };
         group("Sun and sky",P::Azimuth,P::Exposure);
         group("Camera",P::Exposure,P::Haze);
@@ -82,6 +82,7 @@ inline void drawWeatherProperties(){
             static_assert(std::size(labels)==P::Count-P::WetMaterials);
             auto units=[](int i){
                 if(i==P::ObjectRange||i==P::TerrainRange||i==P::DetailRange)return "%d m";
+                if(i==P::BrightMs||i==P::DarkMs)return "%d ms";
                 if(i==P::LutFirst||i==P::LutSecond)return "%d";
                 if(i==P::ObjectSteps||i==P::TerrainSteps)return "%d";
                 if(i==P::ObjectHeight||i==P::TerrainHeight)return "%d / 1000 UV";
@@ -95,7 +96,8 @@ inline void drawWeatherProperties(){
         surfaceGroup("Water","Override water optics",P::WaterOptics,P::DetailTextures);
         surfaceGroup("Object detail textures","Override object details",P::DetailTextures,P::ParallaxMaps);
         surfaceGroup("Parallax mapping","Override parallax settings",P::ParallaxMaps,P::ColorGrading);
-        surfaceGroup("Color grading","Override color grading",P::ColorGrading,P::Count);
+        surfaceGroup("Color grading","Override color grading",P::ColorGrading,P::EyeAdaptation);
+        surfaceGroup("Eye adaptation","Override R4 eye adaptation",P::EyeAdaptation,P::Count);
         ImGui::EndDisabled();
     }
     if (active && !draft.invalid && (before.second!=draft.enabled ||

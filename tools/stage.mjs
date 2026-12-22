@@ -1297,7 +1297,13 @@ patch(r4+'r4.cpp',[
   [/HRESULT\s+CRender::shader_compile\s*\(/,s=>'#include "GammaScatterR4.inl"\n#include "GammaWetR4.inl"\n#include "GammaDetailR4.inl"\n#include "GammaGradeR4.inl"\n#include "GammaSsrR4.inl"\n'+s],
   [/u32 const file_crc = crc32\(pSrcData, SrcDataLen\);/,s=>
     'std::string gammaTerrain;\n'+
-    `    if(pTarget[0]=='p' && !_strnicmp(name,"combine_2_",10) && (strstr(Core.Params,"-gamma_gre")||strstr(Core.Params,"-gamma_weather"))){
+    `    if(pTarget[0]=='p' && !_stricmp(name,"bloom_luminance_3") && (strstr(Core.Params,"-gamma_gre")||strstr(Core.Params,"-gamma_weather"))){
+        if(!GammaGradeR4::luminance(pSrcData,SrcDataLen,gammaTerrain)){
+            Msg("! Gamma eye: unsupported shader %s",name);return E_FAIL;
+        }
+        pSrcData=reinterpret_cast<const DWORD*>(gammaTerrain.data());SrcDataLen=UINT(gammaTerrain.size());
+    }
+    if(pTarget[0]=='p' && !_strnicmp(name,"combine_2_",10) && (strstr(Core.Params,"-gamma_gre")||strstr(Core.Params,"-gamma_weather"))){
         if(!GammaGradeR4::adapt(pSrcData,SrcDataLen,gammaTerrain)){
             Msg("! Gamma LUT: unsupported shader %s",name);return E_FAIL;
         }

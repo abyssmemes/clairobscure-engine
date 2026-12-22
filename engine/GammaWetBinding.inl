@@ -4,6 +4,21 @@ extern ENGINE_API Fvector4 ps_gamma_wet_objects;
 extern ENGINE_API Fvector4 ps_gamma_water;
 extern ENGINE_API Fvector4 ps_gamma_detail;
 extern ENGINE_API Fvector4 ps_gamma_grade;
+extern ENGINE_API Fvector4 ps_gamma_eye;
+extern ENGINE_API float ps_gamma_meter;
+static struct GammaEyeBinder : public R_constant_setup {
+    bool logged=false;
+    void setup(R_constant* C) override {
+        const auto& eye=ps_gamma_eye;
+        if(eye.x<0.f){RCache.set_c(C,-1.f,0.f,0.f,1.f);return;}
+        const float ms=1000.f*Device.fTimeDelta;
+        RCache.set_c(C,eye.x,1.f-std::exp(-ms/eye.y),1.f-std::exp(-ms/eye.z),eye.w);
+        if(!logged){
+            Msg("* Gamma eye: gain %.3f bloom %.2f meter %.2f bright %.0f dark %.0f",eye.x,eye.w,ps_gamma_meter,eye.y,eye.z);
+            logged=true;
+        }
+    }
+} binder_gamma_eye;
 extern ENGINE_API Fvector4 ps_gamma_pom;
 extern ENGINE_API Fvector4 ps_gamma_terrain_pom;
 

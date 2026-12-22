@@ -108,7 +108,7 @@ static struct GammaOpticsBinder : public R_constant_setup {
 } gammaOptics;
 #endif
 `+s],
-    [/r_Constant\("wind_params", &binder_wind_params\);/,s=>s+'\n#ifdef USE_DX11\n    r_Constant("m_v2w", &binder_m_v2w);\n    r_Constant("gammaWeatherOptics", &gammaOptics);\n    r_Constant("gammaGradeProfile", &binder_gamma_grade);\n    r_Constant("gammaDetailProfile", &binder_gamma_detail);\n    r_Constant("gammaWaterProfile", &binder_gamma_water);\n    r_Constant("gammaWetShape", &binder_gamma_wet_shape);\n    r_Constant("gammaWetResponse", &binder_gamma_wet_response);\n    r_Constant("gammaWetObjects", &binder_gamma_wet_objects);\n#endif']
+    [/r_Constant\("wind_params", &binder_wind_params\);/,s=>s+'\n#ifdef USE_DX11\n    r_Constant("m_v2w", &binder_m_v2w);\n    r_Constant("gammaWeatherOptics", &gammaOptics);\n    r_Constant("gammaEyeProfile", &binder_gamma_eye);\n    r_Constant("gammaGradeProfile", &binder_gamma_grade);\n    r_Constant("gammaDetailProfile", &binder_gamma_detail);\n    r_Constant("gammaWaterProfile", &binder_gamma_water);\n    r_Constant("gammaWetShape", &binder_gamma_wet_shape);\n    r_Constant("gammaWetResponse", &binder_gamma_wet_response);\n    r_Constant("gammaWetObjects", &binder_gamma_wet_objects);\n#endif']
   ]);
   patch(r4+'xrRender_R4.vcxproj',[
     [/[\s\S]+/,s=>s.replaceAll('d3dx11.lib;','')],
@@ -117,6 +117,7 @@ static struct GammaOpticsBinder : public R_constant_setup {
   // Keep the original R4 resource creation sequence intact. The controller
   // and CPU post-process parameters are valid even without a raster pass.
   patch(r4+'r4_rendertarget.h',[
+    [/ref_rt\s+rt_LUM_pool\[/,s=>'bool gammaSingleEye=false;\n    '+s],
     [/float\s+param_color_map_(?:influence);\s*float\s+param_color_map_interpolate;/,()=>
       'float param_color_map_influence=0.f,param_color_map_interpolate=0.f;'],
     [/color_map_manager\.SetTextures\(tex0, tex1\);/,()=> 'gammaMaps[0]=tex0;gammaMaps[1]=tex1;if(gammaReady)color_map_manager.SetTextures(tex0,tex1);'],
@@ -262,14 +263,32 @@ static struct GammaOpticsBinder : public R_constant_setup {
       return s.replaceAll('"ssr_setup", ps_ssfx_ssr','"ssr_setup", setup');
     }]
   ]);
+  patch(r4+'r4_rendertarget_phase_luminance.cpp',[
+    [/void\s+CRenderTarget::phase_luminance\(\)\s*\{/,s=>s+
+      '\n    extern ENGINE_API Fvector4 ps_gamma_eye;\n    extern ENGINE_API float ps_gamma_meter;\n    if(ps_gamma_eye.x>=0 && RImplementation.currentViewPort==SECONDARY_WEAPON_SCOPE)return;'],
+    [/Device\.dwFrame%HW\.Caps\.iGPUNum;/,s=>'ps_gamma_eye.x>=0.f?0:'+s],
+    [/Fvector3 tonemap_none, tonemap_full, tonemap_result;/,s=>
+      'if(ps_gamma_eye.x>=0.f)tonemap_amount=ps_gamma_meter;\n        '+s]
+  ]);
   patch(r4+'r4_rendertarget_phase_combine.cpp',[
+    // AXR clamps the AFR pool to at least two even on a single adapter.
+    // Keep consecutive exposures in one chain. Seed the legacy chains on release.
+    [/t_LUM_src->surface_set\s*\(rt_LUM_pool\[gpu_id/,s=>
+      'if(ps_gamma_eye.x>=0.f){gpu_id=0;gammaSingleEye=true;}\n'+
+      '        else if(gammaSingleEye){\n'+
+      '            for(u32 id=1;id<HW.Caps.iGPUNum;++id)\n'+
+      '                HW.pContext->CopyResource(rt_LUM_pool[2*id]->pSurface,rt_LUM_pool[0]->pSurface);\n'+
+      '            gammaSingleEye=false;\n        }\n        '+s],
+    [/std::swap\s*\(rt_LUM_pool\[gpu_id\*2\+0\],rt_LUM_pool\[gpu_id\*2\+1\]\);/,s=>
+      'if(ps_gamma_eye.x<0 || RImplementation.currentViewPort!=SECONDARY_WEAPON_SCOPE){\n'+
+      '            if(GammaRainTiming::inspectEye && RImplementation.currentViewPort==MAIN_VIEWPORT)GammaRainTiming::sampleEye(rt_LUM_pool[gpu_id*2+1]->pSurface);\n            '+s+'\n        }'],
     // In managed R4 sessions both AA variants sample the atlas during combine.
     [/if \(ps_r4_shaders_flags\.test\(R4FLAG_SS_LUT\)\)\s*phase_lut\(\);/,()=>
       'if (ps_r4_shaders_flags.test(R4FLAG_SS_LUT) && !strstr(Core.Params,"-gamma_gre") && !strstr(Core.Params,"-gamma_weather")) phase_lut();'],
     // surface_get adds a COM reference. These targets already own pSurface.
     [/HW\.pContext->CopyResource\(rt_Generic_temp->pTexture->surface_get\(\), rt_Generic_0->pTexture->surface_get\(\)\);/,()=> 'HW.pContext->CopyResource(rt_Generic_temp->pSurface, rt_Generic_0->pSurface);'],
     [/HW\.pContext->CopyResource\(rt_Generic_temp->pTexture->surface_get\(\), rt_Generic_0_r->pTexture->surface_get\(\)\);/,()=> 'HW.pContext->CopyResource(rt_Generic_temp->pSurface, rt_Generic_0_r->pSurface);'],
-    [/#include "..\/..\/xrEngine\/environment.h"/,s=>s+'\nnamespace GammaRainTiming {extern const bool timeSsr;void startSsr(bool,bool);void endSsr();}'],
+    [/#include "..\/..\/xrEngine\/environment.h"/,s=>s+'\nnamespace GammaRainTiming {extern const bool timeSsr,inspectEye;void sampleEye(ID3D11Texture2D*);void startSsr(bool,bool);void endSsr();}'],
     [/if \(RImplementation\.o\.ssfx_ssr\)\s*\{\s*phase_ssfx_ssr\(\);/,()=>String.raw`const bool sharedDepth=ssfx_PrevPos_Requiered;
    if (RImplementation.o.ssfx_ssr)
    {

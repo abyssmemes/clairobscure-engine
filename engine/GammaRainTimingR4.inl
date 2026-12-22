@@ -3,6 +3,8 @@
 #include <wrl/client.h>
 #include <unordered_map>
 #include <DirectXPackedVector.h>
+extern ENGINE_API Fvector4 ps_gamma_eye;
+extern ENGINE_API float ps_gamma_meter;
 extern ENGINE_API Fvector4 ps_gamma_ssr;
 extern ENGINE_API Fvector4 ps_gamma_wet_shape;
 extern ENGINE_API Fvector4 ps_gamma_wet_response;
@@ -14,6 +16,7 @@ namespace GammaRainTiming {
     extern const bool enabled=wcsstr(GetCommandLineW(),L"--gre-rain-timing")!=nullptr;
     // Test-only readback before lighting. A dark floor alone cannot establish
     // whether the rain shadow actually blocked the G-buffer gloss contribution.
+    extern const bool inspectEye=wcsstr(GetCommandLineW(),L"--gre-eye")!=nullptr;
     static const bool inspectRain=wcsstr(GetCommandLineW(),L"--gre-rain-compare")!=nullptr;
     static const bool inspectGloss=wcsstr(GetCommandLineW(),L"--gre-wet-shelter")!=nullptr;
     static const bool inspectPools=wcsstr(GetCommandLineW(),L"--gre-puddles")!=nullptr;
@@ -21,18 +24,18 @@ namespace GammaRainTiming {
     extern const bool compareSsr=wcsstr(GetCommandLineW(),L"--gre-ssr-compare")!=nullptr;
     constexpr unsigned cropW=240,cropH=160;
     template<class Read>
-    static bool readCrop(ID3D11Texture2D* color,DXGI_FORMAT format,Read read,UINT x=520,UINT y0=200){
+    static bool readCrop(ID3D11Texture2D* color,DXGI_FORMAT format,Read read,UINT x=520,UINT y0=200,bool scalar=false){
         if(!color)return false;
         D3D11_TEXTURE2D_DESC desc{};
         color->GetDesc(&desc);
-        if(desc.Width!=1280 || desc.Height!=720 || desc.SampleDesc.Count!=1 ||
+        if(desc.Width!=(scalar?1:1280) || desc.Height!=(scalar?1:720) || desc.SampleDesc.Count!=1 ||
             desc.Format!=format)return false;
-        desc.Width=cropW;desc.Height=cropH;
+        if(!scalar){desc.Width=cropW;desc.Height=cropH;}
         desc.Usage=D3D11_USAGE_STAGING;desc.BindFlags=desc.MiscFlags=0;
         desc.CPUAccessFlags=D3D11_CPU_ACCESS_READ;
         ComPtr<ID3D11Texture2D> crop;
         if(FAILED(HW.pDevice->CreateTexture2D(&desc,nullptr,&crop)))return false;
-        D3D11_BOX box{x,y0,0,x+cropW,y0+cropH,1};
+        D3D11_BOX box{x,y0,0,x+desc.Width,y0+desc.Height,1};
         HW.pContext->CopySubresourceRegion(crop.Get(),0,0,0,0,color,0,&box);
         D3D11_MAPPED_SUBRESOURCE pixels{};
         if(FAILED(HW.pContext->Map(crop.Get(),0,D3D11_MAP_READ,0,&pixels)))return false;
@@ -40,6 +43,15 @@ namespace GammaRainTiming {
             read(static_cast<const unsigned char*>(pixels.pData)+y*pixels.RowPitch,y);
         HW.pContext->Unmap(crop.Get(),0);
         return true;
+    }
+    void sampleEye(ID3D11Texture2D* exposure){
+        if(ps_gamma_eye.x<0.f)return;
+        readCrop(exposure,DXGI_FORMAT_R32_FLOAT,[](const unsigned char* bytes,unsigned){
+            float scale;
+            memcpy(&scale,bytes,sizeof(scale));
+            Msg("* GRE eye frame=%u gain=%.4f meter=%.3f dt=%.7f scale=%.7f bloom=%.3f",
+                Device.dwFrame,ps_gamma_eye.x,ps_gamma_meter,Device.fTimeDelta,scale,ps_gamma_eye.w);
+        },0,0,true);
     }
     // Compare two draws of one frame before filtering. Only the history weight
     // changes. The second draw uses the scratch buffer reserved for blur.

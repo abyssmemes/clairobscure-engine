@@ -8,6 +8,7 @@ struct View {
     float delta,bounce,aim;
     unsigned frame;
     bool linearContact;
+    bool nativeEye=false;
 };
 void render(ID3D11Device* device, ID3D11DeviceContext* context, ID3D11RenderTargetView* back,
             ID3D11ShaderResourceView* positions, const View& camera);

@@ -5,6 +5,7 @@
 #include "GammaFrame12.h"
 #include "../../xrEngine/IGame_Level.h"
 #include "../../xrEngine/customhud.h"
+extern ENGINE_API Fvector4 ps_gamma_eye;
 namespace GammaPostR4 {
 #include "../../xrEngine/GammaWeatherProfile.inl"
 SkyOptions environment(){
@@ -114,7 +115,7 @@ struct LightBinding {
         HW.pContext->PSSetShaderResources(44,1,&result);
         bound=true;
         hdrThisFrame=(flags&GammaLightR4::Hdr)!=0;
-        if(auto* target=highlightTarget(hdrThisFrame&&(flags&2)?HW.pDevice:nullptr,data.w,data.h,Device.dwFrame)){
+        if(auto* target=highlightTarget(hdrThisFrame&&(flags&2)&&ps_gamma_eye.x<0.f?HW.pDevice:nullptr,data.w,data.h,Device.dwFrame)){
             const float empty[4]={};
             HW.pContext->ClearRenderTargetView(target,empty);
             RCache.set_RT(target,2);
@@ -123,7 +124,7 @@ struct LightBinding {
         if(result&&(flags&GammaLightR4::Contact))contactFrame=Device.dwFrame;
         Vec grade={1,1,1,0};
         if(hdrThisFrame&&(flags&1)&&profile){
-            grade.x=std::exp2(.01f*values[WeatherProfile::Exposure]);
+            if(ps_gamma_eye.x<0.f)grade.x=std::exp2(.01f*values[WeatherProfile::Exposure]);
             grade.y=.01f*values[WeatherProfile::Contrast];
             grade.z=.01f*values[WeatherProfile::Saturation];
         }
@@ -153,6 +154,8 @@ static void combine(ID3D11ShaderResourceView* position){
         v.grade={std::exp2(read(W::Exposure)),read(W::Contrast),read(W::Saturation),read(W::Bloom)};
         v.bounce=read(W::Bounce);
     }
+    v.nativeEye=ps_gamma_eye.x>=0.f;
+    if(v.nativeEye)v.grade.x=1.f;
     if(hdrThisFrame)v.grade.x=v.grade.y=v.grade.z=1.f;
     render(HW.pDevice,HW.pContext,HW.pBaseRT,position,v);
 }

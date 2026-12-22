@@ -200,14 +200,15 @@ int main(int argc,char** argv){
     assert(SUCCEEDED(D3D11CreateDevice(nullptr,D3D_DRIVER_TYPE_HARDWARE,nullptr,0,nullptr,0,D3D11_SDK_VERSION,&dev,nullptr,&ctx)));
     if(requested("grade")){
         unsigned count=0;
-        for(auto variant:{"combine_2_naa.ps","combine_2_naa_d.ps","combine_2_aa.ps","combine_2_aa_d.ps"}){
+        for(auto variant:{"bloom_luminance_3.ps","combine_2_naa.ps","combine_2_naa_d.ps","combine_2_aa.ps","combine_2_aa_d.ps"}){
             const auto path=shaderPath+variant;
             std::ifstream file(path,std::ios::binary);
             std::string input(std::istreambuf_iterator<char>(file),{}),source,again;
-            if(!GammaGradeR4::adapt((const DWORD*)input.data(),UINT(input.size()),source)){
+            const auto transform=!strcmp(variant,"bloom_luminance_3.ps")?GammaGradeR4::luminance:GammaGradeR4::adapt;
+            if(!transform((const DWORD*)input.data(),UINT(input.size()),source)){
                 fprintf(stderr,"Failed to adapt %s\n",variant);return 1;
             }
-            assert(!GammaGradeR4::adapt((const DWORD*)source.data(),UINT(source.size()),again));
+            assert(!transform((const DWORD*)source.data(),UINT(source.size()),again));
             for(bool msaa:{false,true})for(bool enhanced:{false,true})for(bool native:{false,true}){
                 auto code=compile((native?"#define SSFX_LUT_INUSE 1\n":"")+source,path.c_str(),"ps_5_0",msaa,enhanced);
                 ComPtr<ID3D11PixelShader> ps;
@@ -215,7 +216,7 @@ int main(int argc,char** argv){
                 ++count;
             }
         }
-        printf("R4 LUT: %u shader combinations\n",count);
+        printf("R4 LUT/eye: %u shader combinations\n",count);
         return 0;
     }
     if(requested("details")){

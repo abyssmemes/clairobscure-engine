@@ -285,6 +285,7 @@ void render(ID3D11Device* gpu,ID3D11DeviceContext* main,ID3D11RenderTargetView* 
     {std::lock_guard<std::mutex> lock(guard);options=requested;}
     options.periphery=(options.mask>>16)&127;
     options.mask&=31;
+    if(view.nativeEye)options.mask&=~2u; // Bloom was composed in R4.
     const unsigned contacts=view.linearContact?(options.mask&8):0;
     options.mask&=~contacts;
     if(!options.mask){

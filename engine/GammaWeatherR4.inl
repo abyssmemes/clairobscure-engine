@@ -1,6 +1,9 @@
-// Optional GRWA adapter. Called after the native weather mixer, before the
+// Optional GRWB adapter. Called after the native weather mixer, before the
 // rain and render callbacks. No Godot dependency or per-frame file access.
 // A negative amplitude preserves the original water path (including GRW1-6).
+// Negative gain preserves the standard R4/Horizon routing.
+ENGINE_API Fvector4 ps_gamma_eye = {-1.f,350.f,1200.f,1.f};
+ENGINE_API float ps_gamma_meter = 0.f;
 ENGINE_API Fvector4 ps_gamma_grade = {-1.f,0.f,1.f,0.f};
 ENGINE_API Fvector4 ps_gamma_pom = {-1.f,0.f,0.f,0.f};
 ENGINE_API Fvector4 ps_gamma_terrain_pom = {-1.f,0.f,0.f,0.f};
@@ -13,27 +16,32 @@ ENGINE_API Fvector4 ps_gamma_wet_response = {0.f,0.f,1.f,1.f};
 
 namespace GammaWeatherR4 {
 #include "GammaWeatherProfile.inl"
-// Script values override only these material controls for the current level.
-// Zero denotes inheritance. Store value + 1 because zero is a valid setting.
+// Store offsets from the lower bound plus one. Zero inherits the current
+// profile, even for signed exposure compensation.
 struct Surface {
     using W=WeatherProfile;
-    int overrides[W::Count-W::WetMaterials]{};
+    int overrides[W::Count]{};
     bool set(const char* key,int value){
         if(!key)return false;
         int index=-1;
 #define WET_FIELD(name,label) if(!strcmp(key,#name))index=W::name;
+        WET_FIELD(Exposure,"")
+        WET_FIELD(Bloom,"")
 #include "GammaWetFields.inc"
 #undef WET_FIELD
-        if(index<W::WetMaterials || value<W::schema[index][0] || value>W::schema[index][1])return false;
-        overrides[index-W::WetMaterials]=value+1;
+        if(index<0 || value<W::schema[index][0] || value>W::schema[index][1])return false;
+        overrides[index]=value-W::schema[index][0]+1;
         return true;
     }
     void publish(const WeatherProfile* profile,float rain) const {
         auto get=[&](int i){
-            const int v=overrides[i-W::WetMaterials];
-            return v?v-1:profile?profile->values[i]:W::schema[i][2];
+            const int v=overrides[i];
+            return v?v-1+W::schema[i][0]:profile?profile->values[i]:W::schema[i][2];
         };
         auto f=[&](int i){return .01f*float(get(i));};
+        ps_gamma_meter=f(W::Metering);
+        ps_gamma_eye.set(get(W::EyeAdaptation)?std::exp2(f(W::Exposure)):-1.f,
+            float(get(W::BrightMs)),float(get(W::DarkMs)),f(W::Bloom));
         ps_gamma_grade.set(get(W::ColorGrading)?f(W::LutStrength):-1.f,
             float(get(W::LutFirst)),float(get(W::LutSecond)),f(W::LutBlend));
         if(get(W::ParallaxMaps)){
@@ -117,7 +125,7 @@ struct Adapter : WeatherProfile {
         e.lowland_fog_density=(.00255f*mist+.00115f*f(Bank))/column;
         if(!logged){
             if(seedWetness)wetness=f(Wet);
-            Msg("* Gamma weather: GRWA mist %d haze %d rain %d shafts %d wetMaterials %d gloss %d objects %d %d %d",values[Mist],values[Haze],values[Rain],values[Shafts],values[WetMaterials],values[PuddleGloss],values[ObjectGloss],values[ObjectDrops],values[ObjectRunoff]);
+            Msg("* Gamma weather: GRWB mist %d haze %d rain %d shafts %d wetMaterials %d gloss %d objects %d %d %d",values[Mist],values[Haze],values[Rain],values[Shafts],values[WetMaterials],values[PuddleGloss],values[ObjectGloss],values[ObjectDrops],values[ObjectRunoff]);
             logged=true;
         }
     }
@@ -163,6 +171,7 @@ ENGINE_API bool GammaSetSurface(const char* field,int value){
 }
 ENGINE_API void GammaResetSurface(){
     GammaWeatherR4::surface={};
+    ps_gamma_eye.x=-1.f;
     ps_gamma_grade.x=-1.f;
     ps_gamma_water.x=-1.f;
     ps_gamma_detail.x=-1.f;
