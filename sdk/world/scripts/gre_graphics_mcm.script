@@ -6,7 +6,8 @@ local function title(id) return {id="title_"..id,type="title",text="ui_mcm_gre_g
 
 local function all(v)
     return {air_dust=v,air_pollen=v,air_leaves=v,air_midges=v,air_fireflies=v,mist=v,smoke=v,clouds=math.min(v,1),
-        far_grass=280*v,bounce=v,leaves=v,water=v,wet=math.min(v,1)}
+        far_grass=280*v,bounce=v,leaves=v,water=v,wet=math.min(v,1),
+        drizzle=v,snow=v,frost=math.min(v,1),breath_own=v,breath_people=v,breath_beasts=v}
 end
 
 function on_mcm_load()
@@ -23,6 +24,8 @@ function on_mcm_load()
         title("light"),
         slider("bounce",3),slider("leaves",3),
         title("rain"),
-        slider("water",2),slider("wet",1)
+        slider("water",2),slider("wet",1),slider("drizzle",2),
+        title("cold"),
+        slider("snow",2),slider("frost",1),slider("breath_own",2),slider("breath_people",2),slider("breath_beasts",2)
     }}
 end

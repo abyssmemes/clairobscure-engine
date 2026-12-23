@@ -69,6 +69,7 @@
 #include "debug_text_tree.h"
 #endif
 #include "GammaSwarm.h"
+#include "GammaBreath.h"
 #ifdef DEBUG
 #endif
 extern ENGINE_API bool g_dedicated_server;
@@ -279,6 +280,7 @@ CLevel::~CLevel()
 	hud_zones_list = nullptr;
 	Msg("- Destroying level");
 	GammaSwarmLife::clear();
+	GammaBreath::clear();
 	Engine.Event.Handler_Detach(eEntitySpawn, this);
 	Engine.Event.Handler_Detach(eEnvironment, this);
 	Engine.Event.Handler_Detach(eChangeTrack, this);
@@ -916,6 +918,7 @@ void CLevel::OnFrame()
 	Device.Statistic->TEST0.Begin();
 	BulletManager().CommitEvents();
 	GammaSwarmLife::frame();
+	GammaBreath::frame();
 	Device.Statistic->TEST0.End();
 	// Client receive
 	if (net_isDisconnected())

@@ -1,0 +1,52 @@
+; How cold it is and what comes of it. Every day has its own warmth, chosen at noon; night, weather and place shift it.
+; degrees are pairs or single numbers by Celsius
+
+[air]
+coldest        = -4      ; the middle of the coldest day and of the warmest one
+warmest        = 15
+swing_clear    = 5.5     ; night is so much colder and noon so much warmer than the middle
+swing_overcast = 2.5
+
+[snow]
+; rain above the first number, wet snow below the second, both between them
+degrees        = 2.5, 0.3
+; a few flakes from grey clouds without any rain: how thick, share of the time
+flurries       = 0.35
+flurries_busy  = 0.4
+
+[drizzle]
+; grey and foggy weather without rain
+days           = 0.4
+busy           = 0.5
+warmer_than    = 2
+
+[frost]
+; hoarfrost: none above the first number, full below the second; grows, full, begins to go, gone
+degrees        = 2.5, -0.5
+hours          = 1, 5, 8.5, 11
+
+[breath]
+; not seen above the first number, thick below the second
+degrees        = 9, 3
+
+[areas]
+; names from mist.ltx, so many degrees warmer or colder
+k00_marsh      = -0.5
+l03_agroprom   = -0.5
+l07_military   = -1
+l10_radar      = -1
+l10_red_forest = -1
+l12_stancia    = 1.5
+l12_stancia_2  = 1.5
+zaton          = -1
+
+[beasts]
+; part of the section name = size of the cloud, seconds of one breath at rest, metres from the bone of the head to the mouth
+; people have 1 and 3.6
+boar           = 1.3, 2.8, 0.45
+flesh          = 1.2, 2.6, 0.4
+chimera        = 1.5, 3.2, 0.4
+gigant         = 2.4, 5, 0.5
+bloodsucker    = 1.2, 3.4, 0.2
+controller     = 1, 4.2, 0.15
+dog            = 0.7, 1.6, 0.25

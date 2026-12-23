@@ -9,6 +9,7 @@
 #include "GammaMeadow.h"
 #include "GammaEdge.h"
 #include "GammaSwarm.h"
+#include "GammaCold.h"
 #include "GammaBounce.h"
 #include "GammaLamps.h"
 #include "GammaOcclusion.h"
@@ -579,6 +580,7 @@ void CRender::destroy()
 	GammaTextures::close();
 	GammaHaze::close();
 	GammaAir::close();
+	GammaColdR4::close();
 	GammaMist::close();
 	GammaClouds::close();
 	GammaWater::close();

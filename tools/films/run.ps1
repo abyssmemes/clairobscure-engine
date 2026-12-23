@@ -25,7 +25,7 @@ try{
   if($p.HasExited){'The game has closed'; break}
   if(!(Test-Path $log) -or (Get-Item $log).LastWriteTime -lt $begin){continue}
   $file=[IO.File]::Open($log,'Open','Read','ReadWrite,Delete'); $reader=[IO.StreamReader]::new($file); $text=$reader.ReadToEnd(); $reader.Close()
-  $lines=@($text -split "`r?`n" -match 'GRE film|SCRIPT ERR|FATAL|stack trace'); $lines | select -Skip $seen; $seen=$lines.Count
+  if($text){[IO.File]::WriteAllText("$root\.build\film\last.log",$text)}; $lines=@($text -split "`r?`n" -match 'GRE film|SCRIPT ERR|FATAL|stack trace'); $lines | select -Skip $seen; $seen=$lines.Count
   if($text -match 'stack trace:|GRE film: all done'){break}
  }
 }finally{

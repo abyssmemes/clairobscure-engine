@@ -72,4 +72,25 @@
 	<string id="ui_mcm_gre_graphics_wet">
 		<text>Мокрая земля после дождя</text>
 	</string>
+	<string id="ui_mcm_gre_graphics_drizzle">
+		<text>Морось</text>
+	</string>
+	<string id="ui_mcm_gre_graphics_cold">
+		<text>Холод</text>
+	</string>
+	<string id="ui_mcm_gre_graphics_snow">
+		<text>Мокрый снег</text>
+	</string>
+	<string id="ui_mcm_gre_graphics_frost">
+		<text>Иней по утрам</text>
+	</string>
+	<string id="ui_mcm_gre_graphics_breath_own">
+		<text>Пар от своего дыхания</text>
+	</string>
+	<string id="ui_mcm_gre_graphics_breath_people">
+		<text>Пар от людей</text>
+	</string>
+	<string id="ui_mcm_gre_graphics_breath_beasts">
+		<text>Пар от мутантов</text>
+	</string>
 </string_table>

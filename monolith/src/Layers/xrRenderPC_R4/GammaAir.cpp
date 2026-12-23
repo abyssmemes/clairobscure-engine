@@ -2,6 +2,7 @@
 #pragma hdrstop
 #include "GammaAir.h"
 #include "GammaAirShader.h"
+#include "GammaCold.h"
 #include "GammaHaze.h"
 #include "GammaFrameLog.h"
 #include "GammaKeepState.h"
@@ -516,7 +517,7 @@ void rules(const Fvector& eye, float hour, float strength, const CEnvDescriptor&
 	}
 }
 
-bool on() { return amount > 0 && g_pGameLevel && g_pGamePersistent && !Device.m_SecondViewport.IsSVPFrame() && !RImplementation.o.dx10_msaa; }
+bool on() { return (amount > 0 || GammaColdR4::falling()) && g_pGameLevel && g_pGamePersistent && !Device.m_SecondViewport.IsSVPFrame() && !RImplementation.o.dx10_msaa; }
 }
 
 void tree(FTreeVisual& tree)
@@ -610,13 +611,16 @@ void step()
 	c.options[0] = fresh;
 	c.options[1] = 0;
 	c.options[3] = 0;
-	compute(gpu.move, nullptr);
-	fresh = false;
+	if (amount > 0)
+	{
+		compute(gpu.move, nullptr);
+		fresh = false;
+	}
 }
 
 void shade(const Fmatrix& sun, bool nearest)
 {
-	if (stepped != Device.dwFrame) return;
+	if (stepped != Device.dwFrame || amount <= 0) return;
 	Fmatrix place;
 	place.translate(anchor);
 	c.shadow.mul(sun, place);
@@ -638,6 +642,7 @@ void draw()
 	c.up.set(Device.vCameraTop.x, Device.vCameraTop.y, Device.vCameraTop.z, 0);
 	c.options[3] = shaded == Device.dwFrame;
 	send();
+	if (amount <= 0) return;
 
 	GammaKeepState keep;
 	ID3D11ShaderResourceView* views[] = {gpu.cover[0], gpu.cover[1], gpu.waves->get_SRView(), nullptr, gpu.read};
@@ -656,6 +661,16 @@ void draw()
 	x->RSSetState(gpu.raster);
 	x->Draw(Total * 6, 0);
 	GammaFrameLog::mark("postprocess");
+}
+
+ID3D11Buffer* share(ID3D11ShaderResourceView* (&views)[2], ID3D11ShaderResourceView*& wind, Fvector& from)
+{
+	if (stepped != Device.dwFrame) return nullptr;
+	views[0] = gpu.cover[0];
+	views[1] = gpu.cover[1];
+	wind = gpu.waves->get_SRView();
+	from = anchor;
+	return gpu.constants;
 }
 
 bool cover(ID3D11ShaderResourceView* (&views)[2], Fvector& corner)

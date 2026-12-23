@@ -10,6 +10,7 @@
 #include "GammaMeadow.h"
 #include "GammaEdge.h"
 #include "GammaSwarm.h"
+#include "GammaCold.h"
 #include "GammaGeometry.h"
 #include "GammaTextures.h"
 #include "GammaTrees.h"
@@ -577,6 +578,7 @@ void CRender::Render()
 	}
 	if (Details) GammaMeadow::ground(*Details);
 	GammaWater::wet();
+	GammaColdR4::frost();
 
 	GammaFrameLog::mark("contact shadows");
 	{

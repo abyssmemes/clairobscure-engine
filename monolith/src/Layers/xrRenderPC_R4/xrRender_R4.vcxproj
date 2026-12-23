@@ -752,6 +752,7 @@
     <ClCompile Include="GammaMeadow.cpp" />
     <ClCompile Include="GammaEdge.cpp" />
     <ClCompile Include="GammaSwarm.cpp" />
+    <ClCompile Include="GammaCold.cpp" />
     <ClCompile Include="GammaPostR4.cpp"><PrecompiledHeader>NotUsing</PrecompiledHeader><ExceptionHandling>Sync</ExceptionHandling><PreprocessorDefinitions>GAMMA_MONOLITH;%(PreprocessorDefinitions)</PreprocessorDefinitions></ClCompile>
   </ItemGroup>
   <ItemGroup>

@@ -2,6 +2,7 @@
 #include "GammaTextures.h"
 #include "GammaHaze.h"
 #include "GammaAir.h"
+#include "GammaCold.h"
 #include "GammaMist.h"
 #include "GammaClouds.h"
 #include "GammaWater.h"
@@ -452,6 +453,7 @@ void CRenderTarget::phase_combine()
 		{
 			GammaMist::draw();
 			GammaAir::draw();
+			GammaColdR4::draw();
 		}
 		if (g_pGamePersistent) g_pGamePersistent->OnRenderPPUI_main(); // PP-UI
 	}

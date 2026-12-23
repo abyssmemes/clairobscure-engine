@@ -72,4 +72,25 @@
 	<string id="ui_mcm_gre_graphics_wet">
 		<text>Wet ground after rain</text>
 	</string>
+	<string id="ui_mcm_gre_graphics_drizzle">
+		<text>Drizzle</text>
+	</string>
+	<string id="ui_mcm_gre_graphics_cold">
+		<text>Cold weather</text>
+	</string>
+	<string id="ui_mcm_gre_graphics_snow">
+		<text>Wet snow</text>
+	</string>
+	<string id="ui_mcm_gre_graphics_frost">
+		<text>Morning hoarfrost</text>
+	</string>
+	<string id="ui_mcm_gre_graphics_breath_own">
+		<text>Your own breath</text>
+	</string>
+	<string id="ui_mcm_gre_graphics_breath_people">
+		<text>Breath of people</text>
+	</string>
+	<string id="ui_mcm_gre_graphics_breath_beasts">
+		<text>Breath of beasts</text>
+	</string>
 </string_table>

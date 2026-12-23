@@ -14,6 +14,8 @@ void step(); // once a frame, before the sun
 void shade(const Fmatrix& sun, bool nearest); // the shadow map of the sun has just been drawn
 void draw(); // over the finished scene, before bloom
 // What is above every place of 2 m around: see coverA and coverB in the shader. False while there is nothing.
+// Constants, places and wind of this frame for others who draw in the air. Null while there is nothing.
+ID3D11Buffer* share(ID3D11ShaderResourceView* (&views)[2], ID3D11ShaderResourceView*& wind, Fvector& from);
 bool cover(ID3D11ShaderResourceView* (&views)[2], Fvector& corner);
 void close();
 }

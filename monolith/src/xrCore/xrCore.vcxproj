@@ -464,6 +464,7 @@
     <ClCompile Include="GammaSampler.cpp" />
     <ClCompile Include="GammaFilm.cpp" />
     <ClCompile Include="GammaSwarm.cpp" />
+    <ClCompile Include="GammaCold.cpp" />
     <ClCompile Include="GammaWork.cpp" />
     <ClCompile Include="FS.cpp" />
     <ClCompile Include="FTimer.cpp" />
@@ -580,6 +581,7 @@
     <ClInclude Include="GammaSampler.h" />
     <ClInclude Include="GammaFilm.h" />
     <ClInclude Include="GammaSwarm.h" />
+    <ClInclude Include="GammaCold.h" />
     <ClInclude Include="GammaWork.h" />
     <ClInclude Include="FixedMap.h" />
     <ClInclude Include="FixedSet.h" />

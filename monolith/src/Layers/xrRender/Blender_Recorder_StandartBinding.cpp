@@ -7,6 +7,7 @@
 #pragma warning(pop)
 
 #include "ResourceManager.h"
+#include "../../xrCore/GammaCold.h"
 #include "blenders\Blender_Recorder.h"
 #include "blenders\Blender.h"
 
@@ -670,7 +671,7 @@ static class cl_rain_params : public R_constant_setup
 
 	virtual void setup(R_constant* C)
 	{
-		float rainDensity = g_pGamePersistent->Environment().CurrentEnv->rain_density;
+		float rainDensity = g_pGamePersistent->Environment().CurrentEnv->rain_density * (1 - GammaCold::snow) + .12f * GammaCold::drizzle; // snow makes no splashes
 		float rainWetness = g_pGamePersistent->Environment().wetness_factor;
 
 		RCache.set_c(C, rainDensity, rainWetness, 0.0f, 0.0f);
