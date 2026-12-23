@@ -345,7 +345,7 @@ void show(int kind, Beast& b, const CFrustum& view, float range, bool shadow)
 	{
 		const Body& o = crowd.bodies[i];
 		Fvector p = {o.now[0].w, o.now[1].w + kinds[kind].height * .5f, o.now[2].w};
-		if (p.distance_to_sqr(eye) < range * range && view.testSphere_dirty(p, kinds[kind].radius * 2.5f)) seen.push_back(i);
+		if (p.distance_to_sqr(eye) < range * range && view.testSphere_dirty(p, kinds[kind].radius * kinds[kind].size * 2.5f)) seen.push_back(i);
 	}
 	if (seen.empty()) return;
 	if (uploaded[kind] != Device.dwFrame)
@@ -365,9 +365,13 @@ void show(int kind, Beast& b, const CFrustum& view, float range, bool shadow)
 		RCache.set_CullMode(CULL_CCW);
 		if (!shadow)
 		{
-			RCache.hemi.set_pos_faces(.32f, .45f, .32f);
-			RCache.hemi.set_neg_faces(.32f, .12f, .32f);
-			RCache.hemi.set_material(.75f, 1.f, 0, .5f);
+			// measured on creatures of the game under the open sky, the shade of a body takes away what is hidden from it;
+			// the material comes from the texture
+			const float sky[] = {.24f, .75f, .2f, .24f, .01f, .2f};
+			CopyMemory(RImplementation.o_hemi_cube, sky, sizeof(sky));
+			RImplementation.o_hemi = .06f;
+			RImplementation.o_sun = .75f;
+			RImplementation.apply_lmaterial();
 		}
 		for (u32 m = 0; m < Moves; ++m) RCache.set_ca(&*way.moves, m, b.moves[m].x, b.moves[m].y, b.moves[m].z, b.moves[m].w);
 		if (way.before) RCache.set_c(&*way.before, RCache.xforms.m_vp_prev);
@@ -404,7 +408,7 @@ void draw()
 		if (!b || view.testAABB(crowds[k].box.data(), mask) == fcvNone) continue;
 		GammaFrameLog::mark("scene swarm");
 		RCache.set_xform_world(Fidentity);
-		show(k, *b, view, k == Dog ? 600.f : 260.f, false);
+		show(k, *b, view, k == Rat ? 260.f : k == Wolf ? 350.f : 600.f, false);
 	}
 }
 

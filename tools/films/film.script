@@ -70,8 +70,9 @@ local function tick()
         filming=true; frame=0; cmd(plan.file and 'gre_film '..plan.file..' '..plan.rate..' '..plan.megabits or 'gre_film clock '..plan.rate)
     end
     local t=frame/plan.rate*plan.step; local i=math.floor(t); local f=t-i
-    camera(pick(i,1,f),pick(i,2,f),pick(i,3,f),pick(i,4,f),pick(i,5,f),pick(i,13,f))
-    console('fov',pick(i,6,f),.002); console('gre_far_view',pick(i,7,f),.002); console('gre_near',pick(i,8,f),.002); console('r__exposure',pick(i,10,f),.001); console('gre_glow',pick(i,11,f),.002); console('gre_mist',pick(i,12,f),.005)
+    local ox,oy,oz,oyaw,opitch,oland,ofov; if gre_film_operator then ox,oy,oz,oyaw,opitch,oland,ofov=gre_film_operator.look(frame/plan.rate) end
+    if ox then camera(ox,oy,oz,oyaw,opitch,oland) else camera(pick(i,1,f),pick(i,2,f),pick(i,3,f),pick(i,4,f),pick(i,5,f),pick(i,13,f)) end
+    console('fov',ofov or pick(i,6,f),.002); console('gre_far_view',pick(i,7,f),.002); console('gre_near',pick(i,8,f),.002); console('r__exposure',pick(i,10,f),.001); console('gre_glow',pick(i,11,f),.002); console('gre_mist',pick(i,12,f),.005)
     local s=frame/plan.rate
     -- the clock of the game runs in whole steps, what it loses is given back
     if frame==0 or not last.start then last.start=game.get_game_time(); last.due=0 end

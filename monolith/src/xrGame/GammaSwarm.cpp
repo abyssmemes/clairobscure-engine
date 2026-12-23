@@ -215,17 +215,19 @@ struct One
 	float turn, speed, time, pace, size, shade, age, sway;
 	u32 seed;
 	u16 victim;
-	u8 move;
-	float angry, wait; // seconds left
+	u8 move, kind, life;
+	float angry, wait, feast; // seconds left
+	Fvector prey; // where the victim was seen last
 	float lift; // out of the ground at birth, into it at the end
+	float sky; // how much of it is open above
 	Body body;
 	bool fresh, leaving;
 };
 
 struct Swarm
 {
-	int kind = 0;
 	u32 id = 0;
+	int more[Kinds] = {}; // still to come
 	Fvector from, to;
 	float wide = 0, rate = 0, debt = 0, pulse = 0;
 	int waiting = 0;
@@ -259,7 +261,31 @@ Fvector eye;
 Crowd ready[Kinds];
 bool working = false;
 
-const int Furious = 60; // so many of a swarm leave the stream at once
+const int Furious = 90, Hunters = 32; // so many leave the stream at once: of the whole swarm, after one person
+
+// Makes one of them angry. A leader calls the rats around.
+void enrage(Swarm& s, One& o, u16 who)
+{
+	o.angry = 8 + random(o.seed) * 9;
+	o.victim = who;
+	o.feast = 0;
+	if (o.kind != Wolf) return;
+	int called = 12;
+	for (One& r : s.all)
+	{
+		if (!called) return;
+		if (r.kind != Rat || r.move == Die || r.angry > 0 || r.p.distance_to_sqr(o.p) > 25) continue;
+		r.angry = 8 + random(r.seed) * 9;
+		r.victim = who;
+		--called;
+	}
+}
+int hunters(const Swarm& s, u16 who)
+{
+	int n = 0;
+	for (const One& o : s.all) n += o.angry > 0 && o.victim == who;
+	return n;
+}
 
 void provoke(Swarm& s, const Fvector& at, float radius, u16 who, int most)
 {
@@ -268,8 +294,7 @@ void provoke(Swarm& s, const Fvector& at, float radius, u16 who, int most)
 	{
 		if (!most) return;
 		if (o.move == Die || o.angry > 0 || o.p.distance_to_sqr(at) > radius * radius) continue;
-		o.angry = 8 + random(o.seed) * 9;
-		o.victim = who;
+		enrage(s, o, who);
 		--most;
 	}
 }
@@ -280,11 +305,11 @@ void kill(One& o)
 	o.time = 0;
 	o.age = 0;
 	o.angry = 0;
+	o.feast = 0;
 }
 
 void born(Swarm& s)
 {
-	const Kind& kind = kinds[s.kind];
 	s.debt += s.rate * step;
 	Fvector2 side = {s.to.z - s.from.z, s.from.x - s.to.x};
 	const float turned = atan2f(s.to.x - s.from.x, s.to.z - s.from.z);
@@ -295,6 +320,10 @@ void born(Swarm& s)
 		ZeroMemory(&o, sizeof(o));
 		o.seed = 0x9e3779b9u * (++turn + 77);
 		for (int i = 0; i < 4; ++i) random(o.seed);
+		int pick = int(random(o.seed) * s.waiting);
+		for (o.kind = 0; o.kind < Kinds - 1 && pick >= s.more[o.kind]; ++o.kind) pick -= s.more[o.kind];
+		if (s.more[o.kind] > 0) --s.more[o.kind];
+		const Kind& kind = kinds[o.kind];
 		for (int tries = 0; tries < 8; ++tries)
 		{
 			// thicker in the middle
@@ -307,8 +336,10 @@ void born(Swarm& s)
 			o.p.y = s.map->high[Map::at(cx, cz)];
 			o.up.set(0, 1, 0);
 			o.turn = turned;
-			o.size = .85f + random(o.seed) * .4f;
-			o.shade = .7f + random(o.seed) * .5f;
+			o.size = (o.kind == Boar || o.kind == Flesh ? .9f + random(o.seed) * .2f : .85f + random(o.seed) * .4f) * kind.size;
+			o.life = u8(kind.tough);
+			o.shade = .8f + random(o.seed) * .3f;
+			o.sky = 1;
 			o.pace = .82f + random(o.seed) * .36f;
 			o.sway = random(o.seed) * PI_MUL_2;
 			o.time = random(o.seed);
@@ -325,7 +356,6 @@ void born(Swarm& s)
 
 void live(Swarm& s, CDB::COLLIDER& ray)
 {
-	const Kind& kind = kinds[s.kind];
 	const Map& map = *s.map;
 	s.pulse += step;
 	born(s);
@@ -338,11 +368,13 @@ void live(Swarm& s, CDB::COLLIDER& ray)
 		// a bullet stops in one dog or goes through two rats
 		One* hit[2] = {};
 		float where[2] = {1e9f, 1e9f};
+		int after = -1; // hunters of the one who shoots
 		for (One& o : s.all)
 		{
 			if (o.move == Die) continue;
+			const Kind& kind = kinds[o.kind];
 			Fvector d = Fvector().sub(o.p, b.from);
-			d.y += kind.height * .5f;
+			d.y += kind.height * .5f * o.size;
 			const float along = d.dotproduct(b.dir);
 			if (along < -4 || along > b.range + 4) continue;
 			const float off = Fvector().mad(d, b.dir, -clampr(along, 0.f, b.range)).square_magnitude(), body = kind.radius * o.size;
@@ -351,15 +383,26 @@ void live(Swarm& s, CDB::COLLIDER& ray)
 				if (along < where[0]) hit[1] = hit[0], where[1] = where[0], hit[0] = &o, where[0] = along;
 				else if (along < where[1]) hit[1] = &o, where[1] = along;
 			}
-			else if (off < 9 && furious < Furious && o.angry <= 0 && random(o.seed) < .12f)
+			else if (off < 9 && b.who != u16(-1) && o.angry <= 0 && random(o.seed) < .12f && furious < Furious)
 			{
-				o.angry = 8 + random(o.seed) * 9;
-				o.victim = b.who;
+				if (after < 0) after = hunters(s, b.who);
+				if (after >= Hunters) continue;
+				enrage(s, o, b.who);
 				++furious;
+				++after;
 			}
 		}
-		if (hit[0]) kill(*hit[0]);
-		if (hit[1] && s.kind == Rat) kill(*hit[1]);
+		const auto wound = [&](One& o)
+		{
+			if (o.life > 1)
+			{
+				--o.life;
+				if (b.who != u16(-1)) enrage(s, o, b.who);
+			}
+			else kill(o);
+		};
+		if (hit[0]) wound(*hit[0]);
+		if (hit[1] && hit[0]->kind == Rat) wound(*hit[1]);
 	}
 	for (const Boom& b : boomsNow)
 	{
@@ -382,7 +425,7 @@ void live(Swarm& s, CDB::COLLIDER& ray)
 	for (int i = 0; i < int(s.all.size()); ++i)
 	{
 		One& o = s.all[i];
-		const float space = kind.radius * 2 * o.size;
+		const Kind& kind = kinds[o.kind];
 		o.age += step;
 		o.lift = o.leaving || o.move == Die && o.age > Corpse ? o.lift - step * kind.height * .8f : _min(0.f, o.lift + step * kind.height * 3);
 		int cx = 1, cz = 1;
@@ -407,10 +450,11 @@ void live(Swarm& s, CDB::COLLIDER& ray)
 					if (p.id == o.victim)
 					{
 						victim = &p;
+						o.prey = p.p;
 						const float away = _sqrt(_sqr(p.p.x - o.p.x) + _sqr(p.p.z - o.p.z));
 						if (away > 45 || _abs(p.p.y - o.p.y) > 4) { o.angry = 0; victim = nullptr; break; }
 						Fvector2 to = {(p.p.x - o.p.x) / _max(away, .01f), (p.p.z - o.p.z) / _max(away, .01f)};
-						const float reach = p.radius + kind.radius + .35f;
+						const float reach = p.radius + kind.radius * o.size + .35f;
 						if (away < reach && p.around < BiteAtOnce)
 						{
 							++p.around;
@@ -422,14 +466,36 @@ void live(Swarm& s, CDB::COLLIDER& ray)
 								o.time = 0;
 								o.wait = .8f + random(o.seed) * .7f;
 								std::lock_guard<std::mutex> lock(guard);
-								bites.push_back({p.id, Fvector().set(to.x, 0, to.y), s.kind});
+								bites.push_back({p.id, Fvector().set(to.x, 0, to.y), o.kind});
 							}
 						}
 						else if (away < reach + 1.5f) want.set(to.y * (o.seed & 1 ? 1 : -1) + to.x * .1f, to.x * (o.seed & 1 ? -1 : 1) + to.y * .1f);
 						else want = to, fast *= 1.12f;
 						break;
 					}
-				if (!victim) o.angry = 0;
+				if (!victim)
+				{
+					// it is dead: those who are beside eat, the others run on
+					if (o.angry > 0 && o.prey.distance_to_sqr(o.p) < 36) o.feast = 6 + random(o.seed) * 14;
+					o.angry = 0;
+				}
+			}
+			else if (o.feast > 0)
+			{
+				o.feast -= step;
+				o.leaving = false;
+				const float away = _sqrt(_sqr(o.prey.x - o.p.x) + _sqr(o.prey.z - o.p.z)), reach = .55f + kind.radius * o.size;
+				want.set((o.prey.x - o.p.x) / _max(away, .01f), (o.prey.z - o.p.z) / _max(away, .01f));
+				if (away < reach * 1.6f)
+				{
+					fast = 0;
+					if (o.wait <= 0)
+					{
+						o.move = Bite;
+						o.time = 0;
+						o.wait = .7f + random(o.seed) * 1.3f;
+					}
+				}
 			}
 			// room for the neighbours
 			Fvector2 push = {0, 0};
@@ -441,7 +507,7 @@ void live(Swarm& s, CDB::COLLIDER& ray)
 					for (int n = s.first[Map::at(cx + dx, cz + dz)]; n >= 0 && left; n = s.next[n], --left)
 					{
 						if (n == i) continue;
-						const float ax = o.p.x - s.all[n].p.x, az = o.p.z - s.all[n].p.z, away = ax * ax + az * az, room = space * 1.7f;
+						const float ax = o.p.x - s.all[n].p.x, az = o.p.z - s.all[n].p.z, away = ax * ax + az * az, room = (kind.radius * o.size + kinds[s.all[n].kind].radius * s.all[n].size) * 1.7f;
 						if (away > room * room || away < 1e-6f) continue;
 						const float d = _sqrt(away), k = (room - d) / room;
 						push.x += ax / d * k;
@@ -452,7 +518,7 @@ void live(Swarm& s, CDB::COLLIDER& ray)
 			for (const Person& p : people)
 			{
 				if (&p == victim) continue;
-				const float ax = o.p.x - p.p.x, az = o.p.z - p.p.z, room = p.radius + 1.6f + kind.radius, away = ax * ax + az * az;
+				const float ax = o.p.x - p.p.x, az = o.p.z - p.p.z, room = p.radius + 1.6f + kind.radius * o.size, away = ax * ax + az * az;
 				if (away > room * room || away < 1e-4f || _abs(o.p.y - p.p.y) > 2.5f) continue;
 				const float d = _sqrt(away), k = (room - d) / room * 2.2f, turnTo = ax * want.y - az * want.x > 0 ? 1.f : -1.f;
 				push.x += ax / d * k + want.y * turnTo * k * .6f;
@@ -485,7 +551,7 @@ void live(Swarm& s, CDB::COLLIDER& ray)
 			o.p.z = nz;
 			if (o.move == Bite)
 			{
-				const float whole = lengths[s.kind][Bite];
+				const float whole = lengths[o.kind][Bite];
 				if (o.time > (whole > 0 ? whole : .6f)) o.move = Run;
 			}
 			else o.move = u8(o.speed < .25f ? Stand : o.speed < kind.stride[Walk] * 1.6f ? Walk : Run);
@@ -507,6 +573,18 @@ void live(Swarm& s, CDB::COLLIDER& ray)
 				else if (inside && map.open(cx, cz)) o.p.y += (map.high[Map::at(cx, cz)] - o.p.y) * _min(1.f, step * 6);
 			}
 
+		if (o.fresh || (u32(i) + Device.dwFrame) % 8 == 0)
+			for (int n = o.fresh ? 6 : 1; n > 0; --n)
+			{
+				const float a = random(o.seed) * PI_MUL_2, y = .35f + random(o.seed) * .65f, flat = _sqrt(1 - y * y);
+				// leaves count here, as they do for every creature
+				ray.ray_options(CDB::OPT_ONLYFIRST);
+				ray.r_clear();
+				ray.ray_query(Level().ObjectSpace.GetStaticModel(), Fvector().set(o.p.x, o.p.y + kinds[o.kind].height, o.p.z), Fvector().set(_cos(a) * flat, y, _sin(a) * flat), 50);
+				const float open = ray.r_count() ? 0.f : 1.f;
+				o.sky += (open - o.sky) * (o.fresh ? .3f : .12f);
+			}
+
 		// the picture
 		Body& b = o.body;
 		CopyMemory(b.before, b.now, sizeof(b.now));
@@ -521,12 +599,12 @@ void live(Swarm& s, CDB::COLLIDER& ray)
 		b.now[2].set(right.z * o.size, o.up.z * o.size, ahead.z * o.size, o.p.z + o.up.z * o.lift);
 		b.time = o.time;
 		b.move = o.move;
-		b.shade = o.shade;
+		b.shade = o.shade * _max(o.sky, .04f);
 		if (o.fresh) CopyMemory(b.before, b.now, sizeof(b.now));
 		if (o.fresh || was != b.move) b.timeBefore = b.time;
 		o.fresh = false;
 	}
-	s.all.erase(std::remove_if(s.all.begin(), s.all.end(), [&](const One& o) { return o.lift < -kind.height * 2; }), s.all.end());
+	s.all.erase(std::remove_if(s.all.begin(), s.all.end(), [&](const One& o) { return o.lift < -kinds[o.kind].height * 2; }), s.all.end());
 }
 
 struct Work
@@ -540,9 +618,9 @@ struct Work
 		{
 			if (!s->map->ready) continue;
 			live(*s, ray);
-			Crowd& c = ready[s->kind];
 			for (const One& o : s->all)
 			{
+				Crowd& c = ready[o.kind];
 				c.bodies.push_back(o.body);
 				c.box.modify(o.p);
 			}
@@ -564,7 +642,7 @@ void hurt()
 	{
 		CEntityAlive* who = smart_cast<CEntityAlive*>(Level().Objects.net_Find(b.victim));
 		if (!who || !who->g_Alive()) continue;
-		SHit hit(b.kind == Dog ? .3f : .08f, b.dir, who, 0, Fvector().set(0, .2f, 0), b.kind == Dog ? 12.f : 2.f, ALife::eHitTypeWound, 0.f, false);
+		SHit hit(kinds[b.kind].bite, b.dir, who, 0, Fvector().set(0, .2f, 0), kinds[b.kind].push, ALife::eHitTypeWound, 0.f, false);
 		hit.DestID = who->ID();
 		hit.GenHeader(GE_HIT, who->ID());
 		NET_Packet p;
@@ -601,7 +679,7 @@ void frame()
 {
 	if (swarms.empty())
 	{
-		if (!crowds[Rat].bodies.empty() || !crowds[Dog].bodies.empty()) for (int k = 0; k < Kinds; ++k) crowds[k].bodies.clear();
+		for (int k = 0; k < Kinds; ++k) crowds[k].bodies.clear();
 		return;
 	}
 	if (working) for (int k = 0; k < Kinds; ++k)
@@ -655,11 +733,15 @@ void blast(const Fvector& at, float radius, u16 who)
 
 namespace
 {
-int start(int kind, Fvector from, Fvector to, float wide, int count, float rate)
+// All kinds in one stream
+int mix(Fvector from, Fvector to, float wide, float rate, int rats, int wolves, int dogs, int boars, int fleshes)
 {
-	if (kind < 0 || kind >= Kinds || count <= 0 || from.distance_to_xz(to) > Side * .9f) return 0;
+	const int counts[Kinds] = {_max(rats, 0), _max(dogs, 0), _max(wolves, 0), _max(boars, 0), _max(fleshes, 0)};
+	int count = 0;
+	for (int n : counts) count += n;
+	if (count <= 0 || from.distance_to_xz(to) > Side * .9f) return 0;
 	auto s = std::make_unique<Swarm>();
-	s->kind = kind;
+	std::copy_n(counts, int(Kinds), s->more);
 	s->id = ++lastId;
 	s->from = from;
 	s->to = to;
@@ -670,6 +752,10 @@ int start(int kind, Fvector from, Fvector to, float wide, int count, float rate)
 	s->map->build(from, to, wide);
 	swarms.push_back(std::move(s));
 	return int(lastId);
+}
+int start(int kind, Fvector from, Fvector to, float wide, int count, float rate)
+{
+	return mix(from, to, wide, rate, kind == Rat ? count : 0, kind == Wolf ? count : 0, kind == Dog ? count : 0, kind == Boar ? count : 0, kind == Flesh ? count : 0);
 }
 Swarm* find(int id)
 {
@@ -702,6 +788,31 @@ float nearest(int id, Fvector at) // metres from a place to the closest of them
 	if (s) for (const One& o : s->all) if (o.move != Die) best = _min(best, o.p.distance_to_sqr(at));
 	return _sqrt(best);
 }
+Fvector closest(int id, Fvector at) // where the closest of them is
+{
+	Swarm* s = find(id);
+	float best = 1e9f;
+	Fvector found = at;
+	if (s)
+		for (const One& o : s->all)
+		{
+			const float d = o.p.distance_to_sqr(at);
+			if (o.move != Die && d < best) best = d, found = o.p;
+		}
+	return found;
+}
+int after(u16 who) // how many hunt a person
+{
+	int n = 0;
+	for (auto& s : swarms) n += hunters(*s, who);
+	return n;
+}
+int feasting(int id)
+{
+	int n = 0;
+	if (Swarm* s = find(id)) for (const One& o : s->all) n += o.feast > 0;
+	return n;
+}
 int fallen(int id)
 {
 	int n = 0;
@@ -731,6 +842,10 @@ void register_script(lua_State* L)
 	module(L, "gre_swarm")
 	[
 		def("start", &start),
+		def("mix", &mix),
+		def("closest", &closest),
+		def("after", &after),
+		def("feasting", &feasting),
 		def("left", &left),
 		def("middle", &middle),
 		def("any", &any),

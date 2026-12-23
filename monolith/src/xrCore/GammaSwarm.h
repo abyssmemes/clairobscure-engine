@@ -10,9 +10,12 @@ struct Kind
 	LPCSTR moves[Moves]; // cycles of the model
 	float stride[Moves]; // metres in a second the cycle was made for, 0 when it stays in place
 	float radius, height, run;
+	float size; // of the model
+	float bite, push; // power of a hit and how hard it shoves
+	int tough; // bullets it takes
 };
 XRCORE_API extern const Kind kinds[];
-enum { Rat, Dog, Kinds };
+enum { Rat, Dog, Wolf, Boar, Flesh, Kinds };
 
 // Rows of the matrix now and a frame ago, then the cycle and its seconds.
 struct Body
