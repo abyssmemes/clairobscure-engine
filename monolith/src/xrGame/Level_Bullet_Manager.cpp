@@ -17,6 +17,7 @@
 
 #include "../Include/xrRender/UIRender.h"
 #include "../Include/xrRender/Kinematics.h"
+#include "GammaSwarm.h"
 
 #ifdef DEBUG
 #	include "debug_renderer.h"
@@ -882,6 +883,7 @@ bool CBulletManager::trajectory_check_error(
 	bullet.flags.ricochet_was = 0;
 	bullet.dir = start_to_target;
 
+	GammaSwarmLife::bullet(start, start_to_target, distance, bullet.parent_id);
 	collide::ray_defs RD(start, start_to_target, distance, CDB::OPT_FULL_TEST, collide::rqtBoth);
 	BOOL const result = Level().ObjectSpace.RayQuery(storage, RD, CBulletManager::firetrace_callback, &data,
 	                                                 CBulletManager::test_callback, NULL);

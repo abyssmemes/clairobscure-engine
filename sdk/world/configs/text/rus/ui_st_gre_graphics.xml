@@ -45,6 +45,12 @@
 	<string id="ui_mcm_gre_graphics_smoke">
 		<text>Дым в помещениях</text>
 	</string>
+	<string id="ui_mcm_gre_graphics_grass">
+		<text>Трава</text>
+	</string>
+	<string id="ui_mcm_gre_graphics_far_grass">
+		<text>Дальняя трава, метров</text>
+	</string>
 	<string id="ui_mcm_gre_graphics_clouds">
 		<text>Объёмные облака</text>
 	</string>

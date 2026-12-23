@@ -8,6 +8,7 @@
 
 #include "pch_script.h"
 #include "agent_enemy_manager.h"
+#include "GammaMemo.h"
 #include "agent_manager.h"
 #include "agent_memory_manager.h"
 #include "agent_member_manager.h"
@@ -630,7 +631,16 @@ void CAgentEnemyManager::distribute_enemies()
 	if (!object().member().combat_mask())
 		return;
 
+	// Every fighter shares out the enemies of all others anew. In a big fight one sharing serves for a moment.
+	const u32 now = Device.dwTimeGlobal;
+	if (GammaMemo::rest && !m_enemies.empty() && object().member().combat_members().size() > 8 &&
+		now >= m_shared_at && now - m_shared_at < u32(GammaMemo::rest))
+		return;
+	m_shared_at = now;
+
+	GammaMemo::trust = GammaMemo::rest && object().member().combat_members().size() > 8;
 	fill_enemies();
+	GammaMemo::trust = false;
 
 	if (m_enemies.empty())
 		return;
@@ -645,6 +655,7 @@ void CAgentEnemyManager::distribute_enemies()
 	}
 
 	assign_enemy_masks();
+	object().squad.update(object());
 }
 
 struct wounded_predicate

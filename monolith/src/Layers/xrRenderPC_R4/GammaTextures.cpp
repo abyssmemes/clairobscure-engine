@@ -65,6 +65,7 @@ std::mutex guard;
 std::condition_variable wake;
 std::vector<Ref> entries;
 std::deque<Ref> queue;
+u32 reading = 0;
 std::vector<Ref> done;
 std::vector<std::thread> threads;
 bool stopping = false;
@@ -104,9 +105,11 @@ void work()
 		queue.pop_front();
 		if (e->state != Entry::Queued || !e->owner) continue;
 		e->state = Entry::Loading;
+		++reading;
 		lock.unlock();
 		read(*e);
 		lock.lock();
+		--reading;
 		done.push_back(e);
 		wake.notify_all();
 	}
@@ -337,6 +340,12 @@ void update()
 			u32(fullBytes >> 20), u32(peakBytes >> 20), u32(tiny >> 20), u32(entries.size()), u32(queue.size()), reads, drops);
 		reads = drops = 0;
 	}
+}
+
+void catchUp(u32 milliseconds)
+{
+	std::unique_lock<std::mutex> lock(guard);
+	wake.wait_for(lock, std::chrono::milliseconds(milliseconds), [] { return queue.empty() && !reading; });
 }
 
 void close()

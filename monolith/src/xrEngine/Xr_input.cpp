@@ -234,6 +234,7 @@ void CInput::KeyUpdate()
 	{
 		b_altF4 = TRUE;
 		Engine.Event.Defer("KERNEL:disconnect");
+		Msg("* GRE quit: asked by the keys");
 		Engine.Event.Defer("KERNEL:quit");
 	}
 

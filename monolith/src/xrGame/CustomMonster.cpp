@@ -5,6 +5,7 @@
 #include "pch_script.h"
 #include "ai_debug.h"
 #include "CustomMonster.h"
+#include "GammaMemo.h"
 #include "ai_space.h"
 #include "ai/monsters/BaseMonster/base_monster.h"
 #include "xrserver_objects_alife_monsters.h"
@@ -330,6 +331,15 @@ void CCustomMonster::shedule_Update(u32 DT)
 	// *** general stuff
 	if (g_Alive())
 	{
+		// How often a creature thinks tells whether a crowd stays as clever as a single one. For the log.
+		if (m_last_thought && Device.dwTimeGlobal > m_last_thought && Position().distance_to_sqr(Device.vCameraPosition) < 150.f * 150.f)
+		{
+			const u32 gap = Device.dwTimeGlobal - m_last_thought;
+			++GammaMemo::count.thoughts;
+			GammaMemo::count.gap += gap;
+			GammaMemo::count.longest = _max(GammaMemo::count.longest, gap);
+		}
+		m_last_thought = Device.dwTimeGlobal;
 		if (false && g_mt_config.test(mtAiVision))
 #ifndef DEBUG
 			Device.seqParallel.push_back(fastdelegate::FastDelegate0<>(this, &CCustomMonster::Exec_Visibility));

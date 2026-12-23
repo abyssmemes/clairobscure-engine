@@ -6,8 +6,12 @@
 #include "GammaMist.h"
 #include "GammaClouds.h"
 #include "GammaWater.h"
+#include "GammaMeadow.h"
+#include "GammaEdge.h"
+#include "GammaSwarm.h"
 #include "GammaBounce.h"
 #include "GammaLamps.h"
+#include "GammaOcclusion.h"
 #include "GammaSmoke.h"
 #include "GammaTrees.h"
 #include "r4.h"
@@ -578,8 +582,12 @@ void CRender::destroy()
 	GammaMist::close();
 	GammaClouds::close();
 	GammaWater::close();
+	GammaMeadow::close();
+	GammaEdge::close();
+	GammaSwarmR4::close();
 	GammaBounce::close();
 	GammaLamps::close();
+	GammaOcclusion::close();
 	GammaSmoke::close();
 	GammaTrees::destroy();
 	m_bMakeAsyncSS = false;
@@ -2052,6 +2060,7 @@ HRESULT CRender::shader_compile(
 		xr_strcat(file, extension);
 		xr_strcat(file, "\\");
 		xr_strcat(file, sh_name);
+		if (strstr(name, "combine_2")) xr_strcat(file, "_greclamp");
 		if (GammaWater::ours(name)) xr_strcat(file, make_string("_gre%08x", GammaWater::version()).c_str());
 		FS.update_path(file_name, "$app_data_root$", file);
 	}
@@ -2088,6 +2097,13 @@ HRESULT CRender::shader_compile(
 		LPD3DBLOB pErrorBuf = NULL;
 		std::string text((LPCSTR)pSrcData, SrcDataLen);
 		if (pTarget[0] == 'p' && GammaWater::ours(name)) GammaWater::extend(name, text);
+		if (strstr(name, "combine_2"))
+		{
+			// A blue over 1 falls into the next row of the colour table and a bright sky turns yellow.
+			const std::string table = "ssfx_lut_pp(img)";
+			const size_t at = text.find(table);
+			if (at != std::string::npos) text.replace(at, table.size(), "ssfx_lut_pp(saturate(img))");
+		}
 		_result =
 			D3DCompile(
 				text.data(),

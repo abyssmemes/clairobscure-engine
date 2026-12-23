@@ -37,6 +37,7 @@
 #include "profiler.h"
 
 #include "../Include/xrRender/Kinematics.h"
+#include "GammaSwarm.h"
 #define EFFECTOR_RADIUS 30.f
 const u16 TEST_RAYS_PER_OBJECT = 5;
 const u16 BLASTED_OBJ_PROCESSED_PER_FRAME = 3;
@@ -364,6 +365,7 @@ void CExplosive::Explode()
 	g_pGamePersistent->GrassBendersAddExplosion(cast_game_object()->ID(), pos, Fvector().set(0, -99, 0), 1.33f, ps_ssfx_int_grass_params_2.y, ps_ssfx_int_grass_params_2.x, m_fBlastRadius * 2.0f);
 	
 	//	Msg("---------CExplosive Explode [%d] frame[%d]",cast_game_object()->ID(), Device.dwFrame);
+	GammaSwarmLife::blast(pos, m_fBlastRadius, Initiator());
 	OnBeforeExplosion();
 	//играем звук взрыва
 

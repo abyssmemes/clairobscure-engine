@@ -68,6 +68,9 @@
 #include "PHDebug.h"
 #include "debug_text_tree.h"
 #endif
+#include "GammaSwarm.h"
+#ifdef DEBUG
+#endif
 extern ENGINE_API bool g_dedicated_server;
 extern ENGINE_API BOOL	g_bootComplete;
 extern CUISequencer* g_tutorial;
@@ -275,6 +278,7 @@ CLevel::~CLevel()
 	delete_data(hud_zones_list);
 	hud_zones_list = nullptr;
 	Msg("- Destroying level");
+	GammaSwarmLife::clear();
 	Engine.Event.Handler_Detach(eEntitySpawn, this);
 	Engine.Event.Handler_Detach(eEnvironment, this);
 	Engine.Event.Handler_Detach(eChangeTrack, this);
@@ -911,6 +915,7 @@ void CLevel::OnFrame()
 	// commit events from bullet manager from prev-frame
 	Device.Statistic->TEST0.Begin();
 	BulletManager().CommitEvents();
+	GammaSwarmLife::frame();
 	Device.Statistic->TEST0.End();
 	// Client receive
 	if (net_isDisconnected())

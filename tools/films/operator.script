@@ -1,0 +1,123 @@
+-- The cameraman of a film about things nobody has planned. Finds where it is hottest, picks a clear view and cuts.
+-- Only for the film runner. An event of the film sets gre_film_operator.on=true.
+on=false
+local shot,number,last_kind=nil,0,nil
+local shown={} -- how often a person was in the film
+local function say(f,...) printf('%s',string.format(f,...)) end
+local ray
+local function free(from,to) -- metres to a wall on the way, or nil
+    ray=ray or ray_pick()
+    local d=vector():set(to):sub(from); local r=d:magnitude(); if r<.05 then return end
+    ray:set_position(from); ray:set_direction(d:normalize()); ray:set_range(r); ray:set_flags(2); ray:set_ignore_object(db.actor)
+    if ray:query() then return ray:get_distance() end
+end
+local function ground(p) local d=free(vector():set(p.x,p.y+.5,p.z),vector():set(p.x,p.y-40,p.z)); return d and p.y+.5-d end
+local function swarm(p)
+    local best,at=1e9
+    if gre_invasion.active() then for i=1,40 do if gre_swarm.left(i)>0 then local q=gre_swarm.closest(i,p); local d=q:distance_to(p); if d>.01 and d<best then best,at=d,q end end end end
+    return best,at
+end
+local function subjects()
+    local all,who={},{}
+    for _,id in ipairs(db.OnlineStalkers) do local o=level.object_by_id(id)
+        if o and o:alive() and o:position():distance_to(db.actor:position())<150 then who[#who+1]={id=id,o=o,p=vector():set(o:position())} end end
+    for _,w in ipairs(who) do
+        local near=0; for _,v in ipairs(who) do if v~=w and v.p:distance_to(w.p)<14 then near=near+1 end end
+        local d,at=swarm(w.p); local is,how=gre_invasion.afraid(w.o); local hunt=gre_swarm.after(w.id)
+        local e=w.o:best_enemy(); local s,kind=near*.12,'calm'
+        if hunt>1 and d<14 then s=s+9+math.min(hunt,20)*.25; kind='hunted'
+        elseif is and how=='shoot' and d<22 then s=s+8; kind='shoots'
+        elseif is and d<16 then s=s+6; kind='flees'
+        elseif d<14 then s=s+5; kind='among'
+        elseif e and e:alive() then s=s+3; kind='fights'; at=e:position() end
+        all[#all+1]={score=s+math.random()*2-(shown[w.id] or 0)*7+(d<9 and 3 or 0)-(kind==last_kind and 2 or 0),id=w.id,p=w.p,kind=kind,toward=at,far=d}
+    end
+    -- the stream itself where it is thick, better with people beside it
+    local many=0
+    if gre_invasion.active() then
+        local some={}
+        for i=1,40 do local n=gre_swarm.left(i); if n>0 then for k=1,40 do some[#some+1]={i=i,p=vector():set(gre_swarm.any(i))} end; many=many+n end end
+        for k=1,math.min(60,#some) do local q=some[math.random(#some)]; local near,man=0,1e9
+            for _,v in ipairs(some) do if v.p:distance_to(q.p)<9 then near=near+1 end end
+            for _,w in ipairs(who) do man=math.min(man,w.p:distance_to(q.p)) end
+            if near>2 then all[#all+1]={score=2+near*.5+(man<12 and 7 or man<20 and 3 or 0)+math.random()*2+(last_kind=='stream' and -7 or 6),swarm=q.i,p=q.p,kind='stream'} end
+        end
+        if many>60 then for _,s in ipairs(all) do if s.id and (s.kind=='calm' or s.kind=='fights' or s.far and s.far>25) then s.score=s.score-7 end end end
+    end
+    table.sort(all,function(a,b) return a.score>b.score end)
+    return all
+end
+-- a place from where the subject is seen well
+local function view(s,wide)
+    local best,eye=-1e9
+    for try=1,40 do
+        local low=s.kind=='stream' and not wide
+        local a=math.random()*6.283; local far=low and math.random(55,95)/10 or wide and math.random(11,17) or math.random(60,115)/10; local h=low and math.random(14,30)/10 or wide and math.random(32,55)/10 or math.random(16,34)/10
+        local e=vector():set(s.p.x+math.sin(a)*far,s.p.y+h,s.p.z+math.cos(a)*far)
+        local g=ground(vector():set(e.x,e.y+2,e.z))
+        if g and e.y-g<h+4 then
+            if e.y-g<1.5 then e.y=g+1.6 end
+            local mark=math.random()
+            -- walls have one side: looked at from within they let the ray through, so it goes both ways
+            if free(e,vector():set(s.p.x,s.p.y+1,s.p.z)) or free(vector():set(s.p.x,s.p.y+1,s.p.z),e) then mark=mark-20 end
+            local rx,rz=math.cos(a),-math.sin(a)
+            for _,k in ipairs({-3.5,3.5}) do if free(e,vector():set(s.p.x+rx*k,s.p.y+1.2,s.p.z+rz*k)) then mark=mark-2.5 end end
+            for i=0,5 do local b=i*1.047; local o=vector():set(e.x+math.sin(b)*2,e.y,e.z+math.cos(b)*2); if free(e,o) or free(o,e) then mark=mark-2 end end
+            if free(e,vector():set(e.x,e.y+3,e.z)) then mark=mark-4 end
+            -- whom it is about in front, what comes at them behind
+            if s.toward then local tx,tz=s.toward.x-s.p.x,s.toward.z-s.p.z; local l=math.sqrt(tx*tx+tz*tz); if l>.5 then mark=mark-(tx*math.sin(a)+tz*math.cos(a))/l*2.5 end end
+            if mark>best then best,eye=mark,e end
+        end
+    end
+    return eye,best
+end
+local function where(s)
+    if s.id then local o=level.object_by_id(s.id); if o then return o:position(),o:alive() end
+    elseif s.swarm and gre_swarm.left(s.swarm)>0 then return s.p,gre_swarm.nearest(s.swarm,s.p)<9 end
+    return s.p,false
+end
+local function cut(t)
+    local list=subjects(); number=number+1
+    local wide=number%5==1
+    local s,e,mark -- the hottest with a good view, or else the best view there is
+    for i=1,math.min(8,#list) do local v,m=view(list[i],wide)
+        if v and (not mark or m>mark) then s,e,mark=list[i],v,m end
+        if mark and mark>0 then break end
+    end
+    if mark and mark>-6 then
+        last_kind=s.kind; if s.id then shown[s.id]=(shown[s.id] or 0)+1 end
+        shot={s=s,eye=e,look=vector():set(s.p.x,s.p.y+.9,s.p.z),from=t,till=t+(wide and 7 or 8)+math.random()*3,seen=t,wide=wide,at=vector():set(s.p)}
+        say('GRE operator: %.1f %s, %s, %.0f m, mark %.1f',t,s.kind,s.id and level.object_by_id(s.id):name() or 'swarm',e:distance_to(s.p),mark)
+        return
+    end
+    if shot then shot.till=t+2 end
+end
+local before
+function look(t)
+    if not on then return end
+    local dt=before and math.max(0,math.min(.2,t-before)) or 0; before=t
+    if not shot or t>=shot.till then cut(t) end
+    if not shot then return end
+    local s=shot; local p,alive=where(s.s)
+    if s.s.kind~='stream' then
+        if not alive and not s.dead then s.dead=true; s.till=math.max(s.till,math.min(t+5,s.from+14)) end
+        if not s.dead then s.s.p=vector():set(p) end
+        local k=1-math.exp(-dt*2.2)
+        local dx,dz=(s.s.p.x-s.at.x)*k,(s.s.p.z-s.at.z)*k
+        s.at.x,s.at.z=s.at.x+dx,s.at.z+dz; s.at.y=s.at.y+(s.s.p.y-s.at.y)*k
+        -- goes along with a runner, not all the way
+        local n=vector():set(s.eye.x+dx*.6,s.eye.y,s.eye.z+dz*.6)
+        local to=vector():set(s.at):sub(s.eye); to.y=0; local far=to:magnitude(); to:normalize()
+        if far>5 then n.x=n.x+to.x*dt*.3; n.z=n.z+to.z*dt*.3 end
+        local o=vector():set(n.x+(n.x-s.eye.x)*8+to.x*.8,n.y,n.z+(n.z-s.eye.z)*8+to.z*.8); if not free(s.eye,o) and not free(o,s.eye) then s.eye=n end
+        local g=ground(s.eye); if g and s.eye.y-g<1.4 then s.eye.y=s.eye.y+(g+1.4-s.eye.y)*k end
+        if free(s.eye,vector():set(s.at.x,s.at.y+1,s.at.z)) or free(vector():set(s.at.x,s.at.y+1,s.at.z),s.eye) then if t-s.seen>1.6 and t-s.from>3.5 then s.till=t end else s.seen=t end
+    else
+        s.eye.x=s.eye.x+dt*.35
+        if alive then s.seen=t elseif t-s.seen>1.5 and t-s.from>3.5 then s.till=t end
+    end
+    local k=1-math.exp(-dt*3)
+    s.look.x=s.look.x+(s.at.x-s.look.x)*k; s.look.y=s.look.y+(s.at.y+.9-s.look.y)*k; s.look.z=s.look.z+(s.at.z-s.look.z)*k
+    local d=vector():set(s.look):sub(s.eye); local flat=math.sqrt(d.x*d.x+d.z*d.z)
+    return s.eye.x,s.eye.y,s.eye.z,math.atan2(d.x,d.z),math.atan2(d.y,flat),ground(s.eye) or s.eye.y-1.7,s.wide and 62 or 56
+end

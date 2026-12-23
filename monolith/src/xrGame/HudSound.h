@@ -98,5 +98,7 @@ public:
 	void LoadSound(CInifile const* ini, LPCSTR section, LPCSTR line, LPCSTR alias, bool exclusive = false,
 	               int type = sg_SourceType);
 	void SetPosition(LPCSTR alias, const Fvector& pos);
+	bool playing(); // a hundred armed people around ask every frame, and nearly always nothing sounds
+	void SetPositions(std::initializer_list<LPCSTR> aliases, const Fvector& pos);
 };
 //-Alundaio

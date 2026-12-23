@@ -277,7 +277,7 @@ void ground(const Fvector& eye)
 		changed = true;
 		collide::rq_result hit;
 		const Fvector from = {(x + .5f) * Cell, eye.y + 90, (z + .5f) * Cell};
-		if (g_pGameLevel->ObjectSpace.RayPick(from, Fvector().set(0, -1, 0), 250, collide::rqtStatic, hit, nullptr))
+		if (g_pGameLevel->ObjectSpace.RayPick(from, Fvector().set(0, -1, 0), 900, collide::rqtStatic, hit, nullptr))
 		{
 			g.height = from.y - hit.range;
 			const SGameMtl* m = hit.element >= 0 ? GMLib.GetMaterialByIdx(g_pGameLevel->ObjectSpace.GetStaticTris()[hit.element].material) : nullptr;
@@ -291,10 +291,15 @@ void ground(const Fvector& eye)
 	lastX = x0;
 	lastZ = z0;
 	static float height[Side * Side], water[Side * Side], next[Side * Side];
+	// Where nothing is known yet the land is as low as it gets around, otherwise a flying camera would take the mist along.
+	float lowest = 1e6f;
+	for (const Ground& g : grounds)
+		if (g.height > Unknown && _abs(g.x * Cell - eye.x) < Side * Cell && _abs(g.z * Cell - eye.z) < Side * Cell) lowest = _min(lowest, g.height);
+	if (lowest > 1e5f) lowest = eye.y - 1.7f;
 	for (int i = 0; i < Side * Side; ++i)
 	{
 		const Ground& g = grounds[u32(z0 + i / Side) % Side * Side + u32(x0 + i % Side) % Side];
-		height[i] = g.height > Unknown ? g.height : eye.y - 1.7f;
+		height[i] = g.height > Unknown ? g.height : lowest;
 		water[i] = g.water;
 	}
 	// The lowest of the neighbours takes away trees and roofs, then it is smoothed.

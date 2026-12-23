@@ -12,7 +12,14 @@
 #include "../xrRenderPC_R4/GammaMist.h"
 #include "../xrRenderPC_R4/GammaClouds.h"
 #include "../xrRenderPC_R4/GammaWater.h"
+#include "../xrRenderPC_R4/GammaMeadow.h"
+#include "../xrRenderPC_R4/GammaEdge.h"
+extern ENGINE_API float gre_thunder;
+#include "../xrRenderPC_R4/GammaSwarm.h"
+#include "../xrRenderPC_R4/GammaFilm.h"
 #include "../xrRenderPC_R4/GammaBounce.h"
+#include "../xrRenderPC_R4/GammaBatches.h"
+#include "../xrRenderPC_R4/GammaOcclusion.h"
 #include "../xrRenderPC_R4/GammaLamps.h"
 #include "../xrRenderPC_R4/GammaGlow.h"
 #include "../xrRenderPC_R4/GammaSmoke.h"
@@ -699,6 +706,25 @@ public:
 	}
 };
 
+#ifdef USE_DX11
+class CCC_GreFilm : public IConsole_Command
+{
+public:
+	CCC_GreFilm(LPCSTR N) : IConsole_Command(N) {}
+
+	virtual void Execute(LPCSTR args)
+	{
+		if (!xr_strcmp(args, "stop")) return GammaFilmR4::stop();
+		if (strstr(args, "shot ") == args) return GammaFilmR4::shot(args + 5);
+		if (strstr(args, "clock ") == args) return GammaFilm::begin(clampr(atoi(args + 6), 1, 240)); // even steps of time without a film
+		string_path file;
+		int rate = 60, megabits = 40;
+		if (sscanf(args, "%259s %d %d", file, &rate, &megabits) > 0)
+			GammaFilmR4::start(file, clampr(rate, 1, 240), clampr(megabits, 1, 300));
+	}
+};
+#endif
+
 class CCC_Screenshot : public IConsole_Command
 {
 public:
@@ -1310,6 +1336,14 @@ void xrRender_initconsole()
 	CMD4(CCC_Vector4, "r__bloom_weight", &ps_pp_bloom_weight, twb_min, twb_max);
 	CMD4(CCC_Vector4, "r__bloom_thresh", &ps_pp_bloom_thresh, twb_min, twb_max);
 #ifdef USE_DX11
+	CMD1(CCC_GreFilm, "gre_film"); // <file.mp4> [frames a second] [megabits], or stop, or shot <file.jpg>
+	CMD4(CCC_Integer, "gre_patient", &GammaFilm::patient, 0, 1); // every picture waits for all its models and textures
+	CMD4(CCC_Float, "gre_near", &Device.ViewportNear, .05f, 5.f); // metres to the nearest thing that is drawn, more of them make far things steadier
+	CMD4(CCC_Float, "gre_far_view", &gre_far_view, 1.f, 10.f); // how many times farther than the weather allows
+	CMD4(CCC_Integer, "gre_far_grass", &GammaMeadow::distance, 0, 500); // metres, simple tufts behind the grass of the pack
+	CMD4(CCC_Integer, "gre_swarm", &GammaSwarmR4::enabled, 0, 1); // swarms are drawn
+	CMD4(CCC_Float, "gre_thunder", &gre_thunder, 0.f, 60.f); // seconds between lightnings, 0 = by the weather
+	CMD4(CCC_Integer, "gre_edge", &GammaEdge::enabled, 0, 1); // hills with forest behind the edge of the map
 	CMD4(CCC_Integer, "gre_tree_batches", &GammaTrees::enabled, 0, 1);
 	CMD4(CCC_Integer, "gre_texture_stream", &GammaTextures::enabled, 0, 1); // applied when a texture is loaded
 	CMD4(CCC_Integer, "gre_texture_budget", &GammaTextures::budget, 256, 16384); // MB of full versions
@@ -1319,6 +1353,8 @@ void xrRender_initconsole()
 	CMD4(CCC_Float, "gre_smoke", &GammaSmoke::amount, 0.f, 5.f); // smoke that stays in rooms
 	CMD4(CCC_Float, "gre_bounce", &GammaBounce::amount, 0.f, 3.f); // light bounced from sunny places
 	CMD4(CCC_Float, "gre_leaves", &GammaBounce::leaves, 0.f, 3.f); // sun through the leaves
+	CMD4(CCC_Integer, "gre_occlusion", &GammaOcclusion::enabled, 0, 1); // what is behind walls and hills is not drawn
+	CMD4(CCC_Integer, "gre_batches", &GammaBatches::enabled, 0, 1); // neighbours of one material in one call
 	CMD4(CCC_Integer, "gre_lamps_keep", &GammaLamps::enabled, 0, 1); // shadows of standing lamps are kept between frames
 	extern int gre_shadow_keep;
 	CMD4(CCC_Integer, "gre_shadow_keep", &gre_shadow_keep, 0, 1);
@@ -1332,6 +1368,8 @@ void xrRender_initconsole()
 	CMD4(CCC_Float, "gre_air_midges", &GammaAir::wish[3], 0.f, 2.f);
 	CMD4(CCC_Float, "gre_air_fireflies", &GammaAir::wish[4], 0.f, 2.f);
 	CMD4(CCC_Float, "gre_air", &GammaAir::amount, 0.f, 2.f); // dust, pollen, leaves, midges and fireflies
+	extern int gre_far_poses;
+	CMD4(CCC_Integer, "gre_far_poses", &gre_far_poses, 0, 200); // longest rest between poses of far bodies, milliseconds, 0 = every frame
 	CMD4(CCC_Integer, "gre_frame_log", &GammaFrameLog::period, 0, 60); // seconds between reports in the log
 #endif
 	CMD4(CCC_Integer, "r__nightvision", &ps_r2_nightvision, 0, 3); //For beef's nightvision shader or other stuff

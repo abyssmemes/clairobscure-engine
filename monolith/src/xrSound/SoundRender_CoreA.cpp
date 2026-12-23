@@ -7,6 +7,45 @@
 #include "../xrEngine/pure.h"
 #include "../xrEngine/XR_IOConsole.h"
 
+extern ALCdevice* (*gammaOpenDevice)(HINSTANCE dll);
+
+// For films: with -film the sound goes to nobody but the film, exactly as much as each frame needs.
+namespace
+{
+constexpr u32 FilmRate = 48000;
+typedef ALCdevice* (ALC_APIENTRY *FilmOpen)(const ALCchar*);
+typedef void (ALC_APIENTRY *FilmRender)(ALCdevice*, ALCvoid*, ALCsizei);
+ALCdevice* filmDevice = nullptr;
+FilmRender filmRender = nullptr;
+CTimer filmClock;
+u64 filmDone = 0;
+
+ALCdevice* filmOpen(HINSTANCE library)
+{
+	const FilmOpen open = library ? (FilmOpen)GetProcAddress(library, "alcLoopbackOpenDeviceSOFT") : nullptr;
+	filmRender = library ? (FilmRender)GetProcAddress(library, "alcRenderSamplesSOFT") : nullptr;
+	filmDevice = open && filmRender ? open(nullptr) : nullptr;
+	Msg(filmDevice ? "* GRE film: the sound is kept for the film" : "! GRE film: this OpenAL cannot give the sound to a film");
+	return filmDevice;
+}
+
+void filmSound(short* stereo, u32 samples) { filmRender(filmDevice, stereo, samples); }
+
+// Between films the sounds go on in the ordinary time and nobody hears them.
+void filmSilence()
+{
+	if (!filmDevice) return;
+	static short nowhere[4096 * 2];
+	const u64 due = u64(filmClock.GetElapsed_ms()) * FilmRate / 1000;
+	if (GammaFilm::ticks || due > filmDone + FilmRate) filmDone = due;
+	while (filmDone + 4096 <= due)
+	{
+		filmSound(nowhere, 4096);
+		filmDone += 4096;
+	}
+}
+}
+
 namespace soundSmoothingParams {
 	float power = 1.8;
 	int steps = 15;
@@ -112,7 +151,10 @@ void CSoundRender_CoreA::_initialize(int stage)
 	R_ASSERT(snd_device_id>=0 && snd_device_id<pDeviceList->GetNumDevices());
 	const ALDeviceDesc& deviceDesc = pDeviceList->GetDeviceDesc(snd_device_id);
 	// OpenAL device
+	if (strstr(Core.Params, "-film")) gammaOpenDevice = filmOpen;
 	pDevice = alcOpenDevice(deviceDesc.name);
+	gammaOpenDevice = nullptr;
+	if (!pDevice) pDevice = alcOpenDevice(deviceDesc.name);
 	if (pDevice == NULL)
 	{
 		CHECK_OR_EXIT(0, "SOUND: OpenAL: Failed to create device.");
@@ -125,7 +167,13 @@ void CSoundRender_CoreA::_initialize(int stage)
 	deviceSpecifier = alcGetString(pDevice, ALC_DEVICE_SPECIFIER);
 
 	// Create context
-	pContext = alcCreateContext(pDevice,NULL);
+	const ALCint filmed[] = {ALC_FREQUENCY, FilmRate, 0x1990, 0x1501, 0x1991, 0x1402, 0}; // stereo of 16 bits
+	pContext = alcCreateContext(pDevice, filmDevice ? filmed : NULL);
+	if (filmDevice && pContext)
+	{
+		filmClock.Start();
+		GammaFilm::sound = filmSound;
+	}
 	if (0 == pContext)
 	{
 		CHECK_OR_EXIT(0, "SOUND: OpenAL: Failed to create context.");
@@ -241,6 +289,7 @@ void CSoundRender_CoreA::i_eax_get(const GUID* guid, u32 prop, void* val, u32 sz
 void CSoundRender_CoreA::update_listener(const Fvector& P, const Fvector& D, const Fvector& N, float dt)
 {
 	inherited::update_listener(P, D, N, dt);
+	filmSilence();
 
 	Listener.curVelocity.sub(P, Listener.position);
 

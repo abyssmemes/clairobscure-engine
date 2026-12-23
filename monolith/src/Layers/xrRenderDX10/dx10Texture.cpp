@@ -340,6 +340,15 @@ ID3DBaseTexture* CRender::texture_load(LPCSTR fRName, u32& ret_msize, bool bStag
 	string_path fname;
 	xr_strcpy(fname, fRName); //. andy if (strext(fname)) *strext(fname)=0;
 	fix_texture_name(fname);
+	// levels\one world\location\build_details_bump lies in levels\location\ of the pack.
+	if (GammaWorld::active() && !strncmp(fname, "levels\\", 7) && strstr(fname, "build_details_bump") && !FS.exist(fn, "$game_textures$", fname, ".dds"))
+		if (LPCSTR own = strchr(fname + 7, '\\'))
+			if (strchr(own + 1, '\\'))
+			{
+				string_path name;
+				strconcat(sizeof(name), name, "levels", own);
+				if (FS.exist(fn, "$game_textures$", name, ".dds")) xr_strcpy(fname, name);
+			}
 	IReader* S = NULL;
 	//if (!FS.exist(fn,"$game_textures$",	fname,	".dds")	&& strstr(fname,"_bump"))	goto _BUMP_from_base;
 	if (strstr(fname, "_bump"))

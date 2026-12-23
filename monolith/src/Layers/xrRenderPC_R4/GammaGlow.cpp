@@ -130,8 +130,9 @@ void adjust(CEnvironment& env)
 		bool known = g.weathers.empty();
 		for (const auto& w : g.weathers) known |= weather.size() && strstr(*weather, w.c_str());
 		// A minute to come or to go, whatever the reason.
-		const float step = Device.fTimeDelta / 60, target = fits && known ? 1.f : 0.f;
-		g.live = force ? (int(i) + 1 == force ? 1.f : 0.f) : g.live + clampr(target - g.live, -step, step);
+		const float step = Device.fTimeDelta / (force ? 6 : 60), target = fits && known ? 1.f : 0.f;
+		const float wish = force ? (int(i) + 1 == force ? 1.f : 0.f) : target;
+		g.live += clampr(wish - g.live, -step, step);
 		share[i] = force ? g.live : g.live * hours(g.hours, hour) * inside(g, Device.vCameraPosition) * dry;
 		sum += share[i];
 	}

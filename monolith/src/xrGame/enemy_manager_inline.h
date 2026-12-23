@@ -20,6 +20,7 @@ IC const CEntityAlive* CEnemyManager::last_enemy() const
 
 IC CEnemyManager::USEFULE_CALLBACK& CEnemyManager::useful_callback()
 {
+	m_answers.clear(); // the caller may put another script here
 	return (m_useful_callback);
 }
 

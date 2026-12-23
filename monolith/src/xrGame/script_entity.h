@@ -69,6 +69,9 @@ public:
 protected:
 	ref_sound* m_current_sound;
 	xr_vector<CSavedSound> m_saved_sounds;
+	struct CHeard { u16 id; int type; u32 time; float power; };
+	xr_vector<CHeard> m_heard;
+	u32 m_hear_until = 0, m_hear_left = 0;
 
 public:
 	CScriptEntity();

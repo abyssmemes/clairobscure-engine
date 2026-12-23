@@ -449,4 +449,5 @@ public:
 
 ENGINE_API extern Flags32 psEnvFlags;
 ENGINE_API extern float psVisDistance;
+ENGINE_API extern float gre_far_view; // how many times farther than the weather allows
 #endif //EnvironmentH

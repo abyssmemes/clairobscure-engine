@@ -45,6 +45,12 @@
 	<string id="ui_mcm_gre_graphics_smoke">
 		<text>Smoke in rooms</text>
 	</string>
+	<string id="ui_mcm_gre_graphics_grass">
+		<text>Grass</text>
+	</string>
+	<string id="ui_mcm_gre_graphics_far_grass">
+		<text>Distant grass, metres</text>
+	</string>
 	<string id="ui_mcm_gre_graphics_clouds">
 		<text>Volumetric clouds</text>
 	</string>

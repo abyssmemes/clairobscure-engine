@@ -7,6 +7,11 @@
 float psShedulerCurrent = 10.f;
 float psShedulerTarget = 10.f;
 const float psShedulerReaction = 0.1f;
+// Milliseconds of a frame for the thoughts of all creatures. It used to grow to 66 under load, so the slower the
+// frame was, the more it had to carry. Now a crowd thinks in turns and the frame stays short.
+ENGINE_API int gre_ai_budget = 5;
+static float extra = 0.f;
+ENGINE_API u32 gre_ai_thoughts[3] = {}; // for the log: how many, how late in all, the latest, milliseconds
 BOOL g_bSheduleInProgress = FALSE;
 
 //-------------------------------------------------------------------------------------
@@ -366,6 +371,9 @@ void CSheduler::ProcessStep()
 		if (scale > 2.25f && GammaWorld::active()) dwUpdate = 15000 + (u32(size_t(T.Object) >> 4) & 8191);
 
 
+		++gre_ai_thoughts[0];
+		gre_ai_thoughts[1] += delta_ms;
+		gre_ai_thoughts[2] = _max(gre_ai_thoughts[2], delta_ms);
 		m_current_step_obj = T.Object;
 		// try {
 		T.Object->shedule_Update(clampr(Elapsed, u32(1), u32(_max(u32(T.Object->shedule.t_max), u32(1000)))));
@@ -410,7 +418,7 @@ void CSheduler::ProcessStep()
 #endif // DEBUG
 
 		//
-		if ((i % 3) != (3 - 1))
+		if (!gre_ai_budget && (i % 3) != (3 - 1))
 			continue;
 
 		if (Device.dwPrecacheFrame == 0 && CPU::QPC() > cycles_limit)
@@ -427,6 +435,18 @@ void CSheduler::ProcessStep()
 		Push(ItemsProcessed.back());
 		ItemsProcessed.pop_back();
 	}
+
+	// While the frame is short enough and the creatures are late with their thoughts, they get the spare time.
+	static u32 seen[2] = {};
+	static float late = 0.f;
+	if (gre_ai_thoughts[0] < seen[0]) seen[0] = seen[1] = 0;
+	const u32 thoughts = gre_ai_thoughts[0] - seen[0];
+	late += ((thoughts ? float(gre_ai_thoughts[1] - seen[1]) / thoughts : 0.f) - late) * 0.05f;
+	seen[0] = gre_ai_thoughts[0];
+	seen[1] = gre_ai_thoughts[1];
+	if (Device.fTimeDelta > 0.030f || late < 100.f) extra -= 0.3f;
+	else if (Device.fTimeDelta < 0.027f && late > 200.f) extra += 0.1f;
+	clamp(extra, 0.f, 2.f * gre_ai_budget);
 
 	// always try to decrease target
 	psShedulerTarget -= psShedulerReaction;
@@ -498,7 +518,7 @@ void CSheduler::Update()
 #ifdef DEBUG_SCHEDULER
     Msg("SCHEDULER: PROCESS STEP FINISHED %d", Device.dwFrame);
 #endif // DEBUG_SCHEDULER
-	clamp(psShedulerTarget, 3.f, 66.f);
+	clamp(psShedulerTarget, 3.f, gre_ai_budget ? float(gre_ai_budget) + extra : 66.f);
 	psShedulerCurrent = 0.9f * psShedulerCurrent + 0.1f * psShedulerTarget;
 	Device.Statistic->fShedulerLoad = psShedulerCurrent;
 

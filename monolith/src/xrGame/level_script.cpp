@@ -57,6 +57,7 @@
 #include "ui\UILogsWnd.h"
 #include "game_news.h"
 #include "alife_registry_wrappers.h"
+#include "GammaSwarm.h"
 
 using namespace luabind;
 
@@ -2162,6 +2163,7 @@ extern void open_originals_link();
 
 void CLevel::script_register(lua_State* L)
 {
+	GammaSwarmLife::register_script(L);
 	module(L)
 		[
 			class_<CEnvDescriptor>("CEnvDescriptor")

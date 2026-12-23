@@ -44,6 +44,7 @@ void CSE_ALifeDynamicObject::on_before_register()
 
 #include "level.h"
 #include "map_manager.h"
+#include "../xrServerEntities/xrServer_Objects_ALife_Smartcovers.h"
 
 void CSE_ALifeDynamicObject::on_unregister()
 {
@@ -175,7 +176,8 @@ void CSE_ALifeDynamicObject::try_switch_online()
 
 void CSE_ALifeDynamicObject::try_switch_offline()
 {
-	if (!can_switch_offline() && !far_away(this, 1.2f))
+	// the manager of covers and the people in them keep a smart cover until the world is closed
+	if (!can_switch_offline() && (smart_cast<CSE_SmartCover*>(this) || !far_away(this, 1.2f)))
 		return;
 
 	if (!can_switch_online())

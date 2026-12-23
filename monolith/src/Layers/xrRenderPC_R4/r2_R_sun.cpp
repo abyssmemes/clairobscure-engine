@@ -1,4 +1,5 @@
 #include "stdafx.h"
+#include "GammaSwarm.h"
 #include "../../xrEngine/igame_persistent.h"
 #include "../../xrEngine/irenderable.h"
 #include "../xrRender/FBasicVisual.h"
@@ -1186,7 +1187,8 @@ void CRender::render_sun_cascade(u32 cascade_ind)
 	GammaFrameLog::mark(calc[_min(cascade_ind, 3u)]);
 	light* fuckingsun = (light*)Lights.sun_adapted._get();
 
-	const bool keep = gre_shadow_keep && cascade_ind && cascade_ind < 3 && !Device.m_SecondViewport.IsSVPFrame();
+	const bool swarm = cascade_ind < 2 && GammaSwarmR4::around(cascade_ind ? 45.f : 25.f); // it moves all the time
+	const bool keep = gre_shadow_keep && !swarm && cascade_ind && cascade_ind < 3 && !Device.m_SecondViewport.IsSVPFrame();
 	KeptShadow& old = kept[cascade_ind ? _min(cascade_ind, 2u) - 1 : 0];
 	ref_rt& old_map = Target->rt_smap_kept[cascade_ind ? _min(cascade_ind, 2u) - 1 : 0];
 	if (keep)
@@ -1461,6 +1463,7 @@ void CRender::render_sun_cascade(u32 cascade_ind)
 			RCache.set_xform_project(fuckingsun->X.D.combine);
 			GammaFrameLog::mark(draw[_min(cascade_ind, 3u)]);
 			r_dsgraph_render_graph(0);
+			if (swarm) GammaSwarmR4::shadow(fuckingsun->X.D.combine, cascade_ind ? 45.f : 25.f);
 			if (psDeviceFlags2.test(rsGrassShadow) && cascade_ind <= ps_ssfx_grass_shadows.x)
 			{
 				GammaFrameLog::mark("sun grass");

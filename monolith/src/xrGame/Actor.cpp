@@ -1,6 +1,7 @@
 ﻿#include "pch_script.h"
 #include "Actor_Flags.h"
 #include "hudmanager.h"
+#include "../xrCore/GammaFilm.h"
 #ifdef DEBUG
 
 #	include "PHDebug.h"
@@ -544,6 +545,7 @@ struct playing_pred
 
 void CActor::Hit(SHit* pHDS)
 {
+	if (GammaFilm::patient) return; // the player only carries the camera of a film
 	bool b_initiated = pHDS->aim_bullet; // physics strike by poltergeist
 
 	pHDS->aim_bullet = false;
@@ -1113,6 +1115,7 @@ float CActor::currentFOV()
 
 void CActor::UpdateCL()
 {
+	if (GammaFilm::patient) conditions().SetHealth(1.f);
 	if (g_Alive() && Level().CurrentViewEntity() == this)
 	{
 		if (CurrentGameUI() && (!CurrentGameUI()->TopInputReceiver() || (CurrentGameUI()->TopInputReceiver() && !CurrentGameUI()->TopInputReceiver()->StopAnyMove())) && !m_holder)
@@ -1600,6 +1603,7 @@ void CActor::set_state_box(u32 mstate)
 
 void CActor::shedule_Update(u32 DT)
 {
+	if (GammaFilm::patient) conditions().SetHealth(1.f);
 	setSVU(OnServer());
 	//.	UpdateInventoryOwner			(DT);
 

@@ -355,9 +355,27 @@ float CVisualMemoryManager::get_visible_value(const CGameObject* game_object, fl
 	//Alundaio: hijack not_yet_visible_object to lua
 	::luabind::functor<float> funct;
 	if (ai().script_engine().functor("visual_memory_manager.get_visible_value", funct))
-		return (funct(m_object ? m_object->lua_game_object() : 0, game_object ? game_object->lua_game_object() : 0,
+	{
+		const u16 id = game_object ? game_object->ID() : 0;
+		++GammaMemo::count.see;
+		float value;
+		if (GammaMemo::rest && id && m_answers.find(id, value))
+		{
+			++GammaMemo::count.seeKept;
+			return value;
+		}
+		value = (funct(m_object ? m_object->lua_game_object() : 0, game_object ? game_object->lua_game_object() : 0,
 		              time_delta, current_state().m_time_quant, luminocity, current_state().m_velocity_factor,
 		              object_velocity, distance, object_distance, always_visible_distance));
+		if (GammaMemo::rest && id)
+		{
+			// How well a friend is seen decides nothing, about an enemy it is asked more often.
+			const CEntityAlive* alive = smart_cast<const CEntityAlive*>(game_object);
+			const bool enemy = alive && m_object && m_object->is_relation_enemy(alive);
+			m_answers.keep(id, value, (enemy ? 4 : 8) * GammaMemo::rest);
+		}
+		return value;
+	}
 	//-Alundaio
 
 	return (
@@ -449,6 +467,19 @@ bool CVisualMemoryManager::visible(const CGameObject* game_object, float time_de
 	}
 
 	object->m_update_time = Device.dwTimeGlobal;
+	// Who is already in full sight stays in sight: the value only grows and has a ceiling.
+	if (GammaMemo::rest && game_object->ID() && object->m_value > current_state().m_visibility_threshold)
+	{
+		float ignored;
+		if (m_seen.find(game_object->ID(), ignored))
+		{
+			++GammaMemo::count.see;
+			++GammaMemo::count.seeKept;
+			object->m_prev_time = get_prev_time(game_object);
+			return true;
+		}
+		m_seen.keep(game_object->ID(), 1.f, 3000); // the scripts still have to learn that it is seen
+	}
 	object->m_value += get_visible_value(game_object, distance, object_distance, time_delta,
 	                                     get_object_velocity(game_object, *object), object_luminocity(game_object));
 	clamp(object->m_value, 0.f, current_state().m_visibility_threshold + EPS_L);
@@ -650,6 +681,8 @@ struct CVisibleObjectPredicateEx
 
 void CVisualMemoryManager::remove_links(CObject* object)
 {
+	m_answers.forget(object->ID());
+	m_seen.forget(object->ID());
 	{
 		VERIFY(m_objects);
 		VISIBLES::iterator I = std::find_if(m_objects->begin(), m_objects->end(), CVisibleObjectPredicateEx(object));

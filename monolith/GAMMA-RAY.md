@@ -25,6 +25,12 @@
 | Экранные эффекты без лишних копий, `CRenderTarget::give`. Контактные тени ламп считаются, только если лампы есть | `r4_rendertarget.cpp`, `rendertarget_phase_blur.cpp`, `rendertarget_phase_smaa.cpp`, `dx10SH_Texture.cpp`, `R_Backend_Runtime.cpp` |
 | Зрение NPC: стены раньше объектов, остановка на первом непрозрачном треугольнике, `COLLIDER::ray_stop_at` | `src/xrEngine/Feel_Vision.cpp`, `src/xrCDB/xrCDB.h`, `xrCDB_ray.cpp` |
 | Средний и дальний слой теней солнца через кадр, команда `gre_shadow_keep` | `r2_R_sun.cpp`, `r4_rendertarget.cpp` |
+| Скрытое за стенами и холмами не рисуется, по глубине прошлых кадров, команда `gre_occlusion` | `GammaOcclusion.cpp`, `HOM.cpp`, `DetailManager.cpp`, `r__dsgraph_render.cpp`, `r4_R_render.cpp` |
+| Дальняя трава: простые пучки за травой сборки и земля в её цвет, команда `gre_far_grass` (метры). В GAMMA за границей травы нет ничего, её собственная трава на такую дальность слишком дорога. Цвет, рост, ветер и шейдер точек берутся у неё | `GammaMeadow.cpp`, `GammaMeadow.h`, `DetailManager.cpp`, `r4_R_render.cpp` |
+| Изгиб травы считается только рядом с теми, кто её задевает | `GammaTrees.cpp`, `src/Layers/xrRenderDX10/dx10DetailManager_VS.cpp` |
+| Рельеф травы присоединённых локаций берётся из папки самой локации | `src/Layers/xrRenderDX10/dx10Texture.cpp` |
+| Лог пишет, кто закрыл игру: окно, клавиши или команда | `src/xrEngine/Device_wndproc.cpp`, `Xr_input.cpp`, `xr_ioc_cmd.cpp` |
+| Стены и неподвижные вещи одного материала рисуются пачками, команда `gre_batches` | `GammaBatches.cpp`, `GammaGeometry.cpp`, `FVisual.cpp`, `FProgressive.cpp`, `r__dsgraph_render.cpp` |
 | Хранимые тени неподвижных ламп, команда `gre_lamps_keep` | `GammaLamps.cpp`, `r2_R_lights.cpp`, `r__dsgraph_build.cpp`, `r4_rendertarget.cpp` |
 | Количество каждого вида частиц, команды `gre_air_dust`, `_pollen`, `_leaves`, `_midges`, `_fireflies`. Страница настроек в MCM лежит в `sdk/world/scripts/gre_graphics_mcm.script` | `src/Layers/xrRenderPC_R4/GammaAir.cpp`, `xrRender_console.cpp` |
 | Дни, когда воздух светится цветом солнца, поверх погод GAMMA, правила в `gamma_ray\glow.ltx`, команды `gre_glow`, `gre_glow_force` | `src/Layers/xrRenderPC_R4/GammaGlow.cpp`, `GammaLuck.h` |
@@ -35,6 +41,11 @@
 | Файлы `mod_*.ltx` в папке погоды правят другую погоду, а не считаются новой | `src/xrEngine/Environment_misc.cpp` |
 | Прозрачное берётся из списка первого прохода, мир второй раз не обходится | `src/Layers/xrRender/r__dsgraph_build.cpp`, `src/Layers/xrRenderPC_R4/r4_R_render.cpp` |
 | Работа делится между ядрами: `GammaWork::parallel` | `src/xrCore/GammaWork.cpp` |
+| Большие бои. Скрипты GAMMA отвечают «враг ли он» и «видно ли его» заново для каждой пары, их ответы движок помнит недолго, про игрока спрашивает всегда. Делёж целей один на группу, повторные звуки в скрипты не идут. Команда `gre_ai_rest` | `src/xrGame/GammaMemo.h`, `enemy_manager.cpp`, `visual_memory_manager.cpp`, `script_entity.cpp`, `memory_manager.cpp`, `agent_enemy_manager.cpp` |
+| Формула зрения GAMMA без изменений, общие величины читаются раз за кадр | `sdk/world/scripts/gre_sight.script` |
+| Время на мысли существ в кадре: `gre_ai_budget`, свободное время кадра отдаётся опоздавшим | `src/xrEngine/xrSheduler.cpp` |
+| Далёкие тела меняют позу реже (`gre_far_poses`), ноги ставятся по земле до 35 м, прицел приближает | `src/Layers/xrRender/r__dsgraph_build.cpp`, `src/xrGame/CharacterPhysicsSupport.cpp` |
+| Молчащее оружие не ищет свои звуки каждый кадр | `src/xrGame/HudSound.cpp`, `WeaponMagazined.cpp` |
 | Дальше 250 м жители без тела. Зоны и аномалии остаются. Весь мир осматривается маленькими порциями | `src/xrGame/alife_dynamic_object.cpp`, `alife_update_manager.cpp` |
 | Далёкие объекты реже обновляются и реже отдают своё состояние | `src/xrEngine/xrSheduler.cpp`, `xr_object_list.cpp` |
 | Вещь исчезает вместе с хозяином, даже если появилась у него в последний миг | `CLevel::destroy_orphans` в `src/xrGame/Level.cpp` |
@@ -44,6 +55,15 @@
 | Кадры без интерфейса с ключом `--gre-clean-frame` | `src/xrGame/HUDManager.cpp` |
 | Указатель объектов охватывает весь мир, иначе каждый луч зрения NPC перебирал все объекты | `src/xrCDB/ISpatial.cpp` |
 | Пока игра запускается, видны заставка и благодарности авторам, список в `gamma_ray\thanks.txt`, отключить — `-nosplash` | `src/xrEngine/GammaThanks.cpp` |
+| Запись видео из игры без посторонних программ: ровное время, картинка и звук в mp4, команды `gre_film`, `gre_patient` | `src/xrCore/GammaFilm.cpp`, `src/Layers/xrRenderPC_R4/GammaFilm.cpp`, OpenAL `alc.cpp` |
+| Дальний обзор в несколько километров для съёмок, команда `gre_far_view` | `src/xrEngine/CameraManager.cpp`, `Environment_misc.cpp` |
+| За краем карты плоские холмы с лесом и травой, без моделей и физики | `src/Layers/xrRenderPC_R4/GammaEdge.cpp`, `tools/world-edge.mjs` |
+| Стаи: сотни крыс, крысиных волков, собак, кабанов и плотей бегут одной волной и рисуются одним вызовом, из Lua через `gre_swarm` | `src/xrCore/GammaSwarm.cpp`, `src/xrGame/GammaSwarm.cpp`, `src/Layers/xrRenderPC_R4/GammaSwarm.cpp` |
+| Нашествие перед выбросом: сирена, поток между воюющими, укрытия, паника и стрельба NPC по схеме GAMMA | `sdk/world/scripts/gre_invasion.script` |
+| Отряд: линия фронта, уверенность, обход с флангов | `src/xrGame/GammaSquad.cpp` |
+| Умные укрытия не выгружаются вместе с дальними местами, иначе вылет в бою | `src/xrGame/alife_dynamic_object.cpp` |
+| Модели двух АК-105, которые теряются из-за спора модов сборки | `sdk/world/configs/mod_system_zzzzzzzzzz_clair_fixes.ltx` |
+| Частота молний задаётся командой `gre_thunder` | `src/xrEngine/thunderbolt.cpp` |
 | Названия клавиш, которых нет в латинице, заменяются постоянными | `src/xrGame/xr_level_controller.cpp` |
 
 ## Замеры

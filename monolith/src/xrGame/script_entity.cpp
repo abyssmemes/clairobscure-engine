@@ -28,6 +28,8 @@
 #include "ai_object_location.h"
 #include "movement_manager.h"
 #include "script_callback_ex.h"
+#include "GammaMemo.h"
+#include "../xrCore/GammaSampler.h"
 #include "game_object_space.h"
 
 void __stdcall ActionCallback(IKinematics* tpKinematics);
@@ -698,6 +700,23 @@ const CScriptEntityAction* CScriptEntity::GetActionByIndex(u32 action_index) con
 	return (m_tpActionQueue[action_index]);
 }
 
+extern ENGINE_API u32 gre_ai_thoughts[3];
+int GammaMemo::rest = 250;
+bool GammaMemo::trust = false;
+GammaMemo::Count GammaMemo::count = {};
+void GammaMemo::report()
+{
+	static u32 at = 0;
+	if (!GammaSampler::active() || Device.dwTimeGlobal - at < 10000) return;
+	at = Device.dwTimeGlobal;
+	const Count& c = count;
+	Msg("GRE crowd: in 10 s enemies asked %u kept %u, sight asked %u kept %u, sounds %u not repeated %u", c.enemy, c.enemyKept, c.see, c.seeKept, c.sound, c.soundKept);
+	Msg("GRE crowd: updates %u, late by %u ms on average, %u at most", gre_ai_thoughts[0], gre_ai_thoughts[1] / _max(1u, gre_ai_thoughts[0]), gre_ai_thoughts[2]);
+	ZeroMemory(gre_ai_thoughts, sizeof(gre_ai_thoughts));
+	Msg("GRE crowd: thoughts %u, one creature thinks every %u ms on average, %u at most", c.thoughts, c.gap / _max(1u, c.thoughts), c.longest);
+	count = {};
+}
+
 void CScriptEntity::sound_callback(const CObject* object, int sound_type, const Fvector& position, float sound_power)
 {
 	if (!smart_cast<const CGameObject*>(object))
@@ -705,6 +724,37 @@ void CScriptEntity::sound_callback(const CObject* object, int sound_type, const 
 
 	if (!this->object().callback(GameObject::eSound))
 		return;
+
+	++GammaMemo::count.sound;
+	if (GammaMemo::rest && object->ID())
+	{
+		// The scripts of the pack throw away what a creature hears from itself.
+		if (object->ID() == this->object().ID())
+		{
+			++GammaMemo::count.soundKept;
+			return;
+		}
+		const u32 now = Device.dwTimeGlobal;
+		CHeard* place = nullptr;
+		for (CHeard& h : m_heard)
+		{
+			const bool recent = now >= h.time && now - h.time < u32(GammaMemo::rest);
+			if (recent && h.id == object->ID() && h.type == sound_type)
+			{
+				if (sound_power <= h.power * 1.25f)
+				{
+					++GammaMemo::count.soundKept;
+					return;
+				}
+				place = &h;
+				break;
+			}
+			if (!recent) place = &h;
+		}
+		const CHeard fresh = {object->ID(), sound_type, now, sound_power};
+		if (place) *place = fresh;
+		else m_heard.push_back(fresh);
+	}
 
 	m_saved_sounds.push_back(
 		CSavedSound(
@@ -733,6 +783,30 @@ int CScriptEntity::get_enemy_strength()
 
 void CScriptEntity::process_sound_callbacks()
 {
+	if (m_saved_sounds.empty()) return;
+	if (GammaMemo::rest)
+	{
+		// In the noise of a battle only the loudest sounds are told apart. The player is heard always.
+		constexpr u32 Most = 4;
+		if (Device.dwTimeGlobal >= m_hear_until || m_hear_until > Device.dwTimeGlobal + 2000)
+		{
+			m_hear_until = Device.dwTimeGlobal + GammaMemo::rest;
+			m_hear_left = Most;
+		}
+		if (m_saved_sounds.size() > m_hear_left)
+		{
+			std::sort(m_saved_sounds.begin(), m_saved_sounds.end(), [](const CSavedSound& a, const CSavedSound& b)
+			{
+				if (!a.m_game_object_id != !b.m_game_object_id) return !a.m_game_object_id;
+				return a.m_sound_power > b.m_sound_power;
+			});
+			u32 keep = 0;
+			while (keep < m_saved_sounds.size() && (!m_saved_sounds[keep].m_game_object_id || keep < m_hear_left)) ++keep;
+			GammaMemo::count.soundKept += m_saved_sounds.size() - keep;
+			m_saved_sounds.resize(keep, CSavedSound(0, 0, Fvector(), 0.f));
+		}
+		m_hear_left -= _min(m_hear_left, u32(m_saved_sounds.size()));
+	}
 	xr_vector<CSavedSound>::const_iterator I = m_saved_sounds.begin();
 	xr_vector<CSavedSound>::const_iterator E = m_saved_sounds.end();
 	for (; I != E; ++I)

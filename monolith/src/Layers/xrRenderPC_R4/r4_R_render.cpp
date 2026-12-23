@@ -2,10 +2,14 @@
 #include "GammaPostR4.h"
 #include "GammaFrameLog.h"
 #include "GammaLamps.h"
+#include "GammaOcclusion.h"
 #include "GammaAir.h"
 #include "GammaMist.h"
 #include "GammaClouds.h"
 #include "GammaWater.h"
+#include "GammaMeadow.h"
+#include "GammaEdge.h"
+#include "GammaSwarm.h"
 #include "GammaGeometry.h"
 #include "GammaTextures.h"
 #include "GammaTrees.h"
@@ -238,6 +242,7 @@ void CRender::Render()
 	PIX_EVENT(CRender_Render);
 	GammaTextures::update();
 	GammaGeometry::update();
+	GammaOcclusion::update();
 	GammaTrees::report();
 
 	VERIFY(0 == mapDistort.size() + mapHUDDistort.size());
@@ -355,7 +360,9 @@ void CRender::Render()
 	if (bSUN) set_Recorder(&main_coarse_structure);
 	else set_Recorder(NULL);
 	phase = PHASE_NORMAL;
+	GammaOcclusion::looking = true;
 	render_main(Device.mFullTransform, true);
+	GammaOcclusion::looking = false;
 	set_Recorder(NULL);
 	r_pmask(true, false); // disable priority "1"
 	Device.Statistic->RenderCALC.End();
@@ -410,6 +417,8 @@ void CRender::Render()
 		r_dsgraph_render_graph(0);
 		GammaFrameLog::mark("scene lods");
 		r_dsgraph_render_lods(true, true);
+		if (!Device.m_SecondViewport.IsSVPFrame()) GammaEdge::draw();
+		GammaSwarmR4::draw();
 		GammaFrameLog::mark("scene grass");
 		if (Details) Details->Render();
 		GammaFrameLog::mark("scene land");
@@ -515,6 +524,8 @@ void CRender::Render()
 		if (!Device.m_SecondViewport.IsSVPFrame() && !o.dx10_msaa) GammaPostR4::markWeapon(HW.pContext, HW.pBaseZB, Device.dwFrame);
 		GammaFrameLog::mark("scene lods");
 		r_dsgraph_render_lods(true, true);
+		if (!Device.m_SecondViewport.IsSVPFrame()) GammaEdge::draw();
+		GammaSwarmR4::draw();
 		GammaFrameLog::mark("scene grass");
 		if (Details) Details->Render();
 		GammaFrameLog::mark("scene land");
@@ -564,6 +575,7 @@ void CRender::Render()
 		PIX_EVENT(DEFER_RAIN);
 		render_rain();
 	}
+	if (Details) GammaMeadow::ground(*Details);
 	GammaWater::wet();
 
 	GammaFrameLog::mark("contact shadows");

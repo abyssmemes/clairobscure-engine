@@ -8,6 +8,10 @@
 
 #include "DetailManager.h"
 #include "cl_intersect.h"
+#if RENDER==R_R4
+#include "../xrRenderPC_R4/GammaOcclusion.h"
+#include "../xrRenderPC_R4/GammaMeadow.h"
+#endif
 
 #ifdef _EDITOR
 #	include "ESceneClassList.h"
@@ -257,6 +261,9 @@ void CDetailManager::Load()
 	swing_desc[1].rot1 = pSettings->r_float("details", "swing_fast_rot1");
 	swing_desc[1].rot2 = pSettings->r_float("details", "swing_fast_rot2");
 	swing_desc[1].speed = pSettings->r_float("details", "swing_fast_speed");
+#if RENDER==R_R4
+	GammaMeadow::load(*this);
+#endif
 }
 #endif
 int CDetailManager::nearest(const Fvector& eye) const
@@ -371,6 +378,9 @@ void CDetailManager::follow(CDetailManager*& now, const Fvector& eye)
 void CDetailManager::Unload()
 {
 	if (!dtFS) return;
+#if RENDER==R_R4
+	GammaMeadow::unload(*this);
+#endif
 	cache_task.clear();
 	for (u32 i = 0; i < dm_cache_size; ++i)
 	{
@@ -467,6 +477,9 @@ void CDetailManager::UpdateVisibleM()
 				{
 					continue; // invisible-occlusion
 				}
+#if RENDER==R_R4
+				if (GammaOcclusion::hidden(S.vis.box)) continue;
+#endif
 #endif
 				// Add to visibility structures
 				if (RDEVICE.dwFrame > S.frame)
@@ -573,6 +586,9 @@ void CDetailManager::Render()
 	RCache.set_xform_world(Fidentity);
 	if (UseVS()) hw_Render();
 	else soft_Render();
+#if RENDER==R_R4
+	GammaMeadow::draw(*this);
+#endif
 	RCache.set_CullMode(CULL_CCW);
 
 	g_pGamePersistent->m_pGShaderConstants->m_blender_mode.w = 0.0f; //--#SM+#-- Ôëaa eîíöa ?aíäa?a o?aâu [end of grass render]	

@@ -8,6 +8,8 @@
 
 #pragma once
 
+#include "GammaSquad.h"
+
 class CAgentCorpseManager;
 class CAgentEnemyManager;
 class CAgentExplosiveManager;
@@ -52,6 +54,8 @@ private:
 #endif // USE_SCHEDULER_IN_AGENT_MANAGER
 
 public:
+	GammaSquad squad;
+
 	CAgentManager();
 	// final class, no virtual destructor needed
 	~CAgentManager();

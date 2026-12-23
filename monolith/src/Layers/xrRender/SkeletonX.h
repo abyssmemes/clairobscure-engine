@@ -99,6 +99,7 @@ protected:
 	                       u16 bone_id, u32 iBase, u32 iCount) =0;
 public:
 	BOOL has_visible_bones();
+	int links() const { return RenderMode < RM_SKINNING_1B ? 0 : RenderMode - RM_SKINNING_1B + 1; } // bones of a vertex, 0 for special ways
 
 	//--DSR-- SilencerOverheat_start
 	BOOL has_bone_id(u16 bone_id)

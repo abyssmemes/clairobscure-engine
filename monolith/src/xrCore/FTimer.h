@@ -2,6 +2,8 @@
 #define FTimerH
 #pragma once
 
+#include "GammaFilm.h"
+
 class CTimer_paused;
 
 class XRCORE_API pauseMngr
@@ -25,7 +27,10 @@ protected:
 	u64 qwPausedTime;
 	u64 qwPauseAccum;
 	bool bPause;
+	bool bFilm = false; // goes by the clock of the film
+	ICF u64 now() const { return bFilm && GammaFilm::ticks ? GammaFilm::ticks : CPU::QPC(); }
 public:
+	void film() { bFilm = true; }
 	CTimerBase() : qwStartTime(0), qwPausedTime(0), qwPauseAccum(0), bPause(false)
 	{
 	}
@@ -33,13 +38,13 @@ public:
 	ICF void Start()
 	{
 		if (bPause) return;
-		qwStartTime = CPU::QPC() - qwPauseAccum;
+		qwStartTime = now() - qwPauseAccum;
 	}
 
 	ICF u64 GetElapsed_ticks() const
 	{
 		if (bPause) return qwPausedTime;
-		else return CPU::QPC() - qwStartTime - CPU::qpc_overhead - qwPauseAccum;
+		else return now() - qwStartTime - (bFilm && GammaFilm::ticks ? 0 : CPU::qpc_overhead) - qwPauseAccum;
 	}
 
 	IC u32 GetElapsed_ms() const { return u32(GetElapsed_ticks() * u64(1000) / CPU::qpc_freq); }
@@ -166,7 +171,7 @@ public:
 	{
 		if (bPause == b) return;
 
-		u64 _current = CPU::QPC() - CPU::qpc_overhead;
+		u64 _current = now() - CPU::qpc_overhead;
 		if (b)
 		{
 			save_clock = _current;
@@ -183,7 +188,11 @@ public:
 class XRCORE_API CTimer_paused : public CTimer_paused_ex
 {
 public:
-	CTimer_paused() { g_pauseMngr().Register(*this); }
+	CTimer_paused()
+	{
+		film();
+		g_pauseMngr().Register(*this);
+	}
 	virtual ~CTimer_paused() { g_pauseMngr().UnRegister(*this); }
 };
 

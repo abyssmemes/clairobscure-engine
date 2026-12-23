@@ -462,6 +462,8 @@
     <ClCompile Include="file_stream_reader.cpp" />
     <ClCompile Include="GammaWorld.cpp" />
     <ClCompile Include="GammaSampler.cpp" />
+    <ClCompile Include="GammaFilm.cpp" />
+    <ClCompile Include="GammaSwarm.cpp" />
     <ClCompile Include="GammaWork.cpp" />
     <ClCompile Include="FS.cpp" />
     <ClCompile Include="FTimer.cpp" />
@@ -576,6 +578,8 @@
     <ClInclude Include="file_stream_reader.h" />
     <ClInclude Include="GammaWorld.h" />
     <ClInclude Include="GammaSampler.h" />
+    <ClInclude Include="GammaFilm.h" />
+    <ClInclude Include="GammaSwarm.h" />
     <ClInclude Include="GammaWork.h" />
     <ClInclude Include="FixedMap.h" />
     <ClInclude Include="FixedSet.h" />

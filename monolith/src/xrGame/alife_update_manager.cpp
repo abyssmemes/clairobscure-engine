@@ -8,6 +8,7 @@
 
 #include "stdafx.h"
 #include "../xrCore/GammaSampler.h"
+#include "GammaMemo.h"
 #include "alife_update_manager.h"
 #include "alife_simulator_header.h"
 #include "alife_time_manager.h"
@@ -101,6 +102,7 @@ void CALifeUpdateManager::update_switch()
 	init_ef_storage();
 
 	GammaSampler::Part part("life: near or far");
+	GammaMemo::report();
 	START_PROFILE("ALife/switch")
 		;
 		graph().level().update(CSwitchPredicate(this), Device.dwPrecacheFrame > 0);
