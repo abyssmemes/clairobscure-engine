@@ -25,6 +25,7 @@
 | Экранные эффекты без лишних копий, `CRenderTarget::give`. Контактные тени ламп считаются, только если лампы есть | `r4_rendertarget.cpp`, `rendertarget_phase_blur.cpp`, `rendertarget_phase_smaa.cpp`, `dx10SH_Texture.cpp`, `R_Backend_Runtime.cpp` |
 | Зрение NPC: стены раньше объектов, остановка на первом непрозрачном треугольнике, `COLLIDER::ray_stop_at` | `src/xrEngine/Feel_Vision.cpp`, `src/xrCDB/xrCDB.h`, `xrCDB_ray.cpp` |
 | Средний и дальний слой теней солнца через кадр, команда `gre_shadow_keep` | `r2_R_sun.cpp`, `r4_rendertarget.cpp` |
+| Хранимые тени неподвижных ламп, команда `gre_lamps_keep` | `GammaLamps.cpp`, `r2_R_lights.cpp`, `r__dsgraph_build.cpp`, `r4_rendertarget.cpp` |
 | Количество каждого вида частиц, команды `gre_air_dust`, `_pollen`, `_leaves`, `_midges`, `_fireflies`. Страница настроек в MCM лежит в `sdk/world/scripts/gre_graphics_mcm.script` | `src/Layers/xrRenderPC_R4/GammaAir.cpp`, `xrRender_console.cpp` |
 | Дни, когда воздух светится цветом солнца, поверх погод GAMMA, правила в `gamma_ray\glow.ltx`, команды `gre_glow`, `gre_glow_force` | `src/Layers/xrRenderPC_R4/GammaGlow.cpp`, `GammaLuck.h` |
 | Дым выстрелов и взрывов остаётся в помещениях, источники — частицы GAMMA, правила в `gamma_ray\smoke.ltx`, двери его держат, команда `gre_smoke` | `src/Layers/xrRenderPC_R4/GammaSmoke.cpp`, `GammaSmokeShader.h` |

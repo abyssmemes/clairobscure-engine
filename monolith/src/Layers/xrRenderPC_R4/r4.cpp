@@ -7,6 +7,7 @@
 #include "GammaClouds.h"
 #include "GammaWater.h"
 #include "GammaBounce.h"
+#include "GammaLamps.h"
 #include "GammaSmoke.h"
 #include "GammaTrees.h"
 #include "r4.h"
@@ -578,6 +579,7 @@ void CRender::destroy()
 	GammaClouds::close();
 	GammaWater::close();
 	GammaBounce::close();
+	GammaLamps::close();
 	GammaSmoke::close();
 	GammaTrees::destroy();
 	m_bMakeAsyncSS = false;

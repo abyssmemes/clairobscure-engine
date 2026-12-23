@@ -13,6 +13,7 @@
 #include "../xrRenderPC_R4/GammaClouds.h"
 #include "../xrRenderPC_R4/GammaWater.h"
 #include "../xrRenderPC_R4/GammaBounce.h"
+#include "../xrRenderPC_R4/GammaLamps.h"
 #include "../xrRenderPC_R4/GammaGlow.h"
 #include "../xrRenderPC_R4/GammaSmoke.h"
 #endif
@@ -1318,6 +1319,7 @@ void xrRender_initconsole()
 	CMD4(CCC_Float, "gre_smoke", &GammaSmoke::amount, 0.f, 5.f); // smoke that stays in rooms
 	CMD4(CCC_Float, "gre_bounce", &GammaBounce::amount, 0.f, 3.f); // light bounced from sunny places
 	CMD4(CCC_Float, "gre_leaves", &GammaBounce::leaves, 0.f, 3.f); // sun through the leaves
+	CMD4(CCC_Integer, "gre_lamps_keep", &GammaLamps::enabled, 0, 1); // shadows of standing lamps are kept between frames
 	extern int gre_shadow_keep;
 	CMD4(CCC_Integer, "gre_shadow_keep", &gre_shadow_keep, 0, 1);
 	CMD4(CCC_Float, "gre_wet", &GammaWater::wetness, 0.f, 1.f); // the world stays wet after rain

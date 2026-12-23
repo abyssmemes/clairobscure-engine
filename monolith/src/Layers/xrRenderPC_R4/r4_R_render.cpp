@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "GammaPostR4.h"
 #include "GammaFrameLog.h"
+#include "GammaLamps.h"
 #include "GammaAir.h"
 #include "GammaMist.h"
 #include "GammaClouds.h"
@@ -681,6 +682,7 @@ void CRender::Render()
 	{
 		PIX_EVENT(DEFER_LIGHT_OCCQ);
 		render_lights(LP_pending);
+		GammaLamps::report();
 	}
 
 	{

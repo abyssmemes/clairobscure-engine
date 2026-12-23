@@ -1,4 +1,5 @@
 #include "stdafx.h"
+#include "GammaLamps.h"
 #include "../xrRender/resourcemanager.h"
 #include "blender_light_occq.h"
 #include "blender_light_mask.h"
@@ -719,6 +720,9 @@ CRenderTarget::CRenderTarget()
 		rt_smap_depth.create(r2_RT_smap_depth, size, size, depth_format);
 		rt_smap_kept[0].create("$user$smap_kept_middle", size, size, depth_format);
 		rt_smap_kept[1].create("$user$smap_kept_far", size, size, depth_format);
+		static LPCSTR const lamps[GammaLamps::Pages] = {"$user$smap_lamps_0", "$user$smap_lamps_1", "$user$smap_lamps_2", "$user$smap_lamps_3"};
+		for (u32 i = 0; i < GammaLamps::Pages; ++i) rt_smap_lamps[i].create(lamps[i], size, size, depth_format);
+		GammaLamps::clear();
 
 		if (RImplementation.o.dx10_minmax_sm)
 		{

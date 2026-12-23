@@ -29,6 +29,7 @@ public:
 	R_feedback* val_feedback; // feedback for geometry being rendered
 	u32 val_feedback_breakp; // breakpoint
 	xr_vector<Fbox3,render_alloc<Fbox3>>* val_recorder; // coarse structure recorder
+	xr_vector<dxRender_Visual*>* val_trees = nullptr; // Gamma-Ray: swaying trees are put aside here instead of being drawn
 	u32 phase;
 	u32 marker;
 	bool pmask [2];
