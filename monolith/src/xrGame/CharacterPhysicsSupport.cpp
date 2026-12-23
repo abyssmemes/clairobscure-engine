@@ -50,7 +50,7 @@ extern	BOOL death_anim_debug;
 #define USE_SMART_HITS
 #define USE_IK
 
-#define IK_CALC_DIST 100.f
+#define IK_CALC_DIST 35.f // farther away nobody sees how a foot meets the ground, and each foot costs a ray
 #define IK_ALWAYS_CALC_DIST 20.f
 
 //void  NodynamicsCollide( bool& do_colide, bool bo1, dContact& c, SGameMtl * /*material_1*/, SGameMtl * /*material_2*/ )
@@ -656,7 +656,7 @@ void CCharacterPhysicsSupport::in_UpdateCL()
 
 		float dist = Device.vCameraPosition.distance_to(p);
 
-		if (dist < IK_CALC_DIST)
+		if (dist * Device.fFOV / 75.f < IK_CALC_DIST) // a scope brings the feet near
 		{
 			if (view_frust.testSphere_dirty(p, vis.sphere.R) || dist < IK_ALWAYS_CALC_DIST)
 			{

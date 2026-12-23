@@ -29,6 +29,7 @@ private:
 	ENEMIES m_enemies;
 	WOUNDED_ENEMIES m_wounded;
 	bool m_only_wounded_left;
+	u32 m_shared_at = 0;
 	bool m_is_any_wounded;
 
 protected:

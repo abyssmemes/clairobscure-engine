@@ -1004,10 +1004,7 @@ bool CWeaponMagazinedWGrenade::TryPlayAnimBore()
 void CWeaponMagazinedWGrenade::UpdateSounds()
 {
 	inherited::UpdateSounds();
-	Fvector P = get_LastFP();
-	m_sounds.SetPosition("sndShotG", P);
-	m_sounds.SetPosition("sndReloadG", P);
-	m_sounds.SetPosition("sndSwitch", P);
+	if (m_sounds.playing()) m_sounds.SetPositions({"sndShotG", "sndReloadG", "sndSwitch"}, get_LastFP());
 }
 
 void CWeaponMagazinedWGrenade::UpdateGrenadeVisibility(bool visibility)

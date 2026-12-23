@@ -15,6 +15,8 @@ class CCustomMonster;
 class CAI_Stalker;
 class vision_client;
 
+#include "GammaMemo.h"
+
 class CVisualMemoryManager
 {
 #ifdef DEBUG
@@ -46,6 +48,8 @@ private:
 	RAW_VISIBLES m_visible_objects;
 	VISIBLES* m_objects;
 	NOT_YET_VISIBLES m_not_yet_visible_objects;
+	mutable GammaMemo::Answers m_answers;
+	GammaMemo::Answers m_seen;
 
 private:
 	DELAYED_VISIBLE_OBJECTS m_delayed_objects;

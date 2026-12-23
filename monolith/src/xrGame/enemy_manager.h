@@ -15,6 +15,8 @@
 
 class CAI_Stalker;
 
+#include "GammaMemo.h"
+
 class CEnemyManager : public CObjectManager<const CEntityAlive>
 {
 public:
@@ -31,6 +33,7 @@ private:
 	u32 m_last_enemy_time;
 	const CEntityAlive* m_last_enemy;
 	USEFULE_CALLBACK m_useful_callback;
+	mutable GammaMemo::Answers m_answers;
 	bool m_enable_enemy_change;
 	CEntityAlive const* m_smart_cover_enemy;
 

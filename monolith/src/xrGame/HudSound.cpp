@@ -273,6 +273,22 @@ void HUD_SOUND_COLLECTION_LAYERED::StopSound(LPCSTR alias)
 	}
 }
 
+bool HUD_SOUND_COLLECTION_LAYERED::playing()
+{
+	for (auto& layer : m_sound_items)
+		for (auto& item : layer.m_sound_items)
+			if (item.playing()) return true;
+	return false;
+}
+
+void HUD_SOUND_COLLECTION_LAYERED::SetPositions(std::initializer_list<LPCSTR> aliases, const Fvector& pos)
+{
+	for (auto& layer : m_sound_items)
+		for (auto& item : layer.m_sound_items)
+			if (item.playing() && std::any_of(aliases.begin(), aliases.end(), [&](LPCSTR alias) { return item == alias; }))
+				item.set_position(pos);
+}
+
 void HUD_SOUND_COLLECTION_LAYERED::SetPosition(LPCSTR alias, const Fvector& pos)
 {
 	xr_vector<HUD_SOUND_COLLECTION>::iterator it = m_sound_items.begin();

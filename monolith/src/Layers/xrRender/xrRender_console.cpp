@@ -1338,6 +1338,8 @@ void xrRender_initconsole()
 	CMD4(CCC_Float, "gre_air_midges", &GammaAir::wish[3], 0.f, 2.f);
 	CMD4(CCC_Float, "gre_air_fireflies", &GammaAir::wish[4], 0.f, 2.f);
 	CMD4(CCC_Float, "gre_air", &GammaAir::amount, 0.f, 2.f); // dust, pollen, leaves, midges and fireflies
+	extern int gre_far_poses;
+	CMD4(CCC_Integer, "gre_far_poses", &gre_far_poses, 0, 200); // longest rest between poses of far bodies, milliseconds, 0 = every frame
 	CMD4(CCC_Integer, "gre_frame_log", &GammaFrameLog::period, 0, 60); // seconds between reports in the log
 #endif
 	CMD4(CCC_Integer, "r__nightvision", &ps_r2_nightvision, 0, 3); //For beef's nightvision shader or other stuff

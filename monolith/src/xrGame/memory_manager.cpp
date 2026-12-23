@@ -159,6 +159,25 @@ template <typename T>
 void CMemoryManager::update(const xr_vector<T>& objects, bool add_enemies)
 {
 	squad_mask_type mask = m_stalker ? m_stalker->agent_manager().member().mask(m_stalker) : 0;
+	// In a crowd only the nearest enemies matter, there is no use in weighing a hundred of them.
+	constexpr u32 Crowd = 12;
+	float farthest = flt_max;
+	if (GammaMemo::rest && add_enemies && objects.size() > Crowd)
+	{
+		static xr_vector<float> distances;
+		distances.clear();
+		for (const T& o : objects)
+		{
+			const CEntityAlive* alive = o.m_enabled ? smart_cast<const CEntityAlive*>(o.m_object) : nullptr;
+			if (alive && alive->g_Alive() && object().is_relation_enemy(alive))
+				distances.push_back(object().Position().distance_to_sqr(alive->Position()));
+		}
+		if (distances.size() > Crowd)
+		{
+			std::nth_element(distances.begin(), distances.begin() + Crowd - 1, distances.end());
+			farthest = distances[Crowd - 1];
+		}
+	}
 	xr_vector<T>::const_iterator I = objects.begin();
 	xr_vector<T>::const_iterator E = objects.end();
 	for (; I != E; ++I)
@@ -174,6 +193,10 @@ void CMemoryManager::update(const xr_vector<T>& objects, bool add_enemies)
 		if (add_enemies)
 		{
 			const CEntityAlive* entity_alive = smart_cast<const CEntityAlive*>((*I).m_object);
+			if (entity_alive && farthest < flt_max && entity_alive->ID() && entity_alive != enemy().selected() &&
+				entity_alive->ID() != hit().last_hit_object_id() &&
+				object().Position().distance_to_sqr(entity_alive->Position()) > farthest)
+				continue;
 			if (entity_alive && enemy().add(entity_alive))
 				continue;
 		}

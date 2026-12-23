@@ -49,6 +49,7 @@ private:
 private:
 	u32 m_client_update_delta;
 	u32 m_last_client_update_time;
+	u32 m_last_thought = 0;
 
 protected:
 

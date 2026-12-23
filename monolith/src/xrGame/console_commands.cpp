@@ -2320,8 +2320,12 @@ public:
 	}
 };
 
+#include "GammaMemo.h"
 void CCC_RegisterCommands()
 {
+	extern ENGINE_API int gre_ai_budget;
+	CMD4(CCC_Integer, "gre_ai_budget", &gre_ai_budget, 0, 66); // milliseconds of a frame for the thoughts of all creatures, 0 as before
+	CMD4(CCC_Integer, "gre_ai_rest", &GammaMemo::rest, 0, 1000); // milliseconds, how long an answer of the scripts about another creature is kept
 	//Not needed for a singleplayer-only mod
 	//g_OptConCom.Init();
 

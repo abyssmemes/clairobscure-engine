@@ -1,0 +1,126 @@
+-- How well one creature sees another is decided by the formula of the pack (visual_memory_manager).
+-- It is asked for every pair, and most of what it reads is the same for all pairs of one frame: weather,
+-- settings, weight and pose of the player. Here the formula runs as it is, but reads those things once a frame.
+-- The answer is the same. Set check=true to run both and write differences to the log.
+check=false
+off=false   -- true asks the pack in the usual way
+local now=-1
+local shared={}           -- values of this frame
+local people={}           -- id -> stand-in of a creature
+local none={}             -- stands for a remembered nil
+local real                -- the formula of the pack
+
+-- Groups keep the keys apart without building strings.
+local function once(group,key,f,...)
+    local g=shared[group]
+    if not g then g={}; shared[group]=g end
+    local v=g[key]
+    if v==nil then v=f(...); if v==nil then v=none end; g[key]=v end
+    if v==none then return nil end
+    return v
+end
+
+local function plain(v) return type(v)=="table" and rawget(v,"gre_real") or v end
+
+-- Anything the formula asks that is not listed below goes to the creature itself.
+local function pass(t,k)
+    return function(self,...)
+        local real_obj=rawget(self,"gre_real")
+        local a,b,c=...
+        return real_obj[k](real_obj,plain(a),plain(b),plain(c))
+    end
+end
+local mt={}
+
+local ways={
+    id=function(s) return s.gre_id end,
+    alive=function(s) local v=s.gre_v; if v.alive==nil then v.alive=s.gre_real:alive() end return v.alive end,
+    get_luminocity=function(s) local v=s.gre_v; if v.lum==nil then v.lum=s.gre_real:get_luminocity() end return v.lum end,
+    visibility_threshold=function(s) local v=s.gre_v; if v.threshold==nil then v.threshold=s.gre_real:visibility_threshold() end return v.threshold end,
+    object=function(s,name) local v=s.gre_v; local r=v[name]; if r==nil then r=s.gre_real:object(name) or none; v[name]=r end if r==none then return nil end return r end,
+    see=function(s,who) return s.gre_real:see(plain(who)) end,
+    memory_time=function(s,who) return s.gre_real:memory_time(plain(who)) end,
+}
+mt.__index=function(t,k) return ways[k] or pass(t,k) end
+
+local function person(obj)
+    if not obj then return obj end
+    local id=obj:id()
+    local p=people[id]
+    if not p then p=setmetatable({gre_id=id,gre_v={}},mt); people[id]=p end
+    if p.gre_at~=now then p.gre_at=now; p.gre_v={} end
+    p.gre_real=obj
+    return p
+end
+
+local function kind(name,f)
+    return function(o,c)
+        local v=type(o)=="table" and rawget(o,"gre_v")
+        if not v or c then return f(plain(o),c) end
+        local r=v[name]; if r==nil then r=f(o.gre_real) and true or false; v[name]=r end
+        return r
+    end
+end
+
+-- The player as the formula sees him: what he wears and carries is read once a frame.
+local hero={}
+local function hero_id() return db.actor:id() end
+local function hero_weight() return db.actor:get_total_weight() end
+local function hero_detector() return db.actor:active_detector() end
+local function hero_slot(slot) return db.actor:item_in_slot(slot) end
+local hero_ways={
+    id=function() return once("hero","id",hero_id) end,
+    get_total_weight=function() return once("hero","weight",hero_weight) end,
+    active_detector=function() return once("hero","detector",hero_detector) end,
+    item_in_slot=function(_,slot) return once("slot",slot,hero_slot,slot) end,
+}
+setmetatable(hero,{__index=function(_,k) return hero_ways[k] or function(_,...) local a=db.actor; return a[k](a,...) end end})
+
+local function surroundings(module)
+    local function shelf(from,names)
+        local t={}
+        for _,n in ipairs(names) do t[n]=function() return once("level",n,from[n]) end end
+        return setmetatable(t,{__index=from})
+    end
+    local env={
+        db=setmetatable({},{__index=function(_,k) if k=="actor" then return db.actor and hero end return db[k] end}),
+        level=shelf(level,{"get_time_hours","get_time_minutes"}),
+        stealth_mcm=setmetatable({get_config=function(key) return once("mcm",key,stealth_mcm.get_config,key) end},{__index=stealth_mcm}),
+        lights_lum=function(...) return once("level","lights",module.lights_lum,...) end,
+        IsMoveState=function(s,c) if c then return IsMoveState(s,c) end return once("move",s,IsMoveState,s) end,
+        IsStalker=kind("stalker",IsStalker),
+        IsMonster=kind("monster",IsMonster),
+        time_global=function() return now end,
+    }
+    return setmetatable(env,{__index=module})
+end
+
+local asked,different=0,0
+function on_game_start()
+    local module=visual_memory_manager
+    real=module and module.get_visible_value
+    if not (real and stealth_mcm and module.lights_lum and setfenv and loadstring) then return end
+    local usual=getfenv(real)
+    local quick=surroundings(module)
+    module.get_visible_value=function(npc,who,...)
+        local t=time_global()
+        if t~=now then now=t; shared={} end
+        -- The debugging page of the pack wants the real player.
+        if off or not db.actor or once("mcm","debugx",stealth_mcm.get_config,"debugx") then return real(npc,who,...) end
+        local before=check and real(npc,who,...)
+        setfenv(real,quick)
+        local ok,v=pcall(real,person(npc),person(who),...)
+        setfenv(real,usual)
+        if not ok then
+            module.get_visible_value=real
+            printf("! GRE sight: %s, the usual way is back",tostring(v))
+            return real(npc,who,...)
+        end
+        if check then
+            asked=asked+1
+            if math.abs(v-before)>0.0001*math.max(1,math.abs(before)) then different=different+1 end
+            if asked%5000==0 then printf("GRE sight: compared %s, different %s, last %s %s",asked,different,before,v) end
+        end
+        return v
+    end
+end

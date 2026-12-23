@@ -41,6 +41,11 @@
 | Файлы `mod_*.ltx` в папке погоды правят другую погоду, а не считаются новой | `src/xrEngine/Environment_misc.cpp` |
 | Прозрачное берётся из списка первого прохода, мир второй раз не обходится | `src/Layers/xrRender/r__dsgraph_build.cpp`, `src/Layers/xrRenderPC_R4/r4_R_render.cpp` |
 | Работа делится между ядрами: `GammaWork::parallel` | `src/xrCore/GammaWork.cpp` |
+| Большие бои. Скрипты GAMMA отвечают «враг ли он» и «видно ли его» заново для каждой пары, их ответы движок помнит недолго, про игрока спрашивает всегда. Делёж целей один на группу, повторные звуки в скрипты не идут. Команда `gre_ai_rest` | `src/xrGame/GammaMemo.h`, `enemy_manager.cpp`, `visual_memory_manager.cpp`, `script_entity.cpp`, `memory_manager.cpp`, `agent_enemy_manager.cpp` |
+| Формула зрения GAMMA без изменений, общие величины читаются раз за кадр | `sdk/world/scripts/gre_sight.script` |
+| Время на мысли существ в кадре: `gre_ai_budget`, свободное время кадра отдаётся опоздавшим | `src/xrEngine/xrSheduler.cpp` |
+| Далёкие тела меняют позу реже (`gre_far_poses`), ноги ставятся по земле до 35 м, прицел приближает | `src/Layers/xrRender/r__dsgraph_build.cpp`, `src/xrGame/CharacterPhysicsSupport.cpp` |
+| Молчащее оружие не ищет свои звуки каждый кадр | `src/xrGame/HudSound.cpp`, `WeaponMagazined.cpp` |
 | Дальше 250 м жители без тела. Зоны и аномалии остаются. Весь мир осматривается маленькими порциями | `src/xrGame/alife_dynamic_object.cpp`, `alife_update_manager.cpp` |
 | Далёкие объекты реже обновляются и реже отдают своё состояние | `src/xrEngine/xrSheduler.cpp`, `xr_object_list.cpp` |
 | Вещь исчезает вместе с хозяином, даже если появилась у него в последний миг | `CLevel::destroy_orphans` в `src/xrGame/Level.cpp` |

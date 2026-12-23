@@ -23,5 +23,5 @@ void CWeaponPistol::Load(LPCSTR section)
 void CWeaponPistol::UpdateSounds()
 {
 	inherited::UpdateSounds();
-	m_sounds.SetPosition("sndClose", get_LastFP());
+	if (m_sounds.playing()) m_sounds.SetPosition("sndClose", get_LastFP());
 }

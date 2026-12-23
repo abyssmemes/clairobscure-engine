@@ -79,7 +79,20 @@ bool CEnemyManager::useful(const CEntityAlive* entity_alive) const
 	)
 		return (false);
 
-	return (m_useful_callback ? m_useful_callback(m_object->lua_game_object(), entity_alive->lua_game_object()) : true);
+	if (!m_useful_callback) return true;
+	const u16 id = entity_alive->ID();
+	const bool keep = GammaMemo::rest && id && id != m_object->memory().hit().last_hit_object_id();
+	++GammaMemo::count.enemy;
+	float known;
+	if (keep && (GammaMemo::trust ? m_answers.last(id, known) : m_answers.find(id, known)))
+	{
+		++GammaMemo::count.enemyKept;
+		return known > 0;
+	}
+	const bool answer = m_useful_callback(m_object->lua_game_object(), entity_alive->lua_game_object());
+	// An enemy hardly stops being one at once, a new one has to be noticed soon.
+	if (keep) m_answers.keep(id, answer ? 1.f : 0.f, answer ? 8 * GammaMemo::rest : GammaMemo::rest);
+	return answer;
 }
 
 float CEnemyManager::do_evaluate(const CEntityAlive* object) const
@@ -191,6 +204,7 @@ void CEnemyManager::set_ready_to_save()
 
 void CEnemyManager::remove_links(CObject* object)
 {
+	m_answers.forget(object->ID());
 	// since we use no members in CEntityAlive during search,
 	// we just use the pinter itself, we can just statically cast object
 	OBJECTS::iterator I = std::find(m_objects.begin(), m_objects.end(), (CEntityAlive*)object);

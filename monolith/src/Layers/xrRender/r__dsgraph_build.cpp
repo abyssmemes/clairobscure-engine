@@ -828,6 +828,21 @@ IC bool IsValuableToRender(dxRender_Visual* pVisual, bool isStatic, bool sm, Fma
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 ////////////////////////////////////////////////////////////////////////////////////////////////////
+// Far bodies do not need a new pose every frame: it may rest for up to this many milliseconds, 0 = always new.
+// A scope brings them near, so the distance is measured as it looks on the screen.
+int gre_far_poses = 66;
+
+static void PoseFor(CKinematics& body, const Fmatrix& place)
+{
+	if (gre_far_poses && body.PoseTime() && body.PoseTime() <= RDEVICE.dwTimeGlobal)
+	{
+		const float seen = RDEVICE.vCameraPosition.distance_to(place.c) * RDEVICE.fFOV / 75.f;
+		const float rest = _min((seen - 25.f) * 1.5f, float(gre_far_poses));
+		if (rest > 0.f && float(RDEVICE.dwTimeGlobal - body.PoseTime()) < rest) return;
+	}
+	body.CalculateBones(TRUE);
+}
+
 void CRender::add_leafs_Dynamic(dxRender_Visual* pVisual)
 {
 	if (!pVisual)
@@ -893,7 +908,7 @@ void CRender::add_leafs_Dynamic(dxRender_Visual* pVisual)
 			}
 			else
 			{
-				pV->CalculateBones(TRUE);
+				PoseFor(*pV, *val_pTransform);
 				pV->CalculateWallmarks(); //. bug?
 				I = pV->children.begin();
 				E = pV->children.end();
@@ -1109,7 +1124,7 @@ BOOL CRender::add_Dynamic(dxRender_Visual* pVisual, u32 planes)
 			}
 			else
 			{
-				pV->CalculateBones(TRUE);
+				PoseFor(*pV, *val_pTransform);
 				pV->CalculateWallmarks(); //. bug?
 				I = pV->children.begin();
 				E = pV->children.end();

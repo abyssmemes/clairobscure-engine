@@ -52,5 +52,5 @@ void CWeaponRevolver::PlayAnimReload()
 void CWeaponRevolver::UpdateSounds()
 {
 	inherited::UpdateSounds();
-	m_sounds.SetPosition("sndClose", get_LastFP());
+	if (m_sounds.playing()) m_sounds.SetPosition("sndClose", get_LastFP());
 }

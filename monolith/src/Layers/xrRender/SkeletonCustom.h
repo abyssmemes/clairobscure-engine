@@ -279,6 +279,7 @@ public:
 	// Main functionality
 	virtual void CalculateBones(BOOL bForceExact = FALSE); // Recalculate skeleton
 	void CalculateBones_Invalidate();
+	u32 PoseTime() const { return UCalc_Time; }
 
 	void Callback(UpdateCallback C, void* Param)
 	{
