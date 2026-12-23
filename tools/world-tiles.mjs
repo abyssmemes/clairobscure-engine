@@ -1,4 +1,4 @@
-// Builds the land between the locations as compiled locations of its own, 896 m each.
+// Run world-cover.mjs first. Builds the land between the locations as compiled locations of its own, 896 m each.
 //   node tools/world-tiles.mjs <unpacked locations> <world.json> <work folder> <global map, rgba dds> <game data folder> <sample .thm>
 import fs from 'node:fs';
 import {spawn} from 'node:child_process';
@@ -22,7 +22,7 @@ if(!ONE){
     process.exit();
 }
 const [ti,tj]=ONE.split('_').map(Number),name=`land_${ONE}`,I0=ti*T,J0=tj*T,OX=X0+I0*CELL,OZ=Z0+J0*CELL;
-const Y=read('height.bin',Float32Array),kind=read('kind.bin',Uint8Array),known=read('known.bin',Uint8Array),solid=read('solid.bin',Uint8Array),road=read('road.bin',Float32Array),waterOf=read('water.bin',Uint8Array),own=read('own.bin',Uint8Array),dist=read('dist.bin',Float32Array),warp=read('warp.bin',Float32Array),land=JSON.parse(fs.readFileSync(`${TMP}/land.json`,'utf8'));
+const Y=read('height.bin',Float32Array),kind=read('kind.bin',Uint8Array),known=read('known.bin',Uint8Array),solid=read('solid.bin',Uint8Array),cover=read('cover.bin',Uint8Array),firm=q=>(cover[q]&7)>=4,road=read('road.bin',Float32Array),waterOf=read('water.bin',Uint8Array),own=read('own.bin',Uint8Array),dist=read('dist.bin',Float32Array),warp=read('warp.bin',Float32Array),land=JSON.parse(fs.readFileSync(`${TMP}/land.json`,'utf8'));
 let seed=(ti*73856093^tj*19349663)>>>0||1;const rnd=()=>{seed^=seed<<13;seed>>>=0;seed^=seed>>>17;seed^=seed<<5;seed>>>=0;return seed/4294967296;};
 const Q=(i,j)=>clamp(j,0,NZ-1)*NX+clamp(i,0,NX-1);
 const height=(x,z)=>{const i=clamp((x-X0)/CELL,0,NX-1.001),j=clamp((z-Z0)/CELL,0,NZ-1.001),a=i|0,b=j|0,c=i-a,d=j-b,q=b*NX+a;return lerp(lerp(Y[q],Y[q+1],c),lerp(Y[q+NX],Y[q+NX+1],c),d);};
@@ -41,19 +41,20 @@ const decl=e=>{const b=Buffer.alloc(e.length*8+8);e.forEach(([us,off,ty,ix=0],i)
 const gv={decl:decl([[0,0,2],[3,12,4],[6,16,4],[7,20,4],[5,24,6],[5,28,6,1]]),stride:32,parts:[],count:0},gi={parts:[],count:0};vbs.push(gv);ibs.push(gi);
 // Ground that can be walked on but was drawn by a hill that is gone: only the picture is missing.
 // Where the ground of a location ends in the air above ours the step between them is drawn too.
-const step=(i,j,c)=>{const y=c.map(q=>Y[q]),d=Math.max(...y)-Math.min(...y);if(d<2.5)return false;if(!c.every(q=>known[q]))return solid[c[0]]>=4&&dist[c[0]]<110;for(let b=-1;b<=2;b++)for(let e=-1;e<=2;e++){const q=Q(i+e,j+b);if(known[q]&&own[q]!==own[c[0]])return true;}return false;};
-const bound=q=>known[q],hole=(i,j)=>!solid[Q(i,j)]&&[Q(i,j),Q(i+1,j),Q(i,j+1),Q(i+1,j+1)].every(bound),square=(i,j)=>{const c=[Q(i,j),Q(i+1,j),Q(i,j+1),Q(i+1,j+1)];if(hole(i,j)||step(i,j,c))return 3;if(solid[c[0]]>=4&&dist[c[0]]<110&&!c.every(q=>!known[q]&&dist[q]>60))return c.some(bound)&&!c.every(bound)?2:0;if(!c.every(bound))return 1;
-    // one more ring under the edge of the location closes the cracks
-    for(let b=-1;b<=1;b++)for(let a=-1;a<=1;a++){const e=[Q(i+a,j+b),Q(i+a+1,j+b),Q(i+a,j+b+1),Q(i+a+1,j+b+1)];if(!e.every(bound)&&solid[e[0]]<4||hole(i+a,j+b))return 2;}return 0;};
+const step=(i,j,c)=>{const y=c.map(q=>Y[q]),d=Math.max(...y)-Math.min(...y);if(d<2.5)return false;if(!c.every(q=>known[q]))return firm(c[0])&&dist[c[0]]<110;/* a wall of one location is no step between two */if(d>=6&&own[c[y.indexOf(Math.max(...y))]]===own[c[y.indexOf(Math.min(...y))]])return false;for(let b=-1;b<=2;b++)for(let e=-1;e<=2;e++){const q=Q(i+e,j+b);if(known[q]&&own[q]!==own[c[0]])return true;}return false;};
+const bound=q=>known[q],/* a wall of a house is no hole */hole=(i,j)=>{if(cover[Q(i,j)]>=16)return false;const c=[Q(i,j),Q(i+1,j),Q(i,j+1),Q(i+1,j+1)],y=c.map(q=>Y[q]);return c.every(bound)&&Math.max(...y)-Math.min(...y)<6;},square=(i,j)=>{const c=[Q(i,j),Q(i+1,j),Q(i,j+1),Q(i+1,j+1)];if(hole(i,j)||step(i,j,c))return 3;if(firm(c[0])&&dist[c[0]]<110&&!c.every(q=>!known[q]&&dist[q]>60))return c.some(bound)&&!c.every(bound)?2:0;if(!c.every(bound))return 1;
+    // one more ring under the edge of the location closes the cracks, but does not climb the walls
+    {const y=c.map(q=>Y[q]);if(Math.max(...y)-Math.min(...y)>=15)return 0;}
+    for(let b=-1;b<=1;b++)for(let a=-1;a<=1;a++){const e=[Q(i+a,j+b),Q(i+a+1,j+b),Q(i+a,j+b+1),Q(i+a+1,j+b+1)];if(!e.every(bound)&&!firm(e[0])||hole(i+a,j+b))return 2;}return 0;};
 const deep=(i,j)=>{if(!known[Q(i,j)])return 0;for(let b=-1;b<=0;b++)for(let a=-1;a<=0;a++)if(square(i+a,j+b)&1)return 0;return .7;};
 const at=(i,j)=>Y[Q(i,j)]-deep(i,j),normal=(i,j)=>{const x=(Y[Q(i-1,j)]-Y[Q(i+1,j)])/(2*CELL),z=(Y[Q(i,j-1)]-Y[Q(i,j+1)])/(2*CELL),l=Math.hypot(x,1,z);return [x/l,1/l,z/l];};
 const pack=(b,o,v,w)=>{b[o]=clamp(Math.round((v[2]+1)*127.5),0,255);b[o+1]=clamp(Math.round((v[1]+1)*127.5),0,255);b[o+2]=clamp(Math.round((v[0]+1)*127.5),0,255);b[o+3]=w;};
 let squares=0;const roots=[];
 for(let pj=0;pj<T/PATCH;pj++)for(let pi=0;pi<T/PATCH;pi++){
     const ids=new Map(),v=[],t=[],vertex=(i,j)=>{const k=j*10000+i;let r=ids.get(k);if(r===undefined){ids.set(k,r=v.length);v.push([i,j]);}return r;};
-    for(let b=0;b<PATCH;b++)for(let a=0;a<PATCH;a++){const i=I0+pi*PATCH+a,j=J0+pj*PATCH+b;if(i>=NX-1||j>=NZ-1||!square(i,j))continue;squares++;
+    for(let b=0;b<PATCH;b++)for(let a=0;a<PATCH;a++){const i=I0+pi*PATCH+a,j=J0+pj*PATCH+b;if(!square(i,j))continue;squares++;
         const p=vertex(i,j),q=vertex(i+1,j),r=vertex(i,j+1),s=vertex(i+1,j+1),m=M[kind[Q(i,j)]],f=Math.abs(at(i,j)-at(i+1,j+1))<Math.abs(at(i+1,j)-at(i,j+1));
-        for(const e of f?[[p,r,s],[p,s,q]]:[[p,r,q],[q,r,s]]){t.push(e);if(square(i,j)!==3)ct.push([cv.length+e[0],cv.length+e[1],cv.length+e[2],m]);}}
+        for(const e of f?[[p,r,s],[p,s,q]]:[[p,r,q],[q,r,s]]){t.push(e);if(square(i,j)!==3||!(cover[Q(i,j)]&8))ct.push([cv.length+e[0],cv.length+e[1],cv.length+e[2],m]);}}
     if(!t.length)continue;
     const b=Buffer.alloc(v.length*32),box=[1e9,1e9,1e9,-1e9,-1e9,-1e9];
     v.forEach(([i,j],k)=>{const o=k*32,x=(i-I0)*CELL,z=(j-J0)*CELL,y=at(i,j),n=normal(i,j),tl=Math.hypot(n[0],n[1]);[x,y,z].forEach((c,e)=>{b.writeFloatLE(c,o+e*4);box[e]=Math.min(box[e],c);box[e+3]=Math.max(box[e+3],c);});cv.push([x,y,z]);

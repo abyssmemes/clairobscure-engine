@@ -11,7 +11,7 @@ if(!ONE){
 }
 const [ti,tj]=ONE.slice(5).split('_').map(Number),SIZE=896,EDGE=120,OX=X0+ti*SIZE,OZ=Z0+tj*SIZE,n=(SIZE+EDGE*2)/2,sx0=(OX-EDGE)/2,sz0=(OZ-EDGE)/2;
 const read=(f,A)=>{const b=fs.readFileSync(`${TMP}/${f}`);return new A(b.buffer,b.byteOffset,b.length/A.BYTES_PER_ELEMENT);};
-const Y=read('height.bin',Float32Array),known=read('known.bin',Uint8Array),own=read('own.bin',Uint8Array),kind=read('kind.bin',Uint8Array),road=read('road.bin',Float32Array),solid=read('solid.bin',Uint8Array);
+const Y=read('height.bin',Float32Array),known=read('known.bin',Uint8Array),own=read('own.bin',Uint8Array),kind=read('kind.bin',Uint8Array),road=read('road.bin',Float32Array),cover=read('cover.bin',Uint8Array);
 const chunks=(d,s=0,e=d.length)=>{const r=[];while(s+8<=e){const id=d.readUInt32LE(s)&0x7fffffff,k=d.readUInt32LE(s+4);r.push({id,s:s+8,e:s+8+k});s+=8+k;}return r;};
 const loaded=new Map(),load=i=>{if(loaded.has(i))return loaded.get(i);const N=names[i],d=fs.readFileSync(`${SRC}/${N}/gamedata/levels/${N}/level.details`),t=chunks(d),h=t.find(c=>c.id===0).s,o=t.find(c=>c.id===1),s=t.find(c=>c.id===2).s,r={N,d,s,ox:d.readInt32LE(h+8),oz:d.readInt32LE(h+12),w:d.readUInt32LE(h+16),h:d.readUInt32LE(h+20),objects:chunks(d,o.s,o.e),dx:Math.round(W[N].offset[0]/2),dz:Math.round(W[N].offset[2]/2),up:W[N].offset[1]};loaded.set(i,r);return r;};
 // A square holds 62 sorts. The first pass counts them, the most frequent get places and a rare one becomes the most frequent sort of its location.
@@ -44,7 +44,7 @@ let kept=0,grown=0,chosen=new Set();
 for(const pass of [0,1]){if(pass){chosen=new Set([...uses].sort((a,b)=>b[1]-a[1]).slice(0,62).map(e=>e[0]));counting=false;kept=grown=0;}
 for(let j=0;j<n;j++)for(let i=0;i<n;i++){const o=(j*n+i)*16,x=(sx0+i)*2,z=(sz0+j)*2,ci=Math.floor((x+1-X0)/CELL),cj=Math.floor((z+1-Z0)/CELL);let done=false;
     if(ci>=0&&cj>=0&&ci<NX-1&&cj<NZ-1){const q=cj*NX+ci,all=known[q]&&known[q+1]&&known[q+NX]&&known[q+NX+1];
-        if(all||solid[q]>1){const L=load(own[q]),a=sx0+i-L.dx+L.ox,b=sz0+j-L.dz+L.oz;if(a>=0&&b>=0&&a<L.w&&b<L.h){const p=b*L.w+a,v=slot(L,p);if(ids(v).some(e=>e!==63)){const y0=Number(v&0xfffn)*.2-200,y1=y0+Number(v>>12n&255n)*.1;place(o,remap(L,v),L.d.subarray(L.s+p*16+8,L.s+p*16+16),y0+L.up,y1+L.up);kept++;done=true;}}}
+        if(all||(cover[q]&7)>1){const L=load(own[q]),a=sx0+i-L.dx+L.ox,b=sz0+j-L.dz+L.oz;if(a>=0&&b>=0&&a<L.w&&b<L.h){const p=b*L.w+a,v=slot(L,p);if(ids(v).some(e=>e!==63)){const y0=Number(v&0xfffn)*.2-200,y1=y0+Number(v>>12n&255n)*.1;place(o,remap(L,v),L.d.subarray(L.s+p*16+8,L.s+p*16+16),y0+L.up,y1+L.up);kept++;done=true;}}}
         else if(kind[q]!==4&&road[q]>2.5){// the border between two kinds of meadow is uneven
             const wi=Math.max(0,Math.min(NX-1,ci+Math.round((noise(x/18+9,z/18)-.5)*24+(hash(sx0+i+7,sz0+j)%9-4)))),wj=Math.max(0,Math.min(NZ-1,cj+Math.round((noise(x/18,z/18+31)-.5)*24+(hash(sx0+i,sz0+j+7)%9-4)))),{M,order,low}=meadowOf(model[own[wj*NX+wi]===255?0:own[wj*NX+wi]]);
             const h=hash(sx0+i,sz0+j),k=kind[q];// tall grass grows in patches, low grass between them and along the roads
