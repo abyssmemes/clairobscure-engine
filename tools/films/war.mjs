@@ -17,7 +17,7 @@ export const keys=[
  cam(160,32,5,0,-20,1.4,0,{fov:62}),
  cam(174,46,9,0,-20,2,0,{fov:66}),
 ];
-const who=f=>[1,2,1,3].map(n=>`'sim_default_${f}_${n}'`);
+const who=f=>(f==='monolith'?[3,2,4,3]:[1,2,1,3]).map(n=>`'sim_default_${f}_${n}'`);
 const add=(f,n,x,fx,z=0)=>`gre_film_army.add{side='${f}',who={${who(f)}},n=${n},at={${X+x},${Z+z}},y=17.5,face={${X+fx},${Z+z}},row=5,gap=2.2}`;
 export const events=[
  [.1,'lua',add('duty',20,30,0)],[.1,'lua',add('monolith',20,-34,0)],

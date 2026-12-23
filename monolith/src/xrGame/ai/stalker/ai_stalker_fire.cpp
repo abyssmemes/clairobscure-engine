@@ -400,7 +400,10 @@ void CAI_Stalker::Hit(SHit* pHDS)
 		CScriptHit tLuaHit(&HDS);
 
 		::luabind::functor<bool>	funct;
-		if (ai().script_engine().functor("_G.CAI_Stalker__BeforeHitCallback", funct))
+		// The bites of a swarm have no creature behind them and come from the victim itself.
+		// The pack took that for fire at friends and removed the harm.
+		const bool swarm = HDS.who == this && HDS.hit_type == ALife::eHitTypeWound;
+		if (!swarm && ai().script_engine().functor("_G.CAI_Stalker__BeforeHitCallback", funct))
 		{
 			if (!funct(this->lua_game_object(), &tLuaHit, HDS.boneID))
 				return;

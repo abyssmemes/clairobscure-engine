@@ -60,6 +60,7 @@
 | За краем карты плоские холмы с лесом и травой, без моделей и физики | `src/Layers/xrRenderPC_R4/GammaEdge.cpp`, `tools/world-edge.mjs` |
 | Стаи: сотни крыс и собак бегут одной волной и рисуются одним вызовом, из Lua через `gre_swarm` | `src/xrCore/GammaSwarm.cpp`, `src/xrGame/GammaSwarm.cpp`, `src/Layers/xrRenderPC_R4/GammaSwarm.cpp` |
 | Нашествие перед выбросом: укрытия и паника NPC по схеме GAMMA | `sdk/world/scripts/gre_invasion.script` |
+| Отряд: линия фронта, уверенность, обход с флангов | `src/xrGame/GammaSquad.cpp` |
 | Умные укрытия не выгружаются вместе с дальними местами, иначе вылет в бою | `src/xrGame/alife_dynamic_object.cpp` |
 | Модели двух АК-105, которые теряются из-за спора модов сборки | `sdk/world/configs/mod_system_zzzzzzzzzz_clair_fixes.ltx` |
 | Частота молний задаётся командой `gre_thunder` | `src/xrEngine/thunderbolt.cpp` |

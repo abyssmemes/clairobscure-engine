@@ -37,5 +37,5 @@ if(mode==='stills'){
   for(const e of S.events)console.log(`  ${e[0]} s = ${(when(e[0])%24).toFixed(2)} h  ${e[2]}`);
   const rows=Array.from({length:n},(_,i)=>names.map(k=>+col[k][i].toFixed(k==='yaw'||k==='pitch'?6:4)).concat(+land(col.x[i],col.z[i]).toFixed(2)).join(' '));
   const draft=mode==='draft';
-  fs.writeFileSync(out,`width=${names.length+1}\nstep=${step}\nrate=${mode==='draft'?12:60}\nmegabits=${S.megabits??45}\nhour=${S.hour}\nweather="${S.weather}"\nout="${slash(work)}"\n${file?`file="${path.resolve(file).replaceAll('\\','\\\\')}"\n`:''}${draft?`every=${(S.every??3)*12}\n`:''}setup={${setup.map(q)}}\nevents={${S.events.map(e=>`{${e.map(q)}}`)}}\nrows=[[${rows.join('\n')}]]\n`);
+  fs.writeFileSync(out,`width=${names.length+1}\nstep=${step}\nrate=${mode==='draft'?12:60}\nmegabits=${S.megabits??45}\nhour=${S.hour}\nweather="${S.weather}"\nout="${slash(work)}"\n${file?`file="${path.resolve(file).replaceAll('\\','\\\\')}"\n`:''}every=${(S.every??3)*(draft?12:120)}\nsetup={${setup.map(q)}}\nevents={${S.events.map(e=>`{${e.map(q)}}`)}}\nrows=[[${rows.join('\n')}]]\n`);
 }
