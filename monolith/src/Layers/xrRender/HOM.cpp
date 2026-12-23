@@ -8,6 +8,9 @@
 #include "../../xrEngine/GameFont.h"
 
 #include "dxRenderDeviceRender.h"
+#if RENDER==R_R4
+#include "../xrRenderPC_R4/GammaOcclusion.h"
+#endif
 
 #include <tbb/blocked_range.h>
 #include <tbb/parallel_for.h>
@@ -332,7 +335,12 @@ BOOL CHOM::visible(Fbox2& B, float depth)
 BOOL CHOM::visible(vis_data& vis)
 {
 	if (Device.dwFrame < vis.hom_frame) return TRUE; // not at this time :)
-	if (!bEnabled) return TRUE; // return - everything visible
+#if RENDER==R_R4
+	const bool picture = GammaOcclusion::looking;
+#else
+	const bool picture = false;
+#endif
+	if (!bEnabled && !picture) return TRUE; // return - everything visible
 
 	// Now, the test time comes
 	// 0. The object was hidden, and we must prove that each frame	- test		| frame-old, tested-new, hom_res = false;
@@ -344,7 +352,10 @@ BOOL CHOM::visible(vis_data& vis)
 #ifdef DEBUG
 	Device.Statistic->RenderCALC_HOM.Begin	();
 #endif
-	BOOL result = _visible(vis.box, m_xform_01);
+	BOOL result = !bEnabled || _visible(vis.box, m_xform_01);
+#if RENDER==R_R4
+	if (result && picture) result = !GammaOcclusion::hidden(vis.box);
+#endif
 	u32 delay = 1;
 	if (result)
 	{

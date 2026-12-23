@@ -10,6 +10,8 @@
 #if RENDER==R_R4
 #include "../xrRenderPC_R4/GammaTrees.h"
 #include "../xrRenderPC_R4/GammaBatches.h"
+#include "../xrRenderPC_R4/GammaOcclusion.h"
+#include "../xrRenderPC_R4/GammaFrameLog.h"
 #endif
 
 using namespace R_dsgraph;
@@ -480,6 +482,14 @@ void R_dsgraph_structure::r_dsgraph_render_graph(u32 _priority, bool _clear)
 		}
 	}
 
+#if RENDER==R_R4
+	if (!_priority && RImplementation.phase == CRender::PHASE_NORMAL)
+	{
+		GammaFrameLog::mark("occlusion");
+		GammaOcclusion::capture();
+		GammaFrameLog::mark("scene moving");
+	}
+#endif
 	// **************************************************** MATRIX
 	// Perform sorting based on ScreenSpaceArea
 	// Sorting by SSA and changes minimizations

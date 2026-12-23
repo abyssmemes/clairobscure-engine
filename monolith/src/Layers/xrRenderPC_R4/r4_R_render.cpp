@@ -2,6 +2,7 @@
 #include "GammaPostR4.h"
 #include "GammaFrameLog.h"
 #include "GammaLamps.h"
+#include "GammaOcclusion.h"
 #include "GammaAir.h"
 #include "GammaMist.h"
 #include "GammaClouds.h"
@@ -238,6 +239,7 @@ void CRender::Render()
 	PIX_EVENT(CRender_Render);
 	GammaTextures::update();
 	GammaGeometry::update();
+	GammaOcclusion::update();
 	GammaTrees::report();
 
 	VERIFY(0 == mapDistort.size() + mapHUDDistort.size());
@@ -355,7 +357,9 @@ void CRender::Render()
 	if (bSUN) set_Recorder(&main_coarse_structure);
 	else set_Recorder(NULL);
 	phase = PHASE_NORMAL;
+	GammaOcclusion::looking = true;
 	render_main(Device.mFullTransform, true);
+	GammaOcclusion::looking = false;
 	set_Recorder(NULL);
 	r_pmask(true, false); // disable priority "1"
 	Device.Statistic->RenderCALC.End();

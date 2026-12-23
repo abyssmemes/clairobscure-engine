@@ -8,6 +8,9 @@
 
 #include "DetailManager.h"
 #include "cl_intersect.h"
+#if RENDER==R_R4
+#include "../xrRenderPC_R4/GammaOcclusion.h"
+#endif
 
 #ifdef _EDITOR
 #	include "ESceneClassList.h"
@@ -467,6 +470,9 @@ void CDetailManager::UpdateVisibleM()
 				{
 					continue; // invisible-occlusion
 				}
+#if RENDER==R_R4
+				if (GammaOcclusion::hidden(S.vis.box)) continue;
+#endif
 #endif
 				// Add to visibility structures
 				if (RDEVICE.dwFrame > S.frame)
