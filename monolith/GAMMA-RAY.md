@@ -55,6 +55,11 @@
 | Кадры без интерфейса с ключом `--gre-clean-frame` | `src/xrGame/HUDManager.cpp` |
 | Указатель объектов охватывает весь мир, иначе каждый луч зрения NPC перебирал все объекты | `src/xrCDB/ISpatial.cpp` |
 | Пока игра запускается, видны заставка и благодарности авторам, список в `gamma_ray\thanks.txt`, отключить — `-nosplash` | `src/xrEngine/GammaThanks.cpp` |
+| Запись видео из игры без посторонних программ: ровное время, картинка и звук в mp4, команды `gre_film`, `gre_patient` | `src/xrCore/GammaFilm.cpp`, `src/Layers/xrRenderPC_R4/GammaFilm.cpp`, OpenAL `alc.cpp` |
+| Дальний обзор в несколько километров для съёмок, команда `gre_far_view` | `src/xrEngine/CameraManager.cpp`, `Environment_misc.cpp` |
+| За краем карты плоские холмы с лесом и травой, без моделей и физики | `src/Layers/xrRenderPC_R4/GammaEdge.cpp`, `tools/world-edge.mjs` |
+| Стаи: сотни крыс и собак бегут одной волной и рисуются одним вызовом, из Lua через `gre_swarm` | `src/xrCore/GammaSwarm.cpp`, `src/xrGame/GammaSwarm.cpp`, `src/Layers/xrRenderPC_R4/GammaSwarm.cpp` |
+| Частота молний задаётся командой `gre_thunder` | `src/xrEngine/thunderbolt.cpp` |
 | Названия клавиш, которых нет в латинице, заменяются постоянными | `src/xrGame/xr_level_controller.cpp` |
 
 ## Замеры

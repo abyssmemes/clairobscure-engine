@@ -14,6 +14,10 @@ names.forEach((n,k)=>{const y=read(`${n}.ground`,Float32Array),s=read(`${n}.soli
     const o=W[n].offset;for(const [x,z,h] of ground[n]){const q=Math.floor((z+o[2]-Z0)/CELL)*NX+Math.floor((x+o[0]-X0)/CELL);if(H[q]!==H[q]||Math.abs(H[q]-h-o[1])>2.5)H[q]=h+o[1];}});
 // A corner is bound when the squares around it are taken.
 const known=new Uint8Array(N);for(let q=0;q<N;q++)known[q]=H[q]===H[q]?1:0;
+// A few squares high above everything around them are the top of a pole or a roof far away: the land would rise to them like a tent.
+{const seen=new Uint8Array(N);let gone=0;for(let q0=0;q0<N;q0++){if(!known[q0]||seen[q0])continue;const g=[q0];seen[q0]=1;for(let h=0;h<g.length;h++)for(const e of [1,-1,NX,-NX,NX+1,NX-1,1-NX,-1-NX]){const r=g[h]+e;if(r>=0&&r<N&&known[r]&&!seen[r]){seen[r]=1;g.push(r);}}
+    if(g.length>40)continue;const own=new Set(g),mid=g.reduce((t,q)=>t+H[q],0)/g.length,i=q0%NX,j=q0/NX|0;let t=0,w=0;for(let b=-75;b<=75;b+=2)for(let c=-75;c<=75;c+=2){const x=i+c,z=j+b,r=z*NX+x;if(x<0||z<0||x>=NX||z>=NZ||!known[r]||own.has(r))continue;const k=1/(b*b+c*c);t+=H[r]*k;w+=k;}
+    if(g.length<4||w&&Math.abs(mid-t/w)>7){for(const q of g){known[q]=0;H[q]=NaN;}gone++;}}console.log('tents taken away',gone);}
 
 // --- the map lies on the world by the passages it shows
 const L=JSON.parse(fs.readFileSync(LINKS,'utf8')),pins=[];

@@ -204,6 +204,7 @@ void CEffect_Thunderbolt::Bolt(shared_str id, float period, float lt)
 	environment.CurrentEnv->sun_dir.getHP(sun_h, sun_p);
 	float alt = environment.p_var_alt; //Random.randF(environment.p_var_alt.x,environment.p_var_alt.y);
 	float lng = Random.randF(sun_h - environment.p_var_long + PI, sun_h + environment.p_var_long + PI);
+	if (GammaFilm::ticks) lng = Fvector(Device.vCameraDirection).getH() + Random.randF(-.55f, .55f); // a film has to see it
 	float dist = Random.randF(FAR_DIST * environment.p_min_dist, FAR_DIST * .95f);
 	current_direction.setHP(lng, alt);
 	pos.mad(Device.vCameraPosition, current_direction, dist);
@@ -239,8 +240,15 @@ void CEffect_Thunderbolt::Bolt(shared_str id, float period, float lt)
 	current_direction.invert(); // for env-sun
 }
 
+ENGINE_API float gre_thunder = 0;
+
 void CEffect_Thunderbolt::OnFrame(shared_str id, float period, float duration)
 {
+	if (gre_thunder > 0)
+	{
+		period = gre_thunder;
+		next_lightning_time = _min(next_lightning_time, Device.fTimeGlobal + period * 1.3f);
+	}
 	BOOL enabled = !!(id.size());
 	if (bEnabled != enabled)
 	{

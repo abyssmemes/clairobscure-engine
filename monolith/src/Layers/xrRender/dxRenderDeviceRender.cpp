@@ -2,6 +2,9 @@
 #include "dxRenderDeviceRender.h"
 
 #include "ResourceManager.h"
+#ifdef USE_DX11
+#include "../xrRenderPC_R4/GammaFilm.h"
+#endif
 
 dxRenderDeviceRender::dxRenderDeviceRender()
 	: Resources(0)
@@ -387,6 +390,9 @@ void dxRenderDeviceRender::End()
 	Memory.dbg_check();
 
 	DoAsyncScreenshot();
+#ifdef USE_DX11
+	if (!Device.m_SecondViewport.IsSVPFrame() && !Device.m_SecondViewport.isCamReady) GammaFilmR4::frame();
+#endif
 
 #if defined(USE_DX10) || defined(USE_DX11)
     UINT present_flags = 0;

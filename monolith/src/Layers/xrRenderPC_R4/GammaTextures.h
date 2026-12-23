@@ -23,5 +23,6 @@ void prepare(CTexture& texture, bool beside);
 // For the sky, which has no small version. Returns false while it is not here.
 bool need(CTexture& texture, bool wait);
 void update();
+void catchUp(u32 milliseconds); // for films: wait for everything asked for
 void close();
 }

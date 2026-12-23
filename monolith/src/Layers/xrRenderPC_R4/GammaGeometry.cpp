@@ -462,7 +462,7 @@ SGeometry* demand(GammaChunk& chunk)
 	if (chunk.state == GammaChunk::Failed) return nullptr;
 	// The prediction was wrong: a jump of the camera or a slow disk. The picture waits only for what is close.
 	const float away = distance(p.box, Device.vCameraPosition);
-	if (away > MustSee || waitedMs > Patience)
+	if (!GammaFilm::patient && (away > MustSee || waitedMs > Patience))
 	{
 		++missed;
 		int empty = GammaChunk::Empty;

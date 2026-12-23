@@ -10,6 +10,7 @@
 #include "CameraBase.h"
 #include "CameraManager.h"
 #include "Effector.h"
+#include "../xrCore/GammaFilm.h"
 #include "EffectorPP.h"
 
 #include "x_ray.h"
@@ -399,6 +400,11 @@ void CCameraManager::UpdateCamEffectors()
 
 void CCameraManager::UpdatePPEffectors()
 {
+	if (GammaFilm::patient) // a film shows the world and not how the player feels
+	{
+		pp_affected = pp_identity;
+		return;
+	}
 	pp_affected.validate("before applying pp");
 
 	int _count = 0;

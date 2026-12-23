@@ -748,7 +748,10 @@
     <ClCompile Include="GammaSmoke.cpp" />
     <ClCompile Include="GammaGlow.cpp" />
     <ClCompile Include="GammaTrees.cpp" />
+    <ClCompile Include="GammaFilm.cpp"><ObjectFileName>$(IntDir)GammaFilmR4.obj</ObjectFileName></ClCompile>
     <ClCompile Include="GammaMeadow.cpp" />
+    <ClCompile Include="GammaEdge.cpp" />
+    <ClCompile Include="GammaSwarm.cpp" />
     <ClCompile Include="GammaPostR4.cpp"><PrecompiledHeader>NotUsing</PrecompiledHeader><ExceptionHandling>Sync</ExceptionHandling><PreprocessorDefinitions>GAMMA_MONOLITH;%(PreprocessorDefinitions)</PreprocessorDefinitions></ClCompile>
   </ItemGroup>
   <ItemGroup>

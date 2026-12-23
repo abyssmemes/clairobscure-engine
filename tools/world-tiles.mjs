@@ -39,10 +39,13 @@ const cv=[],ct=[],mats=JSON.parse(fs.readFileSync(`${TMP}/materials.json`,'utf8'
 // --- ground
 const decl=e=>{const b=Buffer.alloc(e.length*8+8);e.forEach(([us,off,ty,ix=0],i)=>{b.writeUInt16LE(off,i*8+2);b[i*8+4]=ty;b[i*8+6]=us;b[i*8+7]=ix;});b.writeUInt16LE(255,e.length*8);b[e.length*8+4]=17;return b;};
 const gv={decl:decl([[0,0,2],[3,12,4],[6,16,4],[7,20,4],[5,24,6],[5,28,6,1]]),stride:32,parts:[],count:0},gi={parts:[],count:0};vbs.push(gv);ibs.push(gi);
-const bound=q=>known[q],square=(i,j)=>{const c=[Q(i,j),Q(i+1,j),Q(i,j+1),Q(i+1,j+1)];if(solid[c[0]]>=4&&dist[c[0]]<110&&!c.every(q=>!known[q]&&dist[q]>60))return 0;if(!c.every(bound))return 1;
+// Ground that can be walked on but was drawn by a hill that is gone: only the picture is missing.
+// Where the ground of a location ends in the air above ours the step between them is drawn too.
+const step=(i,j,c)=>{const y=c.map(q=>Y[q]),d=Math.max(...y)-Math.min(...y);if(d<2.5)return false;if(!c.every(q=>known[q]))return solid[c[0]]>=4&&dist[c[0]]<110;for(let b=-1;b<=2;b++)for(let e=-1;e<=2;e++){const q=Q(i+e,j+b);if(known[q]&&own[q]!==own[c[0]])return true;}return false;};
+const bound=q=>known[q],hole=(i,j)=>!solid[Q(i,j)]&&[Q(i,j),Q(i+1,j),Q(i,j+1),Q(i+1,j+1)].every(bound),square=(i,j)=>{const c=[Q(i,j),Q(i+1,j),Q(i,j+1),Q(i+1,j+1)];if(hole(i,j)||step(i,j,c))return 3;if(solid[c[0]]>=4&&dist[c[0]]<110&&!c.every(q=>!known[q]&&dist[q]>60))return c.some(bound)&&!c.every(bound)?2:0;if(!c.every(bound))return 1;
     // one more ring under the edge of the location closes the cracks
-    for(let b=-1;b<=1;b++)for(let a=-1;a<=1;a++){const e=[Q(i+a,j+b),Q(i+a+1,j+b),Q(i+a,j+b+1),Q(i+a+1,j+b+1)];if(!e.every(bound)&&solid[e[0]]<4)return 2;}return 0;};
-const deep=(i,j)=>{if(!known[Q(i,j)])return 0;for(let b=-1;b<=0;b++)for(let a=-1;a<=0;a++)if(square(i+a,j+b)===1)return 0;return .7;};
+    for(let b=-1;b<=1;b++)for(let a=-1;a<=1;a++){const e=[Q(i+a,j+b),Q(i+a+1,j+b),Q(i+a,j+b+1),Q(i+a+1,j+b+1)];if(!e.every(bound)&&solid[e[0]]<4||hole(i+a,j+b))return 2;}return 0;};
+const deep=(i,j)=>{if(!known[Q(i,j)])return 0;for(let b=-1;b<=0;b++)for(let a=-1;a<=0;a++)if(square(i+a,j+b)&1)return 0;return .7;};
 const at=(i,j)=>Y[Q(i,j)]-deep(i,j),normal=(i,j)=>{const x=(Y[Q(i-1,j)]-Y[Q(i+1,j)])/(2*CELL),z=(Y[Q(i,j-1)]-Y[Q(i,j+1)])/(2*CELL),l=Math.hypot(x,1,z);return [x/l,1/l,z/l];};
 const pack=(b,o,v,w)=>{b[o]=clamp(Math.round((v[2]+1)*127.5),0,255);b[o+1]=clamp(Math.round((v[1]+1)*127.5),0,255);b[o+2]=clamp(Math.round((v[0]+1)*127.5),0,255);b[o+3]=w;};
 let squares=0;const roots=[];
@@ -50,7 +53,7 @@ for(let pj=0;pj<T/PATCH;pj++)for(let pi=0;pi<T/PATCH;pi++){
     const ids=new Map(),v=[],t=[],vertex=(i,j)=>{const k=j*10000+i;let r=ids.get(k);if(r===undefined){ids.set(k,r=v.length);v.push([i,j]);}return r;};
     for(let b=0;b<PATCH;b++)for(let a=0;a<PATCH;a++){const i=I0+pi*PATCH+a,j=J0+pj*PATCH+b;if(i>=NX-1||j>=NZ-1||!square(i,j))continue;squares++;
         const p=vertex(i,j),q=vertex(i+1,j),r=vertex(i,j+1),s=vertex(i+1,j+1),m=M[kind[Q(i,j)]],f=Math.abs(at(i,j)-at(i+1,j+1))<Math.abs(at(i+1,j)-at(i,j+1));
-        for(const e of f?[[p,r,s],[p,s,q]]:[[p,r,q],[q,r,s]]){t.push(e);ct.push([cv.length+e[0],cv.length+e[1],cv.length+e[2],m]);}}
+        for(const e of f?[[p,r,s],[p,s,q]]:[[p,r,q],[q,r,s]]){t.push(e);if(square(i,j)!==3)ct.push([cv.length+e[0],cv.length+e[1],cv.length+e[2],m]);}}
     if(!t.length)continue;
     const b=Buffer.alloc(v.length*32),box=[1e9,1e9,1e9,-1e9,-1e9,-1e9];
     v.forEach(([i,j],k)=>{const o=k*32,x=(i-I0)*CELL,z=(j-J0)*CELL,y=at(i,j),n=normal(i,j),tl=Math.hypot(n[0],n[1]);[x,y,z].forEach((c,e)=>{b.writeFloatLE(c,o+e*4);box[e]=Math.min(box[e],c);box[e+3]=Math.max(box[e+3],c);});cv.push([x,y,z]);
@@ -91,7 +94,7 @@ let trees=0,bushes=0;
     const high=kinds.filter(k=>k.tall),low=kinds.filter(k=>!k.tall),STEP=8;
     for(let z=0;z<SIZE;z+=STEP)for(let x=0;x<SIZE;x+=STEP){const px=x+rnd()*STEP,pz=z+rnd()*STEP,i=I0+Math.floor(px/CELL),j=J0+Math.floor(pz/CELL),q=Q(i,j),k=kind[q];const a=rnd(),b=rnd(),c=rnd(),e=rnd(),g=rnd();
         if(known[q]||known[Q(i+1,j)]||known[Q(i,j+1)]||known[Q(i+1,j+1)]||solid[q]||k===4||k===5||road[q]<6.5||waterOf[q])continue;
-        const n=normal(i,j);if(n[1]<.8)continue;const close=dist[q]<170||road[q]<44,patch=noise((px+OX)/70,(pz+OZ)/70),dense=k===1?(close?.62:.3):k===2?.05:.018,gx=OX+px,gz=OZ+pz;
+        const n=normal(i,j);if(n[1]<.8)continue;const rim=Math.min(OX+px-X0,OZ+pz-Z0,X0+NX*CELL-OX-px,Z0+NZ*CELL-OZ-pz);if(rim<19)continue;const close=dist[q]<170||road[q]<44,patch=noise((px+OX)/70,(pz+OZ)/70),dense=k===1?(close?.62:.3):k===2?.05:.018,gx=OX+px,gz=OZ+pz;
         if(a<dense*(.55+patch*.9)){ // the same sorts stand together
             const o=Math.floor(clamp(noise(gx/120+31,gz/120)*1.5-.25,0,.999)*high.length*.999),K=high[(o+(b<.25?1+Math.floor(c*high.length):0))%high.length];plant(K,px,pz,e*6.283,.8+g*.4);trees++;
         }else if(low.length&&b<(k===1?(close?.3:.1):k===2?.09:.03)*(.4+patch)){plant(low[Math.floor(c*low.length*.999)],px,pz,e*6.283,.75+g*.5);bushes++;}}
@@ -104,6 +107,26 @@ let trees=0,bushes=0;
     if(lakes.size)for(const l of lakes.values()){const y=land.waters[l.w-1].level,ids=new Map(),v=[],t=[],vertex=(i,j)=>{const k=j*10000+i;let r=ids.get(k);if(r===undefined){ids.set(k,r=v.length);v.push([i,j]);}return r;};for(const [i,j] of l.c){const p=vertex(i,j),q=vertex(i+1,j),r=vertex(i,j+1),s=vertex(i+1,j+1);t.push([p,r,s],[p,s,q]);}
         const b=Buffer.alloc(v.length*32),box=[1e9,y,1e9,-1e9,y+.01,-1e9];v.forEach(([i,j],k)=>{const o=k*32,x=(i-I0)*CELL,z=(j-J0)*CELL;b.writeFloatLE(x,o);b.writeFloatLE(y,o+4);b.writeFloatLE(z,o+8);box[0]=Math.min(box[0],x);box[2]=Math.min(box[2],z);box[3]=Math.max(box[3],x);box[5]=Math.max(box[5],z);pack(b,o+12,[0,1,0],220);pack(b,o+16,[1,0,0],0);pack(b,o+20,[0,0,-1],0);b.writeInt16LE(Math.round(x*1024/8)%32767,o+24);b.writeInt16LE(Math.round(z*1024/8)%32767,o+26);});
         const ib=Buffer.alloc(t.length*6);t.forEach((e,k)=>e.forEach((c,q)=>ib.writeUInt16LE(c,k*6+q*2)));roots.push(put(0,sh,box,chunk(21,u32(0,gv.count,v.length,0,gi.count,t.length*3))));gv.parts.push(b);gv.count+=v.length;gi.parts.push(ib);gi.count+=t.length*3;}
+}
+// --- the end of the world: a concrete wall of the pack along the whole border, and above it a wall nobody sees
+{
+    const IN=12,X1=X0+(NX-1)*CELL-IN,Z1=Z0+(NZ-1)*CELL-IN,sides=[];
+    if(tj===0)sides.push([1,0,Z0+IN,1]);if(tj===TZ-1)sides.push([1,0,Z1,-1]);if(ti===0)sides.push([0,1,X0+IN,1]);if(ti===TX-1)sides.push([0,1,X1,-1]);
+    const sh=sides.length?shader('default/terrain\\edge_wall,terrain\\land_lm,terrain\\land_lm'):0,fake=mat('fake');
+    for(const [ax,az,line,inward] of sides){const from=(ax?Math.max(OX,X0+IN):Math.max(OZ,Z0+IN)),to=(ax?Math.min(OX+SIZE,X1):Math.min(OZ+SIZE,Z1)),n=Math.round((to-from)/4),step=(to-from)/n;
+        for(let first=0;first<n;first+=28){const v=[],t=[],box=[1e9,1e9,1e9,-1e9,-1e9,-1e9];
+            const quad=(p,U,V,u0,v0,u1,v1)=>{const k=v.length,N=[V[1]*U[2]-V[2]*U[1],V[2]*U[0]-V[0]*U[2],V[0]*U[1]-V[1]*U[0]],l=Math.hypot(...N),unit=a=>{const m=Math.hypot(...a);return a.map(c=>c/m);};
+                for(const [a,b] of [[0,0],[1,0],[0,1],[1,1]])v.push({p:p.map((c,e)=>c+U[e]*a+V[e]*b),n:N.map(c=>c/l),t:unit(U),b:unit(V),u:a?u1:u0,v:b?v1:v0});t.push([k,k+2,k+1],[k+1,k+2,k+3]);};
+            const slab=(a,wide,thick,y,high,u0,v0,u1,v1)=>{const at=(along,side)=>ax?[a+along-OX,0,line+side-OZ]:[line+side-OX,0,a+along-OZ],up=q=>[q[0],y+high,q[2]],dir=[ax*wide,0,az*wide],back=dir.map(c=>-c),out=ax?[0,0,thick]:[thick,0,0],down=[0,-high,0],h=thick/2;
+                // seen from both sides, and the top
+                const plus=ax?[at(0,h),dir]:[at(wide,h),back],minus=ax?[at(wide,-h),back]:[at(0,-h),dir];quad(up(plus[0]),plus[1],down,u0,v0,u1,v1);quad(up(minus[0]),minus[1],down,u0,v0,u1,v1);
+                if(ax)quad(up(at(0,-h)),dir,out,u0,v0,u1,v0+.03);else quad(up(at(0,h)),dir,back.map((c,e)=>-out[e]),u0,v0,u1,v0+.03);
+                if(wide<1)for(const [w,d] of [[0,1],[wide,-1]]){const q=up(at(w,ax?-h*d:h*d));quad(q,ax?[0,0,thick*d]:[-thick*d,0,0],down,u0,v0,u1,v1);}};
+            for(let k=first;k<Math.min(n,first+28);k++){const a=from+k*step,g=e=>ax?height(a+e,line):height(line,a+e),low=Math.min(g(0),g(step/2),g(step))-.25;
+                slab(a+.2,step-.4,.14,low,3.1,.95,.134,.128,.77);slab(a-.2,.4,.3,Math.min(low,g(0)-.4),3.45,.001,.068,.066,.793);
+                const i=cv.length,P=(e,y)=>ax?[a+e-OX,y,line-OZ]:[line-OX,y,a+e-OZ];cv.push(P(0,low-6),P(step,low-6),P(0,low+60),P(step,low+60));ct.push([i,i+2,i+1,fake],[i+1,i+2,i+3,fake],[i,i+1,i+2,fake],[i+1,i+3,i+2,fake]);}
+            const b=Buffer.alloc(v.length*32);v.forEach((e,k)=>{const o=k*32;e.p.forEach((c,q)=>{b.writeFloatLE(c,o+q*4);box[q]=Math.min(box[q],c);box[q+3]=Math.max(box[q+3],c);});pack(b,o+12,e.n,200);pack(b,o+16,e.t,0);pack(b,o+20,e.b,0);b.writeInt16LE(Math.round(e.u*1024),o+24);b.writeInt16LE(Math.round(e.v*1024),o+26);b.writeInt16LE(16000,o+28);b.writeInt16LE(16000,o+30);});
+            const ib=Buffer.alloc(t.length*6);t.forEach((e,k)=>e.forEach((c,q)=>ib.writeUInt16LE(c,k*6+q*2)));roots.push(put(0,sh,box,chunk(21,u32(0,gv.count,v.length,0,gi.count,t.length*3))));gv.parts.push(b);gv.count+=v.length;gi.parts.push(ib);gi.count+=t.length*3;}}
 }
 const all=[1e9,1e9,1e9,-1e9,-1e9,-1e9];for(const i of roots){const h=visuals[i][0];for(let e=0;e<3;e++){all[e]=Math.min(all[e],h.readFloatLE(12+e*4));all[e+3]=Math.max(all[e+3],h.readFloatLE(24+e*4));}}
 const root=put(1,0,all,chunk(10,u32(roots.length,...roots)));
@@ -125,8 +148,8 @@ const lo=[1e9,1e9,1e9],hi=[-1e9,-1e9,-1e9];for(const v of cv)for(let k=0;k<3;k++
     const place=(x,z)=>{const u=[358+(x+335)/3.64,2434-(z+630)/3.64],i=clamp((x-X0)/32,0,wx-1.001),j=clamp((z-Z0)/32,0,wz-1.001),a=i|0,b=j|0,c=i-a,d=j-b,at=k=>lerp(lerp(warp[(b*wx+a)*2+k],warp[(b*wx+a+1)*2+k],c),lerp(warp[((b+1)*wx+a)*2+k],warp[((b+1)*wx+a+1)*2+k],c),d);return [(u[0]+at(0))/1024*mw,(u[1]+at(1))/2634*mh];};
     const cs=[place(OX,OZ),place(OX+SIZE,OZ),place(OX,OZ+SIZE),place(OX+SIZE,OZ+SIZE)],y0=clamp(Math.floor(Math.min(...cs.map(c=>c[1])))-80,0,mh-2),y1=clamp(Math.ceil(Math.max(...cs.map(c=>c[1])))+80,y0+1,mh-1),part=Buffer.alloc((y1-y0+1)*mw*4);fs.readSync(map,part,0,part.length,mo+y0*mw*4);
     const tone=(X,Yy)=>{X=clamp(X,0,mw-1.001);Yy=clamp(Yy,y0,y1-.001);const a=X|0,b=(Yy|0)-y0,c=X-a,d=Yy-(Yy|0),g=q=>(part[q*4]+part[q*4+1]+part[q*4+2])/3,q=b*mw+a;return lerp(lerp(g(q),g(q+1),c),lerp(g(Math.min(q+mw,part.length/4-1)),g(Math.min(q+mw+1,part.length/4-1)),c),d);};
-    const C=red?{1:[92,74,46],2:[112,98,62],3:[122,110,88],4:[60,58,44],5:[128,116,96]}:{1:[68,72,42],2:[98,98,58],3:[116,108,82],4:[56,58,44],5:[124,114,94]},D={1:[190,0,70,8],2:[235,0,25,8],3:[70,0,150,60],4:[10,0,170,90],5:[0,0,120,190]};
-    for(const c of Object.values(C)){const l=(c[0]+c[1]+c[2])/3;for(let e=0;e<3;e++)c[e]=(l*.45+c[e]*.55)*.68;} // as calm and dark as the ground of the locations
+    const C=red?{1:[92,74,46],2:[112,98,62],3:[122,110,88],4:[60,58,44],5:[128,116,96]}:{1:[58,68,34],2:[84,93,46],3:[106,102,70],4:[56,58,44],5:[124,114,94]},D={1:[190,0,70,8],2:[235,0,25,8],3:[70,0,150,60],4:[10,0,170,90],5:[0,0,120,190]};
+    for(const c of Object.values(C)){const l=(c[0]+c[1]+c[2])/3;for(let e=0;e<3;e++)c[e]=(l*.42+c[e]*.58)*.5;} // as calm and dark as the ground of the locations
     const col=Buffer.alloc(S*S*4),msk=Buffer.alloc(S*S*4),R=(x,z)=>{const i=clamp((x-X0)/CELL,0,NX-1.001),j=clamp((z-Z0)/CELL,0,NZ-1.001),a=i|0,b=j|0,c=i-a,d=j-b,q=b*NX+a;return lerp(lerp(road[q],road[q+1],c),lerp(road[q+NX],road[q+NX+1],c),d);};
     for(let j=0;j<S;j++)for(let i=0;i<S;i++){const x=OX+(i+.5)/S*SIZE,z=OZ+(1-(j+.5)/S)*SIZE,p=(j*S+i)*4,fi=(x-X0)/CELL-.5,fj=(z-Z0)/CELL-.5,a=Math.floor(fi),b=Math.floor(fj),c=fi-a,d=fj-b,[X,Yy]=place(x,z),t=tone(X,Yy);
         const inside=X>1&&Yy>1&&X<mw-2&&Yy<mh-2,wall=[[a,b,(1-c)*(1-d)],[a+1,b,c*(1-d)],[a,b+1,(1-c)*d],[a+1,b+1,c*d]],cc=[0,0,0],mm=[0,0,0,0];let mean=0;
@@ -145,6 +168,9 @@ const lo=[1e9,1e9,1e9],hi=[-1e9,-1e9,-1e9];for(const v of cv)for(let k=0;k<3;k++
     const save=(file,px,w,alpha)=>{const parts=[],h=Buffer.alloc(128);let n=0;for(let s=w,p=px;;){parts.push(encode(p,s,alpha));n++;if(s===1)break;const t=s>>1,r=Buffer.alloc(t*t*4);for(let y=0;y<t;y++)for(let x=0;x<t;x++)for(let k=0;k<4;k++){const i=(y*2*s+x*2)*4+k;r[(y*t+x)*4+k]=(p[i]+p[i+4]+p[i+s*4]+p[i+s*4+4]+2)>>2;}p=r;s=t;}
         h.write('DDS ',0,'latin1');h.writeUInt32LE(124,4);h.writeUInt32LE(0xa1007,8);h.writeUInt32LE(w,12);h.writeUInt32LE(w,16);h.writeUInt32LE(parts[0].length,20);h.writeUInt32LE(n,28);h.writeUInt32LE(32,76);h.writeUInt32LE(4,80);h.write(alpha?'DXT5':'DXT1',84,'latin1');h.writeUInt32LE(0x401008,108);fs.writeFileSync(file,Buffer.concat([h,...parts]));};
     const tx=`${OUT}/textures/terrain`;save(`${tx}/${name}.dds`,col,S,false);save(`${tx}/${name}_mask.dds`,msk,S,true);fs.copyFileSync(THM,`${tx}/${name}.thm`);
+    // the wall of the edge: the concrete of the pack after many years in the forest
+    if(!fs.existsSync(`${tx}/edge_wall.dds`)){const cell=(i,j)=>{let h=Math.imul(i,374761393)+Math.imul(j,668265263)|0;h=Math.imul(h^h>>>13,1274126177);return ((h^h>>>16)>>>0)/4294967295;},noise1=(x,z)=>{const i=Math.floor(x),j=Math.floor(z),u=smooth(x-i),v=smooth(z-j);return lerp(lerp(cell(i,j),cell(i+1,j),u),lerp(cell(i,j+1),cell(i+1,j+1),u),v);},b=fs.readFileSync('.build/gre-sdk/source/gamedata/textures/crete/crete_zabor.dds'),W=512,px=Buffer.alloc(W*W*4);for(let y=0;y<W;y+=4)for(let x=0;x<W;x+=4){const o=128+((y>>2)*(W>>2)+(x>>2))*8,A=b.readUInt16LE(o),B=b.readUInt16LE(o+2),bits=b.readUInt32LE(o+4),a=un(A),c=un(B),p=A>B?[a,c,a.map((v,k)=>(2*v+c[k])/3),a.map((v,k)=>(v+2*c[k])/3)]:[a,c,a.map((v,k)=>(v+c[k])/2),[0,0,0]];
+        for(let k=0;k<16;k++){const X=x+(k&3),Y1=y+(k>>2),q=(Y1*W+X)*4,e=p[bits>>>(k*2)&3],moss=clamp(noise1(X/23,Y1/23)*1.7-.75+Y1/W*.45,0,1),run=.8+.2*noise1(X/7,Y1/90);[.24,.26,.21].forEach((m,h)=>{px[q+h]=clamp(e[h]*m*run*(1-moss*.45*[1,.55,1.2][h]),0,255);});px[q+3]=255;}}save(`${tx}/edge_wall.dds`,px,W,false);}
     if(!fs.existsSync(`${tx}/land_lm.dds`)){const px=Buffer.alloc(16*16*4,255);for(let i=0;i<256;i++)px[i*4+3]=200;save(`${tx}/land_lm.dds`,px,16,true);}
 }
 console.log(JSON.stringify({name,offset:[OX,0,OZ],min:lo,max:hi,vertices:cv.length,triangles:ct.length,squares,trees,bushes,visuals:visuals.length}));

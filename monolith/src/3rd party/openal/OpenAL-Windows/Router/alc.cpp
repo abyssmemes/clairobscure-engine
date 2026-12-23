@@ -1717,6 +1717,9 @@ ALCAPI ALboolean ALCAPIENTRY alcMakeContextCurrent(ALCcontext* context)
 // alcOpenDevice
 //*****************************************************************************
 //
+// Opens the device of a film instead of the one of the speakers, set by the engine.
+ALCdevice* (*gammaOpenDevice)(HINSTANCE dll) = 0;
+
 ALCAPI ALCdevice* ALCAPIENTRY alcOpenDevice(const ALCchar* deviceName)
 {
     HINSTANCE dll = 0;
@@ -1792,7 +1795,7 @@ ALCAPI ALCdevice* ALCAPIENTRY alcOpenDevice(const ALCchar* deviceName)
         goto OpenDeviceFailed;
     }
 
-    device->DllDevice = device->AlcApi.alcOpenDevice(newDeviceName);
+    device->DllDevice = gammaOpenDevice ? gammaOpenDevice(dll) : device->AlcApi.alcOpenDevice(newDeviceName);
     if(!device->DllDevice)
     {
         goto OpenDeviceFailed;

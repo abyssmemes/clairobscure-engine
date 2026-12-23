@@ -69,6 +69,7 @@ void CSoundRender_Core::_initialize(int stage)
 {
 	Log("* sound: EAX 2.0 extension:", bEAX ? "present" : "absent");
 	Log("* sound: EAX 2.0 deferred:", bDeferredEAX ? "present" : "absent");
+	Timer.film();
 	Timer.Start();
 
 	// load environment

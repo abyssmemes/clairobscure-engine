@@ -8,6 +8,8 @@
 #include "GammaClouds.h"
 #include "GammaWater.h"
 #include "GammaMeadow.h"
+#include "GammaEdge.h"
+#include "GammaSwarm.h"
 #include "GammaGeometry.h"
 #include "GammaTextures.h"
 #include "GammaTrees.h"
@@ -415,6 +417,8 @@ void CRender::Render()
 		r_dsgraph_render_graph(0);
 		GammaFrameLog::mark("scene lods");
 		r_dsgraph_render_lods(true, true);
+		if (!Device.m_SecondViewport.IsSVPFrame()) GammaEdge::draw();
+		GammaSwarmR4::draw();
 		GammaFrameLog::mark("scene grass");
 		if (Details) Details->Render();
 		GammaFrameLog::mark("scene land");
@@ -520,6 +524,8 @@ void CRender::Render()
 		if (!Device.m_SecondViewport.IsSVPFrame() && !o.dx10_msaa) GammaPostR4::markWeapon(HW.pContext, HW.pBaseZB, Device.dwFrame);
 		GammaFrameLog::mark("scene lods");
 		r_dsgraph_render_lods(true, true);
+		if (!Device.m_SecondViewport.IsSVPFrame()) GammaEdge::draw();
+		GammaSwarmR4::draw();
 		GammaFrameLog::mark("scene grass");
 		if (Details) Details->Render();
 		GammaFrameLog::mark("scene land");

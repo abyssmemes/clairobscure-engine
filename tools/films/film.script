@@ -1,0 +1,100 @@
+-- Shows the pictures and films described in gre_film_plan.script. Only for the film runner, never in the game of a player.
+local plan=gre_film_plan
+local wait,at,shot,frame,filming,ends=nil,0,nil,0,false,nil
+local function cmd(s) get_console():execute(s) end
+local function say(f,...) printf("%s",string.format(f,...)); flush() end
+local rows={}
+local last={}
+local width=plan.width
+for v in string.gmatch(plan.rows,"%S+") do rows[#rows+1]=tonumber(v) or v end
+local count=math.floor(#rows/width)
+local function cell(i,k) i=math.max(0,math.min(count-1,i)); return rows[i*width+k] end
+local pos,hpb,dir=vector(),vector(),vector()
+local spot=vector()
+local function camera(x,y,z,yaw,pitch,land)
+    dir:set(math.sin(yaw)*math.cos(pitch),math.sin(pitch),math.cos(yaw)*math.cos(pitch))
+    hpb:set(dir:getH(),dir:getP(),0); pos:set(x,y,z)
+    level.set_cam_custom_position_direction(pos,hpb,1,false,false)
+    -- The player waits on the land behind the camera, so nobody falls and no shadow gets into the picture.
+    if y-land>4 then spot:set(x-math.sin(yaw)*12,land+.4,z-math.cos(yaw)*12) else spot:set(x,y-1.7,z) end
+    db.actor:set_actor_position(spot); db.actor:set_actor_direction(yaw)
+end
+local function clock(h) -- only forward: the engine takes a minus for thousands of years
+    local m=(math.floor(h*60+.5)-level.get_time_hours()*60-level.get_time_minutes())%1440
+    level.change_game_time(0,math.floor(m/60),m%60)
+end
+local function console(k,v,step) if not last[k] or math.abs(last[k]-v)>=step then last[k]=v; cmd(k..' '..string.format('%.4f',v)) end end
+local function pick(i,k,f) -- smooth curve through the rows
+    local a,b,c,d=cell(i-1,k),cell(i,k),cell(i+1,k),cell(i+2,k); local g=1-f
+    return (g*g*g*a+(3*f*f*f-6*f*f+4)*b+(-3*f*f*f+3*f*f+3*f+1)*c+f*f*f*d)/6
+end
+local function quiet()
+    db.actor:invulnerable(true)
+    if game.has_active_tutorial() then game.stop_tutorial() end
+    if math.abs(level.get_time_factor()-(last.speed or 1))>.6 then level.set_time_factor(last.speed or 1) end
+    db.actor.radiation=0; db.actor.health=1; db.actor.power=1
+    local m=level_weathers and level_weathers.get_weather_manager and level_weathers.get_weather_manager()
+    if m and not m.gre_quiet then m.gre_quiet=true; for _,k in ipairs({'select_weather','update','change_period','forced_weather_change'}) do if m[k] then m[k]=function() end end end end
+end
+-- No emission in the middle of a film unless the film asks for one.
+local function calm()
+    if plan.surge then return end
+    for _,m in ipairs({surge_manager,psi_storm_manager}) do
+        for _,c in ipairs({'CSurgeManager','CPsiStormManager'}) do local k=m and m[c]; if k then k.start=function() end; k.update=function() end end end
+        local g=m and (m.get_surge_manager or m.get_psi_storm_manager); local o=g and g(); if o then o.start=function() end; o.update=function() end end
+    end
+end
+local events=1
+local function tick()
+    local now=time_global()
+    if device().precache_frame>0 then return end
+    if not wait then wait=now+15000; db.actor:invulnerable(true); cmd('gre_patient 1'); cmd('g_god on'); calm(); for _,c in ipairs(plan.setup) do cmd(c) end; return end
+    quiet()
+    if plan.stills then
+        if now<wait then if at>0 then camera(cell(at-1,1),cell(at-1,2),cell(at-1,3),cell(at-1,4),cell(at-1,5),cell(at-1,12)) end return end
+        if at>0 and not shot then shot=true; say('GRE film: %02d:%02d, rain %.2f',level.get_time_hours(),level.get_time_minutes(),level.rain_factor()); cmd('gre_film shot '..plan.out..cell(at-1,10)..'.jpg'); wait=now+120; return end
+        at=at+1; shot=nil
+        if at>count then if not ends then ends=true; say('GRE film: all done') end return end
+        local i=at-1; say('GRE film: picture %s',cell(i,10)); for c in string.gmatch(plan.cmds[at],'[^;]+') do cmd((string.gsub(c,'^ +',''))) end
+        console('fov',cell(i,6),.01); console('gre_far_view',cell(i,9),.01); console('gre_near',cell(i,11),.01)
+        local h=cell(i,8); level.set_time_factor(1); clock(h); level.set_weather(cell(i,7),true)
+        camera(cell(i,1),cell(i,2),cell(i,3),cell(i,4),cell(i,5),cell(i,12))
+        wait=now+(plan.pause or 2500); return
+    end
+    if ends then if ends==true then ends=1; say('GRE film: all done') end return end
+    if not filming then
+        if now<wait-6000 then return end
+        camera(pick(0,1,0),pick(0,2,0),pick(0,3,0),pick(0,4,0),pick(0,5,0),pick(0,13,0)); console('fov',cell(0,6),.01); console('gre_far_view',cell(0,7),.01); console('gre_near',cell(0,8),.01); console('r__exposure',cell(0,10),.001); console('gre_glow',cell(0,11),.002); console('gre_mist',cell(0,12),.005)
+        if not shot then shot=true; wait=now+6000+(plan.pause or 9000)
+            level.set_time_factor(1); clock(plan.hour); level.set_weather(plan.weather,true); return end
+        filming=true; frame=0; cmd(plan.file and 'gre_film '..plan.file..' '..plan.rate..' '..plan.megabits or 'gre_film clock '..plan.rate)
+    end
+    local t=frame/plan.rate*plan.step; local i=math.floor(t); local f=t-i
+    camera(pick(i,1,f),pick(i,2,f),pick(i,3,f),pick(i,4,f),pick(i,5,f),pick(i,13,f))
+    console('fov',pick(i,6,f),.002); console('gre_far_view',pick(i,7,f),.002); console('gre_near',pick(i,8,f),.002); console('r__exposure',pick(i,10,f),.001); console('gre_glow',pick(i,11,f),.002); console('gre_mist',pick(i,12,f),.005)
+    local s=frame/plan.rate
+    -- the clock of the game runs in whole steps, what it loses is given back
+    if frame==0 or not last.start then last.start=game.get_game_time(); last.due=0 end
+    last.due=last.due+pick(i,9,f)/plan.rate
+    local speed=math.max(1,pick(i,9,f)+math.max(-400,math.min(400,(last.due-game.get_game_time():diffSec(last.start))/3))); if not last.speed or math.abs(last.speed-speed)>.5 then last.speed=speed; level.set_time_factor(speed) end
+    while plan.events[events] and s>=plan.events[events][1] do local e=plan.events[events]; events=events+1
+        if e[2]=='weather' then level.set_weather(e[3],false); last.weather=e[3] elseif e[2]=='now' then level.set_weather(e[3],true) elseif e[2]=='lua' then local f,m=loadstring(e[3]); if f then f() else say('GRE film: %s',m) end else cmd(e[3]) end
+        say('GRE film: %.1f s, clock %02d:%02d, %s',s,level.get_time_hours(),level.get_time_minutes(),e[3]) end
+    if plan.every and frame%plan.every==0 then cmd('gre_film shot '..plan.out..string.format('%04d',math.floor(s+.5))..'.jpg') end
+    if plan.jump then frame=frame+plan.jump else frame=frame+1 end
+    if t>=count-1 then ends=true; if plan.file then cmd('gre_film stop') end end
+end
+local said,beat=0,0
+local function watch() -- tells why nothing happens
+    if not db.actor or not wait or time_continual()-beat<8000 or ends then return end
+    if said==at and not filming then say('GRE film: waits at %s, clock %s, alive %s, paused %s, at %s',at,time_global(),tostring(db.actor:alive()),tostring(device():is_paused()),vec_to_str(db.actor:position())) end
+    said=at; beat=time_continual()
+end
+function on_game_start()
+    AddUniqueCall(watch)
+    RegisterScriptCallback("actor_on_update",tick)
+    RegisterScriptCallback("on_before_surge",function(flags) flags.allow=false end)
+    RegisterScriptCallback("actor_on_before_death",function(who,flags) if flags then flags.ret_value=false end end)
+    RegisterScriptCallback("actor_on_before_hit",function(hit,bone,flags) if flags then flags.ret_value=false end end)
+    RegisterScriptCallback("on_before_psi_storm",function(flags) flags.allow=false end)
+end

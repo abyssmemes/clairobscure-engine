@@ -16,6 +16,7 @@ protected:
 	FSlideWindowItem* xSWI;
 	u32 last_lod;
 public:
+	const FSlideWindow& window(u32 i) const { return nSWI.sw[i]; }
 	FProgressive();
 	virtual ~FProgressive();
 	virtual void piece(float LOD, Piece& p);
