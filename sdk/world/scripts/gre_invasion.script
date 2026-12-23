@@ -89,10 +89,11 @@ local function away(npc)
     end
 end
 
+local taught
 local function teach_people()
     local srs=surge_rush_scheme_common
-    if not srs or srs.gre_invasion then return end
-    srs.gre_invasion=true
+    if not srs or taught then return end
+    taught=true
     local surge,valid=srs.surge_started,srs.is_valid_npc
     srs.surge_started=function() return surge() or active() end
     srs.is_valid_npc=function(npc)
@@ -116,7 +117,7 @@ local function teach_people()
                 if not self.gre_until or now>self.gre_until or npc:level_vertex_id()==self.gre_to then
                     self.gre_until=now+math.random(2500,5000)
                     self.gre_to=away(npc) or self.gre_to
-                    if math.random()<.5 then xr_sound.set_sound_play(npc:id(),"fight_enemy") end
+                    if math.random()<.5 then npc:play_sound(stalker_ids.sound_panic_monster) end
                 end
                 if self.first_update then
                     npc:clear_animations(); npc:movement_enabled(true); npc:set_movement_type(move.run)

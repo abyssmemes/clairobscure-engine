@@ -259,6 +259,8 @@ Fvector eye;
 Crowd ready[Kinds];
 bool working = false;
 
+const int Furious = 60; // so many of a swarm leave the stream at once
+
 void provoke(Swarm& s, const Fvector& at, float radius, u16 who, int most)
 {
 	if (who == u16(-1)) return;
@@ -329,7 +331,13 @@ void live(Swarm& s, CDB::COLLIDER& ray)
 	born(s);
 
 	// shots and blasts
+	int furious = 0;
+	for (const One& o : s.all) furious += o.angry > 0;
 	for (const Shot& b : shotsNow)
+	{
+		// a bullet stops in one dog or goes through two rats
+		One* hit[2] = {};
+		float where[2] = {1e9f, 1e9f};
 		for (One& o : s.all)
 		{
 			if (o.move == Die) continue;
@@ -338,13 +346,21 @@ void live(Swarm& s, CDB::COLLIDER& ray)
 			const float along = d.dotproduct(b.dir);
 			if (along < -4 || along > b.range + 4) continue;
 			const float off = Fvector().mad(d, b.dir, -clampr(along, 0.f, b.range)).square_magnitude(), body = kind.radius * o.size;
-			if (off < body * body) kill(o);
-			else if (off < 9 && o.angry <= 0 && random(o.seed) < .12f)
+			if (off < body * body)
+			{
+				if (along < where[0]) hit[1] = hit[0], where[1] = where[0], hit[0] = &o, where[0] = along;
+				else if (along < where[1]) hit[1] = &o, where[1] = along;
+			}
+			else if (off < 9 && furious < Furious && o.angry <= 0 && random(o.seed) < .12f)
 			{
 				o.angry = 8 + random(o.seed) * 9;
 				o.victim = b.who;
+				++furious;
 			}
 		}
+		if (hit[0]) kill(*hit[0]);
+		if (hit[1] && s.kind == Rat) kill(*hit[1]);
+	}
 	for (const Boom& b : boomsNow)
 	{
 		for (One& o : s.all) if (o.move != Die && o.p.distance_to(b.at) < b.radius * (.45f + .3f * random(o.seed))) kill(o);
@@ -548,7 +564,7 @@ void hurt()
 	{
 		CEntityAlive* who = smart_cast<CEntityAlive*>(Level().Objects.net_Find(b.victim));
 		if (!who || !who->g_Alive()) continue;
-		SHit hit(b.kind == Dog ? .12f : .035f, b.dir, who, 0, Fvector().set(0, .2f, 0), b.kind == Dog ? 12.f : 2.f, ALife::eHitTypeWound, 0.f, false);
+		SHit hit(b.kind == Dog ? .3f : .08f, b.dir, who, 0, Fvector().set(0, .2f, 0), b.kind == Dog ? 12.f : 2.f, ALife::eHitTypeWound, 0.f, false);
 		hit.DestID = who->ID();
 		hit.GenHeader(GE_HIT, who->ID());
 		NET_Packet p;
@@ -686,6 +702,18 @@ float nearest(int id, Fvector at) // metres from a place to the closest of them
 	if (s) for (const One& o : s->all) if (o.move != Die) best = _min(best, o.p.distance_to_sqr(at));
 	return _sqrt(best);
 }
+int fallen(int id)
+{
+	int n = 0;
+	if (Swarm* s = find(id)) for (const One& o : s->all) n += o.move == Die;
+	return n;
+}
+int angry(int id)
+{
+	int n = 0;
+	if (Swarm* s = find(id)) for (const One& o : s->all) n += o.angry > 0;
+	return n;
+}
 void anger(int id, Fvector at, float radius, u16 who, int most) { if (Swarm* s = find(id)) provoke(*s, at, radius, who, most); }
 void stop(int id)
 {
@@ -707,6 +735,8 @@ void register_script(lua_State* L)
 		def("middle", &middle),
 		def("any", &any),
 		def("nearest", &nearest),
+		def("fallen", &fallen),
+		def("angry", &angry),
 		def("anger", &anger),
 		def("stop", &stop)
 	];
