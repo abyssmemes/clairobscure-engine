@@ -210,13 +210,26 @@ bool convertGrass(std::string& s)
 	if (begin == end || open == std::string::npos) return false;
 	const std::string out = s.substr(begin, end - begin);
 	s.replace(at, 4, "gamma_main");
+	// Only the plants beside someone go through the list of those who bend the grass.
+	bool bending = false;
+	for (size_t i = s.find("SSFX_INT_GRASS + 1"); i != std::string::npos; i = s.find("SSFX_INT_GRASS + 1", i + 1))
+	{
+		s.replace(i, 18, "gamma_bending");
+		bending = true;
+	}
+	if (bending)
+	{
+		const size_t line = s.rfind('\n', token(s, "gamma_main"));
+		s.insert(line == std::string::npos ? 0 : line + 1, "static int gamma_bending;\n");
+	}
 	for (size_t i = token(s, "FXVS"); i != std::string::npos; i = token(s, "FXVS")) s.replace(i, 4, "");
 	s += "\nstruct GammaGrass { float4 x, y, z, light, ground; };\n"
 		"StructuredBuffer<GammaGrass> gamma_grass : register(t102);\n"
 		"uniform float4 gamma_base;\n" + out + " main(v_detail I, uint id : SV_InstanceID)\n{\n"
 		"	GammaGrass g = gamma_grass[uint(gamma_base.x + 0.5f) + id];\n"
 		"	array[0] = g.x; array[1] = g.y; array[2] = g.z; array[3] = g.light;\n";
-	if (ground) s += "	exdata[0] = g.ground;\n";
+	if (bending) s += "	gamma_bending = g.ground.w > 1.5f ? SSFX_INT_GRASS + 1 : 0;\n";
+	if (ground) s += "	exdata[0] = float4(g.ground.xyz, g.ground.w > 1.5f ? g.ground.w - 2 : g.ground.w);\n";
 	s += "	I.misc.w = 0;\n	return gamma_main(I);\n}\n";
 	return true;
 }
@@ -243,7 +256,7 @@ SVS* shader(LPCSTR name)
 		return nullptr;
 	}
 	string_path key;
-	strconcat(sizeof(key), key, grass ? "gamma_grass1_" : "gamma_trees1_", name);
+	strconcat(sizeof(key), key, grass ? "gamma_grass2_" : "gamma_trees1_", name);
 	SVS* vs = xr_new<SVS>();
 	ref_vs keep = vs;
 	vs->set_name(key);
@@ -296,6 +309,24 @@ void destroy()
 	current = nullptr;
 }
 
+bool adopt(LPCSTR name, R_constant_table& table, R_constant_table* constants)
+{
+	for (auto& c : table.table)
+	{
+		ref_constant old = constants->get(c->name);
+		if (old)
+		{
+			c->handler = old->handler;
+			// Textures are bound by place, so the places have to be the same.
+			if (old->samp.index == c->samp.index) continue;
+		}
+		else if (!strncmp(*c->name, "gamma_", 6)) continue;
+		Msg("~ GRE trees: %s stays as it is because of %s", name, *c->name);
+		return false;
+	}
+	return true;
+}
+
 void prepare(LPCSTR name, SVS* vs, SPS* ps, R_constant_table* constants)
 {
 	if (!constants || !vs || !ps || !(strstr(name, "tree") || strstr(name, "grass") || strstr(name, "deffer_detail"))) return;
@@ -307,19 +338,7 @@ void prepare(LPCSTR name, SVS* vs, SPS* ps, R_constant_table* constants)
 	R_constant_table table;
 	table.merge(&ps->constants);
 	table.merge(&many->constants);
-	for (auto& c : table.table)
-	{
-		ref_constant old = constants->get(c->name);
-		if (old)
-		{
-			c->handler = old->handler;
-			// Textures are bound by place, so the places have to be the same.
-			if (old->samp.index == c->samp.index) continue;
-		}
-		else if (!xr_strcmp(c->name, "gamma_base")) continue;
-		Msg("~ GRE trees: %s stays one by one because of %s", name, *c->name);
-		return;
-	}
+	if (!adopt(name, table, constants)) return;
 	Pass p;
 	p.vs = many;
 	p.constants = DEV->_CreateConstantTable(table);

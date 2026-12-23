@@ -26,6 +26,10 @@
 | Зрение NPC: стены раньше объектов, остановка на первом непрозрачном треугольнике, `COLLIDER::ray_stop_at` | `src/xrEngine/Feel_Vision.cpp`, `src/xrCDB/xrCDB.h`, `xrCDB_ray.cpp` |
 | Средний и дальний слой теней солнца через кадр, команда `gre_shadow_keep` | `r2_R_sun.cpp`, `r4_rendertarget.cpp` |
 | Скрытое за стенами и холмами не рисуется, по глубине прошлых кадров, команда `gre_occlusion` | `GammaOcclusion.cpp`, `HOM.cpp`, `DetailManager.cpp`, `r__dsgraph_render.cpp`, `r4_R_render.cpp` |
+| Дальняя трава: простые пучки за травой сборки и земля в её цвет, команда `gre_far_grass` (метры). В GAMMA за границей травы нет ничего, её собственная трава на такую дальность слишком дорога. Цвет, рост, ветер и шейдер точек берутся у неё | `GammaMeadow.cpp`, `GammaMeadow.h`, `DetailManager.cpp`, `r4_R_render.cpp` |
+| Изгиб травы считается только рядом с теми, кто её задевает | `GammaTrees.cpp`, `src/Layers/xrRenderDX10/dx10DetailManager_VS.cpp` |
+| Рельеф травы присоединённых локаций берётся из папки самой локации | `src/Layers/xrRenderDX10/dx10Texture.cpp` |
+| Лог пишет, кто закрыл игру: окно, клавиши или команда | `src/xrEngine/Device_wndproc.cpp`, `Xr_input.cpp`, `xr_ioc_cmd.cpp` |
 | Стены и неподвижные вещи одного материала рисуются пачками, команда `gre_batches` | `GammaBatches.cpp`, `GammaGeometry.cpp`, `FVisual.cpp`, `FProgressive.cpp`, `r__dsgraph_render.cpp` |
 | Хранимые тени неподвижных ламп, команда `gre_lamps_keep` | `GammaLamps.cpp`, `r2_R_lights.cpp`, `r__dsgraph_build.cpp`, `r4_rendertarget.cpp` |
 | Количество каждого вида частиц, команды `gre_air_dust`, `_pollen`, `_leaves`, `_midges`, `_fireflies`. Страница настроек в MCM лежит в `sdk/world/scripts/gre_graphics_mcm.script` | `src/Layers/xrRenderPC_R4/GammaAir.cpp`, `xrRender_console.cpp` |

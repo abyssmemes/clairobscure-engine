@@ -18,6 +18,8 @@ void destroy();
 
 // A pass has been assembled: makes its version for many trees when it draws trees.
 void prepare(LPCSTR name, SVS* vs, SPS* ps, R_constant_table* constants);
+// Constants of another shader take their values from the places the pass takes them from.
+bool adopt(LPCSTR name, R_constant_table& table, R_constant_table* constants);
 void pass(SVS* vs, R_constant_table* constants);
 // Returns false when the list has to be drawn one by one.
 bool draw(R_dsgraph::mapNormalItems& items);

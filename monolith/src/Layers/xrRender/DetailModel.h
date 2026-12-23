@@ -7,6 +7,7 @@
 class ECORE_API CDetail : public IRender_DetailModel
 {
 public:
+	shared_str texture;
 	void Load(IReader* S);
 	void Optimize();
 	virtual void Unload();

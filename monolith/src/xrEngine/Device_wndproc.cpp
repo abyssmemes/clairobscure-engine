@@ -52,6 +52,7 @@ bool CRenderDevice::on_message(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lPara
 	case WM_CLOSE:
 		{
 			Engine.Event.Defer("KERNEL:disconnect");
+			Msg("* GRE quit: asked by the window");
 			Engine.Event.Defer("KERNEL:quit");								 
 #ifdef INGAME_EDITOR
         if (editor())

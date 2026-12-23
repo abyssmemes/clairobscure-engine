@@ -209,12 +209,34 @@ void CDetailManager::hw_Render_dump(const Fvector4& consts, const Fvector4& wave
 	GammaTrees::Grass* memory = GammaTrees::grassMap(plants, firstPlant);
 	if (memory)
 	{
+		struct Bend
+		{
+			float x, z, radius;
+		};
+		Bend bends[32];
+		u32 bendCount = 0;
+		auto bend = [&](float x, float z, float radius)
+		{
+			// Half of a slot, the plant itself and its lean in the wind.
+			bends[bendCount++] = {x, z, (radius > 0 ? radius : ps_ssfx_int_grass_params_1.x) + 5.f};
+		};
+		if (ps_ssfx_grass_interactive.y > 0)
+		{
+			bend(player_pos.x, player_pos.z, 0);
+			for (int i = 1; i < BendersQty; ++i) bend(GData.pos[i].x, GData.pos[i].z, GData.radius_curr[i]);
+			for (int i = 0; i < BendersQty; ++i) bend(GData.prev_pos[i].x, GData.prev_pos[i].z, GData.prev_pos[i].w);
+		}
 		GammaWork::parallel(jobs.size(), [&](u32 index)
 		{
 			Job& job = jobs[index];
 			GammaTrees::Grass* to = memory + job.draw.first;
 			u32 count = 0;
 			for (u32 i = job.from; i < job.to; ++i)
+			{
+				const Fvector& place = list[job.draw.kind][i]->front()->position;
+				bool beside = false;
+				for (u32 b = 0; b < bendCount && !beside; ++b)
+					beside = _sqr(place.x - bends[b].x) + _sqr(place.z - bends[b].z) < _sqr(bends[b].radius);
 				for (SlotItem* item : *list[job.draw.kind][i])
 				{
 					SlotItem& Instance = *item;
@@ -231,8 +253,9 @@ void CDetailManager::hw_Render_dump(const Fvector4& consts, const Fvector4& wave
 					g.y.set(M._12 * scale, M._22 * scale, M._32 * scale, M._42);
 					g.z.set(M._13 * scale, M._23 * scale, M._33 * scale, M._43);
 					g.light.set(Instance.c_sun, Instance.c_sun, Instance.c_sun, Instance.c_hemi);
-					g.ground.set(Instance.normal.x, Instance.normal.y, Instance.normal.z, Instance.alpha);
+					g.ground.set(Instance.normal.x, Instance.normal.y, Instance.normal.z, Instance.alpha + (beside ? 2.f : 0.f));
 				}
+			}
 			job.draw.first += firstPlant;
 			job.draw.count = count;
 		});

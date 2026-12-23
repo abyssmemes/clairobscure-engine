@@ -74,6 +74,7 @@ public:
 		// TerminateProcess(GetCurrentProcess(),0);
 		Console->Hide();
 		Engine.Event.Defer("KERNEL:disconnect");
+		Msg("* GRE quit: asked by the command");
 		Engine.Event.Defer("KERNEL:quit");
 	}
 };

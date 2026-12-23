@@ -7,6 +7,7 @@
 #include "GammaMist.h"
 #include "GammaClouds.h"
 #include "GammaWater.h"
+#include "GammaMeadow.h"
 #include "GammaGeometry.h"
 #include "GammaTextures.h"
 #include "GammaTrees.h"
@@ -568,6 +569,7 @@ void CRender::Render()
 		PIX_EVENT(DEFER_RAIN);
 		render_rain();
 	}
+	if (Details) GammaMeadow::ground(*Details);
 	GammaWater::wet();
 
 	GammaFrameLog::mark("contact shadows");

@@ -12,6 +12,7 @@
 #include "../xrRenderPC_R4/GammaMist.h"
 #include "../xrRenderPC_R4/GammaClouds.h"
 #include "../xrRenderPC_R4/GammaWater.h"
+#include "../xrRenderPC_R4/GammaMeadow.h"
 #include "../xrRenderPC_R4/GammaBounce.h"
 #include "../xrRenderPC_R4/GammaBatches.h"
 #include "../xrRenderPC_R4/GammaOcclusion.h"
@@ -1312,6 +1313,7 @@ void xrRender_initconsole()
 	CMD4(CCC_Vector4, "r__bloom_weight", &ps_pp_bloom_weight, twb_min, twb_max);
 	CMD4(CCC_Vector4, "r__bloom_thresh", &ps_pp_bloom_thresh, twb_min, twb_max);
 #ifdef USE_DX11
+	CMD4(CCC_Integer, "gre_far_grass", &GammaMeadow::distance, 0, 500); // metres, simple tufts behind the grass of the pack
 	CMD4(CCC_Integer, "gre_tree_batches", &GammaTrees::enabled, 0, 1);
 	CMD4(CCC_Integer, "gre_texture_stream", &GammaTextures::enabled, 0, 1); // applied when a texture is loaded
 	CMD4(CCC_Integer, "gre_texture_budget", &GammaTextures::budget, 256, 16384); // MB of full versions

@@ -88,6 +88,7 @@ void CDetail::Load(IReader* S)
 	if (GammaWorld::active())
 		GammaWorld::rename(fnT, sizeof(fnT), GammaWorld::locations[CDetailManager::reading->m_location]);
 	shader.create(fnS, fnT);
+	texture = fnT;
 
 	// Params
 	m_Flags.assign(S->r_u32());
