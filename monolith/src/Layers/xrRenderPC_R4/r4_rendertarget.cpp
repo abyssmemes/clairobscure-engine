@@ -717,6 +717,8 @@ CRenderTarget::CRenderTarget()
 
 		u32 size = RImplementation.o.smapsize;
 		rt_smap_depth.create(r2_RT_smap_depth, size, size, depth_format);
+		rt_smap_kept[0].create("$user$smap_kept_middle", size, size, depth_format);
+		rt_smap_kept[1].create("$user$smap_kept_far", size, size, depth_format);
 
 		if (RImplementation.o.dx10_minmax_sm)
 		{
@@ -1539,6 +1541,7 @@ void CRenderTarget::give(ref_rt& to, ref_rt& from)
 	a.surface_swap(b);
 	std::swap(to->pSurface, from->pSurface);
 	std::swap(to->pRT, from->pRT);
+	std::swap(to->pZRT, from->pZRT);
 	std::swap(to->pUAView, from->pUAView);
 	RCache.forget_Texture(&a);
 	RCache.forget_Texture(&b);

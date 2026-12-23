@@ -1318,6 +1318,8 @@ void xrRender_initconsole()
 	CMD4(CCC_Float, "gre_smoke", &GammaSmoke::amount, 0.f, 5.f); // smoke that stays in rooms
 	CMD4(CCC_Float, "gre_bounce", &GammaBounce::amount, 0.f, 3.f); // light bounced from sunny places
 	CMD4(CCC_Float, "gre_leaves", &GammaBounce::leaves, 0.f, 3.f); // sun through the leaves
+	extern int gre_shadow_keep;
+	CMD4(CCC_Integer, "gre_shadow_keep", &gre_shadow_keep, 0, 1);
 	CMD4(CCC_Float, "gre_wet", &GammaWater::wetness, 0.f, 1.f); // the world stays wet after rain
 	CMD4(CCC_Float, "gre_water", &GammaWater::amount, 0.f, 2.f); // path of the sun, clouds and rings on the water
 	CMD4(CCC_Float, "gre_clouds", &GammaClouds::amount, 0.f, 1.f); // clouds with volume and their shadows
