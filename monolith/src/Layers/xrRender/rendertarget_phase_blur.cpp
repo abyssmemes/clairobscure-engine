@@ -624,7 +624,7 @@ void CRenderTarget::phase_ssfx_sss()
 	RCache.Render(D3DPT_TRIANGLELIST, Offset, 0, 4, 0, 2);
 
 
-	HW.pContext->CopyResource(rt_ssfx_sss->pTexture->surface_get(), rt_ssfx_temp2->pTexture->surface_get());
+	give(rt_ssfx_sss, rt_ssfx_temp2);
 
 };
 
@@ -633,7 +633,9 @@ void CRenderTarget::phase_ssfx_sss_ext(light_Package& LP)
 	static shared_str strLights("lights_data");
 	static light* LightSlot[8];
 	static u32 sss_currentframe;
-	void* LightData;
+	void* LightData = nullptr;
+	Fvector4 Lights_Array[8];
+	bool Lit[2] = {false, false};
 
 	//Constants
 	u32 Offset = 0;
@@ -648,36 +650,6 @@ void CRenderTarget::phase_ssfx_sss_ext(light_Package& LP)
 	p0.set(0.0f, 0.0f);
 	p1.set(1.0f, 1.0f);
 
-	u_setrt(rt_ssfx_sss_tmp, nullptr, nullptr, nullptr);
-
-	RCache.set_CullMode(CULL_NONE);
-	RCache.set_Stencil(FALSE);
-
-	// Fill vertex buffer
-	FVF::TL* pv = (FVF::TL*)RCache.Vertex.Lock(4, g_combine->vb_stride, Offset);
-	pv->set(0, h, d_Z, d_W, C, p0.x, p1.y); pv++;
-	pv->set(0, 0, d_Z, d_W, C, p0.x, p0.y); pv++;
-	pv->set(w, h, d_Z, d_W, C, p1.x, p1.y); pv++;
-	pv->set(w, 0, d_Z, d_W, C, p1.x, p0.y); pv++;
-	RCache.Vertex.Unlock(4, g_combine->vb_stride);
-
-	// Draw COLOR
-	RCache.set_Element(s_ssfx_sss_ext->E[0]);
-
-	RCache.set_c("m_current", Matrix_current);
-	RCache.set_c("m_previous", Matrix_previous);
-	RCache.set_c("ssfx_sss", ps_ssfx_sss);
-	RCache.set_c("id_offset", 0);
-
-	Fvector4* Lights_Array;
-	{
-		RCache.get_ConstantDirect(strLights, 4 * sizeof(Fvector4) * 2, 0, 0, &LightData);
-		Lights_Array = (Fvector4*)LightData;
-	}
-
-	VERIFY(Lights_Array);
-
-	if (Lights_Array)
 	{
 		for (int slot = 0; slot < 8; slot++)
 			Lights_Array[slot].set(0, 0, 0, 0);
@@ -820,65 +792,65 @@ void CRenderTarget::phase_ssfx_sss_ext(light_Package& LP)
 
 					// ( Reminder ) The value is inverted ( 1.0 = Fadeout ~ 0.0 = Full Visible )
 					Lights_Array[slot].set(L_pos.x, L_pos.y, L_pos.z, std::max(MaxAtte, Atte));
+					Lit[slot / 4] = true;
 
 				}
 			}
 		}
 	}
 
-	RCache.set_Geometry(g_combine);
-	RCache.Render(D3DPT_TRIANGLELIST, Offset, 0, 4, 0, 2);
+	// Gamma-Ray: a half without lamps is simply lit, so its full screen pass is skipped
+	const FLOAT White[4] = {1, 1, 1, 1};
+	ref_rt* History[2] = {&rt_ssfx_sss_ext, &rt_ssfx_sss_ext2};
 
-	HW.pContext->CopyResource(rt_ssfx_sss_ext->pTexture->surface_get(), rt_ssfx_sss_tmp->pTexture->surface_get());
+	if (!Lit[0] && !Lit[1])
+	{
+		for (ref_rt* rt : History) HW.pContext->ClearRenderTargetView((*rt)->pRT, White);
+		HW.pContext->ClearRenderTargetView(rt_ssfx_sss_tmp->pRT, White);
+		return;
+	}
 
-	// SSS Ext 2 -------------------------------------------------------
+	// Passes 0 and 1 trace four lamps each, pass 2 puts both halves side by side
+	for (int pass = 0; pass < 3; pass++)
+	{
+		if (pass < 2 && !Lit[pass])
+		{
+			HW.pContext->ClearRenderTargetView((*History[pass])->pRT, White);
+			continue;
+		}
 
-	u_setrt(rt_ssfx_sss_tmp, nullptr, nullptr, nullptr);
+		u_setrt(rt_ssfx_sss_tmp, nullptr, nullptr, nullptr);
 
-	RCache.set_CullMode(CULL_NONE);
-	RCache.set_Stencil(FALSE);
+		RCache.set_CullMode(CULL_NONE);
+		RCache.set_Stencil(FALSE);
 
-	// Fill vertex buffer
-	pv = (FVF::TL*)RCache.Vertex.Lock(4, g_combine->vb_stride, Offset);
-	pv->set(0, h, d_Z, d_W, C, p0.x, p1.y); pv++;
-	pv->set(0, 0, d_Z, d_W, C, p0.x, p0.y); pv++;
-	pv->set(w, h, d_Z, d_W, C, p1.x, p1.y); pv++;
-	pv->set(w, 0, d_Z, d_W, C, p1.x, p0.y); pv++;
-	RCache.Vertex.Unlock(4, g_combine->vb_stride);
+		// Fill vertex buffer
+		FVF::TL* pv = (FVF::TL*)RCache.Vertex.Lock(4, g_combine->vb_stride, Offset);
+		pv->set(0, h, d_Z, d_W, C, p0.x, p1.y); pv++;
+		pv->set(0, 0, d_Z, d_W, C, p0.x, p0.y); pv++;
+		pv->set(w, h, d_Z, d_W, C, p1.x, p1.y); pv++;
+		pv->set(w, 0, d_Z, d_W, C, p1.x, p0.y); pv++;
+		RCache.Vertex.Unlock(4, g_combine->vb_stride);
 
-	// Draw COLOR
-	RCache.set_Element(s_ssfx_sss_ext->E[1]);
+		RCache.set_Element(s_ssfx_sss_ext->E[pass]);
 
-	RCache.set_c("m_current", Matrix_current);
-	RCache.set_c("m_previous", Matrix_previous);
-	RCache.set_c("id_offset", 1);
-	RCache.get_ConstantDirect(strLights, 4 * sizeof(Fvector4) * 2, 0, 0, &LightData);
+		if (pass < 2)
+		{
+			RCache.set_c("m_current", Matrix_current);
+			RCache.set_c("m_previous", Matrix_previous);
+			RCache.set_c("ssfx_sss", ps_ssfx_sss);
+			RCache.set_c("id_offset", pass);
 
-	RCache.set_Geometry(g_combine);
-	RCache.Render(D3DPT_TRIANGLELIST, Offset, 0, 4, 0, 2);
+			RCache.get_ConstantDirect(strLights, sizeof(Lights_Array), 0, 0, &LightData);
+			if (LightData) CopyMemory(LightData, Lights_Array, sizeof(Lights_Array));
+		}
 
-	HW.pContext->CopyResource(rt_ssfx_sss_ext2->pTexture->surface_get(), rt_ssfx_sss_tmp->pTexture->surface_get());
+		RCache.set_Geometry(g_combine);
+		RCache.Render(D3DPT_TRIANGLELIST, Offset, 0, 4, 0, 2);
 
-	// Combine ---------------------------------------------------------
-
-	u_setrt(rt_ssfx_sss_tmp, nullptr, nullptr, nullptr);
-
-	RCache.set_CullMode(CULL_NONE);
-	RCache.set_Stencil(FALSE);
-
-	// Fill vertex buffer
-	pv = (FVF::TL*)RCache.Vertex.Lock(4, g_combine->vb_stride, Offset);
-	pv->set(0, h, d_Z, d_W, C, p0.x, p1.y); pv++;
-	pv->set(0, 0, d_Z, d_W, C, p0.x, p0.y); pv++;
-	pv->set(w, h, d_Z, d_W, C, p1.x, p1.y); pv++;
-	pv->set(w, 0, d_Z, d_W, C, p1.x, p0.y); pv++;
-	RCache.Vertex.Unlock(4, g_combine->vb_stride);
-
-	// Draw COLOR
-	RCache.set_Element(s_ssfx_sss_ext->E[2]);
-
-	RCache.set_Geometry(g_combine);
-	RCache.Render(D3DPT_TRIANGLELIST, Offset, 0, 4, 0, 2);
+		if (pass < 2)
+			give(*History[pass], rt_ssfx_sss_tmp);
+	}
 }
 
 
@@ -947,7 +919,7 @@ void CRenderTarget::phase_ssfx_fog_scattering()
 
 	RCache.Render(D3DPT_TRIANGLELIST, Offset, 0, 4, 0, 2);
 
-	HW.pContext->CopyResource(rt_Generic_0->pTexture->surface_get(), dest_rt->pTexture->surface_get());
+	give(rt_Generic_0, dest_rt);
 
 }
 
@@ -986,7 +958,7 @@ void CRenderTarget::phase_ssfx_motion_blur()
 	RCache.set_Geometry(g_combine);
 	RCache.Render(D3DPT_TRIANGLELIST, Offset, 0, 4, 0, 2);
 
-	HW.pContext->CopyResource(rt_Generic_0->pTexture->surface_get(), dest_rt->pTexture->surface_get());
+	give(rt_Generic_0, dest_rt);
 }
 
 #endif

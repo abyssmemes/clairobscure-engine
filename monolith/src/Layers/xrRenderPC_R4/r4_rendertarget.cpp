@@ -1523,3 +1523,23 @@ bool CRenderTarget::use_minmax_sm_this_frame()
 		return false;
 	}
 }
+
+void CRenderTarget::give(ref_rt& to, ref_rt& from)
+{
+	CTexture &a = *to->pTexture, &b = *from->pTexture;
+	D3D_TEXTURE2D_DESC da, db;
+	to->pSurface->GetDesc(&da);
+	from->pSurface->GetDesc(&db);
+	if (da.Format != db.Format || da.Width != db.Width || da.Height != db.Height || da.BindFlags != db.BindFlags ||
+		da.SampleDesc.Count != db.SampleDesc.Count)
+	{
+		HW.pContext->CopyResource(to->pSurface, from->pSurface);
+		return;
+	}
+	a.surface_swap(b);
+	std::swap(to->pSurface, from->pSurface);
+	std::swap(to->pRT, from->pRT);
+	std::swap(to->pUAView, from->pUAView);
+	RCache.forget_Texture(&a);
+	RCache.forget_Texture(&b);
+}

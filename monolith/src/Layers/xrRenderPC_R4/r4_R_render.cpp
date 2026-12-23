@@ -599,6 +599,7 @@ void CRender::Render()
 				}
 			}
 
+			GammaFrameLog::mark("lamp shadows");
 			if (ps_ssfx_sss_quality.w > 0)
 			{
 				// Extra lights

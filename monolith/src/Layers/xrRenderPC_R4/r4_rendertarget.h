@@ -456,6 +456,8 @@ public:
 	void phase_ssfx_rain(); // Bloom PP
 	void phase_ssfx_bloom(); // Bloom PP
 	void phase_ssfx_sss(); // SSS
+	// Gamma-Ray: "to" gets the picture of "from" without copying it. "from" is left with old contents.
+	void give(ref_rt& to, ref_rt& from);
 	void phase_ssfx_sss_ext(light_Package& LP); // SSS Spot lights
 
 	void phase_ssfx_ssr(); // SSR Phase

@@ -272,6 +272,9 @@ public:
 	IC void set_Constants(ref_ctable& C) { set_Constants(&*C); }
 
 	void set_Textures(STextureList* T);
+#if defined(USE_DX11)
+	void forget_Texture(CTexture* t); // its surface was replaced, bind it again next time
+#endif
 	IC void set_Textures(ref_texture_list& T) { set_Textures(&*T); }
 
 #ifdef _EDITOR
