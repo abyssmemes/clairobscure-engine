@@ -22,6 +22,7 @@ namespace Feel
 		xr_vector<CObject*> query;
 		xr_vector<CObject*> diff;
 		collide::rq_results RQR;
+		CDB::COLLIDER walls;
 		xr_vector<ISpatial*> r_spatial;
 		CObject const* m_owner;
 

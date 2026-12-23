@@ -161,6 +161,10 @@ namespace CDB
 		u32 box_mode;
 		u32 frustum_mode;
 
+		// Gamma-Ray: materials that end the search at once, by index. Only for OPT_CULL or 0 modes.
+		const xr_vector<u8>* ray_opaque = nullptr;
+		bool ray_stopped = false;
+
 		// Result management
 		xr_vector<RESULT> rd;
 
@@ -172,6 +176,15 @@ namespace CDB
 		~COLLIDER();
 
 		ICF void ray_options(u32 f) { ray_mode = f; }
+		// The first triangle of an opaque material becomes the only result, not always the nearest one.
+		void ray_stop_at(const xr_vector<u8>* opaque) { ray_opaque = opaque; }
+		bool ray_was_stopped() const { return ray_stopped; }
+		bool ray_stops(u32 material)
+		{
+			if (!ray_opaque || material >= ray_opaque->size() || !(*ray_opaque)[material]) return false;
+			rd.clear_not_free();
+			return ray_stopped = true;
+		}
 		void ray_query(const MODEL* m_def, const Fvector& r_start, const Fvector& r_dir, float r_range = 10000.f);
 
 		ICF void box_options(u32 f) { box_mode = f; }

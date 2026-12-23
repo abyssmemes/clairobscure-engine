@@ -359,6 +359,7 @@ public:
 		}
 		else
 		{
+			dest->ray_stops(tris[prim].material);
 			RESULT& R = dest->r_add();
 			R.id = prim;
 			R.range = r;
@@ -398,6 +399,7 @@ public:
 
 		// Early exit for "only first"
 		if (bFirst && dest->r_count()) return;
+		if (!bFirst && !bNearest && dest->ray_was_stopped()) return;
 
 		// 2nd chield
 		if (node->HasLeaf2()) _prim(node->GetPrimitive2());
@@ -409,6 +411,7 @@ void COLLIDER::ray_query(const MODEL* m_def, const Fvector& r_start, const Fvect
 {
 	m_def->syncronize();
 	r_clear();
+	ray_stopped = false;
 	if (m_def->tree) return ray_tree(m_def, ((const AABBNoLeafTree*)m_def->tree->GetTree())->GetNodes(), r_start, r_dir, r_range);
 	for (const auto& page : m_def->pages)
 	{
@@ -418,6 +421,7 @@ void COLLIDER::ray_query(const MODEL* m_def, const Fvector& r_start, const Fvect
 		if ((ray_mode & OPT_ONLYNEAREST) && r_count()) r_range = r_begin()->range;
 		ray_tree(m_def, ((const AABBNoLeafTree*)tree->GetTree())->GetNodes(), r_start, r_dir, r_range);
 		if ((ray_mode & OPT_ONLYFIRST) && r_count()) return;
+		if (ray_stopped) return;
 	}
 }
 
