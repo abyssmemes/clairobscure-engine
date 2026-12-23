@@ -22,6 +22,7 @@ struct GammaKeepState
 
 	GammaKeepState()
 	{
+		RCache.ApplyRTandZB(); // the engine puts off a new target until its own next draw
 		auto* x = HW.pContext;
 		x->VSGetShader(&vs, nullptr, nullptr);
 		x->PSGetShader(&ps, nullptr, nullptr);

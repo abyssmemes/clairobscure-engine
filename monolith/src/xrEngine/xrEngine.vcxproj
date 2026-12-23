@@ -823,6 +823,7 @@
     <ClCompile Include="cf_dynamic_mesh.cpp" />
     <ClCompile Include="CustomHUD.cpp" />
     <ClCompile Include="defines.cpp" />
+    <ClCompile Include="GammaThanks.cpp"><PrecompiledHeader>NotUsing</PrecompiledHeader></ClCompile>
     <ClCompile Include="device.cpp" />
     <ClCompile Include="Device_create.cpp" />
     <ClCompile Include="Device_destroy.cpp" />
@@ -920,8 +921,8 @@
     <ResourceCompile Include="resource.rc" />
   </ItemGroup>
   <ItemGroup>
-    <Image Include="splash_xrcs_en.bmp" />
-    <Image Include="stalker_cs.ico" />
+    <Image Include="clair_obscure_splash.bmp" />
+    <Image Include="clair_obscure.ico" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="$(SolutionDir)3rd party\luabind\luabind.beta7-devel.rc4.vcxproj">

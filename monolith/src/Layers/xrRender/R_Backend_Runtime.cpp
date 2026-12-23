@@ -206,6 +206,19 @@ void CBackend::set_ClipPlanes(u32 _enable, Fmatrix* _xform /*=NULL */, u32 fmask
 	set_ClipPlanes(_enable, F.planes, F.p_count);
 }
 
+#if defined(USE_DX11)
+void CBackend::forget_Texture(CTexture* t)
+{
+	T = NULL;
+	for (CTexture*& x : textures_ps) if (x == t) x = NULL;
+	for (CTexture*& x : textures_vs) if (x == t) x = NULL;
+	for (CTexture*& x : textures_gs) if (x == t) x = NULL;
+	for (CTexture*& x : textures_hs) if (x == t) x = NULL;
+	for (CTexture*& x : textures_ds) if (x == t) x = NULL;
+	for (CTexture*& x : textures_cs) if (x == t) x = NULL;
+}
+#endif
+
 void CBackend::set_Textures(STextureList* _T)
 {
 	if (T == _T) return;

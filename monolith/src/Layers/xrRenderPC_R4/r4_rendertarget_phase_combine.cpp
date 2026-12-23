@@ -3,6 +3,10 @@
 #include "GammaHaze.h"
 #include "GammaAir.h"
 #include "GammaMist.h"
+#include "GammaClouds.h"
+#include "GammaWater.h"
+#include "GammaFrameLog.h"
+#include "GammaBounce.h"
 #include "../../xrEngine/igame_persistent.h"
 #include "../../xrEngine/environment.h"
 
@@ -114,17 +118,22 @@ void CRenderTarget::phase_combine()
 
 			if (RImplementation.o.ssfx_ao && ps_ssfx_ao.y > 0)
 			{
+				GammaFrameLog::mark("fx occlusion");
 				ssfx_PrevPos_Requiered = true;
 				phase_ssfx_ao(); // [SSFX] - New AO Phase
 			}
 
 			if (RImplementation.o.ssfx_il && ps_ssfx_il.y > 0)
 			{
+				GammaFrameLog::mark("fx screen light");
 				ssfx_PrevPos_Requiered = true;
 				phase_ssfx_il(); // [SSFX] - New IL Phase
 			}
 		}
 	}
+
+	GammaFrameLog::mark("combine");
+	if (!_menu_pp) GammaBounce::draw();
 
 	FLOAT ColorRGBA[4] = {0.0f, 0.0f, 0.0f, 0.0f};
 	// low/hi RTs
@@ -158,6 +167,7 @@ void CRenderTarget::phase_combine()
 		//	Igor: Render clouds before compine without Z-test
 		//	to avoid siluets. HOwever, it's a bit slower process.
 		g_pGamePersistent->Environment().RenderClouds();
+		GammaClouds::draw();
 
 		//	Moved to shader!
 		//RCache.set_Z(TRUE);
@@ -333,6 +343,7 @@ void CRenderTarget::phase_combine()
 		}
 	}
 
+	GammaFrameLog::mark("fx copies");
 	//Copy previous rt
 	if (!RImplementation.o.dx10_msaa)
 		HW.pContext->CopyResource(rt_Generic_temp->pTexture->surface_get(), rt_Generic_0->pTexture->surface_get());
@@ -341,10 +352,12 @@ void CRenderTarget::phase_combine()
 
 	if (RImplementation.o.ssfx_ssr && !Device.m_SecondViewport.IsSVPFrame())
 	{
+		GammaFrameLog::mark("fx reflections");
 		ssfx_PrevPos_Requiered = true;
 		phase_ssfx_ssr(); // [SSFX] - New SSR Phase
 	}
 
+	GammaFrameLog::mark("fx water");
 	// [SSFX] - Water SSR rendering
 	if (RImplementation.o.ssfx_water && !Device.m_SecondViewport.IsSVPFrame())
 	{
@@ -365,6 +378,7 @@ void CRenderTarget::phase_combine()
 
 		// Render Water SSR
 		RCache.set_xform_world(Fidentity);
+		GammaWater::bind();
 		RImplementation.r_dsgraph_render_water_ssr();
 
 		// Restore Viewport
@@ -387,6 +401,7 @@ void CRenderTarget::phase_combine()
 
 	// Final water rendering ( All the code above can be omitted if the Water module isn't installed )
 	RCache.set_xform_world(Fidentity);
+	GammaWater::bind();
 	RImplementation.r_dsgraph_render_water();
 	
 	{
@@ -415,6 +430,7 @@ void CRenderTarget::phase_combine()
 			HW.pContext->CopyResource(rt_Generic_temp->pTexture->surface_get(), rt_Generic_0_r->pTexture->surface_get());
 	}
 
+	GammaFrameLog::mark("fx copies");
 	// Forward rendering
 	{
 		PIX_EVENT(Forward_rendering);
@@ -466,6 +482,7 @@ void CRenderTarget::phase_combine()
 	}
 
 	// for msaa we need a resolved color buffer - Holger
+	GammaFrameLog::mark("fx old bloom");
 	phase_bloom(); // HDR RT invalidated here
 
 	//RImplementation.rmNormal();
@@ -522,11 +539,13 @@ void CRenderTarget::phase_combine()
 			phase_sunshafts();
 	}
 
+	GammaFrameLog::mark("fx fog");
 	if (RImplementation.o.ssfx_fog && ps_ssfx_fog_scattering > 0)
 	{
 		phase_ssfx_fog_scattering();
 	}
 
+	GammaFrameLog::mark("fx motion blur");
 	if (RImplementation.o.ssfx_motionblur && ps_ssfx_motionblur.y > 0)
 	{
 		phase_ssfx_motion_blur();
@@ -537,10 +556,12 @@ void CRenderTarget::phase_combine()
 		phase_3DSSReticle(); // Redotix99: for 3D Shader Based Scopes
 	}
 
+	GammaFrameLog::mark("fx blur");
 	//Compute blur textures
 	if (!Device.m_SecondViewport.IsSVPFrame()) // Temp fix for blur buffer and SVP
 		phase_blur();
 
+	GammaFrameLog::mark("fx bloom");
 	//Compute bloom (new)
 	if (RImplementation.o.ssfx_bloom)
 	{
@@ -554,11 +575,13 @@ void CRenderTarget::phase_combine()
 		phase_pp_bloom();
 	}
 	
+	GammaFrameLog::mark("fx focus");
 	if (ps_r2_ls_flags.test(R2FLAG_DOF))
 	{	
 		phase_dof();
 	}
 
+	GammaFrameLog::mark("fx colours");
 	phase_lut();	
 
 	if(ps_r2_mask_control.x > 0)
@@ -580,6 +603,7 @@ void CRenderTarget::phase_combine()
 		phase_fakescope(); //crookr
 	}
 
+GammaFrameLog::mark("fx edges");
     //SMAA
 	if (ps_smaa_quality)
 	{
@@ -593,6 +617,7 @@ void CRenderTarget::phase_combine()
 		phase_ssfx_taa();
 	}
 
+	GammaFrameLog::mark("fx last");
 	if (ssfx_PrevPos_Requiered)
 		HW.pContext->CopyResource(rt_ssfx_prevPos->pTexture->surface_get(), rt_Position->pTexture->surface_get());
 

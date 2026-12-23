@@ -1,0 +1,23 @@
+; Volume clouds over the painted sky of GAMMA. A line answers for the weathers whose names contain its first word.
+; cover     share of the sky under clouds, 0 = none
+; density   how thick they are, 1 = ordinary
+; top       height of the layer in metres
+; opacity   how much they hide the painted sky
+; shade     how dark their shadow on the ground is, 0..1
+;           cover, density, top, opacity, shade
+[weathers]
+clear     = 0.36, 0.9, 1100, 0.95, 0.75
+partly    = 0.50, 1.0, 1500, 0.95, 0.70
+cloudy    = 0.66, 0.9, 1300, 0.70, 0.45
+rain      = 0.76, 1.0, 1500, 0.60, 0.30
+storm     = 0.84, 1.3, 2000, 0.65, 0.20
+foggy     = 0.00, 1.0, 1100, 0.00, 0.00
+indoor    = 0.00, 1.0, 1100, 0.00, 0.00
+night     = 0.45, 0.9, 1100, 0.80, 0.50
+
+[clouds]
+base      = 900    ; metres above the ground of the world
+speed     = 1.0    ; share of the wind
+sun       = 1.7    ; brightness in the sun
+around    = 1.0    ; brightness of the shaded side
+far       = 14     ; kilometres to where they melt into the haze

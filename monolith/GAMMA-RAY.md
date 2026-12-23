@@ -1,6 +1,6 @@
-# Monolith в Gamma-Ray
+# Clair Obscure Engine на базе Monolith
 
-Это основной движок Gamma-Ray. Исходники взяты из [xray-monolith](https://github.com/themrdemonized/xray-monolith) (Modded Exes), ревизия `4770d97207b576c0614969947143df8e5ad42f0e`. Правим их прямо здесь.
+Это движок Clair Obscure Project. Исходники взяты из [xray-monolith](https://github.com/themrdemonized/xray-monolith) (Modded Exes), ревизия `4770d97207b576c0614969947143df8e5ad42f0e`. Правим их прямо здесь.
 
 Собрать — `./tools/build-monolith.ps1` из корня репозитория в PowerShell. Проверить на GAMMA — `./tools/check-monolith-world.ps1`. Результат сборки лежит в `monolith/_build` и в Git не попадает.
 
@@ -19,8 +19,19 @@
 | Яркость дымки держится между долями яркости неба с учётом экспозиции | `src/Layers/xrRenderPC_R4/GammaHaze.cpp` |
 | Пыль, пыльца, листья, мошкара и светлячки считаются на видеокарте, правила в `gamma_ray\air.ltx`, команда `gre_air` | `src/Layers/xrRenderPC_R4/GammaAir.cpp`, `GammaAirShader.h` |
 | Объёмный туман с солнцем, тенями и лампами вместо лучей GAMMA, правила в `gamma_ray\mist.ltx`, команда `gre_mist` | `src/Layers/xrRenderPC_R4/GammaMist.cpp`, `GammaMistShader.h`, `GammaKeepState.h` |
+| Объёмные облака поверх неба GAMMA и их тени на земле и в тумане, правила в `gamma_ray\clouds.ltx`, команда `gre_clouds` | `src/Layers/xrRenderPC_R4/GammaClouds.cpp`, `GammaCloudsShader.h` |
+| Дорожка солнца и луны, облака и круги на воде GAMMA: строки добавляются в `ssfx_water.ps` и `ssfx_water_ssr.ps` при загрузке, команда `gre_water`. Мир долго сохнет после дождя, команда `gre_wet` | `src/Layers/xrRenderPC_R4/GammaWater.cpp`, `GammaWaterShader.h`, `r4.cpp`, `src/xrEngine/Environment_misc.cpp` |
+| Отражённый свет от точек вокруг игрока, команда `gre_bounce`, и солнце сквозь листву, команда `gre_leaves` | `src/Layers/xrRenderPC_R4/GammaBounce.cpp`, `GammaBounceShader.h`, `r2_R_sun.cpp`, `r4_loader.cpp`, `r4_rendertarget_phase_combine.cpp` |
+| Экранные эффекты без лишних копий, `CRenderTarget::give`. Контактные тени ламп считаются, только если лампы есть | `r4_rendertarget.cpp`, `rendertarget_phase_blur.cpp`, `rendertarget_phase_smaa.cpp`, `dx10SH_Texture.cpp`, `R_Backend_Runtime.cpp` |
+| Зрение NPC: стены раньше объектов, остановка на первом непрозрачном треугольнике, `COLLIDER::ray_stop_at` | `src/xrEngine/Feel_Vision.cpp`, `src/xrCDB/xrCDB.h`, `xrCDB_ray.cpp` |
+| Средний и дальний слой теней солнца через кадр, команда `gre_shadow_keep` | `r2_R_sun.cpp`, `r4_rendertarget.cpp` |
+| Хранимые тени неподвижных ламп, команда `gre_lamps_keep` | `GammaLamps.cpp`, `r2_R_lights.cpp`, `r__dsgraph_build.cpp`, `r4_rendertarget.cpp` |
+| Количество каждого вида частиц, команды `gre_air_dust`, `_pollen`, `_leaves`, `_midges`, `_fireflies`. Страница настроек в MCM лежит в `sdk/world/scripts/gre_graphics_mcm.script` | `src/Layers/xrRenderPC_R4/GammaAir.cpp`, `xrRender_console.cpp` |
 | Дни, когда воздух светится цветом солнца, поверх погод GAMMA, правила в `gamma_ray\glow.ltx`, команды `gre_glow`, `gre_glow_force` | `src/Layers/xrRenderPC_R4/GammaGlow.cpp`, `GammaLuck.h` |
-| Дым выстрелов и взрывов остаётся в помещениях, источники — частицы GAMMA, правила в `gamma_ray\smoke.ltx`, команда `gre_smoke` | `src/Layers/xrRenderPC_R4/GammaSmoke.cpp`, `GammaSmokeShader.h` |
+| Дым выстрелов и взрывов остаётся в помещениях, источники — частицы GAMMA, правила в `gamma_ray\smoke.ltx`, двери его держат, команда `gre_smoke` | `src/Layers/xrRenderPC_R4/GammaSmoke.cpp`, `GammaSmokeShader.h` |
+| Далёкий звук приходит с задержкой, `gre_sound_speed` в метрах в секунду | `src/xrSound/SoundRender_Core.cpp`, `src/xrGame/HudSound.cpp` |
+| Загрузка не обходит память, которой пользуются другие потоки | `src/xrCore/memory_usage.cpp` |
+| Звуки речи NPC ищутся по таблице, а не перебором | `src/xrGame/sound_collection_storage.cpp` |
 | Файлы `mod_*.ltx` в папке погоды правят другую погоду, а не считаются новой | `src/xrEngine/Environment_misc.cpp` |
 | Прозрачное берётся из списка первого прохода, мир второй раз не обходится | `src/Layers/xrRender/r__dsgraph_build.cpp`, `src/Layers/xrRenderPC_R4/r4_R_render.cpp` |
 | Работа делится между ядрами: `GammaWork::parallel` | `src/xrCore/GammaWork.cpp` |
@@ -31,6 +42,9 @@
 | Быстрее поиск файлов, классов Lua и клеток навигации | `src/xrCore/LocatorAPI.cpp`, `src/3rd party/luabind`, `src/xrGame/level_graph.cpp` |
 | Работа в фоне: игра с `g_always_active on` не встаёт на паузу после загрузки | `src/xrEngine/device.cpp` |
 | Кадры без интерфейса с ключом `--gre-clean-frame` | `src/xrGame/HUDManager.cpp` |
+| Указатель объектов охватывает весь мир, иначе каждый луч зрения NPC перебирал все объекты | `src/xrCDB/ISpatial.cpp` |
+| Пока игра запускается, видны заставка и благодарности авторам, список в `gamma_ray\thanks.txt`, отключить — `-nosplash` | `src/xrEngine/GammaThanks.cpp` |
+| Названия клавиш, которых нет в латинице, заменяются постоянными | `src/xrGame/xr_level_controller.cpp` |
 
 ## Замеры
 

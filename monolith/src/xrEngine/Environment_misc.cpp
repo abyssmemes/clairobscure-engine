@@ -521,9 +521,9 @@ void CEnvDescriptorMixer::lerp(CEnvironment* env, CEnvDescriptor& A, CEnvDescrip
 	sun_color.lerp(A.sun_color, B.sun_color, f);
 
 	if (rain_density > 0.f)
-		env->wetness_factor += ( rain_density * ssfx_wetness_multiplier.x) / 10000.f;
+		env->wetness_factor += ( rain_density * ssfx_wetness_multiplier.x) / 10000.f * Device.fTimeDelta * 60.f; // the same at any frame rate
 	else
-		env->wetness_factor -= 0.0001f * ssfx_wetness_multiplier.y;
+		env->wetness_factor -= 0.0001f * ssfx_wetness_multiplier.y * Device.fTimeDelta * 60.f;
 
 	clamp(env->wetness_factor, 0.f, 1.f);
 

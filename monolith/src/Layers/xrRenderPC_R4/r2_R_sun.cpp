@@ -1113,6 +1113,57 @@ void CRender::init_cacades()
 #include "GammaFrameLog.h"
 #include "GammaAir.h"
 #include "GammaMist.h"
+#include "GammaBounce.h"
+
+// Gamma-Ray: the middle and the far shadows are drawn in turns, every second frame, while the view changes smoothly.
+int gre_shadow_keep = 1;
+
+namespace
+{
+struct KeptShadow
+{
+	Fmatrix xform;
+	Fvector eye, look, sun;
+	u32 frame = 0;
+	bool ready = false;
+
+	bool fits(u32 cascade, float size, const Fvector& to) const
+	{
+		const u32 age = Device.dwFrame - frame;
+		if (!ready || !age || age > 2 || ((Device.dwFrame ^ cascade) & 1)) return false;
+		// Within these limits the edge of the map moves by less than two hundredths of its size
+		return eye.distance_to(Device.vCameraPosition) < size * .005f && look.distance_to(Device.vCameraDirection) < .015f &&
+			sun.distance_to(to) < .0005f;
+	}
+
+	void set(const Fmatrix& x, const Fvector& to)
+	{
+		xform = x;
+		eye = Device.vCameraPosition;
+		look = Device.vCameraDirection;
+		sun = to;
+		frame = Device.dwFrame;
+	}
+} kept[2];
+
+void light_sun_cascade(u32 i, xr_vector<sun::cascade>& all)
+{
+	CRenderTarget* target = RImplementation.Target;
+	GammaFrameLog::mark("sun light");
+	target->phase_accumulator();
+	if (target->use_minmax_sm_this_frame()) target->create_minmax_SM();
+
+	const u32 part = i == 0 ? SE_SUN_NEAR : i < all.size() - 1 ? SE_SUN_MIDDLE : SE_SUN_FAR;
+	target->accum_direct_cascade(part, all[i].xform, all[i ? i - 1 : 0].xform, all[i].bias);
+
+	GammaMist::shade(all[i].xform, i);
+	GammaBounce::shade(all[i].xform, i);
+	if (i < 2) GammaAir::shade(all[i].xform, i == 0);
+	RCache.set_xform_world(Fidentity);
+	RCache.set_xform_view(Device.mView);
+	RCache.set_xform_project(Device.mProject);
+}
+}
 
 void CRender::render_sun_cascades()
 {
@@ -1134,6 +1185,24 @@ void CRender::render_sun_cascade(u32 cascade_ind)
 	static const char* const draw[] = {"sun 1 draw", "sun 2 draw", "sun 3 draw", "sun 4 draw"};
 	GammaFrameLog::mark(calc[_min(cascade_ind, 3u)]);
 	light* fuckingsun = (light*)Lights.sun_adapted._get();
+
+	const bool keep = gre_shadow_keep && cascade_ind && cascade_ind < 3 && !Device.m_SecondViewport.IsSVPFrame();
+	KeptShadow& old = kept[cascade_ind ? _min(cascade_ind, 2u) - 1 : 0];
+	ref_rt& old_map = Target->rt_smap_kept[cascade_ind ? _min(cascade_ind, 2u) - 1 : 0];
+	if (keep)
+	{
+		Target->give(Target->rt_smap_depth, old_map); // exchanges the two
+		if (old.fits(cascade_ind, m_sun_cascades[cascade_ind].size, fuckingsun->direction))
+		{
+			m_sun_cascades[cascade_ind].xform = old.xform;
+			fuckingsun->X.D.combine = old.xform;
+			fuckingsun->X.D.transluent = FALSE;
+			light_sun_cascade(cascade_ind, m_sun_cascades);
+			Target->give(Target->rt_smap_depth, old_map);
+			return;
+		}
+		old.ready = false;
+	}
 
 	// calculate view-frustum bounds in world space
 	Fmatrix ex_project, ex_full, ex_full_inverse;
@@ -1406,6 +1475,11 @@ void CRender::render_sun_cascade(u32 cascade_ind)
 				r_dsgraph_render_graph(1); // normal level, secondary priority
 				r_dsgraph_render_sorted(); // strict-sorted geoms
 			}
+			if (keep && !bSpecial)
+			{
+				old.set(cull_xform, fuckingsun->direction);
+				old.ready = true;
+			}
 		}
 	}
 
@@ -1415,32 +1489,6 @@ void CRender::render_sun_cascade(u32 cascade_ind)
 		r_pmask(true, false);
 	}
 
-	GammaFrameLog::mark("sun light");
-	// Accumulate
-	Target->phase_accumulator();
-
-	if (Target->use_minmax_sm_this_frame())
-	{
-		PIX_EVENT(SE_SUN_NEAR_MINMAX_GENERATE);
-		Target->create_minmax_SM();
-	}
-
-	PIX_EVENT(SE_SUN_NEAR);
-
-	if (cascade_ind == 0)
-		Target->accum_direct_cascade(SE_SUN_NEAR, m_sun_cascades[cascade_ind].xform, m_sun_cascades[cascade_ind].xform,
-		                             m_sun_cascades[cascade_ind].bias);
-	else if (cascade_ind < m_sun_cascades.size() - 1)
-		Target->accum_direct_cascade(SE_SUN_MIDDLE, m_sun_cascades[cascade_ind].xform,
-		                             m_sun_cascades[cascade_ind - 1].xform, m_sun_cascades[cascade_ind].bias);
-	else
-		Target->accum_direct_cascade(SE_SUN_FAR, m_sun_cascades[cascade_ind].xform,
-		                             m_sun_cascades[cascade_ind - 1].xform, m_sun_cascades[cascade_ind].bias);
-
-	GammaMist::shade(m_sun_cascades[cascade_ind].xform, cascade_ind);
-	if (cascade_ind < 2) GammaAir::shade(m_sun_cascades[cascade_ind].xform, cascade_ind == 0);
-	// Restore XForms
-	RCache.set_xform_world(Fidentity);
-	RCache.set_xform_view(Device.mView);
-	RCache.set_xform_project(Device.mProject);
+	light_sun_cascade(cascade_ind, m_sun_cascades);
+	if (keep) Target->give(Target->rt_smap_depth, old_map);
 }

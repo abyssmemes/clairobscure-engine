@@ -1,0 +1,69 @@
+<?xml version="1.0" encoding="windows-1251"?>
+<string_table>
+	<string id="ui_mcm_menu_gre_graphics">
+		<text>Clair Obscure</text>
+	</string>
+	<string id="ui_mcm_gre_graphics_set">
+		<text>Набор</text>
+	</string>
+	<string id="gre_graphics_set_lst_off">
+		<text>Выключено</text>
+	</string>
+	<string id="gre_graphics_set_lst_light">
+		<text>Слабо</text>
+	</string>
+	<string id="gre_graphics_set_lst_usual">
+		<text>Обычно</text>
+	</string>
+	<string id="gre_graphics_set_lst_rich">
+		<text>Густо</text>
+	</string>
+	<string id="ui_mcm_gre_graphics_particles">
+		<text>Частицы в воздухе</text>
+	</string>
+	<string id="ui_mcm_gre_graphics_air_dust">
+		<text>Пыль</text>
+	</string>
+	<string id="ui_mcm_gre_graphics_air_pollen">
+		<text>Пыльца</text>
+	</string>
+	<string id="ui_mcm_gre_graphics_air_leaves">
+		<text>Падающие листья</text>
+	</string>
+	<string id="ui_mcm_gre_graphics_air_midges">
+		<text>Мошкара</text>
+	</string>
+	<string id="ui_mcm_gre_graphics_air_fireflies">
+		<text>Светлячки</text>
+	</string>
+	<string id="ui_mcm_gre_graphics_sky">
+		<text>Небо и воздух</text>
+	</string>
+	<string id="ui_mcm_gre_graphics_mist">
+		<text>Туман и лучи</text>
+	</string>
+	<string id="ui_mcm_gre_graphics_smoke">
+		<text>Дым в помещениях</text>
+	</string>
+	<string id="ui_mcm_gre_graphics_clouds">
+		<text>Объёмные облака</text>
+	</string>
+	<string id="ui_mcm_gre_graphics_light">
+		<text>Свет</text>
+	</string>
+	<string id="ui_mcm_gre_graphics_bounce">
+		<text>Отражённый свет</text>
+	</string>
+	<string id="ui_mcm_gre_graphics_leaves">
+		<text>Свет сквозь листву</text>
+	</string>
+	<string id="ui_mcm_gre_graphics_rain">
+		<text>Вода и дождь</text>
+	</string>
+	<string id="ui_mcm_gre_graphics_water">
+		<text>Блики и круги на воде</text>
+	</string>
+	<string id="ui_mcm_gre_graphics_wet">
+		<text>Мокрая земля после дождя</text>
+	</string>
+</string_table>

@@ -739,6 +739,10 @@
     <ClCompile Include="GammaHaze.cpp" />
     <ClCompile Include="GammaAir.cpp" />
     <ClCompile Include="GammaMist.cpp" />
+    <ClCompile Include="GammaClouds.cpp" />
+    <ClCompile Include="GammaWater.cpp" />
+    <ClCompile Include="GammaBounce.cpp" />
+    <ClCompile Include="GammaLamps.cpp" />
     <ClCompile Include="GammaSmoke.cpp" />
     <ClCompile Include="GammaGlow.cpp" />
     <ClCompile Include="GammaTrees.cpp" />

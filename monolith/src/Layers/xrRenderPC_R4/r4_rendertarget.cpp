@@ -1,4 +1,5 @@
 #include "stdafx.h"
+#include "GammaLamps.h"
 #include "../xrRender/resourcemanager.h"
 #include "blender_light_occq.h"
 #include "blender_light_mask.h"
@@ -717,6 +718,11 @@ CRenderTarget::CRenderTarget()
 
 		u32 size = RImplementation.o.smapsize;
 		rt_smap_depth.create(r2_RT_smap_depth, size, size, depth_format);
+		rt_smap_kept[0].create("$user$smap_kept_middle", size, size, depth_format);
+		rt_smap_kept[1].create("$user$smap_kept_far", size, size, depth_format);
+		static LPCSTR const lamps[GammaLamps::Pages] = {"$user$smap_lamps_0", "$user$smap_lamps_1", "$user$smap_lamps_2", "$user$smap_lamps_3"};
+		for (u32 i = 0; i < GammaLamps::Pages; ++i) rt_smap_lamps[i].create(lamps[i], size, size, depth_format);
+		GammaLamps::clear();
 
 		if (RImplementation.o.dx10_minmax_sm)
 		{
@@ -1522,4 +1528,25 @@ bool CRenderTarget::use_minmax_sm_this_frame()
 	default:
 		return false;
 	}
+}
+
+void CRenderTarget::give(ref_rt& to, ref_rt& from)
+{
+	CTexture &a = *to->pTexture, &b = *from->pTexture;
+	D3D_TEXTURE2D_DESC da, db;
+	to->pSurface->GetDesc(&da);
+	from->pSurface->GetDesc(&db);
+	if (da.Format != db.Format || da.Width != db.Width || da.Height != db.Height || da.BindFlags != db.BindFlags ||
+		da.SampleDesc.Count != db.SampleDesc.Count)
+	{
+		HW.pContext->CopyResource(to->pSurface, from->pSurface);
+		return;
+	}
+	a.surface_swap(b);
+	std::swap(to->pSurface, from->pSurface);
+	std::swap(to->pRT, from->pRT);
+	std::swap(to->pZRT, from->pZRT);
+	std::swap(to->pUAView, from->pUAView);
+	RCache.forget_Texture(&a);
+	RCache.forget_Texture(&b);
 }

@@ -5,7 +5,7 @@ int GammaFrameLog::period = 0;
 
 namespace
 {
-const u32 kRing = 6, kMarks = 64;
+const u32 kRing = 6, kMarks = 512;
 
 struct Part
 {

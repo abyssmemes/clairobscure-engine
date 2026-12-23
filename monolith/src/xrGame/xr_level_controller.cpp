@@ -216,6 +216,33 @@ void initialize_bindings()
 		g_key_bindings[idx].m_action = &actions[idx];
 }
 
+// Windows names keys in the language of the current layout, and the game's fonts and code page know only one
+// language. Such a name came out as question marks, so everything that is not plain Latin gets a fixed name.
+static void plain_name(const _keyboard& key, string128& name)
+{
+	static const struct { int dik; LPCSTR name; } signs[] = {
+		{DIK_ESCAPE, "Esc"}, {DIK_MINUS, "-"}, {DIK_EQUALS, "="}, {DIK_BACK, "Backspace"}, {DIK_TAB, "Tab"},
+		{DIK_LBRACKET, "["}, {DIK_RBRACKET, "]"}, {DIK_RETURN, "Enter"}, {DIK_SEMICOLON, ";"}, {DIK_APOSTROPHE, "'"},
+		{DIK_GRAVE, "`"}, {DIK_BACKSLASH, "\\"}, {DIK_COMMA, ","}, {DIK_PERIOD, "."}, {DIK_SLASH, "/"},
+		{DIK_LCONTROL, "Left Ctrl"}, {DIK_RCONTROL, "Right Ctrl"}, {DIK_LSHIFT, "Left Shift"},
+		{DIK_RSHIFT, "Right Shift"}, {DIK_LMENU, "Left Alt"}, {DIK_RMENU, "Right Alt"}, {DIK_LWIN, "Left Win"},
+		{DIK_RWIN, "Right Win"}, {DIK_APPS, "Menu"}, {DIK_SPACE, "Space"}, {DIK_CAPITAL, "Caps Lock"},
+		{DIK_NUMLOCK, "Num Lock"}, {DIK_SCROLL, "Scroll Lock"}, {DIK_SYSRQ, "Print Screen"}, {DIK_PAUSE, "Pause"},
+		{DIK_HOME, "Home"}, {DIK_END, "End"}, {DIK_PRIOR, "Page Up"}, {DIK_NEXT, "Page Down"}, {DIK_INSERT, "Insert"},
+		{DIK_DELETE, "Delete"}, {DIK_UP, "Up"}, {DIK_DOWN, "Down"}, {DIK_LEFT, "Left"}, {DIK_RIGHT, "Right"},
+		{DIK_ADD, "Num +"}, {DIK_SUBTRACT, "Num -"}, {DIK_MULTIPLY, "Num *"}, {DIK_DIVIDE, "Num /"},
+		{DIK_DECIMAL, "Num ."}, {DIK_NUMPADENTER, "Num Enter"}, {DIK_NUMPADCOMMA, "Num ,"}, {DIK_NUMPADEQUALS, "Num ="},
+	};
+	for (const auto& s : signs)
+		if (s.dik == key.dik)
+		{
+			xr_strcpy(name, s.name);
+			return;
+		}
+	if (!strncmp(key.key_name, "kNUMPAD", 7)) xr_sprintf(name, "Num %s", key.key_name + 7);
+	else xr_strcpy(name, key.key_name + (key.key_name[0] == 'k' ? 1 : 0));
+}
+
 void remap_keys()
 {
 	int idx = 0;
@@ -224,11 +251,12 @@ void remap_keys()
 	{
 		buff[0] = 0;
 		_keyboard& kb = keyboards[idx];
-		bool res = pInput->get_dik_name(kb.dik, buff, sizeof(buff));
-		if (res)
-			kb.key_local_name = buff;
-		else
-			kb.key_local_name = kb.key_name;
+		// A French or German layout keeps its own letters: these are Latin too.
+		bool plain = kb.dik < MOUSE_1 && pInput->get_dik_name(kb.dik, buff, sizeof(buff));
+		for (LPCSTR c = buff; plain && *c; ++c)
+			if (*c < 32 || *c > 126 || *c == '?') plain = false;
+		if (!plain && kb.dik < MOUSE_1) plain_name(kb, buff);
+		kb.key_local_name = kb.dik < MOUSE_1 ? buff : kb.key_name;
 
 		//.		Msg("[%s]-[%s]",kb.key_name, kb.key_local_name.c_str());
 		++idx;

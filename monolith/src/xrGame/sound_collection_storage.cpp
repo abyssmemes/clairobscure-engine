@@ -41,9 +41,12 @@ CSoundCollectionStorage::~CSoundCollectionStorage()
 const CSoundCollectionStorage::SOUND_COLLECTION_PAIR&
 CSoundCollectionStorage::object(const CSoundCollectionParams& params)
 {
-	OBJECTS::const_iterator I = std::find_if(m_objects.begin(), m_objects.end(), collection_predicate(params));
-	if (I != m_objects.end())
-		return (*I);
+	const size_t key = size_t(params.m_sound_prefix._get()) * 31 + size_t(params.m_sound_player_prefix._get());
+	const auto same = m_places.equal_range(key);
+	for (auto i = same.first; i != same.second; ++i)
+		if (collection_predicate(params)(m_objects[i->second])) return m_objects[i->second];
+
+	m_places.emplace(key, u32(m_objects.size()));
 
 	m_objects.push_back(std::make_pair(params, xr_new<CSoundCollection>(params)));
 	return (m_objects.back());

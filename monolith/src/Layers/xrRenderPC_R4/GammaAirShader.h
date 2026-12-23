@@ -75,7 +75,7 @@ void drift(uint id, inout Speck s)
 	s.v += body.xyz * near * near * dt * 5;
 	s.v = lerp(target, s.v, exp(-1.6 * dt));
 	s.p = box(s.p + s.v * dt, extent);
-	float density = likes(dust ? 0 : 1, open, a, b) * (dust ? lerp(where2[0].x > 0 ? 1 : rates.x, rates.x, open) : rates.y);
+	float density = likes(dust ? 0 : 1, open, a, b) * (dust ? lerp(where2[0].x > 0 ? anim.z : rates.x, rates.x, open) : rates.y);
 	d = abs(s.p - eye.xyz) / extent;
 	float edge = 1 - smoothstep(.75, 1, max(d.x, max(d.y, d.z)));
 	s.a = saturate((density - pick(id, 6)) * 4) * edge * (s.p.y > a.x - .05);

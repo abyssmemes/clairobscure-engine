@@ -41,6 +41,9 @@ public:
 	//	void								Apply			(u32 dwStage);
 
 	void surface_set(ID3DBaseTexture* surf);
+#if defined(USE_DX11)
+	void surface_swap(CTexture& other); // both must have the same size and format
+#endif
 	ID3DBaseTexture* surface_get();
 
 	IC BOOL isUser() { return flags.bUser; }

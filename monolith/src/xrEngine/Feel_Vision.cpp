@@ -5,6 +5,7 @@
 #include "xr_collide_form.h"
 #include "igame_level.h"
 #include "cl_intersect.h"
+#include "GameMtlLib.h"
 
 namespace Feel
 {
@@ -47,6 +48,18 @@ namespace Feel
 			fp->item->Cache.verts[2].set(V[T->verts[2]]);
 		}
 		return (fp->vis > fp->vis_threshold);
+	}
+
+	// Materials nobody can see through
+	static const xr_vector<u8>& opaque_materials()
+	{
+		static xr_vector<u8> list;
+		if (list.size() != GMLib.CountMaterial())
+		{
+			list.resize(GMLib.CountMaterial());
+			for (u32 i = 0; i < list.size(); i++) list[i] = fis_zero(GMLib.GetMaterialByIdx(u16(i))->fVisTransparencyFactor);
+		}
+		return list;
 	}
 
 	void Vision::o_new(CObject* O)
@@ -202,9 +215,7 @@ namespace Feel
 			{
 				D.div(f);
 				// setup ray defs & feel params
-				collide::ray_defs RD(P, D, f, CDB::OPT_CULL,
-				                     collide::rq_target(
-					                     collide::rqtStatic | /**/collide::rqtObject | /**/collide::rqtObstacle));
+				collide::ray_defs RD(P, D, f, CDB::OPT_CULL, collide::rq_target(collide::rqtObject | collide::rqtObstacle));
 				SFeelParam feel_params(this, &*I, vis_threshold);
 				// check cache
 				if (I->Cache.result && I->Cache.similar(P, D, f))
@@ -226,7 +237,25 @@ namespace Feel
 						// cache outdated. real query.
 						VERIFY(!fis_zero(RD.dir.magnitude()));
 
-						if (g_pGameLevel->ObjectSpace.RayQuery(RQR, RD, feel_vision_callback, &feel_params, NULL, NULL))
+						// Gamma-Ray: walls first. Whoever is behind one is not seen, and the search for
+						// objects along the ray, the dearest part of the sight, is not needed.
+						// One opaque triangle is enough, whichever is found first.
+						walls.ray_options(CDB::OPT_CULL);
+						walls.ray_stop_at(&opaque_materials());
+						walls.ray_query(g_pGameLevel->ObjectSpace.GetStaticModel(), P, D, f);
+						BOOL hit = walls.r_count();
+						for (int k = 0; k < walls.r_count(); k++)
+						{
+							collide::rq_result wall;
+							wall.set(NULL, walls.r_begin()[k].range, walls.r_begin()[k].id);
+							if (!feel_vision_callback(wall, &feel_params)) break;
+						}
+						if (feel_params.vis > vis_threshold)
+						{
+							if (g_pGameLevel->ObjectSpace.RayQuery(RQR, RD, feel_vision_callback, &feel_params, NULL, NULL))
+								hit = TRUE;
+						}
+						if (hit)
 						{
 							I->Cache_vis = feel_params.vis;
 							I->Cache.set(P, D, f, TRUE);
@@ -242,7 +271,8 @@ namespace Feel
 				}
 				// Log("Vis",feel_params.vis);
 				r_spatial.clear_not_free();
-				g_SpatialSpace->q_ray(r_spatial, 0, STYPE_VISIBLEFORAI, P, D, f);
+				if (feel_params.vis >= vis_threshold)
+					g_SpatialSpace->q_ray(r_spatial, 0, STYPE_VISIBLEFORAI, P, D, f);
 
 				RD.flags = CDB::OPT_ONLYFIRST;
 

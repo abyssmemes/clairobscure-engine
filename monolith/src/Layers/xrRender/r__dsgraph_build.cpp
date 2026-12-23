@@ -343,6 +343,11 @@ void R_dsgraph_structure::r_dsgraph_insert_static(dxRender_Visual* pVisual)
 	float distSQ;
 	float SSA = CalcSSA(distSQ, pVisual->vis.sphere.P, pVisual);
 	if (SSA <= r_ssaDISCARD) return;
+	if (val_trees && (pVisual->Type == MT_TREE_ST || pVisual->Type == MT_TREE_PM))
+	{
+		val_trees->push_back(pVisual);
+		return;
+	}
 
 	// Distortive geometry should be marked and R2 special-cases it
 	// a) Allow to optimize RT order

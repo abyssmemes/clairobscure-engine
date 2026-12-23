@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include <malloc.h>
-#include <errno.h>
+#include <psapi.h>
+#pragma comment(lib, "psapi.lib")
 
 XRCORE_API void vminfo(size_t* _free, size_t* reserved, size_t* committed)
 {
@@ -37,31 +38,10 @@ XRCORE_API void log_vminfo()
 	);
 }
 
+// The heap must not be walked while other threads use it: that crashed the loading now and then.
 size_t xrMemory::mem_usage()
 {
-	_HEAPINFO hinfo = {};
-	int status;
-	size_t bytesUsed = 0;
-	while ((status = _heapwalk(&hinfo)) == _HEAPOK)
-	{
-		if (hinfo._useflag == _USEDENTRY)
-			bytesUsed += hinfo._size;
-	}
-	switch (status)
-	{
-	case _HEAPEMPTY:
-		break;
-	case _HEAPEND:
-		break;
-	case _HEAPBADPTR:
-		FATAL("bad pointer to heap");
-		break;
-	case _HEAPBADBEGIN:
-		FATAL("bad start of heap");
-		break;
-	case _HEAPBADNODE:
-		FATAL("bad node in heap");
-		break;
-	}
-	return bytesUsed;
+	PROCESS_MEMORY_COUNTERS_EX memory = {};
+	GetProcessMemoryInfo(GetCurrentProcess(), (PROCESS_MEMORY_COUNTERS*)&memory, sizeof(memory));
+	return memory.PrivateUsage;
 }

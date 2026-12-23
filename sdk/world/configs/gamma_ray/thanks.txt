@@ -1,0 +1,211 @@
+* S.T.A.L.K.E.R. | GSC Game World | stalker.ico
+* X-Ray Engine | GSC Game World
+* Anomaly | Anomaly Team | icon.ico
+* G.A.M.M.A. | Grokitach and the G.A.M.M.A. team
+* X-Ray Monolith | themrdemonized and contributors | stalker.ico
+* IX-Ray | IX-Ray Team | ixray.ico
+* Advanced X-Ray | AXR Team
+* Call of Chernobyl | Team EPIC
+* Screen Space Shaders | Ascii1457
+* LuaJIT | Mike Pall
+* Mod Organizer 2 | Mod Organizer 2 Team
+Grokitach | Better sound
+Demonized | Ledge Grabbing
+Firebreath | Tommy Gun
+RavenAscendant | SquareDOV
+Strogglet15 | G36Pack
+G_FLAT | Hunting Kit Rework
+Andtheherois | IWP SV98 3DSS
+KynesPeace | Alternative Cats
+arti | Ammo Maker
+sneaky | EFT Reposition Main
+SeDzhiMol | AK12 Reanimation
+xcvb | Night Mutants
+Catspaw | Milspec PDA
+Blackgrowl | Ithaca M37 Shotgun
+frostychun | IWP MP9
+Shrike | Dark Signal UI Audio
+Darkasleif | Text Edits
+Oleh | Bolt Impact Sounds
+lizzardman | FDDA Redone
+NickolasNikova | RPD Reanimation
+HarukaSai | Quick Action Wheel
+Utjan | QoL Bundle
+DesmanMetzger | Voiced Actor
+Tweaki_Breeki | New Safe Zones
+BarryBogs | Devices of Anomaly Redone
+Tiskar | colored upgrade kit icons
+SaloEater | Double Click to Use Tools
+Momopate | Improved Pulses
+Cr3pis | HQ Glass Overlay
+Solarint | JSRS
+Maid | BaS Dynamic Zoom Enabler
+Kute | Free Zoom Rewrite
+iTheon | New Tasks
+Aoldri | Hideout Furniture
+Ishmaeel | Toggle Scope
+CrookR | Identification UI
+Skieppy | Fluid Aim
+Kuez | BAS Scopes Extravaganza red dots
+Meowie | Mark Switch
+Redotix99 | 3DSS for GAMMA
+party50 | Mark Switch
+TheShinyHaxorus | Better Bolt Animations
+Wildkins | Ammo Parts on Hover
+Veerserif | Hideout Furniture Craft and Trade
+Burn | Optimised World Models
+ilrathCXV | Meat Spoiling Timer in Tooltips
+Bert | DesertTech MDR Pack
+strangerism | New Player Experience
+Apathy_Knight | Water Flask Animation Rework
+JMerc75 | Steyr Scout
+Mirrowel | Return Menu Music
+Gunslinger Team | FDDA Enhanced Animations
+Synd1cate | BAS SR-2M Reanimated
+DeadEnvoy | Backpack Icons
+KeatonB_08 | XM4 Rifle
+Qball | UNISG Trader Fix
+Jabbers | Soulslike Gamemode
+KronQ | Upgrades pricing overhaul
+CryoManne | Tactical Fonts for Anomaly 1k
+Great_Day | Old to ammo to new ammo converter
+Bartoche | New sorting tabs
+Blindside | Weapons Reanimation and Rebalance
+Starcry_ | PDA Radio Extended
+PYP | MP7 Replacer
+Mich | Boomsticks and Sharpsticks
+IENCE | THAP Rework
+Feel_Fried | Black Jack
+DuxFortis | Dux's Innemurable Characters Kit
+Bazingarrey | High Res PDA Maps
+HailTheMonolith | Expanded & Fixed Maps
+SD | Weighted NPC Random Loadouts
+Napolemon | Authentic Reticle for 3DSS
+Phant0m | HOWA20 Makeover
+IWP Team | IWP SV98 3DSS
+BAS Team | 3DSS ISG AK Makeover
+TCWP Team | The Covenant Weapon Pack 3DSS
+aytabag | Aydins Grass Tweaks SSS Terrain LOD Compatibility
+Hippobot | Atmospherics Shaders Weathers and Reshade Latest
+Ascii1457 | Screen Space Shaders 23
+theRealBeef | Beef's NVG
+KennShade | Enhanced Shaders
+Aydin | Grass Tweaks
+Retrogue | Additional Weapons
+Slugler | No old ammo in wheel
+SixSloth | Hideout Furnitures 2.2.1 GAMMA patch
+Simpington | Cocaine Animation for GAMMA
+SilverBlack | Gas Mask Sounds
+Trabopap | Field Strip Shows Parts Health
+Teepo | Speed Fix
+Teivaz | Gunslinger Exo Animations Port
+Razfarg | Scroll Fix
+Nullpath | KSG23
+Norfair | Saiga12 Textures Improvements
+LVutner | Shader Corner Shadow Fix
+Grulag | In-game G.A.M.M.A. Manual
+Grizzy | Guns Inertia
+Frosty | NPC Weapons Reposition
+Flueno | Safer Artifact Melting
+Fermuto | Part Disassembly Fix
+Damien | Bolt Fix
+Ayra | Better Glowsticks Position
+Asnen | Better Cigarettes Animations
+AlphaLion | Reworked Stash Quest and Map Markers
+SoulCrystal | Mossberg 590 Reanimation
+Roadside | Lens Flares
+FreeStalkerLhan | Ashot and Yar Special Delivery Quest
+bellyillish | Useful Idiots
+Kryiron | M60 Texture Improved
+Pilliii | UDP-9 Carbine
+Teamson | Bullet and Grenade Impact Sounds
+dEmergence | Dynamic News Manager Fixes and Tweaks
+Karobeccary | Bar Map Edits
+Tosox | Tosox Mini Mods Repo
+ComradeCatilina | Pripyat Department Store Open Doors
+Asshall | Disassembly Item Tweaks
+OnTuMuCT | NPCs Don't Attack Boxes
+zorius | Meadow Terrain Mask Fix
+facelessez | Even More Hideout Furnitures
+Daiviey | Guitar Animation
+Max_im16 | THAP Re-work
+vektacitys | Gunslinger Binoculars
+VodoXleb | Guitar Position Fix
+MFS Team | FDDA Enhanced Animations
+MrWhite | Smooth Campfire Illumination
+gergi2000 | Psysucker Redone
+billwa | Winchester 1892
+MotaRin | No More Flashlights on BAS Weapons
+Joe325 | Grey Tree Barks Begone
+TJGSASQUATCH | Controller Sound Replacer
+bvcx | HUD Icons Time
+PsychologicalBit | Lesser Camera Sway When Hit
+Zatura | Auto-Stacking Items
+_Shen_ | Defended Lab X10
+Longreed | Fixed Artefacts Colision and Visuals
+Cookbook | QoL Patch to Tweak_Breeki's RF Receiver Hidden Packages
+KraizerX | Higher Rank NPCs Headlight Disabled
+Reconboi | Miserable Axe and Sledgehammer Retexture
+Skywhyz | Tactical Torch Reanimation
+Teivazcz | Gunslinger Guns for Anomaly
+lifestorock | Modular Compass Minimap
+Kageeskl | Minimalist companion UI
+gyiafdsgyil | Safer Hip Model Replacer
+CatspawMods | Custom Companions Squad Size
+izperehoda | Configurable Balanced Mutants
+Celestrilia | Headlamp Reanimated
+owencraig08 | Autumn No Leaves LOD Fix
+JadeyMoyaison | Kar 98 Remodel and Reanimation
+TheMrDemonized | NPCs Die in Emissions for Real
+sticknou | Coffee in the Zone
+Coverdrave | Better RF Receiver sound
+Lauta_ro | Better Portraits Icons
+toxicfox777 | Better Bullet Casing
+MissingnoBW | Player Icon Fix
+Ishtar | Torch Reanimation
+Wang_Laoshi | 1st Person Visible Body Ported from SWM
+SWM Team | 1st Person Visible Body Ported from SWM
+Dhatri | Increased Companions Distance
+DTTheGunslinger | NPC Stop Looting Dead Bodies
+Tom_Sharikov | Areas transition without confirmation
+Ni7L5T | Better blood decals
+SlowVibe | Free Zoom
+TDLemon | New mutants icons parts
+mandothreesixtee | Improved player and NPCs ranks
+GhenTuong | Military not attacked by duty at Rostok
+Jurkonov | ABF
+Indescript | Fixed Player Thermal Res
+dph | Configurable loot condition
+thisisntmysteamid | Fixed Crafting with Multi-Use Items
+Banjaji | Undercover Communications
+ToothlessShark | Life granter Counter
+Vintar0 | Modular Tweaks
+Oni | Zone Tales in Loading Screens
+Kidzukami | Glowsticks position
+r3zy | HD Glowsticks
+reter | Gotta go Also Slow
+indyora | Dialogues Expanded
+tkcrits | Immersive Sleep
+Joheed | Remove label from guns names
+Rex1534 | Re-sound for BAS snipers and pistols
+Nrsy | CLAD lasers for BAS
+TheVoidPancake | Fire Mode Switcher
+Karlack | Better silenced BAS shotguns
+JCesarN | AWAR
+Souvlaki | FAL animations
+hexef | Tougher important NPCs and companions
+_STYX_ | Disable Burnt Fuzz
+Haruka | Skill System
+ChadSTALKEREnjoyer | RemadeAnimations
+Detron | Better Rain texture
+shortnamesalex | Nicer Flashlights
+Umbrellord | HD mutant models and textures
+d_nan | Skies Redux
+Souvlakii | EFT footsteps and tinnitus 1.1
+Wojach | Ambient Music Pack
+HollidayW | Inventory open close sound
+Wepl | Hit Effects
+cringeybabey | Quieter Wood Boxes Breaking
+Ethylia | Preblowout Murder
+YankeeGolf | Better Merc voicelines
+Qudix | EFT Aim Rattle

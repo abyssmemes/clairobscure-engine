@@ -42,6 +42,8 @@ XRSOUND_API extern float psSoundOcclusionScale;
 XRSOUND_API extern Flags32 psSoundFlags;
 XRSOUND_API extern int psSoundTargets;
 XRSOUND_API extern float psSpeedOfSound;
+XRSOUND_API extern float psSoundTravel; // metres a second a far sound needs to reach the listener, 0 = at once
+XRSOUND_API float sound_travel(const Fvector& from, u32 flags); // seconds
 XRSOUND_API extern int psSoundCacheSizeMB;
 XRSOUND_API extern xr_token* snd_devices_token;
 XRSOUND_API extern u32 snd_device_id;

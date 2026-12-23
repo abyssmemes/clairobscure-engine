@@ -1,8 +1,11 @@
 #include "stdafx.h"
 #include "GammaPostR4.h"
 #include "GammaFrameLog.h"
+#include "GammaLamps.h"
 #include "GammaAir.h"
 #include "GammaMist.h"
+#include "GammaClouds.h"
+#include "GammaWater.h"
 #include "GammaGeometry.h"
 #include "GammaTextures.h"
 #include "GammaTrees.h"
@@ -561,6 +564,7 @@ void CRender::Render()
 		PIX_EVENT(DEFER_RAIN);
 		render_rain();
 	}
+	GammaWater::wet();
 
 	GammaFrameLog::mark("contact shadows");
 	{
@@ -596,6 +600,7 @@ void CRender::Render()
 				}
 			}
 
+			GammaFrameLog::mark("lamp shadows");
 			if (ps_ssfx_sss_quality.w > 0)
 			{
 				// Extra lights
@@ -614,6 +619,8 @@ void CRender::Render()
 		}
 	}
 
+	GammaClouds::step();
+	GammaWater::step();
 	GammaMist::step();
 	GammaAir::step();
 	// Directional light - fucking sun
@@ -630,6 +637,7 @@ void CRender::Render()
 			render_sun_filtered();
 		}
 		Target->accum_direct_blend();
+		GammaClouds::darken();
 	}
 
 	GammaFrameLog::mark("emissive");
@@ -674,6 +682,7 @@ void CRender::Render()
 	{
 		PIX_EVENT(DEFER_LIGHT_OCCQ);
 		render_lights(LP_pending);
+		GammaLamps::report();
 	}
 
 	{

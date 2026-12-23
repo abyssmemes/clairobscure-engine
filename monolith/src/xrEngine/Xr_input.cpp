@@ -336,12 +336,12 @@ bool CInput::get_dik_name(int dik, LPSTR dest_str, int dest_sz)
 		return false;
 
 	int cnt = WideCharToMultiByte(CP_ACP, 0, keyname.wsz, -1, dest_str, dest_sz, NULL, NULL);
-	if (cnt == -1)
+	if (cnt <= 0)
 	{
 		Msg("! cant convert dik_name for dik[%d], prop=[%S]", dik, keyname.wsz);
 		return false;
 	}
-	return (cnt != -1);
+	return true;
 }
 
 #define MOUSE_1 (0xED + 100)

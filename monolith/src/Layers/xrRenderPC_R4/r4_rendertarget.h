@@ -170,6 +170,8 @@ public:
 	// smap
 	ref_rt rt_smap_surf; // 32bit,		color
 	ref_rt rt_smap_depth; // 24(32) bit,	depth
+	ref_rt rt_smap_lamps[4]; // Gamma-Ray: shadows of lamps that stand still
+	ref_rt rt_smap_kept[2]; // Gamma-Ray: middle and far sun shadows of an earlier frame
 	ref_rt rt_smap_depth_minmax; //	is used for min/max sm
 	//	TODO: DX10: CHeck if we need old-style SMAP
 	//	IDirect3DSurface9*			rt_smap_ZB;		//
@@ -456,6 +458,8 @@ public:
 	void phase_ssfx_rain(); // Bloom PP
 	void phase_ssfx_bloom(); // Bloom PP
 	void phase_ssfx_sss(); // SSS
+	// Gamma-Ray: "to" gets the picture of "from" without copying it. "from" is left with old contents.
+	void give(ref_rt& to, ref_rt& from);
 	void phase_ssfx_sss_ext(light_Package& LP); // SSS Spot lights
 
 	void phase_ssfx_ssr(); // SSR Phase

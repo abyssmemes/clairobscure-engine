@@ -1,4 +1,6 @@
 #include "stdafx.h"
+#include "GammaFrameLog.h"
+#include "GammaLamps.h"
 
 IC bool pred_area(light* _1, light* _2)
 {
@@ -62,7 +64,9 @@ void CRender::render_lights(light_Package& LP)
 	// Refactor order based on ability to pack shadow-maps
 	// 1. calculate area + sort in descending order
 	// const	u16		smap_unassigned		= u16(-1);
+	xr_vector<light*> kept[GammaLamps::Pages], moving; // Gamma-Ray: lamps that stand still
 	{
+		HOM.Disable();
 		xr_vector<light*>& source = LP.v_shadowed;
 		for (u32 it = 0; it < source.size(); it++)
 		{
@@ -76,8 +80,16 @@ void CRender::render_lights(light_Package& LP)
 			else
 			{
 				LR.compute_xf_spot(L);
+				const GammaLamps::Way way = GammaLamps::pick(*L);
+				if (way == GammaLamps::Moving) moving.push_back(L);
+				if (way != GammaLamps::Kept) continue;
+				const int page = GammaLamps::page(*L);
+				if (page >= 0) kept[page].push_back(L);
+				source.erase(source.begin() + it);
+				it--;
 			}
 		}
+		std::sort(moving.begin(), moving.end());
 	}
 
 	// 2. refactor - infact we could go from the backside and sort in ascending order
@@ -128,7 +140,48 @@ void CRender::render_lights(light_Package& LP)
 	//	}
 	//	if (left_some_lights_that_doesn't cast shadows)
 	//		accumulate them
+	const auto lightUp = [&](xr_vector<light*>& all)
+	{
+		if (all.empty()) return;
+		PIX_EVENT(ACCUM_SPOT);
+		for (light* L : all)
+		{
+			Target->accum_spot(L);
+			render_indirect(L);
+		}
+
+		PIX_EVENT(ACCUM_VOLUMETRIC);
+		if (RImplementation.o.advancedpp && ps_r2_ls_flags.is(R2FLAG_VOLUMETRIC_LIGHTS))
+		{
+			// Current Resolution
+			float w = float(Device.dwWidth);
+			float h = float(Device.dwHeight);
+
+			// Adjust resolution
+			if (RImplementation.o.ssfx_volumetric)
+				Target->set_viewport_size(HW.pContext, w / 8, h / 8);
+
+			for (light* L : all) Target->accum_volumetric(L);
+
+			// Restore resolution
+			if (RImplementation.o.ssfx_volumetric)
+				Target->set_viewport_size(HW.pContext, w, h);
+		}
+		all.clear();
+	};
+
 	HOM.Disable();
+	r_pmask(true, false);
+	for (u32 page = 0; page < GammaLamps::Pages; ++page)
+	{
+		if (kept[page].empty()) continue;
+		GammaFrameLog::mark("lamp light");
+		Target->give(Target->rt_smap_depth, Target->rt_smap_lamps[page]);
+		Target->phase_accumulator();
+		lightUp(kept[page]);
+		Target->give(Target->rt_smap_depth, Target->rt_smap_lamps[page]);
+	}
+
 	while (LP.v_shadowed.size())
 	{
 		// if (has_spot_shadowed)
@@ -146,12 +199,21 @@ void CRender::render_lights(light_Package& LP)
 			L = source.back();
 			if (L->vis.smap_ID != sid) break;
 			source.pop_back();
+			if (std::binary_search(moving.begin(), moving.end(), L))
+			{
+				GammaFrameLog::mark("lamp moving");
+				phase = PHASE_SMAP;
+				r_pmask(true, false);
+				if (GammaLamps::drawMoving(*L)) L_spot_s.push_back(L);
+				continue;
+			}
 			Lights_LastFrame.push_back(L);
 
 			// render
 			phase = PHASE_SMAP;
 			if (RImplementation.o.Tshadows) r_pmask(true, true);
 			else r_pmask(true, false);
+			GammaFrameLog::mark("lamp calc");
 			L->svis.begin();
 			PIX_EVENT(SHADOWED_LIGHTS_RENDER_SUBSPACE);
 			r_dsgraph_render_subspace(L->spatial.sector, L->X.S.combine, L->position, TRUE);
@@ -160,6 +222,7 @@ void CRender::render_lights(light_Package& LP)
 			if (bNormal || bSpecial)
 			{
 				stats.s_merged ++;
+				GammaFrameLog::mark("lamp draw");
 				L_spot_s.push_back(L);
 				Target->phase_smap_spot(L);
 				RCache.set_xform_world(Fidentity);
@@ -197,6 +260,7 @@ void CRender::render_lights(light_Package& LP)
 		PIX_EVENT(UNSHADOWED_LIGHTS);
 
 		//		switch-to-accumulator
+		GammaFrameLog::mark("lamp light");
 		Target->phase_accumulator();
 		HOM.Disable();
 
@@ -234,38 +298,7 @@ void CRender::render_lights(light_Package& LP)
 		PIX_EVENT(SPOT_LIGHTS_ACCUM_VOLUMETRIC);
 
 		//		if (was_spot_shadowed)		->	accum spot shadowed
-		if (!L_spot_s.empty())
-		{
-			PIX_EVENT(ACCUM_SPOT);
-			for (u32 it = 0; it < L_spot_s.size(); it++)
-			{
-				Target->accum_spot(L_spot_s[it]);
-				render_indirect(L_spot_s[it]);
-			}
-
-			PIX_EVENT(ACCUM_VOLUMETRIC);
-			if (RImplementation.o.advancedpp && ps_r2_ls_flags.is(R2FLAG_VOLUMETRIC_LIGHTS))
-			{
-				// Current Resolution
-				float w = float(Device.dwWidth);
-				float h = float(Device.dwHeight);
-
-				// Adjust resolution
-				if (RImplementation.o.ssfx_volumetric)
-					Target->set_viewport_size(HW.pContext, w / 8, h / 8);
-
-				for (u32 it = 0; it < L_spot_s.size(); it++)
-				{
-					Target->accum_volumetric(L_spot_s[it]);
-				}
-				
-				// Restore resolution
-				if (RImplementation.o.ssfx_volumetric)
-					Target->set_viewport_size(HW.pContext, w, h);
-			}
-
-			L_spot_s.clear();
-		}
+		lightUp(L_spot_s);
 	}
 
 	PIX_EVENT(POINT_LIGHTS_ACCUM);
