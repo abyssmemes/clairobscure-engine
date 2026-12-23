@@ -754,6 +754,7 @@
     <ClCompile Include="GammaSwarm.cpp" />
     <ClCompile Include="GammaCold.cpp" />
     <ClCompile Include="GammaPostR4.cpp"><PrecompiledHeader>NotUsing</PrecompiledHeader><ExceptionHandling>Sync</ExceptionHandling><PreprocessorDefinitions>GAMMA_MONOLITH;%(PreprocessorDefinitions)</PreprocessorDefinitions></ClCompile>
+    <ClCompile Include="GammaScreen.cpp" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="$(SolutionDir)3rd party\crypto\crypto.vcxproj">

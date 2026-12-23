@@ -60,6 +60,9 @@
 	<string id="ui_mcm_gre_graphics_bounce">
 		<text>Отражённый свет</text>
 	</string>
+	<string id="ui_mcm_gre_graphics_corners">
+		<text>Чёткость теней в углах</text>
+	</string>
 	<string id="ui_mcm_gre_graphics_leaves">
 		<text>Свет сквозь листву</text>
 	</string>

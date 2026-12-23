@@ -60,6 +60,9 @@
 	<string id="ui_mcm_gre_graphics_bounce">
 		<text>Bounced light</text>
 	</string>
+	<string id="ui_mcm_gre_graphics_corners">
+		<text>Detail of corner shadows</text>
+	</string>
 	<string id="ui_mcm_gre_graphics_leaves">
 		<text>Light through leaves</text>
 	</string>

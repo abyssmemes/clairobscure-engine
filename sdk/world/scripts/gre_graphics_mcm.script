@@ -2,11 +2,12 @@
 -- so the engine applies it at once and keeps it in user.ltx.
 local function slider(id,max) return {id=id,type="track",val=2,cmd="gre_"..id,min=0,max=max,step=0.1} end
 local function metres(id,max) return {id=id,type="track",val=2,cmd="gre_"..id,min=0,max=max,step=10} end
+local function share(id) return {id=id,type="track",val=2,cmd="gre_"..id,min=0.5,max=1,step=0.05} end
 local function title(id) return {id="title_"..id,type="title",text="ui_mcm_gre_graphics_"..id,align="l",clr={255,200,175,75}} end
 
 local function all(v)
     return {air_dust=v,air_pollen=v,air_leaves=v,air_midges=v,air_fireflies=v,mist=v,smoke=v,clouds=math.min(v,1),
-        far_grass=280*v,bounce=v,leaves=v,water=v,wet=math.min(v,1),
+        far_grass=280*v,corners=math.min(math.max(0.67*v,0.5),1),bounce=v,leaves=v,water=v,wet=math.min(v,1),
         drizzle=v,snow=v,frost=math.min(v,1),breath_own=v,breath_people=v,breath_beasts=v}
 end
 
@@ -22,7 +23,7 @@ function on_mcm_load()
         title("grass"),
         metres("far_grass",500),
         title("light"),
-        slider("bounce",3),slider("leaves",3),
+        slider("bounce",3),share("corners"),slider("leaves",3),
         title("rain"),
         slider("water",2),slider("wet",1),slider("drizzle",2),
         title("cold"),

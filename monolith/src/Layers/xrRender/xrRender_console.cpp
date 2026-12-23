@@ -10,6 +10,7 @@
 #include "../xrRenderPC_R4/GammaTrees.h"
 #include "../xrRenderPC_R4/GammaAir.h"
 #include "../xrRenderPC_R4/GammaCold.h"
+#include "../xrRenderPC_R4/GammaScreen.h"
 #include "../../xrCore/GammaCold.h"
 #include "../xrRenderPC_R4/GammaMist.h"
 #include "../xrRenderPC_R4/GammaClouds.h"
@@ -1370,6 +1371,7 @@ void xrRender_initconsole()
 	CMD4(CCC_Float, "gre_air_midges", &GammaAir::wish[3], 0.f, 2.f);
 	CMD4(CCC_Float, "gre_air_fireflies", &GammaAir::wish[4], 0.f, 2.f);
 	CMD4(CCC_Float, "gre_air", &GammaAir::amount, 0.f, 2.f); // dust, pollen, leaves, midges and fireflies
+	CMD4(CCC_Float, "gre_corners", &GammaScreen::corners, .5f, 1.f); // detail of corner shadows
 	CMD4(CCC_Float, "gre_drizzle", &GammaCold::wish[GammaCold::Drizzle], 0.f, 2.f);
 	CMD4(CCC_Float, "gre_snow", &GammaCold::wish[GammaCold::Snow], 0.f, 2.f); // 0 = it always rains
 	CMD4(CCC_Float, "gre_frost", &GammaCold::wish[GammaCold::Frost], 0.f, 1.f);
