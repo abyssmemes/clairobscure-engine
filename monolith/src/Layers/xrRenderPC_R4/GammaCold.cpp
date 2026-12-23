@@ -4,6 +4,7 @@
 #include "GammaColdShader.h"
 #include "GammaAir.h"
 #include "GammaAirShader.h"
+#include "GammaWater.h"
 #include "GammaLuck.h"
 #include "GammaFrameLog.h"
 #include "GammaKeepState.h"
@@ -39,18 +40,19 @@ struct Table
 
 float flakes = 0, drops = 0, white = 0, slush = 0, melting = 0;
 bool first = true;
+u32 frosted = 0; // the last frame with hoarfrost
 
 struct FallConstants { Fvector4 shift[4], farShift[4], box, farBox, flow, what, front; };
-struct FrostConstants { Fvector4 v[5], bodies[32]; };
+struct FrostConstants { Fvector4 v[6], bodies[32]; };
 struct
 {
 	ID3D11VertexShader *fall = nullptr, *puff = nullptr, *full = nullptr;
-	ID3D11PixelShader *fallPS = nullptr, *puffPS = nullptr, *frost = nullptr;
+	ID3D11PixelShader *fallPS = nullptr, *puffPS = nullptr, *frost = nullptr, *glint = nullptr;
 	ID3D11Buffer *constants = nullptr, *frostConstants = nullptr, *puffs = nullptr;
 	ID3D11ShaderResourceView *puffsView = nullptr, *sunnyView = nullptr;
 	ID3D11Texture2D* sunny = nullptr;
 	ID3D11SamplerState *wrap = nullptr, *smooth = nullptr;
-	ID3D11BlendState *blend = nullptr, *over = nullptr;
+	ID3D11BlendState *blend = nullptr, *over = nullptr, *add = nullptr;
 	ID3D11DepthStencilState *depth = nullptr, *none = nullptr;
 	ID3D11RasterizerState* raster = nullptr;
 	bool tried = false, ready = false;
@@ -149,6 +151,7 @@ bool create()
 	pixel(sky, "fallPS", &gpu.fallPS);
 	pixel(sky, "puffPS", &gpu.puffPS);
 	pixel(land, "frostPS", &gpu.frost);
+	pixel(land, "glintPS", &gpu.glint);
 
 	D3D11_BUFFER_DESC b = {sizeof(FallConstants), D3D11_USAGE_DYNAMIC, D3D11_BIND_CONSTANT_BUFFER, D3D11_CPU_ACCESS_WRITE, 0, 0};
 	ok = ok && SUCCEEDED(d->CreateBuffer(&b, nullptr, &gpu.constants));
@@ -185,6 +188,8 @@ bool create()
 	blend.RenderTarget[2].BlendEnable = FALSE;
 	blend.RenderTarget[2].RenderTargetWriteMask = 0;
 	ok = ok && SUCCEEDED(d->CreateBlendState(&blend, &gpu.over));
+	blend.RenderTarget[0].SrcBlend = blend.RenderTarget[0].DestBlend = D3D11_BLEND_ONE;
+	ok = ok && SUCCEEDED(d->CreateBlendState(&blend, &gpu.add));
 	D3D11_DEPTH_STENCIL_DESC depth = {};
 	ok = ok && SUCCEEDED(d->CreateDepthStencilState(&depth, &gpu.none));
 	depth.DepthEnable = TRUE;
@@ -309,7 +314,7 @@ void adjust(CEnvironment& env)
 	const float early = between(table.hours.x, table.hours.y, h) * (1 - between(table.hours.z, table.hours.w, h));
 	const float air = (1 - between(table.frost.y, table.frost.x, c)) * (1 - .75f * sky) * (1 - between(.01f, .1f, rain));
 	follow(white, early * air, 30);
-	melting = between(6.2f, 8.2f, hour) * (1 - between(17, 18, hour));
+	melting = between(7, 9.3f, hour) * (1 - between(17, 18, hour));
 	follow(slush, _min(flakes, 1.f), 90);
 	GammaCold::breath = 1 - between(table.breath.y, table.breath.x, c);
 	GammaCold::drizzle = drops;
@@ -351,15 +356,19 @@ void frost()
 	for (const GammaCold::Body& b : GammaCold::bodies)
 		if (count < 32) k.bodies[count++].set(b.p.x, b.p.y, b.p.z, floorf(b.height * 100) + clampr(b.radius * .1f, .01f, .99f));
 	k.v[4].set(x0, z0, 1 / (Side * Cell), float(count));
+	k.v[5].set(2 / Device.mProject._22 / Device.dwHeight, 3.f, float(Device.dwWidth), float(Device.dwHeight));
 	send(gpu.frostConstants, &k, sizeof(k));
+	ID3D11ShaderResourceView* colour = GammaWater::copy();
+	if (!colour) return;
+	frosted = shown > .01f ? Device.dwFrame : 0;
 	target.u_setrt(target.rt_Color, nullptr, nullptr, nullptr);
 	GammaKeepState keep;
-	ID3D11ShaderResourceView* views[] = {target.rt_Position->pTexture->get_SRView(), gpu.sunnyView};
+	ID3D11ShaderResourceView* views[] = {target.rt_Position->pTexture->get_SRView(), gpu.sunnyView, colour};
 	x->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
 	x->VSSetShader(gpu.full, nullptr, 0);
 	x->PSSetShader(gpu.frost, nullptr, 0);
 	x->PSSetConstantBuffers(0, 1, &gpu.frostConstants);
-	x->PSSetShaderResources(0, 2, views);
+	x->PSSetShaderResources(0, 3, views);
 	x->PSSetSamplers(0, 1, &gpu.smooth);
 	x->OMSetBlendState(gpu.over, nullptr, ~0u);
 	x->OMSetDepthStencilState(gpu.none, 0);
@@ -367,8 +376,28 @@ void frost()
 	x->Draw(3, 0);
 }
 
+void glints()
+{
+	if (frosted != Device.dwFrame) return;
+	GammaFrameLog::mark("glints");
+	auto* x = HW.pContext;
+	CRenderTarget& target = *RImplementation.Target;
+	GammaKeepState keep;
+	ID3D11ShaderResourceView* views[] = {target.rt_Position->pTexture->get_SRView(), gpu.sunnyView, target.rt_Color->pTexture->get_SRView(), target.rt_Accumulator->pTexture->get_SRView()};
+	x->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+	x->VSSetShader(gpu.full, nullptr, 0);
+	x->PSSetShader(gpu.glint, nullptr, 0);
+	x->PSSetConstantBuffers(0, 1, &gpu.frostConstants);
+	x->PSSetShaderResources(0, 4, views);
+	x->OMSetBlendState(gpu.add, nullptr, ~0u);
+	x->OMSetDepthStencilState(gpu.none, 0);
+	x->RSSetState(gpu.raster);
+	x->Draw(3, 0);
+}
+
 void draw()
 {
+	glints();
 	ID3D11ShaderResourceView *cover[2], *waves;
 	Fvector anchor;
 	ID3D11Buffer* air = GammaAir::share(cover, waves, anchor);
@@ -461,6 +490,7 @@ void close()
 	_RELEASE(gpu.fallPS);
 	_RELEASE(gpu.puffPS);
 	_RELEASE(gpu.frost);
+	_RELEASE(gpu.glint);
 	_RELEASE(gpu.constants);
 	_RELEASE(gpu.frostConstants);
 	_RELEASE(gpu.puffsView);
@@ -471,6 +501,7 @@ void close()
 	_RELEASE(gpu.smooth);
 	_RELEASE(gpu.blend);
 	_RELEASE(gpu.over);
+	_RELEASE(gpu.add);
 	_RELEASE(gpu.depth);
 	_RELEASE(gpu.none);
 	_RELEASE(gpu.raster);

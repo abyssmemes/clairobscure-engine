@@ -4,10 +4,13 @@ cbuffer Frost : register(b0)
 {
 	float4 right, up, front, eye; // w: tangents of half the view, slush, hoarfrost
 	float4 grid; // corner of the map of the sun, 1 / its width, how many bodies
+	float4 size; // of a pixel a metre away, strength of the glints, how many pixels
 	float4 bodies[32]; // place, radius + 100 * height in centimetres
 }
 Texture2D<float4> position : register(t0);
 Texture2D<float2> sunny : register(t1); // where the morning sun has been
+Texture2D<float4> colour : register(t2);
+Texture2D<float4> sun : register(t3); // light that has come
 SamplerState smooth : register(s0);
 struct Pixel { float4 clip : SV_Position; float2 uv : TEXCOORD0; };
 Pixel fullVS(uint v : SV_VertexID)
@@ -24,6 +27,7 @@ float patches(float2 p)
 	f = f * f * (3 - 2 * f);
 	return lerp(lerp(hash(i), hash(i + float2(1, 0)), f.x), lerp(hash(i + float2(0, 1)), hash(i + 1), f.x), f.y);
 }
+float light(float3 c) { return dot(c, float3(.3, .59, .11)); }
 float4 frostPS(Pixel p) : SV_Target0
 {
 	float4 g = position.Load(int3(p.clip.xy, 0));
@@ -50,17 +54,94 @@ float4 frostPS(Pixel p) : SV_Target0
 		if (height == 0) cover *= smoothstep(radius * .5, radius, length(d));
 		else if (!plant && dot(d.xz, d.xz) < radius * radius && d.y > .05 && d.y < height) discard;
 	}
-	float fine = lerp(patches((at.xz + at.y * .7) * 23), .5, smoothstep(8, 22, far));
-	float noise = patches(at.xz * .4) * .35 + patches(at.xz * 2.1 + 3) * .3 + fine * .35;
-	float top = plant ? saturate(high * .5 + .75) : smoothstep(.1, .8, high);
+	float pixel = far * size.x; // metres
+	// Needles of ice grow on edges, tips and ribs; hollows and the middle of a leaf keep their own colour.
+	float grain = lerp(patches((at.xz + at.y * .7) * 90) * .5 + patches((at.xz - at.y * .6) * 31) * .5, .5, smoothstep(.004, .012, pixel));
+	float spread = patches(at.xz * .13) * .5 + patches(at.xz * .55 + 3) * .35 + patches(at.xz * 2.3) * .15;
+	spread = smoothstep(.3, .65, spread);
 	float2 uv = (at.xz - grid.xy) * grid.z;
-	float edge = saturate(min(min(uv.x, uv.y), min(1 - uv.x, 1 - uv.y)) * 8);
+	float inside = saturate(min(min(uv.x, uv.y), min(1 - uv.x, 1 - uv.y)) * 8);
 	float2 here = sunny.SampleLevel(smooth, uv, 0);
-	float gone = lerp(.3, here.x, edge);
-	if (plant) top *= lerp(.5, 1 - .8 * smoothstep(1.2, 3, at.y - here.y), edge); // grass and bushes, hardly the crowns
-	float cold = max(eye.w * (1 - gone), front.w * .6) * cover;
-	float white = smoothstep(noise * .7, noise * .7 + .5, cold) * top * (plant ? .52 : land ? .5 : .5);
-	return float4(float3(.60, .62, .635) * (.8 + .4 * fine), white);
+	float cold = eye.w * (1 - lerp(.3, here.x, inside)) * lerp(.45, 1, smoothstep(.12, .3, hemi)); // less under the trees
+	int3 c = int3(p.clip.xy, 0);
+	float blur = smoothstep(.005, .018, pixel); // far away only the average is left
+	float edge = 0, rim = 0, rib = .5;
+	[branch] if (blur < 1 && cold > .01)
+	{
+		static const int2 to[4] = {int2(-1, 0), int2(1, 0), int2(0, -1), int2(0, 1)};
+		int2 last = int2(size.zw) - 1;
+		[branch] if (!land)
+		{
+			// the needles are of different length: thick at the edge, single ones further in
+			float needle = hash(p.clip.xy);
+			int reach = clamp(int(lerp(.0015, .011, needle * needle) * lerp(.4, 1.3, grain) / pixel + .5), 1, 12);
+			float z[4];
+			for (int k = 0; k < 4; k++)
+			{
+				z[k] = position.Load(int3(clamp(c.xy + to[k] * reach, 0, last), 0)).z;
+				z[k] = z[k] < .001 ? 1000 : z[k];
+			}
+			float2 bend = smoothstep(.02, .08, float2(z[0] + z[1], z[2] + z[3]) - 2 * g.z - .01 * far);
+			edge = max(bend.x * .85, bend.y * (z[2] > z[3] ? 1 : .35)) * lerp(1, .6, needle); // more on top than below
+			rim = bend.y * (z[2] > z[3]);
+		}
+		[branch] if (!plant && high > .45)
+		{
+			int wide = clamp(int((land ? .022 : .008) / pixel + .5), 1, 24);
+			float mean = 0;
+			for (int m = 0; m < 4; m++) mean += light(colour.Load(int3(clamp(c.xy + (to[m] + to[(m + 2) & 3].yx * .5) * wide, 0, last), 0)).rgb) * .25;
+			rib = saturate(.5 + (land ? 1.3 : 2) * (light(colour.Load(c).rgb) - mean) / (mean + .08));
+		}
+	}
+	float needles, wet;
+	if (plant)
+	{
+		float above = max(lerp(.3, at.y - here.y, inside), at.y - eye.y + 1 - far * .1);
+		float tip = lerp(.55, 1.1, saturate(above / .35)) * (1 - .85 * smoothstep(1.2, 3.5, above)); // hardly the crowns
+		needles = lerp(.1 + .9 * edge * lerp(.3, 1, smoothstep(.25, .75, grain)), .34, blur) * tip * lerp(.5, 1, spread);
+		wet = .5 * saturate(high * .5 + .75);
+	}
+	else
+	{
+		float flat = smoothstep(.45, .9, high), grown = rib * .5 + grain * .5;
+		float need = lerp(.66, .34, spread), most = land ? .5 : .62; // bare earth keeps its warmth longer than grass
+		needles = lerp(smoothstep(need, need + .4, grown) * most, lerp(.05, .42, spread) * most, blur) * flat;
+		if (!land) needles = max(needles, rim * smoothstep(-.1, .4, high) * lerp(.4, .85, grain) * (1 - blur));
+		wet = .5 * smoothstep(.1, .8, high);
+	}
+	float slush = front.w * .6 * cover;
+	[branch] if (slush > 0)
+	{
+		float lump = patches(at.xz * .4) * .35 + patches(at.xz * 2.1 + 3) * .3 + grain * .35;
+		slush = smoothstep(lump * .7, lump * .7 + .5, slush) * wet;
+	}
+	needles = saturate(needles * cold * cover * 1.15);
+	float white = max(needles, slush);
+	return float4(needles > slush ? float3(.84, .855, .87) : float3(.60, .62, .635) * (.8 + .4 * grain), white);
+}
+
+// The faces of the needles catch the sun: a few of them, each from its own side.
+float4 glintPS(Pixel p) : SV_Target0
+{
+	int3 c = int3(p.clip.xy, 0);
+	float3 was = colour.Load(c).rgb;
+	float low = min(was.r, min(was.g, was.b)), top = max(was.r, max(was.g, was.b));
+	float ice = smoothstep(.42, .7, low) * (1 - smoothstep(.12, .25, top - low));
+	if (ice <= 0) discard;
+	float3 lit = sun.Load(c).rgb;
+	lit /= 1 + 2 * light(lit); // grass against the sun is bright enough by itself
+	float4 g = position.Load(c);
+	float2 n = p.uv * float2(2, -2) + float2(-1, 1);
+	float3 ray = front.xyz + right.xyz * (n.x * right.w) + up.xyz * (n.y * up.w);
+	float3 at = eye.xyz + ray * g.z;
+	float far = length(ray) * g.z;
+	if (g.z < .001 || far > 30) discard;
+	float cell = .004 * exp2(ceil(max(0, log2(far * size.x * 1.6 / .004))));
+	float3 q = floor(at / cell);
+	float one = hash(q.xz + q.y * 7.13), two = hash(q.zx + q.y * 3.71 + 17), three = hash(q.xz + q.y * 1.37 + 41);
+	float turn = dot(normalize(ray), float3(one, two, three) * 2 - 1) * 60 + one * 6.28;
+	float flash = smoothstep(.93, 1, cos(turn)) * step(.86, two);
+	return float4(lit * flash * ice * size.y * (1 - smoothstep(15, 30, far)), 0);
 }
 )";
 

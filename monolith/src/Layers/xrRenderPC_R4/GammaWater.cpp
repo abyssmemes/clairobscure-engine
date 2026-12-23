@@ -298,6 +298,15 @@ void step()
 	_RELEASE(before);
 }
 
+ID3D11ShaderResourceView* copy()
+{
+	if (!createWet()) return nullptr;
+	ID3DBaseTexture* colour = RImplementation.Target->rt_Color->pTexture->surface_get();
+	HW.pContext->CopyResource(wetting.copy, colour);
+	_RELEASE(colour);
+	return wetting.copied;
+}
+
 void wet()
 {
 	if (wetness <= 0 || !g_pGamePersistent || !g_pGameLevel || RImplementation.o.dx10_msaa) return;
@@ -313,9 +322,7 @@ void wet()
 	auto* x = HW.pContext;
 	CRenderTarget& target = *RImplementation.Target;
 	// The shine is read from a copy, since the same picture is drawn into.
-	ID3DBaseTexture* colour = target.rt_Color->pTexture->surface_get();
-	x->CopyResource(wetting.copy, colour);
-	_RELEASE(colour);
+	copy();
 	Fvector4 v[4];
 	v[0].set(Device.vCameraRight.x, Device.vCameraRight.y, Device.vCameraRight.z, 1 / Device.mProject._11);
 	v[1].set(Device.vCameraTop.x, Device.vCameraTop.y, Device.vCameraTop.z, 1 / Device.mProject._22);
