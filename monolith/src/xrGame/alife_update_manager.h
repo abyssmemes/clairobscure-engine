@@ -68,4 +68,11 @@ public:
 	void remove_all_restrictions(ALife::_OBJECT_ID id, const RestrictionSpace::ERestrictorTypes& restriction_type);
 };
 
+namespace GammaWorld
+{
+// Scripts keep places as numbers of the old separate locations. Moves such a place to where the location
+// of its game vertex stands in the one world; a place that is already right stays as it is.
+void settle(Fvector& position, u32& level_vertex_id, GameGraph::_GRAPH_ID& game_vertex_id);
+}
+
 #include "alife_update_manager_inline.h"

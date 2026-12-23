@@ -44,6 +44,7 @@ XRCORE_API extern Fvector start; // where the player appears
 
 XRCORE_API void open(); // call once the level folder is known
 XRCORE_API void close();
+XRCORE_API const xr_vector<Location>& places(LPCSTR level); // of a level that may not be loaded: only names and places
 inline bool active() { return !locations.empty(); }
 
 XRCORE_API IReader* read(const Location& location, LPCSTR file); // null without such a file

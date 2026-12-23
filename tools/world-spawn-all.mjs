@@ -1,7 +1,7 @@
 // Moves the objects, roads and paths of every location of the world into the one level.
-//   node tools/world-spawn-all.mjs <unpacked all.spawn> <world.json> <world.ai> <tables folder> <output folder>
+//   node tools/world-spawn-all.mjs <unpacked all.spawn> <world.json> <world.ai> <tables folder> <output folder> [report of world-check-objects.mjs]
 import fs from 'node:fs';
-const [IN,WORLD,AI,TABLES,OUT]=process.argv.slice(2),W=JSON.parse(fs.readFileSync(WORLD,'utf8')).locations,names=Object.keys(W),HOME='l01_escape',NONE=4294967295;
+const [IN,WORLD,AI,TABLES,OUT,REPORT]=process.argv.slice(2),W=JSON.parse(fs.readFileSync(WORLD,'utf8')).locations,names=Object.keys(W),HOME='l01_escape',NONE=4294967295;
 const read=n=>fs.readFileSync(`${IN}/${n}`,'latin1').replaceAll('\r\n','\n');
 fs.rmSync(OUT,{recursive:true,force:true});fs.mkdirSync(OUT,{recursive:true});
 const write=(n,list)=>{const f=fs.openSync(`${OUT}/${n}`,'w');for(let i=0;i<list.length;i+=20000)fs.writeSync(f,(list.slice(i,i+20000).join('\n\n')+(i+20000<list.length?'\n\n':'\n')).replaceAll('\n','\r\n'),null,'latin1');fs.closeSync(f);};
@@ -46,7 +46,8 @@ write('graphs_levels.ltx',levels.map(b=>get(b,'name')===HOME?set(b,'guid',guid):
 // --- objects
 // Zones that carry the player to places that stay separate levels keep their script.
 const BELOW=/_to_(x16|jupiter_ug|jup_ug|labx8|labx18|bunker|agr_ug_\d|sarcofag|warlab|secret_lab)/;
-const arts=blocks(read('artefact_spawns.ltx')),artDone=new Set();let moved=0,closed=0,silenced=0,redirected=0;
+const arts=blocks(read('artefact_spawns.ltx')),artDone=new Set();const lost=new Map((REPORT&&fs.existsSync(REPORT)?JSON.parse(fs.readFileSync(REPORT)):[]).filter(t=>t.before<1.5&&!/restrict/.test(t.kind)).map(t=>[t.name,t]));let settled=0;
+let moved=0,closed=0,silenced=0,redirected=0;
 const objects=blocks(read('alife_spawns.ltx')).map(b=>{
     let sunk=false;const s=side[+get(b,'abstract.game_vertex_id')]??-1,to=get(b,'level_changer.dest_level_name'),d=names.indexOf(to);
     if(d>=0){
@@ -64,11 +65,13 @@ const objects=blocks(read('alife_spawns.ltx')).map(b=>{
     const n=+get(b,'anomaly_zone.artefact_spawn_count'),o=+get(b,'anomaly_zone.artefact_position_offset');
     for(let i=o;i<o+(n||0);i++){if(i>=arts.length||artDone.has(i))continue;artDone.add(i);arts[i]=set(set(arts[i],'position',shift(s,get(arts[i],'position'))),'level_vertex_id',cell(s,get(arts[i],'level_vertex_id')));}
     moved++;
-    b=b.replace(/^((?:[\w.]+\.)?position = )(.*)$/gm,(l,p,v)=>/dest_position/.test(p)||/^0,0,0$/.test(v)?l:p+shift(s,v)).replaceAll('meshes\\brkbl#',`${names[s]}\\meshes\\brkbl#`);
+    b=b.replace(/^((?:[\w.]+\.)?position = )(.*)$/gm,(l,p,v)=>/dest_position/.test(p)||(p!=='position = '&&/^0,0,0$/.test(v))?l:p+shift(s,v)).replaceAll('meshes\\brkbl#',`${names[s]}\\meshes\\brkbl#`);
     if(sunk)b=b.replace(/^(position = [^,]+,)[^,]+/m,'$1-300');
+    // The floor was cut away: down to the new ground, or out of sight with the ladder or the glass of a cut house.
+    const gone=lost.get(name);if(gone){const down=gone.above<8&&!/climable|breakable/.test(gone.kind)?gone.above-Math.max(gone.before,0):300;b=b.replace(/^(position = [^,]+,)([^,]+)/m,(_,p,y)=>p+(+y-down).toFixed(6));settled++;}
     return b;});
 write('alife_spawns.ltx',objects);write('artefact_spawns.ltx',arts);
-console.log('objects moved',moved,'passages closed',closed,'scripted zones closed',silenced,'redirected',redirected,'artefact places',artDone.size);
+console.log('objects moved',moved,'given a new floor',settled,'passages closed',closed,'scripted zones closed',silenced,'redirected',redirected,'artefact places',artDone.size);
 
 // --- patrol paths
 let points=0;write('patrol_points.ltx',blocks(read('patrol_points.ltx')).map(b=>{const s=side[+get(b,'game_vertex_id')]??-1;if(s<0)return b;points++;return set(set(b,'position',shift(s,get(b,'position'))),'level_vertex_id',cell(s,get(b,'level_vertex_id')));}));

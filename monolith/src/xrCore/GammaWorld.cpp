@@ -57,6 +57,32 @@ void open()
 	Msg("* GRE world: %u locations, %u triangles, %u sectors", u32(locations.size()), triangles, sectors);
 }
 
+const xr_vector<Location>& places(LPCSTR level)
+{
+	static shared_str known;
+	static xr_vector<Location> list;
+	if (known.size() && known == level) return list;
+	known = level;
+	list.clear();
+	string_path inside, name;
+	strconcat(sizeof(inside), inside, level, "\\", "world.ltx");
+	if (!FS.exist(name, "$game_levels$", inside)) return list;
+	CInifile file(name, TRUE, TRUE, FALSE);
+	for (const auto* section : file.sections())
+	{
+		LPCSTR s = section->Name.c_str();
+		if (!strncmp(s, "land_", 5)) continue;
+		Location l;
+		l.name = section->Name;
+		l.offset = file.r_fvector3(s, "offset");
+		const Fvector4 walk = file.r_fvector4(s, "walk");
+		l.walk.min.set(walk.x + l.offset.x, walk.y + l.offset.z);
+		l.walk.max.set(walk.z + l.offset.x, walk.w + l.offset.z);
+		list.push_back(l);
+	}
+	return list;
+}
+
 void close()
 {
 	locations.clear();

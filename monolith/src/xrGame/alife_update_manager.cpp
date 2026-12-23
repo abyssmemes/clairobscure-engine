@@ -9,6 +9,9 @@
 #include "stdafx.h"
 #include "../xrCore/GammaSampler.h"
 #include "GammaMemo.h"
+#include "../xrCore/GammaWorld.h"
+#include "level_graph.h"
+#include "game_level_cross_table.h"
 #include "alife_update_manager.h"
 #include "alife_simulator_header.h"
 #include "alife_time_manager.h"
@@ -172,6 +175,42 @@ void CALifeUpdateManager::init_ef_storage() const
 	ai().ef_storage().alife_evaluation(true);
 }
 
+void GammaWorld::settle(Fvector& position, u32& level_vertex_id, GameGraph::_GRAPH_ID& game_vertex_id)
+{
+	if (!ai().get_game_graph() || !ai().game_graph().valid_vertex_id(game_vertex_id)) return;
+	const auto* vertex = ai().game_graph().vertex(game_vertex_id);
+	const auto& world = places(*ai().game_graph().header().level(vertex->level_id()).name());
+	const Fvector& place = vertex->level_point();
+	const auto away = [&](const Fvector& offset)
+	{
+		return _sqr(position.x + offset.x - place.x) + _sqr(position.z + offset.z - place.z);
+	};
+	float best = away(Fvector().set(0, 0, 0));
+	const Location* home = nullptr;
+	for (const auto& l : world)
+		if (l.distance(place) < 1.f && away(l.offset) < best)
+		{
+			best = away(l.offset);
+			home = &l;
+		}
+	if (!home) return;
+	position.add(home->offset);
+	level_vertex_id = vertex->level_vertex_id();
+	// A new game creates things before the level is there.
+	const CLevelGraph* graph = ai().get_level_graph();
+	if (graph && graph->level_id() == vertex->level_id() && graph->valid_vertex_position(position))
+	{
+		const u32 cell = graph->vertex_id(position);
+		if (graph->valid_vertex_id(cell))
+		{
+			level_vertex_id = cell;
+			game_vertex_id = ai().cross_table().vertex(cell).game_vertex_id();
+		}
+	}
+	static u32 moved = 0;
+	if (!(moved++ % 1000)) Msg("* GRE world: %u places of old locations moved, now in %s", moved, home->name.c_str());
+}
+
 bool CALifeUpdateManager::change_level(NET_Packet& net_packet)
 {
 	if (m_changing_level)
@@ -208,6 +247,7 @@ bool CALifeUpdateManager::change_level(NET_Packet& net_packet)
 	net_packet.r(&graph().actor()->m_tGraphID, sizeof(graph().actor()->m_tGraphID));
 	net_packet.r(&graph().actor()->m_tNodeID, sizeof(graph().actor()->m_tNodeID));
 	net_packet.r_vec3(graph().actor()->o_Position);
+	GammaWorld::settle(graph().actor()->o_Position, graph().actor()->m_tNodeID, graph().actor()->m_tGraphID);
 	net_packet.r_vec3(graph().actor()->o_Angle);
 
 	Level().ClientSave();
