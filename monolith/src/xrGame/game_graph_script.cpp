@@ -9,6 +9,7 @@
 #include "pch_script.h"
 #include "game_graph.h"
 #include "ai_space.h"
+#include "GammaPlace.h"
 
 using namespace luabind;
 
@@ -50,6 +51,27 @@ GameGraph::LEVEL_MAP const& get_levels(CGameGraph const* graph)
 	return graph->header().levels();
 }
 
+// Scripts of the pack ask in which location a place is. In the joined world they hear the old one.
+u32 GammaPlace::location(u32 game_vertex)
+{
+	const u32 level = ai().game_graph().vertex(game_vertex)->level_id();
+	const int own = GammaWorld::owner(*ai().game_graph().header().level(GameGraph::_LEVEL_ID(level)).name(), game_vertex);
+	return own < 0 ? level : u32(own);
+}
+
+u32 CVertex__level_id(const CGameGraph::CVertex* vertex)
+{
+	THROW(vertex);
+	return GammaPlace::location(ai().game_graph().vertex_id(vertex));
+}
+
+// What is loaded together, whatever the location
+u32 CVertex__world_id(const CGameGraph::CVertex* vertex)
+{
+	THROW(vertex);
+	return vertex->level_id();
+}
+
 #pragma optimize("s",on)
 void CGameGraph::script_register(lua_State* L)
 {
@@ -72,7 +94,8 @@ void CGameGraph::script_register(lua_State* L)
 		class_<CVertex>("GameGraph__CVertex")
 		.def("level_point", &CVertex__level_point)
 		.def("game_point", &CVertex__game_point)
-		.def("level_id", &CVertex::level_id)
+		.def("level_id", &CVertex__level_id)
+		.def("world_id", &CVertex__world_id)
 		.def("level_vertex_id", &CVertex::level_vertex_id)
 	];
 }

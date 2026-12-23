@@ -1,54 +1,91 @@
 -- One world: objects of far places leave memory while the player stays on the same level.
 -- The game used to do that only when the whole level was left, so a few lists must be cleaned here.
 
--- Where the old locations lie in the world: name, west, south, east, north.
-local places={
-    {"jupiter",-754,4382,206,5382},
-    {"k00_marsh",-1418,-570,-414,406},
-    {"k01_darkscape",844,-546,2116,770},
-    {"k02_trucks_cemetery",1216,2202,1972,3082},
-    {"l01_escape",-292,-484,392,716},
-    {"l02_garbage",-274,1038,426,1742},
-    {"l03_agroprom",-1034,904,-442,1484},
-    {"l04_darkvalley",1004,1184,1428,1940},
-    {"l05_bar",-486,2022,274,2918},
-    {"l06_rostok",-454,2162,-58,2738},
-    {"l07_military",-96,3176,520,3712},
-    {"l08_yantar",-1272,1976,-724,2476},
-    {"l09_deadcity",-1388,2962,-876,3430},
-    {"l10_limansk",-1270,4232,-1074,5028},
-    {"l10_radar",394,3888,1098,4508},
-    {"l10_red_forest",-898,3700,-354,4360},
-    {"l11_hospital",-872,5344,-824,5656},
-    {"l11_pripyat",532,4716,904,5512},
-    {"l12_stancia",-370,6658,782,7162},
-    {"l12_stancia_2",-370,7150,758,7618},
-    {"l13_generators",-864,7718,-276,8302},
-    {"pripyat",1018,4842,1614,5686},
-    {"y04_pole",218,620,574,924},
-    {"zaton",-830,5448,398,6724},
-}
--- The old location a point belongs to, between the locations the nearest one.
-function place(p)
-    local best,name=1e9
-    for _,v in ipairs(places) do
-        local dx,dz=math.max(v[2]-p.x,0,p.x-v[4]),math.max(v[3]-p.z,0,p.z-v[5])
-        local d=dx*dx+dz*dz+(v[4]-v[2])*(v[5]-v[3])*1e-7 -- where two overlap the smaller one is meant
-        if d<best then best,name=d,v[1] end
-    end
-    return name
+-- The engine tells scripts the old location of every place: level.name(), level_id() of a game vertex.
+-- A few scripts only want to know what is loaded together with the player. For them the world is one level.
+local function whole_world(mod)
+    if not mod then return end
+    local known={}
+    local graph={valid_vertex_id=function(_,id) return game_graph():valid_vertex_id(id) end,vertex=function(_,id)
+        local v=known[id]
+        if not v then
+            local real=game_graph():vertex(id)
+            v={level_id=function() return real:world_id() end,level_point=function() return real:level_point() end,
+                game_point=function() return real:game_point() end,level_vertex_id=function() return real:level_vertex_id() end}
+            known[id]=v
+        end
+        return v
+    end}
+    mod.game_graph=function() return graph end
+    mod.level=setmetatable({name=level.world_name},{__index=level})
 end
 
--- Monolith, Sin and ISG are kept out of the south by the name of the location. The world has one name,
--- the southern one, so they were removed everywhere, even in Pripyat.
-local function north_stays_north()
-    local mod=grok_no_north_faction_in_south
+-- Scripts that look at the name of the location once, when it is loaded. Nothing is loaded at the
+-- border of two locations, so they are asked again there.
+local FIRST={"ssfx_lut","ssfx_terrain_parallax","ssfx_underground_check","grok_psy_fields_in_the_north",
+    "grok_artefacts_random_spawner","bind_anomaly_field","bind_anomaly_zone","npe_gamma_tutorial_vehicle_mcm"}
+local first
+local function first_updates()
+    first={}
+    for i=1,10 do
+        local n,v=debug.getupvalue(axr_main.callback_set,i)
+        if n=="intercepts" then
+            for f in pairs(v["actor_on_first_update"] or {}) do
+                local from=type(f)=="function" and string.lower(debug.getinfo(f,"S").source) or ""
+                for _,name in ipairs(FIRST) do if string.find(from,name..".script",1,true) then first[#first+1]=f end end
+            end
+        end
+    end
+end
+
+local here,since
+local function entered(old,new)
+    if not first then first_updates() end
+    for _,f in ipairs(first) do f() end
+    -- background sounds: as if the hour had changed
+    if sound_ambient then
+        for i=1,20 do
+            local n=debug.getupvalue(sound_ambient.update_ambient,i)
+            if n=="last_hour" then debug.setupvalue(sound_ambient.update_ambient,i,nil) end
+        end
+    end
+    if game_statistics then game_statistics.on_game_load() end
+    xr_box.ph_item_box_manager=nil -- what lies in boxes depends on the location
+    local under=level_weathers.valid_levels[new]==nil
+    if under~=level_weathers.bLevelUnderground then
+        level_weathers.bLevelUnderground=under
+        SetEvent("underground",under)
+        level_weathers.get_weather_manager():reset()
+    end
+    -- anomalies of the location that change after an emission
+    if drx_da_main then
+        drx_da_main.unregister_anomalies_behaviour()
+        UnregisterScriptCallback("actor_on_update",drx_da_main.actor_on_update)
+        alife_storage_manager.get_state().drx_da_previous_level=old
+        RegisterScriptCallback("actor_on_update",drx_da_main.drx_da_actor_on_update_callback)
+    end
+end
+local function watch()
+    local now=level.name()
+    if now==here then since=nil return end
+    if not here then here=now return end
+    -- walking along the border is not entering every time
+    since=since or time_global()
+    if time_global()-since<3000 then return end
+    local old=here
+    here,since=now,nil
+    log("* GRE world: the player is in "..now)
+    entered(old,now)
+end
+
+-- These places are written in the numbers of the old locations.
+local function safe_places()
+    local mod=tb_coordinate_based_safe_zones
     if not mod then return end
-    local real=alife
-    mod.alife=function()
-        local sim=real()
-        return {actor=function() return sim:actor() end,object=function(_,id) return sim:object(id) end,release=function(_,o) if o then return sim:release(o,true) end end,
-            level_name=function() return place(db.actor:position()) end}
+    local check=mod.checkifinsafearea
+    mod.checkifinsafearea=function(x1,y1,z1,x2,y2,z2)
+        local o=level.place_of(level.name())
+        return check(x1+o.x,y1+o.y,z1+o.z,x2+o.x,y2+o.y,z2+o.z)
     end
 end
 
@@ -97,29 +134,15 @@ local function near_anomalies()
     end)
 end
 
--- Squads that are not near the player fight inside one location. The whole world is one level now,
--- so squares of a kilometre take the place of locations.
-local function squads_by_place()
-    local mod=sim_offline_combat
-    if not mod then return end
-    local known={}
-    local squares={vertex=function(self,id)
-        local v=known[id]
-        if not v then
-            local p=game_graph():vertex(id):level_point()
-            local n=(math.floor(p.x/1000)+50)*100+math.floor(p.z/1000)+50
-            v={level_id=function() return n end}
-            known[id]=v
-        end
-        return v
-    end}
-    mod.game_graph=function() return squares end
-end
-
 function on_game_start()
     near_anomalies()
-    squads_by_place()
-    north_stays_north()
+    -- jobs and covers of camps, paths, flights of helicopters
+    for _,mod in ipairs({smart_terrain,cover_manager,se_smart_cover,move_mgr,heli_alife,heli_alife_warfare,se_legs,swm_legs}) do whole_world(mod) end
+    safe_places()
+    -- sounds that belong to one location were left out unless the game started there
+    local parse=parse_list
+    sound_theme.parse_list=function(ini,section,line,...) if line=="levels" then return nil end return parse(ini,section,line,...) end
+    RegisterScriptCallback("actor_on_update",watch)
     -- Every person read the same settings again and again.
     local kept,read={},ini_file
     xr_logic.ini_file=function(name) local r=kept[name]; if not r then r=read(name); kept[name]=r end return r end

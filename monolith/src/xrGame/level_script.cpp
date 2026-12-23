@@ -58,6 +58,8 @@
 #include "game_news.h"
 #include "alife_registry_wrappers.h"
 #include "GammaSwarm.h"
+#include "GammaPlace.h"
+#include "alife_graph_registry.h"
 
 using namespace luabind;
 
@@ -436,6 +438,26 @@ bool patrol_path_exists(LPCSTR patrol_path)
 }
 
 LPCSTR get_name()
+{
+	// In the joined world: the location where the player is.
+	if (GammaWorld::active() && ai().get_alife() && ai().alife().graph().actor())
+	{
+		const u32 place = GammaPlace::location(ai().alife().graph().actor()->m_tGraphID);
+		const auto& levels = ai().game_graph().header().levels();
+		const auto found = levels.find(GameGraph::_LEVEL_ID(place));
+		if (found != levels.end()) return *found->second.name();
+	}
+	return (*Level().name());
+}
+
+Fvector get_place_of(LPCSTR location)
+{
+	for (const auto& l : GammaWorld::locations)
+		if (l.name == location) return l.offset;
+	return Fvector().set(0, 0, 0);
+}
+
+LPCSTR get_world_name()
 {
 	return (*Level().name());
 }
@@ -2292,6 +2314,8 @@ void CLevel::script_register(lua_State* L)
 			def("patrol_path_exists", patrol_path_exists),
 			def("vertex_position", vertex_position),
 			def("name", get_name),
+			def("world_name", get_world_name),
+			def("place_of", get_place_of),
 			def("prefetch_sound", prefetch_sound),
 
 			def("client_spawn_manager", get_client_spawn_manager),

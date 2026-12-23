@@ -19,6 +19,7 @@
 #include "alife_registry_container.h"
 #include "xrServer.h"
 #include "level.h"
+#include "GammaPlace.h"
 
 using namespace luabind;
 
@@ -148,7 +149,12 @@ void remove_out_restriction(CALifeSimulator* alife, CSE_ALifeMonsterAbstract* mo
 
 u32 get_level_id(CALifeSimulator* self)
 {
-	return (self->graph().level().level_id());
+	// While the level changes the actor is already elsewhere: scripts tell it by the difference.
+	const u32 level = self->graph().level().level_id();
+	const CSE_ALifeCreatureActor* actor = self->graph().actor();
+	if (actor && ai().game_graph().vertex(actor->m_tGraphID)->level_id() == level)
+		return GammaPlace::location(actor->m_tGraphID);
+	return level;
 }
 
 CSE_ALifeDynamicObject* CALifeSimulator__create(CALifeSimulator* self, ALife::_SPAWN_ID spawn_id)

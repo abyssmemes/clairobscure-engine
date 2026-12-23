@@ -27,6 +27,9 @@ write('graphs_vertices.ltx',newVerts);write('graphs_edges.ltx',edges);write('gra
 // The joined locations stay in the list, empty: scripts still ask for their names.
 write('graphs_levels.ltx',levels.map(b=>get(b,'name')===HOME?set(b,'guid',guid):b));
 
+// Which old location every game vertex belongs to: scripts of the pack ask for it.
+fs.writeFileSync(`${OUT}/vertices.bin`,Uint8Array.from(verts.map(b=>+get(b,'level_id'))));
+
 // --- cross table: the game vertex of every navigation cell
 {
     const b=fs.readFileSync(`${IN}/graphs_cross_tables.gct`),parts=[];for(let o=0;o<b.length;){const n=b.readUInt32LE(o);parts.push(b.subarray(o,o+n));o+=n;}

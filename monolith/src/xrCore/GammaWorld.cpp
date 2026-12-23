@@ -83,6 +83,27 @@ const xr_vector<Location>& places(LPCSTR level)
 	return list;
 }
 
+int owner(LPCSTR level, u32 game_vertex)
+{
+	static shared_str known;
+	static xr_vector<u8> list;
+	if (!known.size() || known != level)
+	{
+		known = level;
+		list.clear();
+		string_path inside, name;
+		strconcat(sizeof(inside), inside, level, "\\", "vertices.bin");
+		if (FS.exist(name, "$game_levels$", inside))
+		{
+			IReader* r = FS.r_open(name);
+			list.resize(r->length());
+			r->r(list.data(), r->length());
+			FS.r_close(r);
+		}
+	}
+	return game_vertex < list.size() ? list[game_vertex] : -1;
+}
+
 void close()
 {
 	locations.clear();

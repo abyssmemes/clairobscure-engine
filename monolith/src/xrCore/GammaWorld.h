@@ -45,6 +45,7 @@ XRCORE_API extern Fvector start; // where the player appears
 XRCORE_API void open(); // call once the level folder is known
 XRCORE_API void close();
 XRCORE_API const xr_vector<Location>& places(LPCSTR level); // of a level that may not be loaded: only names and places
+XRCORE_API int owner(LPCSTR level, u32 game_vertex); // number of the old location of a game vertex, -1 if the level is not a joined one
 inline bool active() { return !locations.empty(); }
 
 XRCORE_API IReader* read(const Location& location, LPCSTR file); // null without such a file
