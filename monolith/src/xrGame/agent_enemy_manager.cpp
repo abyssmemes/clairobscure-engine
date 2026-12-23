@@ -655,6 +655,7 @@ void CAgentEnemyManager::distribute_enemies()
 	}
 
 	assign_enemy_masks();
+	object().squad.update(object());
 }
 
 struct wounded_predicate

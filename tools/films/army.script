@@ -1,0 +1,32 @@
+-- Puts whole armies into a film. Only for the film runner, never in the game of a player.
+--   gre_film_army.add{side='duty',who={'sim_default_duty_1',...},n=40,at={x,z},face={x,z},row=10,gap=2.6}
+local jobs,sides={},{}
+function add(j) j.i=0; j.row=j.row or 10; j.gap=j.gap or 2.6; jobs[#jobs+1]=j; sides[j.side]=sides[j.side] or {} end
+local function one(j)
+    local fx,fz=j.face[1]-j.at[1],j.face[2]-j.at[2]; local l=math.sqrt(fx*fx+fz*fz); fx,fz=fx/l,fz/l
+    local back=math.floor(j.i/j.row)*j.gap*1.3; local right=(j.i%j.row-(j.row-1)/2)*j.gap
+    local v=vector():set(j.at[1]-fx*back+fz*right,j.y or db.actor:position().y,j.at[2]-fz*back-fx*right)
+    local id=level.vertex_id(v)
+    if id<4294967295 then v=level.vertex_position(id) else id=db.actor:level_vertex_id() end
+    local o=alife_create(j.who[j.i%#j.who+1],v,id,db.actor:game_vertex_id())
+    if o then sides[j.side][#sides[j.side]+1]=o.id end
+    j.i=j.i+1
+end
+local function step() for i=#jobs,1,-1 do for _=1,2 do if jobs[i].i<jobs[i].n then one(jobs[i]) end end; if jobs[i].i>=jobs[i].n then table.remove(jobs,i) end end end
+function count()
+    local t=''; for name,ids in pairs(sides) do local here,alive=0,0; for _,id in ipairs(ids) do local o=level.object_by_id(id); if o then here=here+1; if o:alive() then alive=alive+1 end end end; t=t..string.format(' %s %d of %d alive;',name,alive,here) end
+    printf('GRE army:%s',t); flush()
+end
+-- where the first few are and what they do, for the log
+function look()
+    for name,ids in pairs(sides) do for i=1,math.min(4,#ids) do local s,o=alife_object(ids[i]),level.object_by_id(ids[i])
+        local m=o and o:alive() and IsStalker(o) and o:motivation_action_manager(); local e=o and o:alive() and o:best_enemy()
+        printf('GRE army: %s online %s at %s land %s does %s enemy %s smart %s',s and s:name() or '-',tostring(s and s.online),o and vec_to_str(o:position()) or s and vec_to_str(s.position),o and level.vertex_position(o:level_vertex_id()).y or 0,m and m:initialized() and tostring(m:current_action_id()) or '-',e and e:name() or '-',tostring(s and s.m_smart_terrain_id)) end end; flush()
+end
+local mine={}
+local function ours(id) for name,ids in pairs(sides) do for _,i in ipairs(ids) do if i==id then return name end end end end
+function on_game_start()
+    RegisterScriptCallback('actor_on_update',step)
+    RegisterScriptCallback('npc_on_death_callback',function(npc,who) local n=ours(npc:id()); if n then printf('GRE army: %s of %s killed by %s',npc:name(),n,who and who:name()) end end)
+    RegisterScriptCallback('server_entity_on_unregister',function(s) local n=s and ours(s.id); if n and not mine[s.id] then mine[s.id]=true; printf('GRE army: %s of %s removed %s',s:name(),n,debug and debug.traceback and string.gsub(debug.traceback(),'%s+',' ') or '') end end)
+end

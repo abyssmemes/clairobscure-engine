@@ -1,6 +1,57 @@
 -- One world: objects of far places leave memory while the player stays on the same level.
 -- The game used to do that only when the whole level was left, so a few lists must be cleaned here.
 
+-- Where the old locations lie in the world: name, west, south, east, north.
+local places={
+    {"jupiter",-754,4382,206,5382},
+    {"k00_marsh",-1418,-570,-414,406},
+    {"k01_darkscape",844,-546,2116,770},
+    {"k02_trucks_cemetery",1216,2202,1972,3082},
+    {"l01_escape",-292,-484,392,716},
+    {"l02_garbage",-274,1038,426,1742},
+    {"l03_agroprom",-1034,904,-442,1484},
+    {"l04_darkvalley",1004,1184,1428,1940},
+    {"l05_bar",-486,2022,274,2918},
+    {"l06_rostok",-454,2162,-58,2738},
+    {"l07_military",-96,3176,520,3712},
+    {"l08_yantar",-1272,1976,-724,2476},
+    {"l09_deadcity",-1388,2962,-876,3430},
+    {"l10_limansk",-1270,4232,-1074,5028},
+    {"l10_radar",394,3888,1098,4508},
+    {"l10_red_forest",-898,3700,-354,4360},
+    {"l11_hospital",-872,5344,-824,5656},
+    {"l11_pripyat",532,4716,904,5512},
+    {"l12_stancia",-370,6658,782,7162},
+    {"l12_stancia_2",-370,7150,758,7618},
+    {"l13_generators",-864,7718,-276,8302},
+    {"pripyat",1018,4842,1614,5686},
+    {"y04_pole",218,620,574,924},
+    {"zaton",-830,5448,398,6724},
+}
+-- The old location a point belongs to, between the locations the nearest one.
+function place(p)
+    local best,name=1e9
+    for _,v in ipairs(places) do
+        local dx,dz=math.max(v[2]-p.x,0,p.x-v[4]),math.max(v[3]-p.z,0,p.z-v[5])
+        local d=dx*dx+dz*dz+(v[4]-v[2])*(v[5]-v[3])*1e-7 -- where two overlap the smaller one is meant
+        if d<best then best,name=d,v[1] end
+    end
+    return name
+end
+
+-- Monolith, Sin and ISG are kept out of the south by the name of the location. The world has one name,
+-- the southern one, so they were removed everywhere, even in Pripyat.
+local function north_stays_north()
+    local mod=grok_no_north_faction_in_south
+    if not mod then return end
+    local real=alife
+    mod.alife=function()
+        local sim=real()
+        return {actor=function() return sim:actor() end,object=function(_,id) return sim:object(id) end,release=function(_,o) if o then return sim:release(o,true) end end,
+            level_name=function() return place(db.actor:position()) end}
+    end
+end
+
 -- Every anomaly of the world asked in every frame whether the player is near. Now only near ones ask.
 local function near_anomalies()
     local mod=drx_da_main
@@ -68,6 +119,7 @@ end
 function on_game_start()
     near_anomalies()
     squads_by_place()
+    north_stays_north()
     -- Every person read the same settings again and again.
     local kept,read={},ini_file
     xr_logic.ini_file=function(name) local r=kept[name]; if not r then r=read(name); kept[name]=r end return r end

@@ -13,6 +13,7 @@ Copy-Item "$root\sdk\world\scripts\*.script" $scripts -Force
 Copy-Item "$root\sdk\world\configs" "$world\gamedata" -Recurse -Force
 Copy-Item "$play\axr_options.ltx" "$play\gamedata\configs\axr_options.ltx" -Force
 Copy-Item "$root\tools\films\film.script" "$scripts\gre_film_show.script" -Force
+Copy-Item "$root\tools\films\army.script" "$scripts\gre_film_army.script" -Force
 $settings=Copy-Item "$play\appdata\user.ltx" "$play\appdata\user.before-film.ltx" -Force -PassThru
 $env:PATH="$GammaRoot\Anomaly\bin\;$env:PATH"
 $p=Start-Process "$bin\AnomalyDX11.exe" -WorkingDirectory $play -PassThru -ArgumentList '-film --gre-clean-frame -nosplash -nointro -start server(all/single/alife/new) client(localhost)'
@@ -28,6 +29,6 @@ try{
  }
 }finally{
  if(!$p.HasExited){Stop-Process -Id $p.Id -Force; $p.WaitForExit()}
- Remove-Item "$scripts\gre_film_show.script","$scripts\gre_film_plan.script" -Force -ErrorAction SilentlyContinue
+ Remove-Item "$scripts\gre_film_show.script","$scripts\gre_film_army.script","$scripts\gre_film_plan.script" -Force -ErrorAction SilentlyContinue
  Move-Item "$play\appdata\user.before-film.ltx" "$play\appdata\user.ltx" -Force
 }
