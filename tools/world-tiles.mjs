@@ -54,8 +54,8 @@ for(let pj=0;pj<T/PATCH;pj++)for(let pi=0;pi<T/PATCH;pi++){
     const ids=new Map(),v=[],t=[],vertex=(i,j)=>{const k=j*10000+i;let r=ids.get(k);if(r===undefined){ids.set(k,r=v.length);v.push([i,j]);}return r;};
     for(let b=0;b<PATCH;b++)for(let a=0;a<PATCH;a++){const i=I0+pi*PATCH+a,j=J0+pj*PATCH+b;if(!square(i,j))continue;squares++;
         const p=vertex(i,j),q=vertex(i+1,j),r=vertex(i,j+1),s=vertex(i+1,j+1),m=M[kind[Q(i,j)]],f=Math.abs(at(i,j)-at(i+1,j+1))<Math.abs(at(i+1,j)-at(i,j+1));
-        for(const e of f?[[p,r,s],[p,s,q]]:[[p,r,q],[q,r,s]]){t.push(e);if(square(i,j)!==3||!(cover[Q(i,j)]&8))ct.push([cv.length+e[0],cv.length+e[1],cv.length+e[2],m]);}}
-    if(!t.length)continue;
+        for(const e of f?[[p,r,s],[p,s,q]]:[[p,r,q],[q,r,s]]){if(!(cover[Q(i,j)]&128))t.push(e);if(square(i,j)!==3||!(cover[Q(i,j)]&8))ct.push([cv.length+e[0],cv.length+e[1],cv.length+e[2],m]);}}
+    if(!t.length){for(const [i,j] of v)cv.push([(i-I0)*CELL,at(i,j),(j-J0)*CELL]);continue;}
     const b=Buffer.alloc(v.length*32),box=[1e9,1e9,1e9,-1e9,-1e9,-1e9];
     v.forEach(([i,j],k)=>{const o=k*32,x=(i-I0)*CELL,z=(j-J0)*CELL,y=at(i,j),n=normal(i,j),tl=Math.hypot(n[0],n[1]);[x,y,z].forEach((c,e)=>{b.writeFloatLE(c,o+e*4);box[e]=Math.min(box[e],c);box[e+3]=Math.max(box[e+3],c);});cv.push([x,y,z]);
         const T0=[n[1]/tl,-n[0]/tl,0],B0=[n[1]*T0[2]-n[2]*T0[1],n[2]*T0[0]-n[0]*T0[2],n[0]*T0[1]-n[1]*T0[0]],u=x/SIZE,w=1-z/SIZE,U=Math.min(1023.99,u*1024),V=Math.min(1023.99,w*1024),shade=clamp(205+n[1]*30,0,235);

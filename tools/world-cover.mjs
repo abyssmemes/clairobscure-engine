@@ -2,7 +2,7 @@
 // A cliff or a crown far above does not count, nor does a tunnel far below: its top looks down.
 // Where the scenery of a location falls away from the land by more than 1.5 m the land hides it.
 //   node tools/world-cover.mjs <unpacked locations> <world.json> <level folder with .cut> <work folder>
-// Corrects height.bin and known.bin below floors, writes cover.bin, 4 m squares: how many of the four 2 m points have both (low half byte), have a picture (high half byte), 8 = something to stand on.
+// Corrects height.bin and known.bin below floors, writes cover.bin, 4 m squares: how many of the four 2 m points have both (low half byte), have a picture (high half byte), 8 = something to stand on, 128 = a good picture and nothing to stand on.
 import fs from 'node:fs';
 import {CELL,X0,Z0,NX,NZ} from './world-cut.mjs';
 const [SRC,WORLD,CUT,TMP]=process.argv.slice(2),W=JSON.parse(fs.readFileSync(WORLD,'utf8')).locations,S=2,FX=NX*2,FZ=NZ*2,N=FX*FZ;
@@ -29,16 +29,23 @@ for(const n of Object.keys(W)){
     for(let k=0;k<nt;k++){if(cut[faces+(k>>3)]>>(k&7)&1)continue;const p=T[k*4]*3,q=T[k*4+1]*3,r=T[k*4+2]*3;fill(firm,1.5,V[p]+o[0],V[p+1]+o[1],V[p+2]+o[2],V[q]+o[0],V[q+1]+o[1],V[q+2]+o[2],V[r]+o[0],V[r+1]+o[1],V[r+2]+o[2]);}
 }
 const up=votes[1]>votes[0]?1:-1;console.log('sides',votes);
-const out=new Uint8Array(NX*NZ),may=new Uint8Array(NX*NZ),old=fs.readFileSync(`${TMP}/solid.bin`),known=fs.readFileSync(`${TMP}/known.bin`);let open=0;
+const out=new Uint8Array(NX*NZ),may=new Uint8Array(NX*NZ),seen=new Uint8Array(NX*NZ),old=fs.readFileSync(`${TMP}/solid.bin`),known=fs.readFileSync(`${TMP}/known.bin`);let open=0;
 // Between a yard and a roof the ceilings of the house come first, they are no hole. Only what lies below the yard is a tunnel.
 const low=(q,r)=>{const x=r%NX<NX-1?1:0,z=r+NX<NX*NZ?NX:0;return drawn[q]<Math.min(H[r],H[r+x],H[r+z],H[r+z+x])-2;};
 for(let j=0;j<FZ;j++)for(let i=0;i<FX;i++){const q=j*FX+i,r=(j>>1)*NX+(i>>1);const deep=land(i,j)-drawn[q];if(land(i,j)-firm[q]<2.5)out[r]|=8;// the edge of a roof sticks out over the yard
-    if(deep>2.5&&side[q]!==up&&low(q,r)||deep>1e8){if(roof[q])out[r]+=16;continue;}out[r]+=16;if(Math.abs(drawn[q]-firm[q])<2&&deep<4){may[r]++;if(deep<1.5)out[r]++;};}
+    if(deep>2.5&&side[q]!==up&&low(q,r)||deep>1e8){if(roof[q])out[r]+=16;continue;}out[r]+=16;if(deep<1.5&&side[q]===up)seen[r]++;if(Math.abs(drawn[q]-firm[q])<2&&deep<4){may[r]++;if(deep<1.5)out[r]++;};}
 // Single squares follow those around them, or the edge looks like a patchwork.
 for(let turn=0;turn<4;turn++){const was=out.map(v=>(v&7)>=4?1:0);for(let j=3;j<NZ-3;j++)for(let i=3;i<NX-3;i++){const q=j*NX+i;if(known[q]||may[q]<4)continue;let n=0;for(let b=-3;b<=3;b++)for(let a=-3;a<=3;a++)n+=was[q+b*NX+a];out[q]=out[q]&~7|(n>=25?4:0);}}
+// A narrow strip between two pieces of its own ground is a slope of the location, a bank of concrete for one.
+{const was=out.map(v=>(v&7)>=4?1:0);for(let j=3;j<NZ-3;j++)for(let i=3;i<NX-3;i++){const q=j*NX+i;if(may[q]<4||was[q])continue;if([1,NX].some(s=>was[q-s]&&(was[q+s]||was[q+2*s])||was[q-2*s]&&was[q+s]))out[q]=out[q]&~7|4;}}
 for(let q=0;q<out.length;q++)if(!known[q]&&old[q]>=4&&(out[q]&7)<4)open++;
 // A wooden or concrete floor is no ground, and the land stuck out of it like a tent. Such corners belong to the house.
 let floors=0;for(let turn=0;turn<6;turn++){const add=[];for(let j=1;j<NZ-1;j++)for(let i=1;i<NX-1;i++){const q=j*NX+i;if(known[q]||[q,q-1,q-NX,q-NX-1].some(r=>(out[r]&7)<4))continue;const near=[1,-1,NX,-NX,NX+1,NX-1,1-NX,-1-NX].map(e=>q+e).filter(r=>known[r]);if(near.length>=5)add.push([q,Math.min(...near.map(r=>H[r]))]);}
     for(const [q,y] of add){known[q]=1;H[q]=Math.min(H[q],y);floors++;}if(!add.length)break;}
+// Inside of a location the land takes its height from the picture. The next run then sees it lying right.
+let laid=0;{const add=[];for(let j=3;j<NZ-3;j++)for(let i=3;i<NX-3;i++){const q=j*NX+i;if(known[q])continue;const p=[0,1,FX,FX+1].map(e=>(j*2-1)*FX+i*2-1+e);if(!p.every(e=>side[e]===up))continue;const y=p.reduce((s,e)=>s+drawn[e]/4,0),d=Math.abs(y-H[q]);if(d<.4||d>4)continue;let n=0;for(let b=-2;b<=2;b++)for(let a=-2;a<=2;a++)n+=known[q+b*NX+a]?1:0;if(n>=10)add.push([q,y]);}
+    for(const [q,y] of add)H[q]=y;laid=add.length;}console.log('corners laid on the picture',laid);
+// The location has the picture but nothing to stand on: only that is missing.
+let unseen=0;for(let q=0;q<out.length;q++)if(seen[q]>=4&&(out[q]&15)<4){out[q]|=128;unseen++;}console.log('squares with a picture and no floor',unseen);
 fs.writeFileSync(`${TMP}/height.bin`,Buffer.from(H.buffer,H.byteOffset,H.byteLength));fs.writeFileSync(`${TMP}/known.bin`,known);
 fs.writeFileSync(`${TMP}/cover.bin`,out);console.log('squares where only something above was taken for ground',open,'corners below floors',floors);
