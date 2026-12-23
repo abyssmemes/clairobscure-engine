@@ -1,0 +1,69 @@
+<?xml version="1.0" encoding="windows-1251"?>
+<string_table>
+	<string id="ui_mcm_menu_gre_graphics">
+		<text>Clair Obscure</text>
+	</string>
+	<string id="ui_mcm_gre_graphics_set">
+		<text>Preset</text>
+	</string>
+	<string id="gre_graphics_set_lst_off">
+		<text>Off</text>
+	</string>
+	<string id="gre_graphics_set_lst_light">
+		<text>Light</text>
+	</string>
+	<string id="gre_graphics_set_lst_usual">
+		<text>Usual</text>
+	</string>
+	<string id="gre_graphics_set_lst_rich">
+		<text>Rich</text>
+	</string>
+	<string id="ui_mcm_gre_graphics_particles">
+		<text>Particles in the air</text>
+	</string>
+	<string id="ui_mcm_gre_graphics_air_dust">
+		<text>Dust</text>
+	</string>
+	<string id="ui_mcm_gre_graphics_air_pollen">
+		<text>Pollen</text>
+	</string>
+	<string id="ui_mcm_gre_graphics_air_leaves">
+		<text>Falling leaves</text>
+	</string>
+	<string id="ui_mcm_gre_graphics_air_midges">
+		<text>Midges</text>
+	</string>
+	<string id="ui_mcm_gre_graphics_air_fireflies">
+		<text>Fireflies</text>
+	</string>
+	<string id="ui_mcm_gre_graphics_sky">
+		<text>Sky and air</text>
+	</string>
+	<string id="ui_mcm_gre_graphics_mist">
+		<text>Mist and light shafts</text>
+	</string>
+	<string id="ui_mcm_gre_graphics_smoke">
+		<text>Smoke in rooms</text>
+	</string>
+	<string id="ui_mcm_gre_graphics_clouds">
+		<text>Volumetric clouds</text>
+	</string>
+	<string id="ui_mcm_gre_graphics_light">
+		<text>Light</text>
+	</string>
+	<string id="ui_mcm_gre_graphics_bounce">
+		<text>Bounced light</text>
+	</string>
+	<string id="ui_mcm_gre_graphics_leaves">
+		<text>Light through leaves</text>
+	</string>
+	<string id="ui_mcm_gre_graphics_rain">
+		<text>Water and rain</text>
+	</string>
+	<string id="ui_mcm_gre_graphics_water">
+		<text>Glints and rings on water</text>
+	</string>
+	<string id="ui_mcm_gre_graphics_wet">
+		<text>Wet ground after rain</text>
+	</string>
+</string_table>

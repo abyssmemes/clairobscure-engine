@@ -25,6 +25,7 @@ extern float ps_r2_sun_lumscale, ps_r2_sun_lumscale_hemi;
 namespace GammaAir
 {
 float amount = 1.f;
+float wish[5] = {1.f, 1.f, 1.f, 1.f, 1.f};
 
 namespace
 {
@@ -503,6 +504,7 @@ void rules(const Fvector& eye, float hour, float strength, const CEnvDescriptor&
 	always /= sum;
 	got[Leaves] = _max(got[Leaves], always);
 	c.where2[Leaves].w = clampr(always, 0.f, 1.f);
+	for (u32 k = 0; k < Kinds; ++k) got[k] *= wish[k];
 	c.rates.set(got[Dust], got[Pollen], got[Leaves], got[Midges]);
 	c.rates2.x = got[Fireflies];
 	static u32 told = 0;
@@ -588,7 +590,7 @@ void step()
 	c.wind.set(_cos(angle), _sin(angle), .35f + 7.5f * strength, strength);
 	auto wrap = [](double v) { return float(v - floor(v)); };
 	const float grass = _max(ps_ssfx_wind_grass.x, .1f);
-	c.anim.set(wrap((double(anchor.x) - double(env.wind_anim.x) * grass) * .018), wrap((double(anchor.z) - double(env.wind_anim.y) * grass) * .018), 0, 0);
+	c.anim.set(wrap((double(anchor.x) - double(env.wind_anim.x) * grass) * .018), wrap((double(anchor.z) - double(env.wind_anim.y) * grass) * .018), wish[0], 0);
 	c.grid.set((iFloor(eye.x / Cell) - int(Side / 2)) * Cell - anchor.x, (iFloor(eye.z / Cell) - int(Side / 2)) * Cell - anchor.z, 0, 0);
 
 	const float hour = env.GetGameTime() / 3600.f;

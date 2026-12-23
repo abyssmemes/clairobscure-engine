@@ -22,6 +22,7 @@
 | Объёмные облака поверх неба GAMMA и их тени на земле и в тумане, правила в `gamma_ray\clouds.ltx`, команда `gre_clouds` | `src/Layers/xrRenderPC_R4/GammaClouds.cpp`, `GammaCloudsShader.h` |
 | Дорожка солнца и луны, облака и круги на воде GAMMA: строки добавляются в `ssfx_water.ps` и `ssfx_water_ssr.ps` при загрузке, команда `gre_water`. Мир долго сохнет после дождя, команда `gre_wet` | `src/Layers/xrRenderPC_R4/GammaWater.cpp`, `GammaWaterShader.h`, `r4.cpp`, `src/xrEngine/Environment_misc.cpp` |
 | Отражённый свет от точек вокруг игрока, команда `gre_bounce`, и солнце сквозь листву, команда `gre_leaves` | `src/Layers/xrRenderPC_R4/GammaBounce.cpp`, `GammaBounceShader.h`, `r2_R_sun.cpp`, `r4_loader.cpp`, `r4_rendertarget_phase_combine.cpp` |
+| Количество каждого вида частиц, команды `gre_air_dust`, `_pollen`, `_leaves`, `_midges`, `_fireflies`. Страница настроек в MCM лежит в `sdk/world/scripts/gre_graphics_mcm.script` | `src/Layers/xrRenderPC_R4/GammaAir.cpp`, `xrRender_console.cpp` |
 | Дни, когда воздух светится цветом солнца, поверх погод GAMMA, правила в `gamma_ray\glow.ltx`, команды `gre_glow`, `gre_glow_force` | `src/Layers/xrRenderPC_R4/GammaGlow.cpp`, `GammaLuck.h` |
 | Дым выстрелов и взрывов остаётся в помещениях, источники — частицы GAMMA, правила в `gamma_ray\smoke.ltx`, двери его держат, команда `gre_smoke` | `src/Layers/xrRenderPC_R4/GammaSmoke.cpp`, `GammaSmokeShader.h` |
 | Далёкий звук приходит с задержкой, `gre_sound_speed` в метрах в секунду | `src/xrSound/SoundRender_Core.cpp`, `src/xrGame/HudSound.cpp` |

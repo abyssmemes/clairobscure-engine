@@ -6,6 +6,7 @@ class FTreeVisual;
 namespace GammaAir
 {
 extern ECORE_API float amount; // 0 turns everything off
+extern ECORE_API float wish[5]; // how much of each kind the player wants: dust, pollen, leaves, midges, fireflies
 
 void tree(FTreeVisual& tree); // while a level is loaded: leaves fall from the crowns
 void clear();
