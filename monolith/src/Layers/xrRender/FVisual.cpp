@@ -228,6 +228,17 @@ void Fvisual::Load(const char* N, IReader* data, u32 dwFlags)
 		rm_geom.create(vFormat, p_rm_Vertices, p_rm_Indices);
 }
 
+void Fvisual::piece(float, Piece& p)
+{
+	p.mesh = this;
+#if RENDER!=R_R1
+	if (m_fast && RImplementation.phase == CRender::PHASE_SMAP) p.mesh = m_fast;
+#endif
+	p.first = p.mesh->iBase;
+	p.triangles = p.mesh->dwPrimitives;
+	p.vertices = p.mesh->vCount;
+}
+
 void Fvisual::Render(float)
 {
 #if (RENDER==R_R2) || (RENDER==R_R3) || (RENDER==R_R4)

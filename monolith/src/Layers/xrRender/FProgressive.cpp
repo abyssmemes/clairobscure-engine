@@ -78,6 +78,26 @@ void FProgressive::Load(const char* N, IReader* data, u32 dwFlags)
 #endif
 }
 
+void FProgressive::piece(float LOD, Piece& p)
+{
+	clamp(LOD, 0.f, 1.f);
+	p.mesh = this;
+	FSlideWindowItem* all = &nSWI;
+#if RENDER!=R_R1
+	if (m_fast && RImplementation.phase == CRender::PHASE_SMAP)
+	{
+		p.mesh = m_fast;
+		all = xSWI;
+	}
+#endif
+	const int id = iFloor((1.f - LOD) * float(all->count - 1) + 0.5f);
+	if (all == &nSWI) last_lod = id;
+	const FSlideWindow& w = all->sw[id];
+	p.first = p.mesh->iBase + w.offset;
+	p.triangles = w.num_tris;
+	p.vertices = w.num_verts;
+}
+
 void FProgressive::Render(float LOD)
 {
 #if RENDER!=R_R1

@@ -14,6 +14,7 @@
 #include <memory>
 #include <mutex>
 #include <thread>
+#include <tuple>
 #include <vector>
 
 namespace GammaGeometry
@@ -22,7 +23,7 @@ int enabled = 1;
 
 namespace
 {
-constexpr float Cell = 64.f; // side of the square whose meshes share a chunk
+constexpr float Cell = 128.f; // side of the square whose meshes share a chunk
 constexpr u32 ChunkBytes = 1024 * 1024;
 constexpr float Near = 260.f; // kept on every side so that a quick turn is not empty
 constexpr float FastNear = 220.f; // the same for the simple copies that throw shadows
@@ -47,6 +48,8 @@ struct Piece // a part of the file that goes into a chunk
 {
 	u32 offset, size;
 	u32 file;
+	u32 at; // place in the chunk
+	u32 base; // added to the indices
 };
 
 struct Plan
@@ -126,9 +129,9 @@ bool read(Plan& p, std::vector<Files>& files, std::vector<u8>& scratch)
 	auto fill = [&](bool vertices, const std::vector<Piece>& pieces, u32 size)
 	{
 		scratch.resize(size);
-		u32 at = 0;
 		for (const auto& piece : pieces)
 		{
+			const u32 at = piece.at;
 			CStreamReader* from = vertices ? files[piece.file].vertices[a] : files[piece.file].indices[a];
 			from->seek(int(piece.offset));
 			from->r(scratch.data() + at, piece.size);
@@ -138,7 +141,8 @@ bool read(Plan& p, std::vector<Files>& files, std::vector<u8>& scratch)
 				const Fvector& shift = shifts[piece.file];
 				for (u32 v = at; v < at + piece.size; v += p.stride) ((Fvector*)(scratch.data() + v))->add(shift);
 			}
-			at += piece.size;
+			if (!vertices && piece.base)
+				for (u16 *i = (u16*)(scratch.data() + at), *end = i + piece.size / 2; i != end; ++i) *i = u16(*i + piece.base);
 		}
 	};
 	fill(true, p.vertices, p.vertexBytes);
@@ -327,21 +331,55 @@ void finish()
 		return all[a].size() == all[b].size() &&
 			!memcmp(all[a].begin(), all[b].begin(), all[a].size() * sizeof(D3DVERTEXELEMENT9));
 	};
-	std::map<std::array<int, 5>, Plan*> current;
+	// Meshes drawn with the same pass lie side by side, near ones together: what is seen of them goes in few calls.
+	struct Place
+	{
+		int x, z;
+		const void* pass;
+		u32 near_by;
+		const Unit* unit;
+	};
+	std::vector<Place> order;
+	order.reserve(units.size());
 	for (auto& [key, u] : units)
 	{
 		const auto& m = meshes[u.first];
+		// Parts of one tree lie side by side in the file, so its order suits the trees.
+		Place p = {0, 0, nullptr, 0, &u};
+		if (!m.tree)
+		{
+			p.x = iFloor(m.place.P.x / Cell);
+			p.z = iFloor(m.place.P.z / Cell);
+			if (m.shader)
+			{
+				const auto& element = m.shader->E[m.alternative ? SE_R2_SHADOW : SE_R2_NORMAL_HQ];
+				p.pass = element && !element->passes.empty() ? (const void*)element->passes[0]._get() : (const void*)m.shader._get();
+			}
+			const u32 x = u32((m.place.P.x / Cell - p.x) * 15.99f), z = u32((m.place.P.z / Cell - p.z) * 15.99f);
+			for (u32 b = 0; b < 4; ++b) p.near_by |= (x >> b & 1) << (2 * b) | (z >> b & 1) << (2 * b + 1);
+		}
+		order.push_back(p);
+	}
+	std::stable_sort(order.begin(), order.end(), [](const Place& a, const Place& b)
+	{
+		return std::tie(a.x, a.z, a.pass, a.near_by) < std::tie(b.x, b.z, b.pass, b.near_by);
+	});
+
+	std::map<std::array<int, 5>, Plan*> current;
+	for (const Place& place : order)
+	{
+		const Unit& u = *place.unit;
+		const auto& m = meshes[u.first];
 		u32 format = 0;
 		while (!same(m.alternative, format, m.vertices)) ++format;
-		// Parts of one tree lie side by side in the file, so its order suits the trees.
-		const int x = m.tree ? 0 : iFloor(m.place.P.x / Cell), z = m.tree ? 0 : iFloor(m.place.P.z / Cell);
+		const int x = place.x, z = place.z;
 		auto& plan = current[{int(m.alternative), int(m.tree), int(format), x, z}];
 		const auto& from = sources[m.alternative][1][m.vertices];
 		const auto& fromIndices = sources[m.alternative][0][m.indices];
 		R_ASSERT2(m.mesh->vBase + u.vertexCount <= from.count, "Level geometry: vertices outside the buffer");
 		R_ASSERT2(m.mesh->iBase + u.indexCount <= fromIndices.count, "Level geometry: indices outside the buffer");
 		const u32 size = u.vertexCount * from.stride + u.indexCount * 2;
-		if (!plan || bytes(*plan) + size > ChunkBytes)
+		if (!plan || bytes(*plan) + size > ChunkBytes || (!m.tree && plan->vertexBytes / from.stride + u.vertexCount > 65535))
 		{
 			plans.push_back(std::make_unique<Plan>());
 			plan = plans.back().get();
@@ -353,14 +391,14 @@ void finish()
 			plan->chunk.plan = u32(plans.size() - 1);
 		}
 		const u32 vBase = plan->vertexBytes / from.stride, iBase = plan->indexBytes / 2;
-		plan->vertices.push_back({from.offset + m.mesh->vBase * from.stride, u.vertexCount * from.stride, from.file});
-		plan->indices.push_back({fromIndices.offset + m.mesh->iBase * 2, u.indexCount * 2, fromIndices.file});
+		plan->vertices.push_back({from.offset + m.mesh->vBase * from.stride, u.vertexCount * from.stride, from.file, plan->vertexBytes, 0});
+		plan->indices.push_back({fromIndices.offset + m.mesh->iBase * 2, u.indexCount * 2, fromIndices.file, plan->indexBytes, m.tree ? 0 : vBase});
 		plan->vertexBytes += u.vertexCount * from.stride;
 		plan->indexBytes += u.indexCount * 2;
 		for (u32 i : u.users)
 		{
 			auto& user = meshes[i];
-			user.mesh->vBase = vBase;
+			user.mesh->vBase = m.tree ? vBase : 0;
 			user.mesh->iBase = iBase;
 			user.mesh->chunk = &plan->chunk;
 			plan->places.push_back(user.place);
@@ -374,6 +412,10 @@ void finish()
 		}
 		totalBytes += size;
 	}
+	// The disk reads forward
+	for (auto& p : plans)
+		for (auto* pieces : {&p->vertices, &p->indices})
+			std::sort(pieces->begin(), pieces->end(), [](const Piece& a, const Piece& b) { return std::tie(a.file, a.offset) < std::tie(b.file, b.offset); });
 	u64 trees = 0;
 	for (auto& p : plans) if (p->trees) trees += bytes(*p);
 	Msg("* GRE geometry: %u meshes, %u different, %u chunks, %u MB on disk, of them trees %u MB", u32(meshes.size()),

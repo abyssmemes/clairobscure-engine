@@ -9,6 +9,7 @@
 #include "FBasicVisual.h"
 #if RENDER==R_R4
 #include "../xrRenderPC_R4/GammaTrees.h"
+#include "../xrRenderPC_R4/GammaBatches.h"
 #endif
 
 using namespace R_dsgraph;
@@ -34,7 +35,7 @@ void __fastcall mapNormal_Render(mapNormalItems& N)
 	// *** DIRECT ***
 	std::sort(N.begin(), N.end(), cmp_normal_items);
 #if RENDER==R_R4
-	if (GammaTrees::draw(N)) return;
+	if (GammaTrees::draw(N) || GammaBatches::draw(N)) return;
 #endif
 	_NormalItem *I = &*N.begin(), *E = &*N.end();
 	for (; I != E; I++)

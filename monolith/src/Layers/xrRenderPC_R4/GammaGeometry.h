@@ -15,6 +15,7 @@ struct GammaChunk
 	std::atomic<int> state{Empty};
 	u32 used = 0; // time of the last draw or prediction, ms
 	u32 plan = 0; // index in the chunk list
+	u32 list = 0, rank = 0; // of the list being drawn, see GammaBatches
 };
 
 namespace GammaGeometry
