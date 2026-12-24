@@ -736,6 +736,7 @@
     <ClCompile Include="GammaFrameLog.cpp" />
     <ClCompile Include="GammaGeometry.cpp" />
     <ClCompile Include="GammaTextures.cpp" />
+    <ClCompile Include="GammaMemory.cpp" />
     <ClCompile Include="GammaHaze.cpp" />
     <ClCompile Include="GammaAir.cpp" />
     <ClCompile Include="GammaMist.cpp" />

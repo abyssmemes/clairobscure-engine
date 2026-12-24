@@ -7,6 +7,7 @@
 #include "../xrRenderPC_R4/GammaFrameLog.h"
 #include "../xrRenderPC_R4/GammaGeometry.h"
 #include "../xrRenderPC_R4/GammaTextures.h"
+#include "../xrRenderPC_R4/GammaMemory.h"
 #include "../xrRenderPC_R4/GammaTrees.h"
 #include "../xrRenderPC_R4/GammaAir.h"
 #include "../xrRenderPC_R4/GammaCold.h"
@@ -1352,6 +1353,7 @@ void xrRender_initconsole()
 	CMD4(CCC_Integer, "gre_tree_batches", &GammaTrees::enabled, 0, 1);
 	CMD4(CCC_Integer, "gre_texture_stream", &GammaTextures::enabled, 0, 1); // applied when a texture is loaded
 	CMD4(CCC_Integer, "gre_texture_budget", &GammaTextures::budget, 256, 16384); // MB of full versions
+	CMD4(CCC_Integer, "gre_video_memory", &GammaMemory::limit, 0, 65536); // MB for the whole game, 0 = what the card can give
 	CMD4(CCC_Integer, "gre_geometry_stream", &GammaGeometry::enabled, 0, 1); // applied when a level is loaded
 	CMD4(CCC_Float, "gre_glow", &GammaGlow::amount, 0.f, 1.f); // days when the air glows
 	CMD4(CCC_Integer, "gre_glow_force", &GammaGlow::force, 0, 32); // show one of them always, 0 = by the table

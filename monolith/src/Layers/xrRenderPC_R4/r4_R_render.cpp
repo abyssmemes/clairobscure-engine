@@ -14,6 +14,7 @@
 #include "GammaCold.h"
 #include "GammaGeometry.h"
 #include "GammaTextures.h"
+#include "GammaMemory.h"
 #include "GammaTrees.h"
 #include "../../xrEngine/igame_persistent.h"
 #include "../xrRender/FBasicVisual.h"
@@ -259,6 +260,7 @@ extern u32 g_r;
 void CRender::Render()
 {
 	PIX_EVENT(CRender_Render);
+	GammaMemory::update();
 	GammaTextures::update();
 	GammaGeometry::update();
 	GammaOcclusion::update();

@@ -80,9 +80,6 @@ BOOL CSoundRender_Cache::request(cache_cat& cat, u32 id)
 
 void CSoundRender_Cache::initialize(u32 _total_kb_approx, u32 bytes_per_line)
 {
-	// use twice the requisted memory (to avoid bad configs)
-	_total_kb_approx *= 2;
-
 	// calc
 	_line = bytes_per_line;
 	_count = ((_total_kb_approx * 1024) / bytes_per_line + 1);
@@ -91,7 +88,9 @@ void CSoundRender_Cache::initialize(u32 _total_kb_approx, u32 bytes_per_line)
 	Msg("* sound : cache: %d kb, %d lines, %d bpl", _total / 1024, _count, _line);
 
 	// alloc structs
-	data = xr_alloc<u8>(_total);
+	// Straight from the system: a line takes memory only once a sound has been put into it.
+	data = (u8*)VirtualAlloc(nullptr, _total, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
+	R_ASSERT(data);
 	c_storage = xr_alloc<cache_line>(_count);
 
 	// format
@@ -139,7 +138,8 @@ void CSoundRender_Cache::purge()
 void CSoundRender_Cache::destroy()
 {
 	disconnect();
-	xr_free(data);
+	if (data) VirtualFree(data, 0, MEM_RELEASE);
+	data = NULL;
 	xr_free(c_storage);
 	c_begin = NULL;
 	c_end = NULL;

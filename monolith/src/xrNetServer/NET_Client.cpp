@@ -202,6 +202,12 @@ NET_Packet* INetQueue::Retreive()
 		//---------------------------------------------	
 	else
 	{
+		// The start of the game sends every object at once: thousands of packets of 16 KB that nobody needs later.
+		for (u32 i = 0; i < 64 && unused.size() > 256; ++i)
+		{
+			xr_delete(unused.back());
+			unused.pop_back();
+		}
 		u32 tmp_time = GetTickCount() - 60000;
 		u32 size = unused.size();
 		if ((LastTimeCreate < tmp_time) && (size > 32))

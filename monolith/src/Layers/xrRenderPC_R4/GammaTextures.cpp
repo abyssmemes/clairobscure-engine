@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #pragma hdrstop
 #include "GammaTextures.h"
+#include "GammaMemory.h"
 #include "GammaFrameLog.h"
 #include "../xrRender/SH_Texture.h"
 #include <algorithm>
@@ -70,7 +71,35 @@ std::vector<Ref> done;
 std::vector<std::thread> threads;
 bool stopping = false;
 u64 fullBytes = 0, peakBytes = 0;
+u32 allowed = 3000; // MB now, the budget or less when the card is short of memory
+u32 cap = 0, tight = 0, loose = 0; // the largest side of all when even the seen textures do not fit, since when
 u32 reads = 0, drops = 0, reported = 0, frame = 0;
+
+// The side a texture should have now, 0 is the whole of it.
+u32 fitting(const Entry& e, bool afar)
+{
+	if (e.whole) return 0;
+	const u32 side = e.level && afar ? MiddleSide : 0;
+	return cap && (!side || cap < side) ? cap : side;
+}
+
+// Follows the memory of the card: sides go down at once when it is short and come back slowly.
+void measure(u32 now)
+{
+	const u64 limit = u64(allowed) << 20;
+	if (fullBytes <= limit) tight = now;
+	if (fullBytes * 5 >= limit * 2) loose = now; // the next step takes up to four times more
+	if (now - tight > 4000 && cap != 256)
+	{
+		cap = cap ? cap / 2 : 1024;
+		tight = now;
+	}
+	else if (cap && now - loose > 10000)
+	{
+		cap = cap < 1024 ? cap * 2 : 0;
+		loose = now;
+	}
+}
 
 bool suits(LPCSTR name)
 {
@@ -238,10 +267,10 @@ void use(CTexture& texture)
 {
 	Entry& e = *texture.stream;
 	e.used = Device.dwTimeContinual;
-	const u32 side = e.level && !e.whole && (!e.beside || e.used - e.beside > KeepNear) ? MiddleSide : 0;
-	const auto enough = [&] { return e.state == Entry::Full && (!e.side || side); };
+	const u32 side = fitting(e, !e.beside || e.used - e.beside > KeepNear);
+	const auto enough = [&] { return e.state == Entry::Full && (!e.side || (side && e.side >= side)); };
 	if (enough() || e.state == Entry::Loading || e.state == Entry::Failed) return;
-	if (e.state == Entry::Queued && e.urgent && (!e.asked || side)) return;
+	if (e.state == Entry::Queued && e.urgent && (!e.asked || (side && e.asked >= side))) return;
 	{
 		std::lock_guard<std::mutex> lock(guard);
 		if (e.state == Entry::Loading || e.state == Entry::Failed) return;
@@ -259,15 +288,15 @@ void still(CTexture& texture) { texture.stream->level = true; }
 void prepare(CTexture& texture, bool beside)
 {
 	Entry& e = *texture.stream;
-	const u32 now = Device.dwTimeContinual, side = beside || e.whole ? 0 : MiddleSide;
+	const u32 now = Device.dwTimeContinual, side = beside ? fitting(e, false) : e.whole ? 0 : cap ? _min(cap, MiddleSide) : MiddleSide;
 	if (beside) e.beside = now;
 	if (e.full) e.used = now;
-	if (e.full && (!e.side || side)) return;
-	if (e.state != Entry::Small && e.state != Entry::Full && !(e.state == Entry::Queued && e.asked && !side)) return;
+	if (e.full && (!e.side || (side && e.side >= side))) return;
+	if (e.state != Entry::Small && e.state != Entry::Full && !(e.state == Entry::Queued && e.asked && (!side || e.asked < side))) return;
 	{
 		std::lock_guard<std::mutex> lock(guard);
 		if (e.state == Entry::Loading || e.state == Entry::Failed) return;
-		if (fullBytes > (u64(budget) << 20) * (side ? 19 : 18) / 20) return;
+		if (fullBytes > (u64(allowed) << 20) * (side ? 19 : 18) / 20) return;
 		e.asked = side;
 		if (e.state == Entry::Queued) return;
 		e.used = now;
@@ -301,19 +330,22 @@ void update()
 	const u32 now = Device.dwTimeContinual;
 	if (frame % 16 == 0)
 	{
+		allowed = GammaMemory::textures(budget, fullBytes);
 		entries.erase(std::remove_if(entries.begin(), entries.end(), [](auto& e) { return !e->owner; }), entries.end());
-		const u64 limit = u64(budget) << 20;
+		measure(now);
+		const u64 limit = u64(allowed) << 20;
 		std::vector<Ref> full;
 		u32 lowered = 0;
 		for (auto& e : entries)
 		{
 			if (e->state != Entry::Full) continue;
 			if (now - e->used > Hold) drop(e);
-			else if (e->level && !e->whole && !e->side && e->fullBytes > 512 * 1024 && now - e->beside > Hold && lowered < 4)
+			else if (const u32 side = fitting(*e, now - e->beside > Hold);
+				side && (!e->side || e->side > side) && e->fullBytes > 512 * 1024 && lowered < (cap ? 16u : 4u))
 			{
-				// Seen, but only from afar.
+				// Seen, but only from afar, or the card is short of memory.
 				++lowered;
-				e->asked = MiddleSide;
+				e->asked = side;
 				e->urgent = false;
 				e->state = Entry::Queued;
 				queue.push_back(e);
@@ -336,8 +368,8 @@ void update()
 		reported = now;
 		u64 tiny = 0;
 		for (auto& e : entries) tiny += e->smallBytes;
-		Msg("GRE textures: full %u MB, peak %u, tiny %u MB for %u textures, waiting %u, read %u, dropped %u",
-			u32(fullBytes >> 20), u32(peakBytes >> 20), u32(tiny >> 20), u32(entries.size()), u32(queue.size()), reads, drops);
+		Msg("GRE textures: full %u MB, peak %u, tiny %u MB for %u textures, waiting %u, read %u, dropped %u, sides up to %u",
+			u32(fullBytes >> 20), u32(peakBytes >> 20), u32(tiny >> 20), u32(entries.size()), u32(queue.size()), reads, drops, cap);
 		reads = drops = 0;
 	}
 }

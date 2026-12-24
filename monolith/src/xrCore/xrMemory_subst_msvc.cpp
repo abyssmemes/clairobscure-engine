@@ -3,6 +3,7 @@
 
 #include "xrMemory_align.h"
 #include "xrMemory_pure.h"
+#include "GammaHeap.h"
 
 #ifndef __BORLANDC__
 
@@ -59,6 +60,7 @@ void* xrMemory::mem_alloc(size_t size
 		if (result)
 			memset(result, 0, size);
 #endif // PURE_MEMORY_FILL_ZERO
+		if (GammaHeap::on) GammaHeap::taken(result, size);
 
 #ifdef USE_MEMORY_MONITOR
         memory_monitor::monitor_alloc(result, size, _name);
@@ -142,6 +144,7 @@ void xrMemory::mem_free(void* P)
 	if (g_use_pure_alloc)
 	{
 		//free(P);
+		if (GammaHeap::on) GammaHeap::given(P);
 		_aligned_free(P);
 		return;
 	}
@@ -200,6 +203,7 @@ void* xrMemory::mem_realloc(void* P, size_t size
 		size_t old_size = P ? _aligned_msize(P, PURE_MEMORY_ALIGNMENT, 0) : 0;
 #endif // PURE_MEMORY_FILL_ZERO
 
+		if (GammaHeap::on) GammaHeap::given(P);
 		//void* result = realloc(P, size);
 		void* result = _aligned_realloc(P, size, PURE_MEMORY_ALIGNMENT);
 
@@ -207,6 +211,7 @@ void* xrMemory::mem_realloc(void* P, size_t size
 		if (result && size > old_size)
 			memset((u8*)result + old_size, 0, size - old_size);
 #endif // PURE_MEMORY_FILL_ZERO
+		if (GammaHeap::on) GammaHeap::taken(result, size);
 
 # ifdef USE_MEMORY_MONITOR
         memory_monitor::monitor_free(P);

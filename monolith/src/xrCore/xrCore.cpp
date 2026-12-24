@@ -2,6 +2,7 @@
 //
 #include "stdafx.h"
 #pragma hdrstop
+#include "GammaHeap.h"
 
 #include <mmsystem.h>
 #include <objbase.h>
@@ -93,6 +94,7 @@ void xrCore::_initialize(LPCSTR _ApplicationName, LogCallback cb, BOOL init_fs, 
 		DUMP_PHASE;
 
 		InitLog();
+		GammaHeap::start();
 		_initialize_cpu();
 
 		// Debug._initialize ();

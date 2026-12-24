@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "GammaFrameLog.h"
 #include "GammaTextures.h"
+#include "GammaMemory.h"
 #include "GammaHaze.h"
 #include "GammaAir.h"
 #include "GammaMist.h"
@@ -579,6 +580,7 @@ void CRender::create()
 void CRender::destroy()
 {
 	GammaFrameLog::release();
+	GammaMemory::close();
 	GammaTextures::close();
 	GammaHaze::close();
 	GammaAir::close();

@@ -57,12 +57,8 @@ std::atomic<bool> lastLong{false};
 void work(HANDLE thread, u32 seconds, LPCSTR name)
 {
 	const HANDLE self = GetCurrentProcess();
-	SymSetOptions(SYMOPT_UNDNAME | SYMOPT_DEFERRED_LOADS);
-	static bool ready = false;
-	symbols.Enter();
-	if (!ready) SymInitialize(self, nullptr, TRUE);
-	ready = true;
-	symbols.Leave();
+	GammaSampler::lock();
+	GammaSampler::unlock();
 	for (;;)
 	{
 		std::unordered_map<u64, Count> found;
@@ -151,6 +147,18 @@ void work(HANDLE thread, u32 seconds, LPCSTR name)
 	}
 }
 }
+
+void GammaSampler::lock()
+{
+	symbols.Enter();
+	static bool ready = false;
+	if (ready) return;
+	SymSetOptions(SYMOPT_UNDNAME | SYMOPT_DEFERRED_LOADS);
+	SymInitialize(GetCurrentProcess(), nullptr, TRUE);
+	ready = true;
+}
+
+void GammaSampler::unlock() { symbols.Leave(); }
 
 void GammaSampler::frame(float ms)
 {
