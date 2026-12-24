@@ -124,7 +124,10 @@ let trees=0,bushes=0,reedsGrown=0;
     const wv={decl:decl([[0,0,2],[3,12,4],[6,16,4],[7,20,4],[10,24,4],[5,28,6]]),stride:32,parts:[],count:0},wn=lakes.size?vbs.push(wv)-1:0;
     if(lakes.size)for(const l of lakes.values()){const y=land.waters[l.w-1].level,ids=new Map(),v=[],t=[],vertex=(i,j)=>{const k=j*10000+i;let r=ids.get(k);if(r===undefined){ids.set(k,r=v.length);v.push([i,j]);}return r;};for(const [i,j] of l.c){const p=vertex(i,j),q=vertex(i+1,j),r=vertex(i,j+1),s=vertex(i+1,j+1);t.push([p,r,s],[p,s,q]);}
         const b=Buffer.alloc(v.length*32),box=[1e9,y,1e9,-1e9,y+.01,-1e9];v.forEach(([i,j],k)=>{const o=k*32,x=(i-I0)*CELL,z=(j-J0)*CELL;b.writeFloatLE(x,o);b.writeFloatLE(y,o+4);b.writeFloatLE(z,o+8);box[0]=Math.min(box[0],x);box[2]=Math.min(box[2],z);box[3]=Math.max(box[3],x);box[5]=Math.max(box[5],z);pack(b,o+12,[0,1,0],220);pack(b,o+16,[1,0,0],0);pack(b,o+20,[0,0,-1],0);/* 9 whole pictures on 64 m, as large as in the pack */b.writeInt16LE((x-((l.c[0][0]-I0)>>4)*64)*144,o+28);b.writeInt16LE(-(z-((l.c[0][1]-J0)>>4)*64)*144,o+30);});
-        const ib=Buffer.alloc(t.length*6);t.forEach((e,k)=>e.forEach((c,q)=>ib.writeUInt16LE(c,k*6+q*2)));roots.push(put(0,sh,box,chunk(21,u32(wn,wv.count,v.length,0,gi.count,t.length*3))));wv.parts.push(b);wv.count+=v.length;gi.parts.push(ib);gi.count+=t.length*3;}
+        const ib=Buffer.alloc(t.length*6);t.forEach((e,k)=>e.forEach((c,q)=>ib.writeUInt16LE(c,k*6+q*2)));
+        // bullets, steps and things feel the water: whole strips are enough
+        for(let j=J0;j<J0+T;j++){const row=l.c.filter(c=>c[1]===j).map(c=>c[0]).sort((a,b)=>a-b);for(let k=0;k<row.length;){let e=k;while(row[e+1]===row[e]+1)e++;const n=cv.length,x0=(row[k]-I0)*CELL,x1=(row[e]+1-I0)*CELL,z=(j-J0)*CELL;cv.push([x0,y,z],[x1,y,z],[x0,y,z+CELL],[x1,y,z+CELL]);ct.push([n,n+2,n+1,m],[n+1,n+2,n+3,m]);k=e+1;}}
+        roots.push(put(0,sh,box,chunk(21,u32(wn,wv.count,v.length,0,gi.count,t.length*3))));wv.parts.push(b);wv.count+=v.length;gi.parts.push(ib);gi.count+=t.length*3;}
 }
 // --- the end of the world: a concrete wall of the pack along the whole border, and above it a wall nobody sees
 {

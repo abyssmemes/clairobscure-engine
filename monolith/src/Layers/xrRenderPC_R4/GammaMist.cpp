@@ -390,6 +390,17 @@ void weather(const Fvector& eye)
 		c.glow.set(g.ground.x * g.share, g.ground.y * g.share, g.ground.z * g.share, 0);
 	}
 	else c.glow.set(0, 0, 0, 0);
+	if (gre_under > 0)
+	{
+		// Muddy water around the camera hides the sky too. Its colour is already in the haze of the weather.
+		auto to = [&](float& v, float t) { v += (t - v) * gre_under; };
+		to(c.low.x, 0);
+		to(c.haze.x, .32f);
+		to(c.haze.y, 1e5f);
+		to(c.haze.z, .32f);
+		to(c.sunDir.w, table.sun * .12f);
+		to(c.sunColor.w, 1.f);
+	}
 	const float angle = -now.wind_direction + PI_DIV_2, speed = .25f + 3 * wind;
 	c.wind.set(_cos(angle) * speed, _sin(angle) * speed, 0, 0);
 

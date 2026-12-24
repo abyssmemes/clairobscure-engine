@@ -397,6 +397,7 @@ void glints()
 
 void draw()
 {
+	if (gre_under > .5f) return;
 	glints();
 	ID3D11ShaderResourceView *cover[2], *waves;
 	Fvector anchor;

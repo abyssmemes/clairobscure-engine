@@ -641,7 +641,7 @@ void shade(const Fmatrix& sun, bool nearest)
 
 void draw()
 {
-	if (stepped != Device.dwFrame) return;
+	if (stepped != Device.dwFrame || gre_under > .5f) return; // nothing flies under water
 	GammaFrameLog::mark("air");
 	auto* x = HW.pContext;
 	Fmatrix turn = Device.mView;

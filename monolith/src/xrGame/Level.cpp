@@ -70,6 +70,7 @@
 #endif
 #include "GammaSwarm.h"
 #include "GammaBreath.h"
+#include "GammaDive.h"
 #include "GammaPlace.h"
 #ifdef DEBUG
 #endif
@@ -282,6 +283,7 @@ CLevel::~CLevel()
 	Msg("- Destroying level");
 	GammaSwarmLife::clear();
 	GammaBreath::clear();
+	GammaDive::clear();
 	Engine.Event.Handler_Detach(eEntitySpawn, this);
 	Engine.Event.Handler_Detach(eEnvironment, this);
 	Engine.Event.Handler_Detach(eChangeTrack, this);
@@ -920,6 +922,7 @@ void CLevel::OnFrame()
 	BulletManager().CommitEvents();
 	GammaSwarmLife::frame();
 	GammaBreath::frame();
+	GammaDive::frame();
 	GammaPlace::pass();
 	Device.Statistic->TEST0.End();
 	// Client receive

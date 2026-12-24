@@ -465,6 +465,14 @@ void CEnvDescriptorMixer::lerp(CEnvironment* env, CEnvDescriptor& A, CEnvDescrip
 
 	fog_distance = (fi * A.fog_distance + f * B.fog_distance) * gre_far_now;
 	clamp(fog_distance, 1.f, far_plane - 10);
+	if (gre_under > 0)
+	{
+		// Muddy water: some metres are seen, the colour comes from the light of the sky.
+		const float light = (fog_color.x + fog_color.y + fog_color.z) / 3.f;
+		fog_distance += (9.f - fog_distance) * gre_under;
+		fog_density += (1.f - fog_density) * gre_under;
+		fog_color.lerp(Fvector(fog_color), Fvector().set(light * .30f, light * .46f, light * .38f), gre_under);
+	}
 	fog_near = (1.0f - fog_density) * 0.85f * fog_distance;
 	fog_far = 0.99f * fog_distance;
 
