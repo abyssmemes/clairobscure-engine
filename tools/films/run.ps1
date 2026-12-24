@@ -17,7 +17,7 @@ Copy-Item "$root\tools\films\army.script" "$scripts\gre_film_army.script" -Force
 Copy-Item "$root\tools\films\operator.script" "$scripts\gre_film_operator.script" -Force
 $settings=Copy-Item "$play\appdata\user.ltx" "$play\appdata\user.before-film.ltx" -Force -PassThru
 $env:PATH="$GammaRoot\Anomaly\bin\;$env:PATH"
-$p=Start-Process "$bin\AnomalyDX11.exe" -WorkingDirectory $play -PassThru -ArgumentList '-film --gre-clean-frame -nosplash -nointro -start server(all/single/alife/new) client(localhost)'
+$p=Start-Process "$bin\AnomalyDX11.exe" -WorkingDirectory $play -PassThru -ArgumentList ('-film '+$(if($env:GRE_SHOW_UI){''}else{'--gre-clean-frame '})+'-nosplash -nointro -start server(all/single/alife/new) client(localhost)')
 $begin=Get-Date; $seen=0
 try{
  while(((Get-Date)-$begin).TotalMinutes -lt $Minutes){

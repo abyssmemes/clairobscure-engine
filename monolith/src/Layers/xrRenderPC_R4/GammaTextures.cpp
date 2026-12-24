@@ -16,6 +16,8 @@ namespace GammaTextures
 {
 int enabled = 1;
 int budget = 3000;
+int largest = 0;
+int needs[4] = {};
 
 struct Entry
 {
@@ -32,6 +34,7 @@ struct Entry
 	ID3DShaderResourceView* fullView = nullptr;
 	bool level = false; // belongs to the immovable world, so its distance is known
 	bool whole = false; // stretched over a whole location, never reduced
+	u32 real = 0; // largest side of the file
 	u32 beside = 0; // when it was last close to the player
 	u32 side = 0, asked = 0; // largest side of what is loaded and of what is asked for, 0 is no limit
 	ID3DBaseTexture* next = nullptr; // read, but not shown yet
@@ -74,13 +77,36 @@ u64 fullBytes = 0, peakBytes = 0;
 u32 allowed = 3000; // MB now, the budget or less when the card is short of memory
 u32 cap = 0, tight = 0, loose = 0; // the largest side of all when even the seen textures do not fit, since when
 u32 reads = 0, drops = 0, reported = 0, frame = 0;
+u32 clock = 1, last = 0; // stands still while the world is not drawn, so that a pause drops nothing
+bool seen = false;
 
 // The side a texture should have now, 0 is the whole of it.
 u32 fitting(const Entry& e, bool afar)
 {
 	if (e.whole) return 0;
 	const u32 side = e.level && afar ? MiddleSide : 0;
-	return cap && (!side || cap < side) ? cap : side;
+	const u32 most = cap && largest ? _min(cap, u32(largest)) : cap + largest; // one of them is nothing
+	return most && (!side || most < side) ? most : side;
+}
+
+// What the textures of this place would take with other limits.
+void count()
+{
+	u64 bytes[4] = {};
+	for (auto& e : entries)
+	{
+		if (e->state == Entry::Small || e->state == Entry::Failed) continue;
+		const u32 most = e->level && !e->whole && clock - e->beside > Hold ? MiddleSide : ~0u;
+		for (u32 i = 0; i < 4; ++i)
+		{
+			const u32 side = _min(e->real, _min(most, i == 3 || e->whole ? ~0u : 512u << i));
+			u32 tiny = e->real;
+			while (tiny > SmallSide) tiny /= 2;
+			const u64 times = tiny ? u64(side) / tiny : 0;
+			bytes[i] += times ? _max(times * times * e->smallBytes, u64(e->smallBytes)) : e->fullBytes;
+		}
+	}
+	for (u32 i = 0; i < 4; ++i) needs[i] = int(bytes[i] >> 20);
 }
 
 // Follows the memory of the card: sides go down at once when it is short and come back slowly.
@@ -91,12 +117,12 @@ void measure(u32 now)
 	if (fullBytes * 5 >= limit * 2) loose = now; // the next step takes up to four times more
 	if (now - tight > 4000 && cap != 256)
 	{
-		cap = cap ? cap / 2 : 1024;
+		cap = cap ? cap / 2 : largest ? _max(largest / 2, 256) : 1024;
 		tight = now;
 	}
 	else if (cap && now - loose > 10000)
 	{
-		cap = cap < 1024 ? cap * 2 : 0;
+		cap = cap < 1024 && (!largest || cap * 2 < u32(largest)) ? cap * 2 : 0;
 		loose = now;
 	}
 }
@@ -244,6 +270,7 @@ ID3DBaseTexture* load(CTexture& texture, LPCSTR name, u32& size, bool& taken)
 		surface->AddRef(); // one for the texture, one to come back to
 		CHK_DX(HW.pDevice->CreateShaderResourceView(surface, NULL, &e->smallView));
 	}
+	e->real = wasReduced ? std::max(reducedWidth, reducedHeight) : 0;
 	texture.stream = e;
 	texture.stream_size(wasReduced ? reducedWidth : 0, reducedHeight);
 	taken = true;
@@ -266,7 +293,8 @@ void forget(CTexture& texture)
 void use(CTexture& texture)
 {
 	Entry& e = *texture.stream;
-	e.used = Device.dwTimeContinual;
+	seen = true;
+	e.used = clock;
 	const u32 side = fitting(e, !e.beside || e.used - e.beside > KeepNear);
 	const auto enough = [&] { return e.state == Entry::Full && (!e.side || (side && e.side >= side)); };
 	if (enough() || e.state == Entry::Loading || e.state == Entry::Failed) return;
@@ -288,7 +316,7 @@ void still(CTexture& texture) { texture.stream->level = true; }
 void prepare(CTexture& texture, bool beside)
 {
 	Entry& e = *texture.stream;
-	const u32 now = Device.dwTimeContinual, side = beside ? fitting(e, false) : e.whole ? 0 : cap ? _min(cap, MiddleSide) : MiddleSide;
+	const u32 now = clock, side = beside || e.whole ? fitting(e, false) : _min(fitting(e, false) - 1, MiddleSide - 1) + 1; // 0 turns into the largest number
 	if (beside) e.beside = now;
 	if (e.full) e.used = now;
 	if (e.full && (!e.side || (side && e.side >= side))) return;
@@ -327,12 +355,14 @@ void update()
 	frame = Device.dwFrame;
 	std::lock_guard<std::mutex> lock(guard);
 	collect();
-	const u32 now = Device.dwTimeContinual;
-	if (frame % 16 == 0)
+	const u32 time = Device.dwTimeContinual, now = seen ? clock += time - last : clock;
+	last = time;
+	if (frame % 16 == 0 && seen)
 	{
 		allowed = GammaMemory::textures(budget, fullBytes);
 		entries.erase(std::remove_if(entries.begin(), entries.end(), [](auto& e) { return !e->owner; }), entries.end());
 		measure(now);
+		if (frame % 64 == 0) count();
 		const u64 limit = u64(allowed) << 20;
 		std::vector<Ref> full;
 		u32 lowered = 0;
@@ -341,7 +371,7 @@ void update()
 			if (e->state != Entry::Full) continue;
 			if (now - e->used > Hold) drop(e);
 			else if (const u32 side = fitting(*e, now - e->beside > Hold);
-				side && (!e->side || e->side > side) && e->fullBytes > 512 * 1024 && lowered < (cap ? 16u : 4u))
+				side && (!e->side || e->side > side) && e->fullBytes > 512 * 1024 && lowered < (cap || largest ? 16u : 4u))
 			{
 				// Seen, but only from afar, or the card is short of memory.
 				++lowered;
@@ -363,13 +393,14 @@ void update()
 		}
 		if (lowered) wake.notify_all();
 	}
-	if (GammaFrameLog::period > 0 && now - reported >= u32(GammaFrameLog::period) * 1000)
+	seen = false;
+	if (GammaFrameLog::period > 0 && time - reported >= u32(GammaFrameLog::period) * 1000)
 	{
-		reported = now;
+		reported = time;
 		u64 tiny = 0;
 		for (auto& e : entries) tiny += e->smallBytes;
-		Msg("GRE textures: full %u MB, peak %u, tiny %u MB for %u textures, waiting %u, read %u, dropped %u, sides up to %u",
-			u32(fullBytes >> 20), u32(peakBytes >> 20), u32(tiny >> 20), u32(entries.size()), u32(queue.size()), reads, drops, cap);
+		Msg("GRE textures: full %u MB, peak %u, tiny %u MB for %u textures, waiting %u, read %u, dropped %u, sides up to %u; needs %d %d %d %d",
+			u32(fullBytes >> 20), u32(peakBytes >> 20), u32(tiny >> 20), u32(entries.size()), u32(queue.size()), reads, drops, cap, needs[0], needs[1], needs[2], needs[3]);
 		reads = drops = 0;
 	}
 }

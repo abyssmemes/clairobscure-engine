@@ -4,7 +4,7 @@
 		<text>Clair Obscure</text>
 	</string>
 	<string id="ui_mcm_gre_graphics_set">
-		<text>Набор</text>
+		<text>Количество эффектов</text>
 	</string>
 	<string id="gre_graphics_set_lst_off">
 		<text>Выключено</text>
@@ -98,5 +98,47 @@
 	</string>
 	<string id="ui_mcm_gre_graphics_breath_beasts">
 		<text>Пар от мутантов</text>
+	</string>
+	<string id="ui_mcm_gre_graphics_quality">
+		<text>Качество графики</text>
+	</string>
+	<string id="gre_graphics_quality_lst_low">
+		<text>Низкое</text>
+	</string>
+	<string id="gre_graphics_quality_lst_medium">
+		<text>Среднее</text>
+	</string>
+	<string id="gre_graphics_quality_lst_high">
+		<text>Высокое</text>
+	</string>
+	<string id="gre_graphics_quality_lst_ultra">
+		<text>Ультра</text>
+	</string>
+	<string id="ui_mcm_gre_graphics_texture_side">
+		<text>Качество текстур</text>
+	</string>
+	<string id="gre_graphics_texture_side_lst_512">
+		<text>Низкое (512)</text>
+	</string>
+	<string id="gre_graphics_texture_side_lst_1024">
+		<text>Среднее (1024)</text>
+	</string>
+	<string id="gre_graphics_texture_side_lst_2048">
+		<text>Высокое (2048)</text>
+	</string>
+	<string id="gre_graphics_texture_side_lst_0">
+		<text>Полное</text>
+	</string>
+	<string id="ui_mcm_gre_graphics_texture_budget">
+		<text>Видеопамять для текстур, МБ</text>
+	</string>
+	<string id="gre_graphics_memory_fits">
+		<text>Видеопамять: игра займёт около $all из $card ГБ, из них текстуры $textures ГБ</text>
+	</string>
+	<string id="gre_graphics_memory_over">
+		<text>Видеопамяти не хватит: нужно около $all ГБ, доступно $card. Текстуры будут мягче</text>
+	</string>
+	<string id="gre_graphics_memory_alone">
+		<text>Видеопамять: игра займёт около $all ГБ, из них текстуры $textures ГБ</text>
 	</string>
 </string_table>

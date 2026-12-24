@@ -9,4 +9,8 @@ extern ECORE_API int limit; // MB of video memory for the whole game, 0 = what t
 u32 textures(u32 wanted, u64 held); // MB the full textures may take now, of the wanted ones; held is in bytes
 void update();
 void close();
+
+// For the page of settings, MB
+extern ECORE_API int others; // all but the full textures
+extern ECORE_API int card; // what the card can give us
 }

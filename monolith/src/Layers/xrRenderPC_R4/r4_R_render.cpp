@@ -260,7 +260,6 @@ extern u32 g_r;
 void CRender::Render()
 {
 	PIX_EVENT(CRender_Render);
-	GammaMemory::update();
 	GammaTextures::update();
 	GammaGeometry::update();
 	GammaOcclusion::update();

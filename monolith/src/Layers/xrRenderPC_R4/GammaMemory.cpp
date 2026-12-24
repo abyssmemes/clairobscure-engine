@@ -9,6 +9,7 @@
 namespace GammaMemory
 {
 int limit = 0;
+int others = 0, card = 0;
 
 namespace
 {
@@ -38,6 +39,7 @@ void look()
 	if (!adapter || FAILED(adapter->QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_LOCAL, &info))) return;
 	used = info.CurrentUsage;
 	given = info.Budget;
+	card = int((limit ? _min(given, u64(limit) << 20) : given) >> 20);
 	if (SUCCEEDED(adapter->QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_NON_LOCAL, &info))) outside = info.CurrentUsage;
 }
 }
@@ -47,8 +49,9 @@ u32 textures(u32 wanted, u64 held)
 	allowed = wanted;
 	if (!given) return wanted;
 	const u64 all = limit ? _min(given, u64(limit) << 20) : given;
-	const u64 others = (used > held ? used - held : 0) + Reserve;
-	allowed = _min(wanted, _max(all > others ? u32((all - others) >> 20) : 0, Least));
+	const u64 rest = used > held ? used - held : 0, taken = rest + Reserve;
+	others = int(rest >> 20);
+	allowed = _min(wanted, _max(all > taken ? u32((all - taken) >> 20) : 0, Least));
 	return allowed;
 }
 
@@ -68,6 +71,7 @@ void update()
 	GetProcessMemoryInfo(GetCurrentProcess(), &p, sizeof(p));
 	Msg("GRE memory: video %u of %u MB, textures may take %u MB; the game %u MB (in use %u, for the card %u), free on the computer %u of %u MB", u32(used >> 20),
 		u32(given >> 20), allowed, u32(Memory.mem_usage() >> 20), u32(p.WorkingSetSize >> 20), u32(outside >> 20), u32(m.ullAvailPhys >> 20), u32(m.ullTotalPhys >> 20));
+	FlushLog();
 }
 
 void close()

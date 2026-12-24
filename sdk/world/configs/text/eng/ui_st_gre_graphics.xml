@@ -4,7 +4,7 @@
 		<text>Clair Obscure</text>
 	</string>
 	<string id="ui_mcm_gre_graphics_set">
-		<text>Preset</text>
+		<text>Amount of effects</text>
 	</string>
 	<string id="gre_graphics_set_lst_off">
 		<text>Off</text>
@@ -98,5 +98,47 @@
 	</string>
 	<string id="ui_mcm_gre_graphics_breath_beasts">
 		<text>Breath of beasts</text>
+	</string>
+	<string id="ui_mcm_gre_graphics_quality">
+		<text>Graphics quality</text>
+	</string>
+	<string id="gre_graphics_quality_lst_low">
+		<text>Low</text>
+	</string>
+	<string id="gre_graphics_quality_lst_medium">
+		<text>Medium</text>
+	</string>
+	<string id="gre_graphics_quality_lst_high">
+		<text>High</text>
+	</string>
+	<string id="gre_graphics_quality_lst_ultra">
+		<text>Ultra</text>
+	</string>
+	<string id="ui_mcm_gre_graphics_texture_side">
+		<text>Texture quality</text>
+	</string>
+	<string id="gre_graphics_texture_side_lst_512">
+		<text>Low (512)</text>
+	</string>
+	<string id="gre_graphics_texture_side_lst_1024">
+		<text>Medium (1024)</text>
+	</string>
+	<string id="gre_graphics_texture_side_lst_2048">
+		<text>High (2048)</text>
+	</string>
+	<string id="gre_graphics_texture_side_lst_0">
+		<text>Full</text>
+	</string>
+	<string id="ui_mcm_gre_graphics_texture_budget">
+		<text>Video memory for textures, MB</text>
+	</string>
+	<string id="gre_graphics_memory_fits">
+		<text>Video memory: the game will take about $all of $card GB, $textures GB of it for textures</text>
+	</string>
+	<string id="gre_graphics_memory_over">
+		<text>Not enough video memory: about $all GB needed, $card available. Textures will be softer</text>
+	</string>
+	<string id="gre_graphics_memory_alone">
+		<text>Video memory: the game will take about $all GB, $textures GB of it for textures</text>
 	</string>
 </string_table>

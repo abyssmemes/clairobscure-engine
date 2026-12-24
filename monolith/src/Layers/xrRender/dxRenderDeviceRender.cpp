@@ -1,4 +1,7 @@
 #include "stdafx.h"
+#ifdef USE_DX11
+#include "../xrRenderPC_R4/GammaMemory.h"
+#endif
 #include "dxRenderDeviceRender.h"
 
 #include "ResourceManager.h"
@@ -348,6 +351,9 @@ u32 dxRenderDeviceRender::GetCacheStatPolys()
 
 void dxRenderDeviceRender::Begin()
 {
+#ifdef USE_DX11
+	GammaMemory::update(); // in the menu too: its page of settings shows the memory
+#endif
 #if !defined(USE_DX10) && !defined(USE_DX11)
 	CHK_DX(HW.pDevice->BeginScene());
 #endif	//	USE_DX10

@@ -1341,6 +1341,13 @@ void xrRender_initconsole()
 	CMD4(CCC_Vector4, "r__bloom_weight", &ps_pp_bloom_weight, twb_min, twb_max);
 	CMD4(CCC_Vector4, "r__bloom_thresh", &ps_pp_bloom_thresh, twb_min, twb_max);
 #ifdef USE_DX11
+	class CCC_Told : public CCC_Integer // a number that the engine tells and nobody sets
+	{
+	public:
+		CCC_Told(LPCSTR N, int* V, int _min, int _max) : CCC_Integer(N, V, _min, _max) {}
+		virtual void Execute(LPCSTR) {}
+		virtual void Save(IWriter*) {}
+	};
 	CMD1(CCC_GreFilm, "gre_film"); // <file.mp4> [frames a second] [megabits], or stop, or shot <file.jpg>
 	CMD4(CCC_Integer, "gre_patient", &GammaFilm::patient, 0, 1); // every picture waits for all its models and textures
 	CMD4(CCC_Float, "gre_near", &Device.ViewportNear, .05f, 5.f); // metres to the nearest thing that is drawn, more of them make far things steadier
@@ -1353,6 +1360,13 @@ void xrRender_initconsole()
 	CMD4(CCC_Integer, "gre_tree_batches", &GammaTrees::enabled, 0, 1);
 	CMD4(CCC_Integer, "gre_texture_stream", &GammaTextures::enabled, 0, 1); // applied when a texture is loaded
 	CMD4(CCC_Integer, "gre_texture_budget", &GammaTextures::budget, 256, 16384); // MB of full versions
+	CMD4(CCC_Integer, "gre_texture_side", &GammaTextures::largest, 0, 4096); // 0 = as they are
+	CMD4(CCC_Told, "gre_video_textures_512", &GammaTextures::needs[0], 0, 1 << 20);
+	CMD4(CCC_Told, "gre_video_textures_1024", &GammaTextures::needs[1], 0, 1 << 20);
+	CMD4(CCC_Told, "gre_video_textures_2048", &GammaTextures::needs[2], 0, 1 << 20);
+	CMD4(CCC_Told, "gre_video_textures_0", &GammaTextures::needs[3], 0, 1 << 20);
+	CMD4(CCC_Told, "gre_video_others", &GammaMemory::others, 0, 1 << 20); // for the page of settings
+	CMD4(CCC_Told, "gre_video_card", &GammaMemory::card, 0, 1 << 20);
 	CMD4(CCC_Integer, "gre_video_memory", &GammaMemory::limit, 0, 65536); // MB for the whole game, 0 = what the card can give
 	CMD4(CCC_Integer, "gre_geometry_stream", &GammaGeometry::enabled, 0, 1); // applied when a level is loaded
 	CMD4(CCC_Float, "gre_glow", &GammaGlow::amount, 0.f, 1.f); // days when the air glows
