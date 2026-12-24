@@ -296,7 +296,7 @@ local function near_anomalies()
         local count=#list
         if count==0 then return end
         local me=db.actor:position()
-        for i=1,math.min(count,40) do
+        for i=1,math.min(count,15) do
             at=at%count+1
             local z=list[at]
             if z.at:distance_to_sqr(me)<REACH then near[z.key]=z else near[z.key]=nil end
@@ -507,8 +507,22 @@ local function sounds_around()
     end
 end
 
+-- The place to climb was looked for with fifteen rays in every frame, twenty times a second is enough for a hand.
+local function climbing()
+    local mod=demonized_ledge_grabbing
+    if not (mod and mod.checkLedgeGrabbing) then return end
+    local check,last=mod.checkLedgeGrabbing,0
+    mod.checkLedgeGrabbing=function()
+        local now=time_global()
+        if now>=last and now-last<50 then return end
+        last=now
+        return check()
+    end
+end
+
 function on_game_start()
     sounds_around()
+    climbing()
     beasts_walk()
     crows_counted()
     anomalies_for_detectors()

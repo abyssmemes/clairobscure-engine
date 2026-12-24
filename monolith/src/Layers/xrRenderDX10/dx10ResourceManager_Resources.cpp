@@ -244,6 +244,7 @@ void CResourceManager::_DeleteVS(const SVS* vs)
 	if (I != m_vs.end())
 	{
 		m_vs.erase(I);
+		xrCriticalSectionGuard layouts(guard_geoms);
 		xr_vector<SDeclaration*>::iterator iDecl;
 		for (iDecl = v_declarations.begin(); iDecl != v_declarations.end(); ++iDecl)
 		{
@@ -465,7 +466,7 @@ static BOOL dcl_equal(D3DVERTEXELEMENT9* a, D3DVERTEXELEMENT9* b)
 
 SDeclaration* CResourceManager::_CreateDecl(D3DVERTEXELEMENT9* dcl)
 {
-	xrCriticalSectionGuard in_turn(guard);
+	xrCriticalSectionGuard in_turn(guard_geoms);
 	// Search equal code
 	for (u32 it = 0; it < v_declarations.size(); it++)
 	{
@@ -487,7 +488,7 @@ SDeclaration* CResourceManager::_CreateDecl(D3DVERTEXELEMENT9* dcl)
 
 void CResourceManager::_DeleteDecl(const SDeclaration* dcl)
 {
-	xrCriticalSectionGuard in_turn(guard);
+	xrCriticalSectionGuard in_turn(guard_geoms);
 	if (0 == (dcl->dwFlags & xr_resource_flagged::RF_REGISTERED)) return;
 	if (reclaim(v_declarations, dcl)) return;
 	Msg("! ERROR: Failed to find compiled vertex-declarator");
@@ -608,7 +609,7 @@ void CResourceManager::DBG_VerifyGeoms()
 
 SGeometry* CResourceManager::CreateGeom(D3DVERTEXELEMENT9* decl, ID3DVertexBuffer* vb, ID3DIndexBuffer* ib)
 {
-	xrCriticalSectionGuard in_turn(guard);
+	xrCriticalSectionGuard in_turn(guard_geoms);
 	R_ASSERT(decl && vb);
 
 	SDeclaration* dcl = _CreateDecl(decl);
@@ -633,7 +634,7 @@ SGeometry* CResourceManager::CreateGeom(D3DVERTEXELEMENT9* decl, ID3DVertexBuffe
 
 SGeometry* CResourceManager::CreateGeom(u32 FVF, ID3DVertexBuffer* vb, ID3DIndexBuffer* ib)
 {
-	xrCriticalSectionGuard in_turn(guard);
+	xrCriticalSectionGuard in_turn(guard_geoms);
 	D3DVERTEXELEMENT9 dcl [MAX_FVF_DECL_SIZE];
 	CHK_DX(D3DXDeclaratorFromFVF(FVF,dcl));
 	SGeometry* g = CreateGeom(dcl, vb, ib);
@@ -642,7 +643,7 @@ SGeometry* CResourceManager::CreateGeom(u32 FVF, ID3DVertexBuffer* vb, ID3DIndex
 
 void CResourceManager::DeleteGeom(const SGeometry* Geom)
 {
-	xrCriticalSectionGuard in_turn(guard);
+	xrCriticalSectionGuard in_turn(guard_geoms);
 	if (0 == (Geom->dwFlags & xr_resource_flagged::RF_REGISTERED)) return;
 	if (reclaim(v_geoms, Geom)) return;
 	Msg("! ERROR: Failed to find compiled geometry-declaration");

@@ -53,6 +53,8 @@ public:
 	DEFINE_MAP_PRED(const char*, texture_detail, map_TD, map_TDIt, str_pred);
 	// Shaders, textures and buffers are made both by the main thread and by the one that loads models ahead of time.
 	xrCriticalSection guard;
+	// Vertex layouts have their own: they are quick and must not wait while a texture is read. May be taken inside of guard, not the other way.
+	xrCriticalSection guard_geoms;
 	const DWORD main_thread = GetCurrentThreadId();
 private:
 	// data

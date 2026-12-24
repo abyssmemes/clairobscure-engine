@@ -525,10 +525,27 @@ void update()
 	static std::vector<std::pair<float, Plan*>> order;
 	order.clear();
 	turn = (turn + 1) & 3;
+	// Most of the world is far away: such a chunk is left alone for a second, its plan is not even touched.
+	static std::vector<u32> rest;
+	static Fvector stood = {};
+	static float ranged = 0;
+	if (rest.size() != plans.size() || stood.distance_to_sqr(view.eye) > 400.f || _abs(ranged - view.range) > 20.f)
+	{
+		rest.assign(plans.size(), 0);
+		ranged = view.range;
+	}
+	stood = view.eye;
+	const float beyond = std::max(view.range, float(std::max(FastNear, TreeNear))) + 60.f;
 	for (u32 i = turn; i < plans.size(); i += 4)
 	{
+		if (now < rest[i]) continue;
 		Plan& p = *plans[i];
 		const int state = p.chunk.state;
+		if (state == GammaChunk::Empty && distance(p.box, view.eye) > beyond)
+		{
+			rest[i] = now + 1000;
+			continue;
+		}
 		if (state == GammaChunk::Ready && !p.shaders.empty() && now - p.textured > (p.trees ? 2000u : 500u))
 		{
 			const float away = wanted(p, view);
