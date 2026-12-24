@@ -440,7 +440,7 @@ bool patrol_path_exists(LPCSTR patrol_path)
 LPCSTR get_name()
 {
 	// In the joined world: the location where the player is.
-	if (GammaWorld::active() && ai().get_alife() && ai().alife().graph().actor())
+	if (GammaWorld::active() && ai().get_alife() && ai().alife().initialized() && ai().alife().graph().actor())
 	{
 		const u32 place = GammaPlace::here(ai().alife().graph().actor()->m_tGraphID);
 		const auto& levels = ai().game_graph().header().levels();

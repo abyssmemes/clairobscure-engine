@@ -8,6 +8,8 @@
 
 #include "pch_script.h"
 #include "script_game_object.h"
+#include "alife_simulator.h"
+#include "alife_update_manager.h"
 #include "alife_space.h"
 #include "script_entity_space.h"
 #include "movement_manager_space.h"
@@ -31,6 +33,18 @@
 #include "patrol_path_manager_space.h"
 
 using namespace luabind;
+
+void set_actor_position1(CScriptGameObject* self, Fvector pos) { self->SetActorPosition(pos); }
+void set_actor_position2(CScriptGameObject* self, Fvector pos, bool skip) { self->SetActorPosition(pos, skip); }
+void set_actor_position3(CScriptGameObject* self, Fvector pos, bool skip, bool keep) { self->SetActorPosition(pos, skip, keep); }
+
+// Scripts of GAMMA that name the vertices too speak of a place of the old location.
+void set_actor_position_cell(CScriptGameObject* self, Fvector pos, u32 cell, u32 game_vertex)
+{
+	GameGraph::_GRAPH_ID game = GameGraph::_GRAPH_ID(game_vertex);
+	GammaWorld::settle(pos, cell, game);
+	self->SetActorPosition(pos, true, true);
+}
 
 extern CScriptActionPlanner* script_action_planner(CScriptGameObject* obj);
 
@@ -325,7 +339,10 @@ class_<CScriptGameObject>& script_register_game_object1(class_<CScriptGameObject
 
 		.def("head_orientation", &CScriptGameObject::head_orientation)
 
-		.def("set_actor_position", &CScriptGameObject::SetActorPosition)
+		.def("set_actor_position", &set_actor_position1)
+		.def("set_actor_position", &set_actor_position2)
+		.def("set_actor_position", &set_actor_position3)
+		.def("set_actor_position", &set_actor_position_cell)
 		.def("set_actor_direction", (void (CScriptGameObject::*)(float)) &CScriptGameObject::SetActorDirection)
 		.def("set_actor_direction", (void (CScriptGameObject::*)(float, float))& CScriptGameObject::SetActorDirection)
 		.def("set_actor_direction", (void (CScriptGameObject::*)(float, float, float))& CScriptGameObject::SetActorDirection)

@@ -362,7 +362,14 @@ void CScriptGameObject::SetActorPosition(Fvector pos, bool bskip_collision_corre
 	CActor* actor = smart_cast<CActor*>(&object());
 	if (actor)
 	{
-		if (actor->Position().distance_to(pos) > 200.f) GammaPlace::floor(pos);
+		if (actor->Position().distance_to(pos) > 200.f)
+		{
+			lua_State* L = ai().script_engine().lua();
+			luaL_traceback(L, L, "", 0);
+			Msg("* GRE world: a script moves the player to %.1f %.1f %.1f %s", VPUSH(pos), lua_tostring(L, -1));
+			lua_pop(L, 1);
+			GammaPlace::floor(pos);
+		}
 		if (bskip_collision_correct)
 		{
 			Fmatrix F = actor->XFORM();

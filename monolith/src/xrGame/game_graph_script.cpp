@@ -56,6 +56,13 @@ GameGraph::LEVEL_MAP const& get_levels(CGameGraph const* graph)
 // Scripts of the pack ask in which location a place is. In the joined world they hear the old one.
 u32 GammaPlace::location(u32 game_vertex)
 {
+	// A squad between places has no vertex. Scripts read whatever lay there and went on.
+	if (!ai().game_graph().valid_vertex_id(game_vertex))
+	{
+		static u32 told = 0;
+		if (told++ < 5) Msg("! GRE world: a script asks where game vertex %u is", game_vertex);
+		return u32(-1);
+	}
 	const u32 level = ai().game_graph().vertex(game_vertex)->level_id();
 	const int own = GammaWorld::owner(*ai().game_graph().header().level(GameGraph::_LEVEL_ID(level)).name(), game_vertex);
 	return own < 0 ? level : u32(own);
@@ -67,7 +74,8 @@ u32 GammaPlace::here(u32 game_vertex)
 	{
 		const u32 now = actor->ai_location().game_vertex_id();
 		if (ai().game_graph().valid_vertex_id(now) &&
-			ai().game_graph().vertex(now)->level_id() == ai().game_graph().vertex(game_vertex)->level_id())
+			(!ai().game_graph().valid_vertex_id(game_vertex) ||
+				ai().game_graph().vertex(now)->level_id() == ai().game_graph().vertex(game_vertex)->level_id()))
 			return location(now);
 	}
 	return location(game_vertex);

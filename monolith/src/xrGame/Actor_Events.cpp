@@ -360,6 +360,7 @@ void CActor::OnEvent(NET_Packet& P, u16 type)
 
 void CActor::MoveActor(Fvector NewPos, Fvector NewDir)
 {
+	if (Position().distance_to(NewPos) > 200.f) Msg("* GRE world: the player is moved to %.1f %.1f %.1f", VPUSH(NewPos));
 	Fmatrix M = XFORM();
 	M.translate(NewPos);
 	r_model_yaw = NewDir.y;

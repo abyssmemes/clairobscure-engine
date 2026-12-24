@@ -82,6 +82,7 @@ end
 function passed(from,to)
     through=true
     level.remove_pp_effector(1313)
+    RemoveTimeEvent(0,"delay_travel") -- the zone at the door carries the player to it 3 s later, one is through already
     CreateTimeEvent("gre_world","friends",1,function()
         local cell,game,place=db.actor:level_vertex_id(),db.actor:game_vertex_id(),db.actor:position()
         for id,friends in pairs(axr_companions and axr_companions.companion_squads or {}) do
@@ -90,13 +91,38 @@ function passed(from,to)
                 local near=true
                 for k in squad:squad_members() do
                     local npc=db.storage[k.id] and db.storage[k.id].object
-                    if not npc or npc:has_info("npcx_beh_wait") or k.object.position:distance_to(from)>150 then near=false end
+                    if (npc and npc:has_info("npcx_beh_wait")) or k.object.position:distance_to(from)>150 then near=false end
                 end
                 if near then TeleportSquad(squad,place,cell,game) end
             end
         end
         return true
     end)
+end
+
+-- Who is carried away while in sight writes down the old cell when leaving, after the teleport cleared it,
+-- and goes back there on the next meeting. That one note is thrown away.
+local FORGET={__newindex=function(t,k,v)
+    if k=="level_vertex_id" and v then setmetatable(t,nil) else rawset(t,k,v) end
+end}
+local function teleports()
+    local object,squad=TeleportObject,TeleportSquad
+    local function seen(id)
+        local o=alife():object(id)
+        return o and o.online and db.offline_objects[id]
+    end
+    local function forget(t) t.level_vertex_id=nil setmetatable(t,FORGET) end
+    _G.TeleportObject=function(id,pos,cell,game)
+        local t=seen(id)
+        object(id,pos,cell,game)
+        if t then forget(t) end
+    end
+    _G.TeleportSquad=function(who,pos,cell,game)
+        local list={}
+        for k in who:squad_members() do local t=seen(k.id) if t then list[#list+1]=t end end
+        squad(who,pos,cell,game)
+        for _,t in ipairs(list) do forget(t) end
+    end
 end
 
 -- These places are written in the numbers of the old locations.
@@ -110,10 +136,66 @@ local function safe_places()
     end
 end
 
+-- Tasks written with places of the old locations. A game vertex beside the place tells the location,
+-- a place without one belongs where the nearest place of the same script is.
+local TASKS={"a_the_living_fire_configs","baba_yaga_configs","big_game_configs","dead_night_configs","house_of_horrors_configs",
+    "mirage_configs","mystery_of_the_swamps_configs","tasks_hold_the_ground","tasks_no_step_back","tasks_skyfall","tasks_urgent_orders"}
+local function is_place(v)
+    if type(v)~="userdata" then return end
+    local ok,x,y,z,far=pcall(function() return v.x,v.y,v.z,v.distance_to_sqr end)
+    return ok and x and far and (x~=0 or y~=0 or z~=0)
+end
+local function old_places()
+    local count,odd=0,0
+    for _,name in ipairs(TASKS) do
+        local mod=_G[name]
+        local known,lone,seen={},{},{}
+        local function look(k,v,owner)
+            if k~="angle" and is_place(v) then
+                if owner and owner.gvid then known[#known+1]={at=v,owner=owner} else lone[#lone+1]=v end
+            elseif type(v)=="table" and not seen[v] and not getmetatable(v) then
+                seen[v]=true
+                for kk,vv in pairs(v) do look(kk,vv,v) end
+            end
+        end
+        for k,v in pairs(mod or {}) do
+            if type(v)=="function" then
+                for i=1,60 do
+                    local n,u=debug.getupvalue(v,i)
+                    if not n then break end
+                    look(n,u)
+                end
+            else look(k,v) end
+        end
+        local moved={}
+        for _,p in ipairs(known) do p.offset=level.place_of(alife():level_name(game_graph():vertex(p.owner.gvid):level_id())) end
+        for _,v in ipairs(lone) do
+            local best,offset=1e12
+            for _,p in ipairs(known) do local d=p.at:distance_to_sqr(v) if d<best then best=d offset=p.offset end end
+            if offset then moved[#moved+1]={v,offset} else odd=odd+1 end
+        end
+        local done={}
+        for _,p in ipairs(known) do moved[#moved+1]={p.at,p.offset} end
+        for _,m in ipairs(moved) do
+            local v,o=m[1],m[2]
+            local new=vector():set(v.x+o.x,v.y+o.y,v.z+o.z)
+            if not done[v] then done[v]=true v:set(new) count=count+1 end
+        end
+        for _,p in ipairs(known) do p.owner.lvid=level.vertex_id(p.at) end
+    end
+    log("* GRE world: "..count.." places of tasks moved, "..odd.." left")
+end
+
 -- Every anomaly of the world asked in every frame whether the player is near. Now only near ones ask.
 local function near_anomalies()
     local mod=drx_da_main
     if not mod or not mod.register_callback or not debug or not debug.getupvalue then return end
+    -- Artefacts are asked for a location that was entered a moment ago, before its anomalies are made.
+    local spawn=mod.spawn_artefacts_on_level
+    mod.spawn_artefacts_on_level=function(name)
+        mod.init_anomaly_table_on_level(name or level.name())
+        return spawn(name)
+    end
     local add,remove=mod.register_callback,mod.unregister_callback
     local list,place,near={},{},{}
     local at=0
@@ -160,6 +242,15 @@ function on_game_start()
     -- jobs and covers of camps, paths, flights of helicopters
     for _,mod in ipairs({smart_terrain,cover_manager,se_smart_cover,move_mgr,heli_alife,heli_alife_warfare,se_legs,swm_legs}) do whole_world(mod) end
     safe_places()
+    teleports()
+    RegisterScriptCallback("actor_on_first_update",old_places)
+    -- Doors between neighbours are not needed: one simply walks there.
+    for _,mod in ipairs({lc_custom,lc_extra_transitions}) do 
+        if mod and mod.actor_on_first_update then
+            UnregisterScriptCallback("actor_on_first_update",mod.actor_on_first_update)
+            mod.actor_on_first_update=function() end
+        end
+    end
     -- sounds that belong to one location were left out unless the game started there
     local parse=parse_list
     sound_theme.parse_list=function(ini,section,line,...) if line=="levels" then return nil end return parse(ini,section,line,...) end
