@@ -6,9 +6,9 @@ local function share(id) return {id=id,type="track",val=2,cmd="gre_"..id,min=0.5
 local function title(id) return {id="title_"..id,type="title",text="ui_mcm_gre_graphics_"..id,align="l",clr={255,200,175,75}} end
 
 local function all(v)
-    return {air_dust=v,air_pollen=v,air_leaves=v,air_midges=v,air_fireflies=v,mist=v,smoke=v,clouds=math.min(v,1),
+    return {air_dust=v,air_pollen=v,air_leaves=v,air_midges=v,air_fireflies=v,air_moths=v,mist=v,smoke=v,clouds=math.min(v,1),
         far_grass=280*v,horizon=v==0 and 1 or 1+2*v,corners=math.min(math.max(0.67*v,0.5),1),bounce=v,leaves=v,water=v,wet=math.min(v,1),
-        drizzle=v,snow=v,frost=math.min(v,1),breath_own=v,breath_people=v,breath_beasts=v}
+        drizzle=v,focus=v,halo=v,snow=v,frost=math.min(v,1),breath_own=v,breath_people=v,breath_beasts=v}
 end
 
 -- Quality: "ultra" is what GAMMA is set up with. Only what works at once, without a restart.
@@ -117,18 +117,21 @@ function on_mcm_load()
         {id="memory",type="desc",text="gre_graphics_memory_alone",ui_hook_functor={make_gauge}},
         {id="texture_side",type="list",val=2,cmd="gre_texture_side",content={{512,"512"},{1024,"1024"},{2048,"2048"},{0,"0"}},on_selection_functor={on_page}},
         {id="texture_budget",type="track",val=2,cmd="gre_texture_budget",min=500,max=8000,step=100,on_selection_functor={on_page}},
+        {id="upscale",type="list",val=2,cmd="gre_upscale",content={{0,"0"},{2,"2"},{1,"1"}}},
+        {id="upscale_quality",type="list",val=2,cmd="gre_upscale_quality",content={{0,"0"},{1,"1"},{2,"2"},{3,"3"}}},
+        slider("upscale_sharp",1),
         {id="set",type="preset",val=0,def="usual",
             content={{"off","off"},{"light","light"},{"usual","usual"},{"rich","rich"}},
             presets={off=all(0),light=all(0.5),usual=all(1),rich=all(1.5)}},
         title("particles"),
-        slider("air_dust",2),slider("air_pollen",2),slider("air_leaves",2),slider("air_midges",2),slider("air_fireflies",2),
+        slider("air_dust",2),slider("air_pollen",2),slider("air_leaves",2),slider("air_midges",2),slider("air_fireflies",2),slider("air_moths",2),
         title("sky"),
         slider("mist",3),slider("smoke",3),slider("clouds",1),
         {id="horizon",type="track",val=2,cmd="gre_horizon",min=1,max=8,step=0.5},
         title("grass"),
         metres("far_grass",500),
         title("light"),
-        slider("bounce",3),share("corners"),slider("leaves",3),
+        slider("bounce",3),share("corners"),slider("leaves",3),slider("focus",2),slider("halo",2),
         title("rain"),
         slider("water",2),slider("wet",1),slider("drizzle",2),
         title("cold"),

@@ -11,6 +11,8 @@
 #include "../xrRenderPC_R4/GammaTrees.h"
 #include "../xrRenderPC_R4/GammaAir.h"
 #include "../xrRenderPC_R4/GammaCold.h"
+#include "../xrRenderPC_R4/GammaScale.h"
+#include "../xrRenderPC_R4/GammaFocus.h"
 #include "../xrRenderPC_R4/GammaScreen.h"
 #include "../../xrCore/GammaCold.h"
 #include "../xrRenderPC_R4/GammaMist.h"
@@ -656,7 +658,11 @@ public:
 		//	TODO: DX10: Implement mip bias control
 		//VERIFY(!"apply not implmemented.");
 		//Done. Thanks for reminding me.
-		SSManager.SetMipLODBias(*value);
+		SSManager.SetMipLODBias(*value
+#if defined(USE_DX11)
+			+ GammaScale::mips()
+#endif
+		);
 #else	//	USE_DX10
 		for (u32 i = 0; i < HW.Caps.raster.dwStages; i++)
 			CHK_DX(HW.pDevice->SetSamplerState( i, D3DSAMP_MIPMAPLODBIAS, *((LPDWORD) value)));
@@ -1367,6 +1373,10 @@ void xrRender_initconsole()
 	CMD4(CCC_Told, "gre_video_textures_0", &GammaTextures::needs[3], 0, 1 << 20);
 	CMD4(CCC_Told, "gre_video_others", &GammaMemory::others, 0, 1 << 20); // for the page of settings
 	CMD4(CCC_Told, "gre_video_card", &GammaMemory::card, 0, 1 << 20);
+	CMD4(CCC_Integer, "gre_upscale", &GammaScale::mode, 0, 2); // the world is drawn smaller: 1 own way, 2 DLSS
+	CMD4(CCC_Integer, "gre_upscale_quality", &GammaScale::quality, 0, 3); // 0 full size, 1 two thirds, 2 58 %, 3 half
+	CMD4(CCC_Float, "gre_focus", &GammaFocus::amount, 0.f, 2.f); // soft distance behind a thing close by
+	CMD4(CCC_Float, "gre_upscale_sharp", &GammaScale::sharp, 0.f, 1.f);
 	CMD4(CCC_Integer, "gre_video_memory", &GammaMemory::limit, 0, 65536); // MB for the whole game, 0 = what the card can give
 	CMD4(CCC_Integer, "gre_geometry_stream", &GammaGeometry::enabled, 0, 1); // applied when a level is loaded
 	CMD4(CCC_Float, "gre_glow", &GammaGlow::amount, 0.f, 1.f); // days when the air glows
@@ -1388,6 +1398,8 @@ void xrRender_initconsole()
 	CMD4(CCC_Float, "gre_air_pollen", &GammaAir::wish[1], 0.f, 2.f);
 	CMD4(CCC_Float, "gre_air_leaves", &GammaAir::wish[2], 0.f, 2.f);
 	CMD4(CCC_Float, "gre_air_midges", &GammaAir::wish[3], 0.f, 2.f);
+	CMD4(CCC_Float, "gre_halo", &GammaAir::halo, 0.f, 2.f); // soft light around the lamps
+	CMD4(CCC_Float, "gre_air_moths", &GammaAir::wish[5], 0.f, 2.f); // around the lamps at night
 	CMD4(CCC_Float, "gre_air_fireflies", &GammaAir::wish[4], 0.f, 2.f);
 	CMD4(CCC_Float, "gre_air", &GammaAir::amount, 0.f, 2.f); // dust, pollen, leaves, midges and fireflies
 	CMD4(CCC_Float, "gre_corners", &GammaScreen::corners, .5f, 1.f); // detail of corner shadows

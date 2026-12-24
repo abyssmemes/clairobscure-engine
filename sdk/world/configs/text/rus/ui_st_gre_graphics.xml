@@ -33,6 +33,9 @@
 	<string id="ui_mcm_gre_graphics_air_midges">
 		<text>Мошкара</text>
 	</string>
+	<string id="ui_mcm_gre_graphics_air_moths">
+		<text>Мошкара у ламп ночью</text>
+	</string>
 	<string id="ui_mcm_gre_graphics_air_fireflies">
 		<text>Светлячки</text>
 	</string>
@@ -140,5 +143,41 @@
 	</string>
 	<string id="gre_graphics_memory_alone">
 		<text>Видеопамять: игра займёт около $all ГБ, из них текстуры $textures ГБ</text>
+	</string>
+	<string id="ui_mcm_gre_graphics_upscale">
+		<text>Масштабирование</text>
+	</string>
+	<string id="gre_graphics_upscale_lst_0">
+		<text>Выключено, родное разрешение</text>
+	</string>
+	<string id="gre_graphics_upscale_lst_1">
+		<text>Своё, для любой видеокарты</text>
+	</string>
+	<string id="gre_graphics_upscale_lst_2">
+		<text>DLSS, для GeForce RTX</text>
+	</string>
+	<string id="ui_mcm_gre_graphics_upscale_quality">
+		<text>Режим масштабирования</text>
+	</string>
+	<string id="gre_graphics_upscale_quality_lst_0">
+		<text>Полное разрешение, только сглаживание</text>
+	</string>
+	<string id="gre_graphics_upscale_quality_lst_1">
+		<text>Качество</text>
+	</string>
+	<string id="gre_graphics_upscale_quality_lst_2">
+		<text>Баланс</text>
+	</string>
+	<string id="gre_graphics_upscale_quality_lst_3">
+		<text>Скорость</text>
+	</string>
+	<string id="ui_mcm_gre_graphics_upscale_sharp">
+		<text>Резкость при масштабировании</text>
+	</string>
+	<string id="ui_mcm_gre_graphics_focus">
+		<text>Размытие фона вблизи предметов</text>
+	</string>
+	<string id="ui_mcm_gre_graphics_halo">
+		<text>Мягкий свет вокруг ламп</text>
 	</string>
 </string_table>

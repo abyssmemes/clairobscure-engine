@@ -1,4 +1,5 @@
 #include "stdafx.h"
+#include "GammaScale.h"
 #include "GammaPostR4.h"
 #include "GammaFrameLog.h"
 #include "GammaCull.h"
@@ -282,6 +283,12 @@ extern u32 g_r;
 void CRender::Render()
 {
 	PIX_EVENT(CRender_Render);
+	if (GammaScale::changed())
+	{
+		reset_begin();
+		reset_end();
+		RCache.OnFrameBegin();
+	}
 	GammaTextures::update();
 	GammaGeometry::update();
 	GammaOcclusion::update();
@@ -325,6 +332,7 @@ void CRender::Render()
 	// Msg						("sstatic: %s, sun: %s",o.sunstatic?;"true":"false", bSUN?"true":"false");
 
 	// HOM
+	GammaScale::enter();
 	GammaFrameLog::begin();
 	GammaFrameLog::mark("occluders");
 	ViewBase.CreateFromMatrix(Device.mFullTransform, FRUSTUM_P_LRTB + FRUSTUM_P_FAR);
@@ -752,6 +760,7 @@ void CRender::Render()
 		PIX_EVENT(DEFER_LIGHT_COMBINE);
 		GammaFrameLog::mark("combine");
 		Target->phase_combine();
+		GammaScale::leave();
 	}
 	GammaFrameLog::end();
 

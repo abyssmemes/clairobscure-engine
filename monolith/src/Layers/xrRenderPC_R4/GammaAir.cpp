@@ -1,4 +1,5 @@
 #include "stdafx.h"
+#include "../../xrCore/GammaCold.h"
 #pragma hdrstop
 #include "GammaAir.h"
 #include "GammaAirShader.h"
@@ -27,11 +28,12 @@ extern float ps_r2_sun_lumscale, ps_r2_sun_lumscale_hemi;
 namespace GammaAir
 {
 float amount = 1.f;
-float wish[5] = {1.f, 1.f, 1.f, 1.f, 1.f};
+float halo = 1.f;
+float wish[6] = {1.f, 1.f, 1.f, 1.f, 1.f, 1.f};
 
 namespace
 {
-constexpr u32 Total = 5664, Side = 32, Lamps = 8, Rays = 24;
+constexpr u32 Total = 6048, Side = 32, Lamps = 8, Rays = 24;
 constexpr float Cell = 2.f, Anchor = 56.f; // the anchor is a multiple of every lattice of the shaders: 8 and 3.5 m
 
 struct Crown
@@ -57,8 +59,9 @@ struct Constants
 	int world[4], options[4];
 	Fvector4 lampPos[Lamps], lampDir[Lamps], lampColor[Lamps];
 	Fvector4 where[5], where2[5];
+	Fvector4 moths;
 };
-static_assert(sizeof(Constants) == 128 + 13 * 16 + 32 + Lamps * 48 + 160, "constants of the air");
+static_assert(sizeof(Constants) == 128 + 13 * 16 + 32 + Lamps * 48 + 176, "constants of the air");
 
 struct Gpu
 {
@@ -325,7 +328,7 @@ void lamps(const Fvector& eye)
 	auto take = [&](const xr_vector<light*>& list)
 	{
 		for (light* l : list)
-			if (l->position.distance_to(eye) < l->range + 12) close.push_back(l);
+			if (l->position.distance_to(eye) < _max(l->range + 12, 28.f)) close.push_back(l);
 	};
 	for (light_Package* p : {&RImplementation.LP_normal, &RImplementation.LP_pending})
 	{
@@ -338,23 +341,41 @@ void lamps(const Fvector& eye)
 	{
 		return l->position.distance_to_sqr(eye) < r->position.distance_to_sqr(eye);
 	});
+	// Insects gather around what hangs somewhere, not around a torch in a hand.
+	struct Seen { light* l; Fvector at; float since; };
+	static std::vector<Seen> before;
+	std::vector<Seen> seen;
+	const float now = Device.fTimeGlobal;
+	auto rests = [&](light* l)
+	{
+		Seen s = {l, l->position, now};
+		for (const Seen& b : before)
+			if (b.l == l && b.at.distance_to_sqr(l->position) < .0004f) s = b;
+		seen.push_back(s);
+		return now < s.since ? 1.f : clampr(now - s.since - 1.5f, 0.f, 1.f);
+	};
+	float still_[Lamps] = {};
+	for (u32 i = 0; i < count; ++i)
+		still_[i] = close[i]->position.distance_to(eye) > .6f && close[i]->range > 3 ? rests(close[i]) : 0.f;
+	before.swap(seen);
 	u32 still = 0;
 	// The lamps that hang somewhere come first: insects gather around them, not around the torch of the player.
 	for (int pass = 0; pass < 2; ++pass)
 		for (u32 i = 0, n = pass ? still : 0; i < count; ++i)
 		{
 			const light& l = *close[i];
-			const bool hangs = l.position.distance_to(eye) > 2.5f && l.range > 3;
+			const bool hangs = still_[i] > 0;
 			if (hangs == (pass == 1)) continue;
 			c.lampPos[n].set(l.position.x - anchor.x, l.position.y - anchor.y, l.position.z - anchor.z, l.range);
 			const bool spot = l.flags.type == IRender_Light::SPOT;
 			c.lampDir[n].set(l.direction.x, l.direction.y, l.direction.z, spot ? _cos(l.cone * .5f) : -2.f);
-			c.lampColor[n].set(l.color.r, l.color.g, l.color.b, 0);
+			c.lampColor[n].set(l.color.r, l.color.g, l.color.b, still_[i]);
 			++n;
 			if (!pass) ++still;
 		}
 	c.world[2] = count;
-	c.world[3] = _min(still, 3u);
+	c.world[3] = 0; // these have insects of their own
+	c.moths.set(0, float(_min(still, 6u)), halo, 0);
 }
 
 void send()
@@ -393,8 +414,8 @@ float between(float a, float b, float x)
 	return x * x * (3 - 2 * x);
 }
 
-enum Kind { Dust, Pollen, Leaves, Midges, Fireflies, Kinds };
-constexpr LPCSTR Names[Kinds] = {"dust", "pollen", "leaves", "midges", "fireflies"};
+enum Kind { Dust, Pollen, Leaves, Midges, Fireflies, Moths, Kinds };
+constexpr LPCSTR Names[Kinds] = {"dust", "pollen", "leaves", "midges", "fireflies", "moths"};
 
 // When and where each kind lives: configs\gamma_ray\air.ltx.
 struct Rule
@@ -451,8 +472,9 @@ void load()
 		{
 			Area a;
 			a.always = 0;
-			if (line.second.size() && sscanf(*line.second, "%f,%f,%f,%f,%f,%f,%f,%f,%f,%f", &a.box.x, &a.box.y, &a.box.z, &a.box.w,
-				a.share, a.share + 1, a.share + 2, a.share + 3, a.share + 4, &a.always) >= 9) areas.push_back(a);
+			a.share[Moths] = 1;
+			if (line.second.size() && sscanf(*line.second, "%f,%f,%f,%f,%f,%f,%f,%f,%f,%f,%f", &a.box.x, &a.box.y, &a.box.z, &a.box.w,
+				a.share, a.share + 1, a.share + 2, a.share + 3, a.share + 4, &a.always, a.share + Moths) >= 9) areas.push_back(a);
 			else Msg("! GRE air: cannot read the area %s", *line.first);
 		}
 	Msg("* GRE air: table with %u areas", u32(areas.size()));
@@ -481,7 +503,7 @@ float mood(const Rule& r, u32 kind, float hour)
 
 void rules(const Fvector& eye, float hour, float strength, const CEnvDescriptor& now)
 {
-	float share[Kinds] = {1, 1, 1, 1, 1}, always = 0, sum = 1;
+	float share[Kinds] = {1, 1, 1, 1, 1, 1}, always = 0, sum = 1;
 	for (const Area& a : areas)
 	{
 		// Changes smoothly over 100 m around the borders.
@@ -500,6 +522,7 @@ void rules(const Fvector& eye, float hour, float strength, const CEnvDescriptor&
 		const Rule& r = table[k];
 		got[k] = r.amount * share[k] / sum * (r.outside + (1 - r.outside) * span(r.hours, hour, true)) *
 			(1 + (r.rain - 1) * rain) * (1 + (r.fog - 1) * fog) * span(r.wind, strength, false) * mood(r, k, hour);
+		if (k > Fireflies) continue; // the rest does not ask for the place
 		c.where[k] = r.open;
 		c.where2[k] = r.more;
 	}
@@ -509,12 +532,14 @@ void rules(const Fvector& eye, float hour, float strength, const CEnvDescriptor&
 	for (u32 k = 0; k < Kinds; ++k) got[k] *= wish[k];
 	c.rates.set(got[Dust], got[Pollen], got[Leaves], got[Midges]);
 	c.rates2.x = got[Fireflies];
+	c.moths.x = got[Moths] * between(3, 10, GammaCold::degrees);
 	static u32 told = 0;
 	if (GammaFrameLog::period && Device.dwTimeGlobal - told > u32(GammaFrameLog::period) * 1000)
 	{
 		told = Device.dwTimeGlobal;
-		Msg("GRE air: hour %.1f wind %.2f rain %.2f fog %.0f: dust %.2f pollen %.2f leaves %.2f midges %.2f fireflies %.2f", hour, strength,
-			now.rain_density, now.fog_distance, got[0], got[1], got[2], got[3], got[4]);
+		Msg("GRE air: hour %.1f wind %.2f rain %.2f fog %.0f: dust %.2f pollen %.2f leaves %.2f midges %.2f fireflies %.2f moths %.2f around %.0f lamps", hour, strength,
+			now.rain_density, now.fog_distance, got[0], got[1], got[2], got[3], got[4], c.moths.x, c.moths.y);
+		if (c.moths.y > 0) Msg("GRE air: the nearest lamp at %.1f %.1f %.1f", c.lampPos[0].x + anchor.x, c.lampPos[0].y + anchor.y, c.lampPos[0].z + anchor.z);
 	}
 }
 

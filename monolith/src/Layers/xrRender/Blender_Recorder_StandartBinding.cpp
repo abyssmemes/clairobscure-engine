@@ -3,6 +3,9 @@
 
 #pragma warning(push)
 #pragma warning(disable:4995)
+#if defined(USE_DX11)
+#include "../xrRenderPC_R4/GammaScale.h"
+#endif
 #include <d3dx9.h>
 #pragma warning(pop)
 
@@ -1163,6 +1166,12 @@ static class ssfx_jitter : public R_constant_setup
 		float JitterY = 0;
 
 #if defined(USE_DX11)
+		Fvector2 shift;
+		if (GammaScale::shift(shift))
+		{
+			RCache.set_c(C, shift.x, shift.y, 1.f, ps_ssfx_taa.w);
+			return;
+		}
 		if (ps_ssfx_taa.x > 0 && RImplementation.o.ssfx_taa)
 		{
 			static Fvector2 TAA_Offset[4] = 

@@ -744,6 +744,8 @@
     <ClCompile Include="GammaClouds.cpp" />
     <ClCompile Include="GammaWater.cpp" />
     <ClCompile Include="GammaBounce.cpp" />
+    <ClCompile Include="GammaScale.cpp" />
+    <ClCompile Include="GammaFocus.cpp" />
     <ClCompile Include="GammaLamps.cpp" />
     <ClCompile Include="GammaOcclusion.cpp" />
     <ClCompile Include="GammaCull.cpp" />

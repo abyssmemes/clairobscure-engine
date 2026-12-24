@@ -33,6 +33,9 @@
 	<string id="ui_mcm_gre_graphics_air_midges">
 		<text>Midges</text>
 	</string>
+	<string id="ui_mcm_gre_graphics_air_moths">
+		<text>Moths around lamps</text>
+	</string>
 	<string id="ui_mcm_gre_graphics_air_fireflies">
 		<text>Fireflies</text>
 	</string>
@@ -140,5 +143,41 @@
 	</string>
 	<string id="gre_graphics_memory_alone">
 		<text>Video memory: the game will take about $all GB, $textures GB of it for textures</text>
+	</string>
+	<string id="ui_mcm_gre_graphics_upscale">
+		<text>Upscaling</text>
+	</string>
+	<string id="gre_graphics_upscale_lst_0">
+		<text>Off, native resolution</text>
+	</string>
+	<string id="gre_graphics_upscale_lst_1">
+		<text>Own, for any graphics card</text>
+	</string>
+	<string id="gre_graphics_upscale_lst_2">
+		<text>DLSS, for GeForce RTX</text>
+	</string>
+	<string id="ui_mcm_gre_graphics_upscale_quality">
+		<text>Upscaling mode</text>
+	</string>
+	<string id="gre_graphics_upscale_quality_lst_0">
+		<text>Full resolution, smoothing only</text>
+	</string>
+	<string id="gre_graphics_upscale_quality_lst_1">
+		<text>Quality</text>
+	</string>
+	<string id="gre_graphics_upscale_quality_lst_2">
+		<text>Balanced</text>
+	</string>
+	<string id="gre_graphics_upscale_quality_lst_3">
+		<text>Performance</text>
+	</string>
+	<string id="ui_mcm_gre_graphics_upscale_sharp">
+		<text>Upscaling sharpness</text>
+	</string>
+	<string id="ui_mcm_gre_graphics_focus">
+		<text>Soft background near objects</text>
+	</string>
+	<string id="ui_mcm_gre_graphics_halo">
+		<text>Soft light around lamps</text>
 	</string>
 </string_table>

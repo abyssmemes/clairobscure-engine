@@ -8,6 +8,8 @@
 #include "GammaWater.h"
 #include "GammaFrameLog.h"
 #include "GammaBounce.h"
+#include "GammaScale.h"
+#include "GammaFocus.h"
 #include "../../xrEngine/igame_persistent.h"
 #include "../../xrEngine/environment.h"
 
@@ -582,6 +584,7 @@ void CRenderTarget::phase_combine()
 	{	
 		phase_dof();
 	}
+	if (!_menu_pp) GammaFocus::draw();
 
 	GammaFrameLog::mark("fx colours");
 	phase_lut();	
@@ -607,14 +610,15 @@ void CRenderTarget::phase_combine()
 
 GammaFrameLog::mark("fx edges");
     //SMAA
-	if (ps_smaa_quality)
+	if (ps_smaa_quality && !GammaScale::active())
 	{
         //PIX_EVENT(SMAA);
         phase_smaa();
         RCache.set_Stencil(FALSE);
     }    
 	
-	if (RImplementation.o.ssfx_taa && ps_ssfx_taa.x > 0)
+	if (GammaScale::active()) GammaScale::resolve();
+	else if (RImplementation.o.ssfx_taa && ps_ssfx_taa.x > 0)
 	{
 		phase_ssfx_taa();
 	}
