@@ -1,9 +1,9 @@
--- Music of the main menu: one piece, a minute of the place itself, the next piece.
+-- Music of the main menu: one piece, a few seconds of the place itself, the next piece.
 -- The player's own files from appdata\clair\music go first; with none there the game's own pieces are played.
 
 local own = {mp3 = true, m4a = true, aac = true, flac = true, wav = true, wma = true}
 local pieces = {"_anomaly_ilya_ponomarenko_day_one"}
-local wait = 60
+local wait = 5
 local list, now, piece, rest
 
 local function find()
@@ -29,7 +29,7 @@ function stop()
 	piece = nil
 end
 function start()
-	list, piece, rest = nil, nil, 3
+	list, piece, rest = nil, nil, 0
 end
 local function sounds()
 	return clair.tune_on() or (piece and clair.sounding(piece)) or false

@@ -16,21 +16,31 @@ SamplerState wide : register(s1);
 SamplerComparisonState cmp : register(s2);
 
 // --- scenery, into the same targets as the materials of the game
-struct V { float3 p : POSITION; float4 n : NORMAL; float2 t : TEXCOORD; };
-struct I { float4 h : SV_Position; float2 t : T; float3 n : N; float3 v : P; };
+struct V { float3 p : POSITION; float4 n : NORMAL; float2 t : TEXCOORD; int4 r : ROOT; };
+struct I { float4 h : SV_Position; float2 t : T; float3 n : N; float3 v : P; float3 w : W; };
 I sceneVS(V v)
 {
 	#ifdef SWAY
-	// the whole tree bends, its twigs tremble
-	float bend = dot(v.p.xz, float2(.07, .05)), high = max(v.p.y + 1, 0), gust = .6 + .4 * sin(fog.z * .37 + v.p.x * .02);
-	v.p.xz += bits.x * gust * high * high * .0011 * (float2(-1, .35) * (.7 + sin(fog.z * 1.3 + bend)) + .4 * sin(fog.z * float2(2.9, 3.7) + bend * 3));
-	v.p += bits.x * gust * min(high * .012, .09) * sin(fog.z * float3(5.1, 6.3, 4.4) + v.p.yzx * float3(2.1, 1.7, 2.6));
+	// A plant bends from its root as one body: all of it moves in one time, the foot stands, the top goes farthest. Tall ones are slow. Only leaves tremble by themselves.
+	float3 root = v.r.xyz / 200.; float tall = max(abs(v.r.w) / 200., .1), up = max(v.p.y - root.y, 0), part = saturate(up / tall), own = dot(root.xz, float2(.9, 1.7));
+	float t = fog.z * clamp(3.4 / sqrt(tall), .8, 3), gust = .55 + .45 * sin(fog.z * .41 - dot(root.xz, float2(-.05, .02)));
+	float2 go = float2(-1, .35) * (.55 + .45 * sin(t + own)) + float2(.35, 1) * .22 * sin(t * .73 + own * 2);
+	go *= bits.x * gust * min(tall * .045, .55) * part * sqrt(part);
+	v.p.xz += go; v.p.y -= dot(go, go) / max(up, .2) * .6;
+	if (v.r.w < 0) v.p += bits.x * gust * part * min(tall * .008, .022) * sin(fog.z * float3(7.1, 8.3, 6.4) + v.p.yzx * 2.3 + own);
 	#endif
-	I o; o.h = mul(float4(v.p, 1), full); o.t = v.t;
+	I o; o.h = mul(float4(v.p, 1), full); o.t = v.t; o.w = v.p;
 	o.n = mul(v.n.xyz, (float3x3)view); o.v = mul(float4(v.p, 1), view).xyz; return o;
 }
 struct G { float4 p : SV_Target0; float4 c : SV_Target1; };
 Texture2D leaf : register(t0);
+// Dark places of a picture lie lower: it gives relief to surfaces seen from near by.
+float3 rough(float3 n, float3 v, float height)
+{
+	float3 x = ddx(v), y = ddy(v), a = cross(y, n), b = cross(n, x); float d = dot(x, a);
+	float2 g = clamp(float2(ddx(height), ddy(height)), -.02, .02); g *= saturate(1.2 - length(v) * .06);
+	return normalize(abs(d) * n - sign(d) * (g.x * a + g.y * b) + n * 1e-7);
+}
 G scenePS(I i, bool face : SV_IsFrontFace)
 {
 	float4 c = leaf.Sample(wide, i.t);
@@ -39,6 +49,9 @@ G scenePS(I i, bool face : SV_IsFrontFace)
 	#endif
 	float3 n = normalize(i.n);
 	if (dot(n, i.v) > 0) n = -n;
+	#ifndef CUT
+	n = rough(n, i.v, dot(c.rgb, .33) * .03);
+	#endif
 	G o; o.p = float4(atan2(n.y, n.x) / 3.14159, n.z, i.v.z, 1); o.c = float4(c.rgb, .12); return o;
 }
 void sceneShadowPS(I i)
@@ -46,6 +59,44 @@ void sceneShadowPS(I i)
 	#ifdef CUT
 	clip(leaf.Sample(wide, i.t).a - .4);
 	#endif
+}
+
+Texture2D gMask : register(t3);
+Texture2D gGrass : register(t4);
+Texture2D gAsphalt : register(t5);
+Texture2D gEarth : register(t6);
+Texture2D gPlates : register(t7);
+Texture2D gCracks : register(t8);
+Texture2D gStones : register(t9);
+float noise(float3 x);
+// The ground of the location by its own mask: grass, asphalt, earth and slabs. The asphalt is old: cracks and holes with stones in them.
+)HLSL" R"HLSL(// How high the ground stands, in metres: taken from softened pictures and never from neighbouring points of the screen, or it trembles.
+float height(float2 u, float4 m, float hole)
+{
+	float crack = min(smoothstep(.15, .55, gCracks.SampleBias(wide, u / 5, 1).r), smoothstep(.1, .5, gCracks.SampleBias(wide, u / 13 + .3, .5).r));
+	return m.g * (crack * (1 - hole) + hole * (dot(gStones.SampleBias(wide, u / 2.6, 1).rgb, .4) - .8)) * .018 + (m.b * dot(gEarth.SampleBias(wide, u / 4.5, 1.5).rgb, .33) + m.r * dot(gGrass.SampleBias(wide, u / 4, 1.5).rgb, .33)) * .03;
+}
+G groundPS(I i)
+{
+	float4 base = leaf.Sample(wide, i.t), m = gMask.Sample(wide, i.t); float2 u = i.w.xz; m.a = saturate(1 - m.r - m.g - m.b); m /= max(dot(m, 1), .01);
+	float3 earth = gEarth.Sample(wide, u / 4.5).rgb, old = gAsphalt.SampleBias(wide, u / 9, 1).rgb; float away = length(i.v);
+	float worn = noise(float3(u * .33, 1)) * .65 + noise(float3(u * 1.15, 5)) * .35, hole = smoothstep(.62, .67, worn + (dot(old, .33) - .45) * .1);
+	float fine_ = gCracks.Sample(wide, u / 5).r, big = gCracks.Sample(wide, u / 13 + .3).r;
+	float3 asphalt = lerp(dot(old, .33).xxx, .4, .6) * lerp(.3, 1, smoothstep(.15, .5, fine_)) * lerp(.12, 1, smoothstep(.12, .42, big)) * lerp(.72, 1.12, noise(float3(u * .12, 9)));
+	asphalt = lerp(asphalt, gStones.Sample(wide, u / 2.6).rgb * .55 * saturate(.35 + 1.3 * smoothstep(.62, .76, worn)), hole);
+	float3 col = m.r * gGrass.Sample(wide, u / 4).rgb + m.g * asphalt + m.b * earth + m.a * lerp(gPlates.Sample(wide, u / 5).rgb * .9, asphalt, .25);
+	col *= lerp(.8, 1.2, saturate(dot(base.rgb, .33) * 2.4));
+	float3 n = normalize(i.n); if (dot(n, i.v) > 0) n = -n;
+	float e = .012 + away * .0015, h = height(u, m, hole); float2 g = float2(height(u + float2(e, 0), m, hole), height(u + float2(0, e), m, hole)) - h;
+	n = normalize(n - float3(g.x, 0, g.y) / e * saturate(1.2 - away * .025));
+	G o; o.p = float4(atan2(n.y, n.x) / 3.14159, n.z, i.v.z, 1); o.c = float4(col, .06 + .06 * m.g * (1 - hole)); return o;
+}
+// Blood is wet and keeps a little of its colour.
+G bloodPS(I i)
+{
+	float4 c = leaf.Sample(wide, i.t); clip(c.a - .32); float3 n = normalize(i.n); if (dot(n, i.v) > 0) n = -n;
+	n = rough(n, i.v, saturate(c.a * 1.2) * .012);
+	G o; o.p = float4(atan2(n.y, n.x) / 3.14159, n.z, i.v.z, 1); o.c = float4(max(c.r, .16), 0, 0, .62); return o;
 }
 
 // --- light
@@ -186,7 +237,8 @@ float4 lightPS(Q i) : SV_Target
 			else if (h2 > 1 - bits.z * .10 && y < 3.5) col += bits.z * (.00016 / (e + .00005) + .0012 / (e + .006)) * rim2.x * rim2.y * .35 * pow(saturate(sin(fog.z * (.8 + r3) + r4 * 20)), 3);
 		}
 	}
-	float grey = dot(col, float3(.3, .59, .11)); col = lerp(grey.xxx, col, fog.w);
+	float grey = dot(col, float3(.3, .59, .11)), red = none ? 0 : saturate((c.r - max(c.g, c.b) * 5 - .1) * 20);
+	col = lerp(grey.xxx, col, max(fog.w, red * .8)); if (red > 0) col = lerp(col, grey * float3(1.35, .16, .13), red * .75 * (1 - fog.w));
 	col = col * (1 + col / 6) / (1 + col); col = pow(abs(col), 1 / 2.2);
 	if (light.w > 0) col = lerp(col, col * col * (3 - 2 * col), .6);
 	return float4(col, dot(col, float3(.3, .59, .11)));

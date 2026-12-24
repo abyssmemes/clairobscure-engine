@@ -20,6 +20,9 @@ struct GammaStage
 		float size = 0; // of its ball on the stage; 0 keeps metres and stands with the feet at the point
 		IRenderVisual* made = nullptr;
 		bool ready = false, failed = false, hidden = false;
+		bool again = false; // other motions were given
+		float pose = -1; // seconds from the beginning of the motion where it stays for ever, -1 lives
+		float pace = 0; // metres a second at which the feet of its motion do not slide
 	};
 	xr_vector<Model> models;
 	shared_str scenery; // file in configs, made by tools/menu-scene.mjs

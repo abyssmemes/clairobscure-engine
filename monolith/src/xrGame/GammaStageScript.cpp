@@ -71,6 +71,16 @@ int model(LPCSTR visual, LPCSTR motions, LPCSTR hide)
 	gamma_stage.models.push_back(m);
 	return int(gamma_stage.models.size()) - 1;
 }
+// Other motions for one that is on the stage already
+void act(u32 i, LPCSTR motions)
+{
+	if (i >= gamma_stage.models.size()) return;
+	gamma_stage.models[i].motions = motions;
+	gamma_stage.models[i].again = true;
+}
+float pace(u32 i) { return i < gamma_stage.models.size() && gamma_stage.models[i].ready ? gamma_stage.models[i].pace : -1; }
+void pose(u32 i, float seconds) { if (i < gamma_stage.models.size()) gamma_stage.models[i].pose = seconds; }
+void lean(u32 i, float roll) { if (i < gamma_stage.models.size()) gamma_stage.models[i].roll = roll; }
 void take_away(u32 i)
 {
 	if (i >= gamma_stage.models.size()) return;
@@ -328,6 +338,10 @@ void GammaStageScript::register_script(lua_State* L)
 		def("model", model),
 		def("place", place),
 		def("remove", take_away),
+		def("act", act),
+		def("pace", pace),
+		def("lean", lean),
+		def("pose", pose),
 		def("hide", hide),
 		def("hold", hold),
 		def("ground", ground),

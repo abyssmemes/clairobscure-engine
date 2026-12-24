@@ -4,7 +4,7 @@
 local day = 540 -- seconds of a whole day and night
 local clock, last, lean = 0, 0, {x = 0, y = 0}
 local hour, weather, air, change, flash, strike
-local loops, single, passers, nextPass, cast, thunder, again, single_in, night_now
+local loops, single, thunder, again, single_in, night_now
 
 local kinds = { -- clouds, haze, rain, wind, leaves, dust, how often
 	clear  = {cover = 0.10, fog = 0.0038, rain = 0,    wind = 0.35, leaves = 0.10, dust = 0.8, often = 3},
@@ -29,100 +29,94 @@ local function lot()
 	return "clear"
 end
 
--- Ways on the ground, from the left of the picture to the right
-local near = {{44, 29}, {32, 30}, {21, 31}, {9, 31}, {-3, 30}, {-14, 28}}
-local close = {{38, 34}, {30, 35}, {20, 36}, {10, 35.5}, {0, 34}, {-8, 31}}
-local middle = {{54, 24}, {40, 24}, {26, 25}, {12, 24}, {-4, 22}, {-22, 21}}
-
-local men = {"neutral\\stalker_neutral_1", "neutral\\stalker_neutral_2", "neutral\\stalker_neutral_4", "neutral\\stalker_neutral2b", "neutral\\stalker_neutral2d",
-	"bandit\\stalker_bandit_1", "bandit\\stalker_bandit_4", "dolg\\stalker_dolg_3", "freedom\\stalker_freedom_2_mas4", "nebo\\stalker_nebo_1", "merc\\stalker_merc_4", "monolith\\stalker_monolith_2"}
-local guns = {"wpn_ak74", "wpn_akm", "wpn_aks74u", "wpn_toz34", "wpn_abakan"}
-local dogs = {"monsters\\dog\\dog", "monsters\\dog\\dog_red", "monsters\\dog\\dog_white"}
-local rats = {"monsters\\rat\\rat_1", "monsters\\rat\\rat_strong1"}
-
-local function walker(visual, motions, speed, way, back, behind, beside, gun)
-	local w = {i = clair.model(visual, motions, ""), speed = speed, way = way, s = -behind, side = beside, back = back}
-	if gun and ini_sys:section_exist(gun) then w.gun = clair.hold(w.i, gun) end
-	clair.hide(w.i, true)
-	passers[#passers + 1] = w
-end
-local acts = {
-	men = function()
-		local way, back = pick({close, close, near, middle}), math.random() < 0.5
-		local n, kin = pick({1, 1, 2, 3, 4}), pick(men):match("^(.-)\\")
-		for i = 1, n do
-			local v = pick(men)
-			for _ = 1, 20 do if v:find(kin, 1, true) == 1 then break end v = pick(men) end
-			walker("actors\\stalker_" .. v, "norm_walk_fwd_0+norm_torso_2_walk_1", 1.45, way, back, (i - 1) * range(1.7, 2.4), range(-0.8, 0.8), pick(guns))
-		end
-	end,
-	dogs = function()
-		local way, back, run = pick({near, middle}), math.random() < 0.5, math.random() < 0.7
-		for i = 1, math.random(2, 5) do
-			walker(pick(dogs), run and "stand_run_0" or "stand_walk_fwd_0", run and range(6.4, 7) or 1.1, way, back, (i - 1) * range(1.4, 2.6), range(-1.8, 1.8))
-		end
-		single("ambient\\soundscape\\mutants\\dog\\distant_" .. math.random(8), 0.5)
-	end,
-	rats = function()
-		local back = math.random() < 0.5
-		for i = 1, math.random(6, 14) do
-			walker(pick(rats), "stand_run_0", range(3.2, 3.8), near, back, range(0, 5), range(-1.5, 1.5))
-		end
-	end,
-	hunt = function() -- dogs after rats
-		local back = math.random() < 0.5
-		for i = 1, 7 do walker(pick(rats), "stand_run_0", range(4.6, 5), near, back, range(0, 2.5), range(-0.9, 0.9)) end
-		for i = 1, 3 do walker(pick(dogs), "stand_run_0", range(5.6, 6), near, back, range(8, 12), range(-1.3, 1.3)) end
-		single("ambient\\soundscape\\mutants\\dog\\distant_" .. math.random(8), 0.6)
-	end}
-
 single = function(name, volume) clair.sound(name, volume, false) end
 
-local function along(way, s)
-	for i = 1, #way - 1 do
-		local a, b = way[i], way[i + 1]
-		local dx, dz = b[1] - a[1], b[2] - a[2]
-		local l = math.sqrt(dx * dx + dz * dz)
-		if s <= l or i == #way - 1 then return a[1] + dx * s / l, a[2] + dz * s / l, dx / l, dz / l, s > l end
-		s = s - l
+-- One who did not get to the wheel: he sits by a car, the dogs he took with him lie around.
+-- The blood is part of the scenery, tools/menu-scene.mjs puts it around the same place.
+local spot = {x = 14.6, z = 34.4}
+local dead = {
+	{"dynamics\\vehicles\\veh_moskvich\\veh_moskvitch_u_01", "", -0.15, -1.02, 1.5},
+	{"actors\\stalker_neutral\\stalker_neutral_2", "sleep_idle_2", 0, 0, 0, 1},
+	{"monsters\\pseudodog\\pseudodog", "stand_run_dmg_0", 2.7, 1.5, 1.2, 0.3, 1.5},
+	{"monsters\\pseudodog\\pseudodog_grey", "stand_walk_dmg_0", -2.5, 1.3, 2.6, 0.2, -1.45},
+	{"monsters\\pseudodog\\pseudodog", "lie_sleep_0", -4.6, 2.6, 0.6, 1}}
+local lying = false
+local function lay()
+	if lying or clair.ground(spot.x, spot.z) > 50 then return end
+	lying = true
+	local fx, fz = 21 - spot.x, 46 - spot.z
+	local l = math.sqrt(fx * fx + fz * fz)
+	fx, fz = fx / l, fz / l
+	for _, d in ipairs(dead) do
+		local x, z = spot.x - fz * d[3] + fx * d[4], spot.z + fx * d[3] + fz * d[4]
+		local i = clair.model(d[1], d[2], "")
+		if d[6] then clair.pose(i, d[6]) end
+		-- a dog on its side lies on half of its own width
+		if d[7] then clair.lean(i, d[7]) end
+		clair.place(i, x, clair.ground(x, z) + (d[7] and 0.16 or 0), z, math.atan2(fx, fz) + d[5], 0, 0)
 	end
 end
-local function length(way)
-	local n = 0
-	for i = 1, #way - 1 do n = n + math.sqrt((way[i + 1][1] - way[i][1]) ^ 2 + (way[i + 1][2] - way[i][2]) ^ 2) end
-	return n
+
+-- Crows: a few go round above the wheel for a while, sometimes one simply flies by.
+local birds, nextBirds = {}, 0
+local flap, glide = "fly_fwd", "fly_idle"
+local function flock(n, by)
+	local x, z, h, r = range(-30, 26), range(-34, 14), range(15, 38), range(9, 24)
+	local from, out = range(0, 6.28), range(0, 6.28)
+	local round = math.random() < 0.5 and 1 or -1
+	for i = 1, n do
+		local b = {i = clair.model("monsters\\crow\\crow", flap, ""), t = -range(0, 4) * (i - 1),
+			x = x + range(-4, 4), z = z + range(-4, 4), h = h + range(-4, 5), r = r * range(0.7, 1.35), round = round * range(6.5, 9), from = from + range(-0.9, 0.9),
+			out = out + range(-0.2, 0.2), stay = by and 0 or range(35, 80), wave = range(0, 6), by = by}
+		clair.hide(b.i, true)
+		birds[#birds + 1] = b
+	end
 end
-local function pass(dt)
-	for k = #passers, 1, -1 do
-		local w = passers[k]
-		w.s = w.s + w.speed * dt
-		w.len = w.len or length(w.way)
-		if w.s > w.len then
-			clair.remove(w.i)
-			if w.gun then clair.remove(w.gun) end
-			table.remove(passers, k)
-		elseif w.s >= 0 then
-			local x, z, dx, dz = along(w.way, w.back and w.len - w.s or w.s)
-			if w.back then dx, dz = -dx, -dz end
-			-- turns come smoothly
-			w.dx = w.dx and w.dx + (dx - w.dx) * math.min(dt * 3, 1) or dx
-			w.dz = w.dz and w.dz + (dz - w.dz) * math.min(dt * 3, 1) or dz
-			x, z = x - w.dz * w.side, z + w.dx * w.side
-			local y = clair.ground(x, z)
-			if y > 50 then y = w.y end
-			if y then
-				w.y = w.y and w.y + (y - w.y) * math.min(dt * 8, 1) or y
-				clair.place(w.i, x, w.y, z, math.atan2(w.dx, w.dz), 0, 0)
-				clair.hide(w.i, false)
-				if w.gun then clair.hide(w.gun, false) end
+local function where(b, t)
+	local a = b.from + t * b.round / b.r
+	-- they come from afar and leave the same way
+	local away = math.max(0, 14 - t) ^ 2 * 0.6
+	local gone = math.max(0, t - 14 - b.stay)
+	local x, z = b.x + b.r * math.cos(a), b.z + b.r * math.sin(a)
+	x, z = x + math.cos(b.out) * away + math.cos(b.out + 2.4) * gone * gone * 0.45, z + math.sin(b.out) * away + math.sin(b.out + 2.4) * gone * gone * 0.45
+	if b.by then x, z = b.x + math.cos(b.out) * (t * 9 - 110) + 3 * math.sin(t * 0.4 + b.wave), b.z + math.sin(b.out) * (t * 9 - 110) end
+	return x, b.h + 1.6 * math.sin(t * 0.37 + b.wave) + 0.5 * math.sin(t * 0.9 + b.wave * 2), z
+end
+local function fly(dt)
+	for k = #birds, 1, -1 do
+		local b = birds[k]
+		b.t = b.t + dt
+		if b.t > (b.by and 25 or 34 + b.stay) then
+			clair.remove(b.i)
+			table.remove(birds, k)
+		elseif b.t > 0 and clair.pace(b.i) >= 0 then
+			local x, y, z = where(b, b.t)
+			local x2, y2, z2 = where(b, b.t + 0.15)
+			local x3, _, z3 = where(b, b.t + 0.5)
+			local dx, dy, dz = x2 - x, y2 - y, z2 - z
+			-- a few strokes, then it glides
+			b.turn = (b.turn or range(2, 7)) - dt
+			if b.turn <= 0 then
+				b.glides = not b.glides
+				clair.act(b.i, b.glides and glide or flap)
+				b.turn = b.glides and range(1.5, 4) or range(2, 7)
 			end
+			local yaw = math.atan2(dx, dz)
+			local turn = math.atan2(x3 - x2, z3 - z2) - yaw
+			turn = (turn + math.pi) % (2 * math.pi) - math.pi
+			b.roll = (b.roll or 0) + (math.max(-0.8, math.min(0.8, -turn * 2)) - (b.roll or 0)) * math.min(dt * 3, 1)
+			clair.lean(b.i, b.roll + 0.001)
+			clair.place(b.i, x, y, z, yaw, -math.atan2(dy, math.sqrt(dx * dx + dz * dz)) * 0.6, 0)
+			clair.hide(b.i, false)
 		end
 	end
-	nextPass = nextPass - dt
-	if #passers == 0 and nextPass <= 0 then
-		cast = pick({"men", "men", "men", "dogs", "dogs", "rats", "hunt"})
-		acts[cast]()
-		nextPass = range(12, 35)
+	if #birds > 0 then return end
+	nextBirds = nextBirds - dt
+	-- no birds in heavy rain and at night
+	if nextBirds <= 0 and air.rain < 0.5 and (night_now or 0) < 0.6 then
+		if math.random() < 0.35 then flock(math.random(1, 2), true) else flock(math.random(2, 7)) end
+		nextBirds = range(8, 40)
+		if math.random() < 0.7 then single("monsters\\crow\\idle_" .. math.random(0, 2), 0.35) end
 	end
 end
 
@@ -193,6 +187,7 @@ function room(on)
 		clair.sun(0.55, -0.75, 0.6)
 	else
 		clair.drop_models()
+		lying, birds = false, {}
 		clair.scenery("clair\\menu.scene")
 		for k, v in pairs({sky = 1, colour = 0, shift = 0.3, reach = 75, rim = 0.5}) do clair.set(k, v) end
 	end
@@ -216,7 +211,8 @@ function start()
 	air = {}
 	for k, v in pairs(kinds[weather]) do air[k] = v end
 	change, flash, strike = range(50, 110), 0, range(2, 6)
-	passers, nextPass, single_in = {}, range(3, 8), range(3, 8)
+	single_in, lying = range(3, 8), false
+	birds, nextBirds = {}, range(1, 6)
 	thunder, again = nil, nil
 	loops = {
 		day = {i = clair.sound("ambient\\soundscape\\background\\Field\\field_day", 0.01, true), v = 0, most = 0.5},
@@ -248,7 +244,8 @@ function update()
 	local night = heaven()
 	night_now = night
 	storm(dt)
-	pass(dt)
+	lay()
+	fly(dt)
 	hear(dt, night)
 
 	-- The camera breathes a little and leans after the pointer.
@@ -257,23 +254,16 @@ function update()
 	lean.y = lean.y + ((c.y / 768 - 0.5) - lean.y) * 0.04
 	local x = math.sin(clock * 0.11) * 0.7 + lean.x * 2.4
 	local y = math.sin(clock * 0.17) * 0.25 - lean.y * 0.9
-	clair.camera(21 - x, 1.35 + y, 46, 3 - x * 0.5, 17.5 + y * 0.5, 0, 60)
+	clair.camera(21 - x, 1.35 + y, 46, 3 - x * 0.5, 14.5 + y * 0.5, 0, 60)
 end
 
 -- For looking at one state at once
 function force(h, w, who)
 	hour, weather, change = h, w, 1000
 	for k, v in pairs(kinds[w]) do air[k] = v end
-	if who then
-		acts[who]()
-		for _, w in ipairs(passers) do w.s = w.s + length(w.way) * 0.3 end
-		nextPass = 1000
-	end
+	if who then flock(5) for _, b in ipairs(birds) do b.t = 15 end end
 end
 function drop()
-	for _, w in ipairs(passers) do
-		clair.remove(w.i)
-		if w.gun then clair.remove(w.gun) end
-	end
-	passers = {}
+	for _, b in ipairs(birds) do clair.remove(b.i) end
+	birds, nextBirds = {}, 5
 end
