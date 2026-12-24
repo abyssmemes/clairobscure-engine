@@ -131,6 +131,7 @@ void GammaLoading::passed(int to)
 		string_path path;
 		FS.update_path(path, "$app_data_root$", "loading_time.ltx");
 		CInifile ini(path, FALSE, TRUE, TRUE);
+		ini.set_override_names(TRUE); // the second time the lines are there already
 		string16 line;
 		for (int i = 0; i < Stages; ++i) ini.w_float(kind(), itoa(i, line, 10), spent[i]);
 		Msg("* GRE loading: %u pictures, the longest pause %u ms", pictures, pause);

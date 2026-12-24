@@ -75,6 +75,16 @@ function install()
 			end
 		end
 	end
+	-- the saves of before, that belong to no world
+	local load = M.OnButton_load_clicked
+	M.OnButton_load_clicked = function(self)
+		if not level.present() then clair.saves("") end
+		load(self)
+	end
+	local last = M.OnButton_last_save
+	M.OnButton_last_save = function(self)
+		if not clair_worlds.reload() then last(self) end
+	end
 	M.OnButton_clair_continue = function(self) clair_worlds.continue(self) end
 	M.OnButton_clair_play = function(self) clair_worlds.open(self) end
 

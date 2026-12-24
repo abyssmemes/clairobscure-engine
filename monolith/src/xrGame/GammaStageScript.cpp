@@ -1,10 +1,16 @@
 #include "pch_script.h"
 #include "ai_space.h"
 #include "script_engine.h"
+#include "script_game_object.h"
+#include "Weapon.h"
+#include "Inventory.h"
+#include "InventoryOwner.h"
+#include "../xrServerEntities/xrServer_Objects_ALife_Items.h"
 #include "GammaStageScript.h"
 #include "../xrEngine/GammaStage.h"
 #include "../xrEngine/Render.h"
 #include "../xrEngine/xr_input.h"
+#include "GammaTune.h"
 
 using namespace luabind;
 
@@ -119,12 +125,59 @@ int sound(LPCSTR name, float volume, bool loop)
 	h.s.set_volume(volume);
 	return int(i);
 }
+// Music goes by its own volume and stays near the other sounds, however low those are set
+float beside() { return psSoundVMusic * _max(psSoundVEffects, .08f); }
+// The player's own music keeps quiet with the rest while the game is out of sight
+struct Tune : pureAppActivate, pureAppDeactivate
+{
+	float loud = 0;
+	bool playing = false;
+	void OnAppActivate() override { gamma_tune::pause(false); }
+	void OnAppDeactivate() override { gamma_tune::pause(true); }
+	void stop()
+	{
+		if (!playing) return;
+		playing = false;
+		gamma_tune::stop();
+		Device.seqAppActivate.Remove(this);
+		Device.seqAppDeactivate.Remove(this);
+	}
+} tune;
+bool tune_play(LPCSTR path, float loud)
+{
+	tune.stop();
+	const long hr = gamma_tune::open(path);
+	if (hr < 0)
+	{
+		Msg("! GRE music: %s can not be played, 0x%08x", path, hr);
+		return false;
+	}
+	tune.loud = loud;
+	tune.playing = true;
+	Device.seqAppActivate.Add(&tune);
+	Device.seqAppDeactivate.Add(&tune);
+	gamma_tune::volume(loud * beside());
+	gamma_tune::pause(!Device.b_is_Active);
+	return true;
+}
+// Is it still going? The volume of the settings is followed on the way.
+bool tune_on()
+{
+	if (!tune.playing) return false;
+	gamma_tune::volume(tune.loud * beside());
+	return !Device.b_is_Active || !gamma_tune::ended();
+}
+void tune_stop() { tune.stop(); }
+bool sounding(int i) { return i >= 0 && u32(i) < heard.size() && heard[i]->s._feedback(); }
+void music(int i, float v) { if (sounding(i)) heard[i]->s.set_volume(v * _max(psSoundVEffects, .08f)); }
+void silence(int i) { if (i >= 0 && u32(i) < heard.size()) heard[i]->s.destroy(); }
 void volume(u32 i, float v)
 {
 	if (i < heard.size() && heard[i]->s._feedback()) heard[i]->s.set_volume(v);
 }
 void hush()
 {
+	tune.stop();
 	for (Heard* h : heard)
 	{
 		h->s.destroy();
@@ -181,11 +234,79 @@ void saves(LPCSTR world)
 	Msg("* GRE worlds: saves are in %s", folder);
 }
 LPCSTR saves_folder() { return FS.get_path("$game_saves$")->m_Path; }
+// Puts a thing on at once: right after loading the usual way through the server comes ten seconds late. Slot 0 is the belt.
+void wear(CScriptGameObject* what, u32 slot)
+{
+	CInventoryItem* item = what ? smart_cast<CInventoryItem*>(&what->object()) : nullptr;
+	CInventoryOwner* who = item && item->object().H_Parent() ? smart_cast<CInventoryOwner*>(item->object().H_Parent()) : nullptr;
+	if (!who || slot > LAST_SLOT) return;
+	CInventory& all = who->inventory();
+	if (!slot)
+	{
+		if (!all.InBelt(item) && all.CanPutInBelt(item)) all.Belt(item);
+		return;
+	}
+	PIItem old = all.ItemFromSlot(u16(slot));
+	if (old == item) return;
+	if (old) all.Ruck(old);
+	all.Slot(u16(slot), item, true);
+}
 void folder(LPCSTR path)
 {
 	string_path p;
 	xr_strcpy(p, path);
 	VerifyPath(p);
+}
+// Files of people, worlds and their saves may be taken away and put in place, nothing else may.
+bool ours(LPCSTR path)
+{
+	string_path root, low;
+	auto level = [](char* s) { xr_strlwr(s); for (; *s; ++s) if (*s == '/') *s = '\\'; };
+	xr_strcpy(low, path);
+	level(low);
+	if (strstr(low, "..")) return false;
+	for (LPCSTR folder : {"clair\\people\\", "clair\\worlds\\", "savedgames\\w"})
+	{
+		FS.update_path(root, "$app_data_root$", folder);
+		level(root);
+		if (strstr(low, root) == low) return true;
+	}
+	return false;
+}
+bool erase(LPCSTR path)
+{
+	if (!ours(path)) return false;
+	const DWORD a = GetFileAttributesA(path);
+	if (a == INVALID_FILE_ATTRIBUTES) return false;
+	return a & FILE_ATTRIBUTE_DIRECTORY ? !!RemoveDirectoryA(path) : !!DeleteFileA(path);
+}
+bool put_in_place(LPCSTR from, LPCSTR to)
+{
+	return ours(from) && ours(to) && MoveFileExA(from, to, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH);
+}
+// A thing that comes with its owner from another world: called before alife():register().
+void prepare(CSE_Abstract* object, float condition, int addons, int elapsed, int type, LPCSTR upgrades)
+{
+	if (auto* item = smart_cast<CSE_ALifeInventoryItem*>(object))
+	{
+		if (condition >= 0) item->m_fCondition = condition;
+		string128 name;
+		for (int i = 0, n = _GetItemCount(upgrades); i < n; ++i)
+			if (_GetItem(upgrades, i, name)[0]) item->m_upgrades.push_back(name);
+	}
+	if (auto* weapon = smart_cast<CSE_ALifeItemWeapon*>(object))
+	{
+		if (addons >= 0) weapon->m_addon_flags.assign(u8(addons));
+		if (elapsed >= 0) weapon->a_elapsed = u16(elapsed);
+		if (type >= 0) weapon->ammo_type = u8(type);
+	}
+	else if (auto* ammo = smart_cast<CSE_ALifeItemAmmo*>(object))
+		if (elapsed > 0) ammo->a_elapsed = u16(elapsed);
+}
+int addons(CScriptGameObject* object)
+{
+	const CWeapon* weapon = object ? smart_cast<CWeapon*>(&object->object()) : nullptr;
+	return weapon ? weapon->GetAddonsState() : -1;
 }
 bool held(int button) { return pInput && pInput->iGetAsyncBtnState(button); }
 bool in_game() { return !!g_pGameLevel; }
@@ -211,12 +332,23 @@ void GammaStageScript::register_script(lua_State* L)
 		def("hold", hold),
 		def("ground", ground),
 		def("sound", sound),
+		def("wear", wear),
+		def("sounding", sounding),
+		def("silence", silence),
+		def("music", music),
+		def("tune", tune_play),
+		def("tune_on", tune_on),
+		def("tune_stop", tune_stop),
 		def("volume", volume),
 		def("hush", hush),
 		def("loading", loading),
 		def("saves", saves),
 		def("saves_folder", saves_folder),
 		def("folder", folder),
+		def("erase", erase),
+		def("put_in_place", put_in_place),
+		def("prepare", prepare),
+		def("addons", addons),
 		def("held", held),
 		def("in_game", in_game)
 	];

@@ -1,5 +1,346 @@
+-- People and worlds are kept apart. A person carries things, money and a name from world to world; tasks, diary and
+-- everything that stands on the ground stay in the world, and each world has a folder of saves of its own.
+--   appdata\clair\people\<id>.txt    appdata\clair\worlds\<id>.txt    appdata\savedgames\<id>\
+
+local lfs = lfs or (require("lua_extensions") and require("lfs"))
+local home, commons
+local function places()
+	if home then return end
+	local app = getFS():update_path("$app_data_root$", "")
+	home, commons = app .. "clair\\", app .. "savedgames\\"
+	clair.folder(home .. "people\\")
+	clair.folder(home .. "worlds\\")
+end
+
+-- --- files: a line for a value, "name/name kind value"
+local function safe(s) return (tostring(s):gsub("[%c %%/#]", function(c) return string.format("%%%02x", c:byte()) end)) end
+local function back(s) return (s:gsub("%%(%x%x)", function(h) return string.char(tonumber(h, 16)) end)) end
+local function write(out, t, at)
+	for k, v in pairs(t) do
+		local name, kind = at .. (type(k) == "number" and "#" .. k or safe(k)), type(v)
+		if kind == "table" then write(out, v, name .. "/")
+		elseif kind == "number" then out[#out + 1] = name .. " n " .. string.format("%.10g", v)
+		elseif kind == "boolean" then out[#out + 1] = name .. " b " .. (v and 1 or 0)
+		elseif kind == "string" then out[#out + 1] = name .. " s " .. safe(v) end
+	end
+end
+local function read(path)
+	local f = io.open(path, "rb")
+	if not f then return end
+	local t = {}
+	for line in f:lines() do
+		local name, kind, v = line:match("^(%S+) (%l) ?(%S*)")
+		if name then
+			local at, keys = t, {}
+			for part in name:gmatch("[^/]+") do keys[#keys + 1] = part:sub(1, 1) == "#" and tonumber(part:sub(2)) or back(part) end
+			for i = 1, #keys - 1 do
+				at[keys[i]] = at[keys[i]] or {}
+				at = at[keys[i]]
+			end
+			at[keys[#keys]] = kind == "n" and tonumber(v) or kind == "s" and back(v) or kind == "b" and v == "1"
+		end
+	end
+	f:close()
+	return t
+end
+local function keep(kind, t)
+	places()
+	local out, path = {}, home .. kind .. "\\" .. t.id .. ".txt"
+	write(out, t, "")
+	table.sort(out)
+	-- the old one goes only when the new one is whole
+	local f = io.open(path .. ".new", "wb")
+	if not f then printe("! GRE worlds: can not write %s", path) return end
+	f:write(table.concat(out, "\n"), "\n")
+	f:close()
+	if not clair.put_in_place(path .. ".new", path) then printe("! GRE worlds: %s was not replaced", path) end
+end
+local function get(kind, id)
+	places()
+	local t = id and read(home .. kind .. "\\" .. id .. ".txt")
+	return t and t.id == id and t or nil
+end
+local function all(kind)
+	places()
+	local list = {}
+	for name in lfs.dir(home .. kind) do
+		local t = name:find("%.txt$") and get(kind, name:sub(1, -5))
+		if t then list[#list + 1] = t end
+	end
+	table.sort(list, function(a, b) return (a.played or 0) > (b.played or 0) end)
+	return list
+end
+-- As many as the disk holds. A number is never given twice, or a new person would be taken for one that was deleted.
+local function new_id(kind, letter)
+	places()
+	while true do
+		local id = letter .. os.time() .. string.format("%04d", math.random(0, 9999))
+		if not lfs.attributes(home .. kind .. "\\" .. id .. ".txt") and not lfs.attributes(commons .. id) then return id end
+	end
+end
+local function newest(folder)
+	local best, at
+	if lfs.attributes(folder:sub(1, -2), "mode") ~= "directory" then return end
+	for name in lfs.dir(folder:sub(1, -2)) do
+		if name:lower():find("%.scop$") then
+			local t = lfs.attributes(folder .. name, "modification")
+			if not at or t > at then best, at = name:sub(1, -6), t end
+		end
+	end
+	return best, at
+end
+
+function has_old()
+	places()
+	return newest(commons) ~= nil
+end
+function last()
+	local l = get("worlds", "last")
+	local p, w = l and get("people", l.person), l and get("worlds", l.world)
+	if p and w and newest(commons .. w.id .. "\\") then return p, w end
+end
+function people() return all("people") end
+function worlds()
+	local list = all("worlds")
+	for i = #list, 1, -1 do if list[i].id == "last" then table.remove(list, i) end end
+	return list
+end
+function forget_person(p)
+	clair.erase(home .. "people\\" .. p.id .. ".txt")
+end
+function forget_world(w)
+	local folder = commons .. w.id
+	if w.id:find("^w%d+$") and lfs.attributes(folder, "mode") == "directory" then
+		for name in lfs.dir(folder) do
+			if name:lower():find("%.sco[pc]$") or name:lower():find("%.dds$") then clair.erase(folder .. "\\" .. name) end
+		end
+		clair.erase(folder)
+	end
+	clair.erase(home .. "worlds\\" .. w.id .. ".txt")
+end
+
+-- --- the way in
+local function go(save)
+	if level.present() then exec_console_cmd("disconnect") end
+	device():pause(false)
+	-- the menu goes by itself when the game begins; it must not be taken away from under its own window
+	exec_console_cmd("start server(" .. save .. ") client(localhost)")
+end
+function enter(p, w)
+	w.person, w.played, p.played = p.id, os.time(), os.time()
+	keep("worlds", w)
+	keep("people", p)
+	keep("worlds", {id = "last", person = p.id, world = w.id})
+	clair.saves(w.id)
+	local save = newest(commons .. w.id .. "\\")
+	if save then return go(save .. "/single/alife/load") end
+	local c, o = axr_main.config, w.rules
+	local function put(k, v) c:w_value("character_creation", "new_game_" .. k, v) end
+	for _, k in ipairs({"difficulty", "economy", "hardcore_mode", "hardcore_mode_lives", "hardcore_mode_regenerate", "story_mode", "azazel_mode",
+		"survival_mode", "campfire_mode", "conditions_mode", "opened_routes", "warfare", "timer_mode", "map"}) do put(k, o[k] or nil) end
+	put("economy_treasure", o.economy)
+	put("character_name", (p.name:gsub(" ", "_")))
+	put("faction", p.faction)
+	put("icon", p.icon)
+	put("loadout", nil)
+	put("money", p.money)
+	c:save()
+	go("all/single/alife/new")
+end
 on_stage = false
-function last() return nil end
-function has_old() return true end
-function open(menu) menu:OnButton_new_game() end
-function continue(menu) end
+function continue()
+	local p, w = last()
+	if p then enter(p, w) end
+end
+function open(menu)
+	menu.worlds_dlg = clair_people.UIPeople(menu)
+	menu.worlds_dlg:ShowDialog(true)
+	menu:HideDialog()
+	menu:Show(false)
+end
+
+-- --- inside a world
+local function here()
+	local id = clair.saves_folder():lower():match("\\(w%d+)\\$")
+	return id and get("worlds", id)
+end
+function reload()
+	local save = here() and newest(clair.saves_folder())
+	if not save then return false end
+	exec_console_cmd("main_menu off")
+	exec_console_cmd("load " .. save)
+	return true
+end
+
+local function plain(t) -- only what can be written down
+	local r = {}
+	for k, v in pairs(t) do
+		local kind = type(v)
+		if kind == "table" then v = plain(v) if next(v) ~= nil then r[k] = v end
+		elseif kind == "number" or kind == "string" or kind == "boolean" then r[k] = v end
+	end
+	return r
+end
+local function stays(section) return ini_sys:r_bool_ex(section, "quest_item") end
+
+local function record(p, data)
+	local me = db.actor
+	local where, items, bolts = {}, {}, false
+	for s = 1, 16 do
+		local it = me:item_in_slot(s)
+		if it then where[it:id()] = s end
+	end
+	me:iterate_belt(function(_, it) where[it:id()] = "belt" end, me)
+	me:iterate_inventory(function(_, it)
+		local s = it:section()
+		if stays(s) or not ini_sys:section_exist(s) then return end
+		local t = {section = s, condition = it:condition()}
+		local w = where[it:id()]
+		if w == "belt" then t.belt = true else t.slot = w end
+		if IsAmmo(it) then t.elapsed = it:ammo_get_count()
+		elseif IsWeapon(it) then
+			t.elapsed, t.kind, t.addons = it:get_ammo_in_magazine(), it:get_ammo_type(), clair.addons(it)
+		end
+		local uses = IsItem("multiuse", s) and it:get_remaining_uses()
+		if uses then t.uses = uses end
+		local ups = {}
+		if it:cast_InventoryItem() then it:iterate_installed_upgrades(function(u) ups[#ups + 1] = u end) end
+		if #ups > 0 then t.upgrades = table.concat(ups, ",") end
+		local own = data.se_object and data.se_object[it:id()]
+		if own then
+			own = plain(own)
+			own.name = nil
+			if next(own) ~= nil then t.own = own end
+		end
+		if s:find("^bolt") then bolts = true end
+		items[#items + 1] = t
+	end, me)
+	if not bolts then -- the game takes them out of the pockets before a save
+		if data.bolt_slot then items[#items + 1] = {section = data.bolt_slot} end
+		for s, n in pairs(data.bolts or {}) do for _ = 1, n do items[#items + 1] = {section = s} end end
+	end
+	p.items, p.money, p.rank, p.fame = items, me:money(), me:character_rank(), me:character_reputation()
+	p.name = alife():actor():character_name()
+	p.faction = me:character_community():gsub("^actor_", "")
+	p.icon = db.actor_binder.character_icon or p.icon
+	local outfit, gun = me:item_in_slot(7), me:active_item()
+	if not gun or not (where[gun:id()] == 2 or where[gun:id()] == 3) then gun = me:item_in_slot(3) or me:item_in_slot(2) end
+	p.outfit = outfit and outfit:section() or nil
+	p.weapon = gun and gun:section() or nil
+end
+
+local waiting -- things on their way to someone who has just come
+local function save_state(data)
+	-- half of the things are not there yet, so the sheet stays as it was
+	if waiting then return end
+	local w = here()
+	if not w or not data.clair_person or not db.actor or not db.actor:alive() then return end
+	local p = get("people", data.clair_person)
+	if not p then return end
+	record(p, data)
+	p.world, p.played, w.played, w.person = w.id, os.time(), os.time(), p.id
+	w.days = math.floor(game.get_game_time():diffSec(level.get_start_time()) / 86400) + 1
+	keep("people", p)
+	keep("worlds", w)
+	printf("* GRE worlds: %s of %s, %s things written", p.id, w.id, #p.items)
+end
+
+-- What was given finds its place when the game has made it
+local function settle()
+	local left, belts = 0, {}
+	for id, t in pairs(waiting.things) do
+		local it = level.object_by_id(id)
+		if it and it:parent() and it:parent():id() == AC_ID then
+			if t.uses then it:set_remaining_uses(t.uses) end
+			if t.slot then clair.wear(it, t.slot) elseif t.belt then belts[#belts + 1] = it end
+			waiting.things[id] = nil
+		else left = left + 1 end
+	end
+	-- how much the belt holds is known when the suit is on
+	for _, it in ipairs(belts) do clair.wear(it, 0) end
+	if left > 0 and time_global() < waiting.till then return false end
+	-- the world gives back the bolts of its last guest a little later than everything else
+	local extra = {}
+	db.actor:iterate_inventory(function(_, it) if it:section():find("^bolt") and it:section() ~= "bolts_pack" and not waiting.given[it:id()] then extra[#extra + 1] = it:id() end end, db.actor)
+	for _, id in ipairs(extra) do
+		local o = alife_object(id)
+		if o then alife_release(o) end
+	end
+	printf("* GRE worlds: things settled, %s lost", left)
+	waiting = nil
+	return true
+end
+
+local function arrive(p)
+	local me, sim = db.actor, alife()
+	local a, state = sim:actor(), alife_storage_manager.get_state()
+	a:set_character_name(p.name)
+	a:set_profile_name("actor_" .. p.faction)
+	me:set_character_community("actor_" .. p.faction, 0, 0)
+	state.default_faction = p.faction
+	if p.icon and p.icon ~= "" then
+		db.actor_binder.character_icon = p.icon
+		me:set_character_icon(p.icon)
+	end
+	me:give_money(p.money - me:money())
+	if p.rank then me:set_character_rank(p.rank) end
+	if p.fame then me:set_character_reputation(p.fame) end
+	local old = {}
+	me:iterate_inventory(function(_, it) if not stays(it:section()) then old[#old + 1] = it:id() end end, me)
+	for _, id in ipairs(old) do
+		local o = alife_object(id)
+		if o then alife_release(o) end
+	end
+	waiting = {things = {}, given = {}, till = time_global() + 20000}
+	local at, lv, gv, n = me:position(), me:level_vertex_id(), me:game_vertex_id(), 0
+	for _, t in ipairs(p.items or {}) do
+		if ini_sys:section_exist(t.section) then
+			local o = sim:create(t.section, at, lv, gv, AC_ID, false)
+			if o then
+				clair.prepare(o, t.condition or -1, t.addons or -1, t.elapsed or -1, t.kind or -1, t.upgrades or "")
+				o = sim:register(o)
+				if o then
+					n = n + 1
+					if t.own then
+						state.se_object[o.id] = dup_table(t.own)
+						state.se_object[o.id].name = o:name()
+					end
+					waiting.given[o.id] = true
+					waiting.things[o.id] = {uses = t.uses, slot = t.slot, belt = t.belt}
+				end
+			end
+		end
+	end
+	state.clair_person = p.id
+	CreateTimeEvent("clair_worlds", "settle", 0.3, settle)
+	printf("* GRE worlds: %s came with %s things, %s old ones went", p.id, n, #old)
+end
+
+local function first_update()
+	local w = here()
+	local p = w and get("people", w.person)
+	if not p then return end
+	local state = alife_storage_manager.get_state()
+	-- the same person in the world they were in last: everything is in the save already
+	if state.clair_person == p.id and p.world == w.id then return end
+	waiting = {things = {}, till = 0}
+	-- a new game may still move the player to the start; come after that
+	CreateTimeEvent("clair_worlds", "arrive", 0.6, function() arrive(p) return true end)
+end
+
+function on_game_start()
+	waiting = nil
+	RegisterScriptCallback("save_state", save_state)
+	RegisterScriptCallback("actor_on_first_update", first_update)
+end
+
+function make_person(t)
+	t.id, t.created, t.played = new_id("people", "p"), os.time(), os.time()
+	keep("people", t)
+	return t
+end
+function make_world(t)
+	t.id, t.created, t.played = new_id("worlds", "w"), os.time(), os.time()
+	keep("worlds", t)
+	return t
+end

@@ -151,6 +151,7 @@ float4 lightPS(Q i) : SV_Target
 			float t = thick(w.y) * drift * st, k2 = exp(-t);
 			sum += walk * (1 - k2) * (light.x * ph * lit(w, .001) * (light.w > 0 ? gaps(w, toSun) * 1.7 : 1) + (light.y + air.w * 1.5) * .16); walk *= k2;
 		}
+		float over = max(sum - .4, 0); sum = min(sum, .4) + over / (1 + over * 1.9); // a low sun in thick haze does not burn the picture out
 		col = col * walk + sum;
 	}
 	// --- what flies in the air, by sheets one behind another
@@ -180,9 +181,9 @@ float4 lightPS(Q i) : SV_Target
 			float at = 2 * pow(1.7, m); if (p.z > .01 && p.z < at) break;
 			float2 q = d.xy * at + float2(dot(o, right.xyz), dot(o, up.xyz)); float y = o.y + (dw.y / max(dot(dw, front.xyz), .1)) * at, cell = .9;
 			q += float2(-fog.z * .12 * (1 + 3 * bits.x), 0) + .3 * sin(fog.z * float2(.31, .43) + m * 3 + q.yx * .8); q /= cell; float2 id = floor(q), f = (frac(q) - .5) * cell; float h2 = hash(float3(id, m + 31)), r3 = frac(h2 * 6271), r4 = frac(h2 * 911);
-			f -= .3 * cell * float2(sin(fog.z * (.4 + r3) + r4 * 9), cos(fog.z * (.5 + r4) + r3 * 9)); float e = dot(f, f);
+			f -= .3 * cell * float2(sin(fog.z * (.4 + r3) + r4 * 9), cos(fog.z * (.5 + r4) + r3 * 9)); float e = dot(f, f); float2 rim2 = saturate((.5 - abs(frac(q) - .5)) * 7);
 			if (h2 < bits.w * .5) col += .00001 / (e + .00002) * bits.w * light.x * .10 * phase(facing) * gaps(eye.xyz + dw * at, toSun);
-			else if (h2 > 1 - bits.z * .10 && y < 3.5) col += bits.z * (.00016 / (e + .00005) + .0012 / (e + .006)) * .35 * pow(saturate(sin(fog.z * (.8 + r3) + r4 * 20)), 3);
+			else if (h2 > 1 - bits.z * .10 && y < 3.5) col += bits.z * (.00016 / (e + .00005) + .0012 / (e + .006)) * rim2.x * rim2.y * .35 * pow(saturate(sin(fog.z * (.8 + r3) + r4 * 20)), 3);
 		}
 	}
 	float grey = dot(col, float3(.3, .59, .11)); col = lerp(grey.xxx, col, fog.w);

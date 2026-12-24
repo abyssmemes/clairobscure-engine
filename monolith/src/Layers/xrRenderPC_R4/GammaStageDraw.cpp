@@ -284,6 +284,21 @@ template <class F> void words(const shared_str& list, F f)
 		if (word[0] && f(word)) return;
 	}
 }
+// Is there anything on it but glass and glow, which have no place in this light?
+bool solid(dxRender_Visual* v)
+{
+	if (!v) return false;
+	if (v->Type == MT_HIERRARHY || v->Type == MT_SKELETON_ANIM || v->Type == MT_SKELETON_RIGID)
+	{
+		for (IRenderVisual* c : ((FHierrarhyVisual*)v)->children)
+			if (solid((dxRender_Visual*)c)) return true;
+		return false;
+	}
+	if (v->Type == MT_PARTICLE_GROUP || v->Type == MT_PARTICLE_EFFECT || v->Type == MT_LOD || !v->shader) return false;
+	ShaderElement* first = &*v->shader->E[SE_R2_NORMAL_HQ];
+	return first && !first->flags.bStrictB2F && first->flags.iPriority <= 1;
+}
+
 void prepare(GammaStage::Model& m)
 {
 	if (m.ready || m.failed) return;
@@ -292,6 +307,7 @@ void prepare(GammaStage::Model& m)
 	if (strext(name)) *strext(name) = 0;
 	if (FS.exist(path, "$game_meshes$", name, ".ogf")) m.made = RImplementation.model_Create(name);
 	else Msg("! GRE stage: no model %s", name);
+	if (m.made && !solid((dxRender_Visual*)m.made)) ::Render->model_Delete(m.made);
 	if (!m.made)
 	{
 		m.failed = true;
@@ -378,7 +394,7 @@ void mesh(dxRender_Visual* v, const Fmatrix& at, u32 element)
 	if (v->Type == MT_PARTICLE_GROUP || v->Type == MT_PARTICLE_EFFECT || v->Type == MT_LOD || !v->shader) return;
 	ShaderElement* e = &*v->shader->E[element];
 	ShaderElement* first = &*v->shader->E[SE_R2_NORMAL_HQ];
-	if (!e || !first || first->flags.bStrictB2F || first->flags.iPriority > 1) return; // glass and glow have no place in the light
+	if (!e || !first || !solid(v)) return;
 	for (u32 pass = 0; pass < e->passes.size(); ++pass)
 	{
 		RCache.set_Element(e, pass);
