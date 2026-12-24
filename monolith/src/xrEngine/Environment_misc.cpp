@@ -618,6 +618,18 @@ CEnvAmbient* CEnvironment::AppendEnvAmb(const shared_str& sect)
 	return (Ambients.back());
 }
 
+CEnvAmbient* CEnvironment::ambient_of(const shared_str& location, const shared_str& section)
+{
+	CEnvAmbient*& result = ambients_of_locations[{location, section}];
+	if (result) return result;
+	string_path name, path;
+	strconcat(sizeof(name), name, "environment\\ambients\\", *location, ".ltx");
+	CInifile own(FS.update_path(path, "$game_config$", name), TRUE, TRUE, FALSE);
+	result = xr_new<CEnvAmbient>();
+	result->load(own.section_exist(section) ? own : *m_ambients_config, *m_sound_channels_config, *m_effects_config, section);
+	return result;
+}
+
 void CEnvironment::mods_load()
 {
 	Modifiers.clear_and_free();
@@ -909,6 +921,8 @@ void CEnvironment::unload()
 	for (EnvAmbVecIt it = Ambients.begin(); it != Ambients.end(); it++)
 		xr_delete(*it);
 	Ambients.clear();
+	for (auto& a : ambients_of_locations) xr_delete(a.second);
+	ambients_of_locations.clear();
 	// misc
 	xr_delete(eff_Rain);
 	xr_delete(eff_LensFlare);

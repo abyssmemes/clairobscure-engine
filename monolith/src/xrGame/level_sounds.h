@@ -47,6 +47,8 @@ class CLevelSoundManager
 	U32Vec m_PlayedMusicIndices; //Already played music array
 	u32 m_NextTrackTime;
 	int m_CurrentTrack;
+	shared_str m_Music; // the list that is read
+	void read_music(LPCSTR place);
 public:
 	CLevelSoundManager();
 	void Load();

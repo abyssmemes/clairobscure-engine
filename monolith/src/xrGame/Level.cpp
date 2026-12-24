@@ -72,6 +72,7 @@
 #include "GammaSwarm.h"
 #include "GammaBreath.h"
 #include "GammaDive.h"
+#include "GammaAmbience.h"
 #include "GammaPlace.h"
 #ifdef DEBUG
 #endif
@@ -285,6 +286,7 @@ CLevel::~CLevel()
 	GammaSwarmLife::clear();
 	GammaBreath::clear();
 	GammaDive::clear();
+	GammaAmbience::clear();
 	Engine.Event.Handler_Detach(eEntitySpawn, this);
 	Engine.Event.Handler_Detach(eEnvironment, this);
 	Engine.Event.Handler_Detach(eChangeTrack, this);

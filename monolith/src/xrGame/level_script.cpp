@@ -59,6 +59,7 @@
 #include "alife_registry_wrappers.h"
 #include "GammaSwarm.h"
 #include "GammaPlace.h"
+#include "GammaAmbience.h"
 #include "alife_graph_registry.h"
 
 using namespace luabind;
@@ -448,6 +449,24 @@ LPCSTR get_name()
 		if (found != levels.end()) return *found->second.name();
 	}
 	return (*Level().name());
+}
+
+LPCSTR GammaPlace::name()
+{
+	return get_name();
+}
+
+// What is heard from the locations around, n from 0: a name or nothing, and how much
+LPCSTR get_around(u32 n)
+{
+	const auto& all = GammaAmbience::around();
+	return n < all.size() ? *all[n].place : nullptr;
+}
+
+float get_around_share(u32 n)
+{
+	const auto& all = GammaAmbience::around();
+	return n < all.size() ? all[n].share : 0.f;
 }
 
 Fvector get_place_of(LPCSTR location)
@@ -2315,6 +2334,8 @@ void CLevel::script_register(lua_State* L)
 			def("vertex_position", vertex_position),
 			def("name", get_name),
 			def("world_name", get_world_name),
+			def("around", get_around),
+			def("around_share", get_around_share),
 			def("place_of", get_place_of),
 			def("prefetch_sound", prefetch_sound),
 

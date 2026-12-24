@@ -82,6 +82,7 @@ public:
 		typedef xr_vector<ref_sound> sounds_type;
 
 		void load(CInifile& config, LPCSTR sect);
+		const shared_str& name() const { return m_load_section; }
 		ref_sound& get_rnd_sound() { return sounds()[Random.randI(sounds().size())]; }
 
 		u32 get_rnd_sound_time()
@@ -340,6 +341,8 @@ public:
 
 	void UpdateAmbient();
 	INGAME_EDITOR_VIRTUAL CEnvAmbient* AppendEnvAmb(const shared_str& sect);
+	CEnvAmbient* ambient_of(const shared_str& location, const shared_str& section); // in the joined world, read when first asked for
+	xr_map<std::pair<shared_str, shared_str>, CEnvAmbient*> ambients_of_locations;
 
 	void Invalidate();
 public:

@@ -115,13 +115,6 @@ local here,since,through
 local function entered(old,new)
     if not first then later(first_updates) end
     later(function() for i=#first,1,-1 do table.insert(todo,1,first[i]) end end)
-    -- background sounds: as if the hour had changed
-    if sound_ambient then
-        for i=1,20 do
-            local n=debug.getupvalue(sound_ambient.update_ambient,i)
-            if n=="last_hour" then debug.setupvalue(sound_ambient.update_ambient,i,nil) end
-        end
-    end
     if game_statistics then later(game_statistics.on_game_load) end
     xr_box.ph_item_box_manager=nil -- what lies in boxes depends on the location
     local under=level_weathers.valid_levels[new]==nil
@@ -140,6 +133,7 @@ local function entered(old,new)
 end
 local function watch()
     do_one()
+    crows_left_behind()
     local now=level.name()
     if now==here then since=nil return end
     if not here then here=now return end
@@ -311,6 +305,53 @@ local function near_anomalies()
     end)
 end
 
+-- Beasts of the pack never leave their location, so there was nobody but people between them. Now a pack of beasts also
+-- goes to the camps of the neighbours that are not far from where it was born. It does not move further from there,
+-- so those of the north stay in the north.
+BEASTS_REACH=900
+local function beasts_walk()
+    if not bind_monster or not level_weathers then return end
+    -- a pack whose goal is in another location was carried there in one moment, in front of the player too
+    bind_monster.simulation_objects=setmetatable({is_on_the_same_level=function(a,b)
+        if simulation_objects.is_on_the_same_level(a,b) then return true end
+        if not (a and b) then return false end
+        local sim,gg,open=alife(),game_graph(),level_weathers.valid_levels
+        return open[sim:level_name(gg:vertex(a.m_game_vertex_id):level_id())]~=nil and open[sim:level_name(gg:vertex(b.m_game_vertex_id):level_id())]~=nil
+    end},{__index=simulation_objects})
+end
+
+-- Crows are made wherever the player comes, often too far to be seen, and nobody took away those left behind.
+-- The pack counted only those in sight and went on making them.
+local crows,crow_looked={},0
+local function crows_counted()
+    if not sr_crow_spawner or not bind_crow then return end
+    sr_crow_spawner.alife_create=function(name,at,...)
+        if db.actor:position():distance_to(at)>alife():switch_distance()*.9 then return end
+        local o=alife_create(name,at,...)
+        if o then crows[o.id]=time_global() end
+        return o
+    end
+    sr_crow_spawner.bind_crow=setmetatable({},{__index=function(_,k)
+        if k~="crow_counter" then return bind_crow[k] end
+        local n=0
+        for _ in pairs(crows) do n=n+1 end
+        return math.max(n,bind_crow.crow_counter)
+    end})
+end
+function crows_left_behind()
+    local now=time_global()
+    if now<crow_looked then return end
+    crow_looked=now+5000
+    local sim=alife()
+    for id in pairs(bind_crow and bind_crow.crow_storage or {}) do crows[id]=crows[id] or now end
+    for id,seen in pairs(crows) do
+        local o=sim:object(id)
+        if not o or o:section_name()~="m_crow" then crows[id]=nil
+        elseif o.online then crows[id]=now
+        elseif now-seen>30000 then crows[id]=nil sim:release(o,true) end
+    end
+end
+
 -- A squad that looks for a new goal weighs every camp of the world, about 800 of them. For each camp the pack counted
 -- the ranks of the same people and asked for the same names and places again, 20-100 ms in one go. The weights stay
 -- those of the pack: its tables are taken from its own function, only what does not change is asked once.
@@ -341,7 +382,11 @@ function goals_of_squads()
     local function about(squad)
         local v=game_graph():vertex(squad.m_game_vertex_id)
         local p=v:game_point()
-        return {id=squad.id,kind=squad.player_id,beast=is_squad_monster[squad.player_id],level=v:level_id(),x=p.x,y=p.y,z=p.z,rank=rank_of(squad)}
+        local w={id=squad.id,kind=squad.player_id,beast=is_squad_monster[squad.player_id],level=v:level_id(),x=p.x,y=p.y,z=p.z,rank=rank_of(squad)}
+        w.home=w.level
+        local den=w.beast and squad.respawn_point_id and alife_object(squad.respawn_point_id)
+        if den then w.home,w.den=game_graph():vertex(den.m_game_vertex_id):level_id(),den.position end
+        return w
     end
     local function fast(camp,squad)
         local id=camp.id
@@ -350,7 +395,7 @@ function goals_of_squads()
             if camp:clsid()~=camp_class then return slow(camp,squad) end
             local v=game_graph():vertex(camp.m_game_vertex_id)
             local p=v:game_point()
-            c={vertex=camp.m_game_vertex_id,level=v:level_id(),x=p.x,y=p.y,z=p.z}
+            c={vertex=camp.m_game_vertex_id,level=v:level_id(),x=p.x,y=p.y,z=p.z,at=vector():set(camp.position)}
             c.name=alife():level_name(c.level)
             camps[id]=c
         end
@@ -358,7 +403,7 @@ function goals_of_squads()
         local board=SIMBOARD.smarts[id]
         if not board or board.population>=camp.max_population or board.squads==nil then return 0 end
         local w=who and who.id==squad.id and who or about(squad)
-        if w.beast and w.level~=c.level then return 0 end
+        if w.beast and w.home~=c.level and not (w.den and w.den:distance_to(c.at)<BEASTS_REACH) then return 0 end
         local props=camp.props
         local prior=5+(props[w.kind] or 0)
         for k,v in pairs(w.beast and beasts or people) do prior=prior+v*(props[k] or 0) end
@@ -420,7 +465,52 @@ local function near_campfires()
     end
 end
 
+-- Birds, insects, far howls: the pack plays those of the location where the player is. Now each location around has
+-- its own turn, and what it wanted to play is heard as often as much of it is here.
+local function sounds_around()
+    local mod=sound_ambient
+    if not mod or not mod.update_ambient or not level.around then return end
+    local whole,at=mod.update_ambient,{}
+    for i=1,30 do
+        local name=debug.getupvalue(whole,i)
+        if not name then break end
+        at[name]=i
+    end
+    if not (at.snd_chanels and at.tot_size and at.next_idx and at.last_hour) then return end
+    local place
+    mod.level=setmetatable({name=function() return place or level.name() end},{__index=level})
+    local own={}
+    local function set(what,value) debug.setupvalue(whole,at[what],value) end
+    local function get(what) local _,value=debug.getupvalue(whole,at[what]) return value end
+    mod.update_ambient=function()
+        ResetTimeEvent("sound_channels","update_ambient",1)
+        local heard={}
+        for n=0,7 do
+            place=level.around(n)
+            if not place then break end
+            heard[place]=true
+            local o=own[place] or {channels={},next=0}
+            own[place]=o
+            local hour=level.get_time_hours()
+            if o.size~=0 or o.hour~=hour then
+                -- the channel whose time has come waits for another time if chance says so
+                local c=o.size and o.channels[o.next%math.max(o.size,1)+1]
+                if c and c.next and c.next<=time_global() and math.random()>level.around_share(n) then c.next=time_global()+c.periods[math.random(4)] end
+                set("snd_chanels",o.channels) set("tot_size",o.size or 0) set("next_idx",o.next) set("last_hour",o.hour)
+                local over=whole()
+                o.size,o.next,o.hour=over and 0 or get("tot_size"),get("next_idx"),get("last_hour")
+            end
+        end
+        place=nil
+        for name in pairs(own) do if not heard[name] then own[name]=nil end end
+        return false
+    end
+end
+
 function on_game_start()
+    sounds_around()
+    beasts_walk()
+    crows_counted()
     anomalies_for_detectors()
     near_campfires()
     near_anomalies()
