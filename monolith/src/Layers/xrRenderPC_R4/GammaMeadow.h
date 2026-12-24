@@ -8,7 +8,8 @@ namespace GammaMeadow
 {
 extern ECORE_API int distance; // metres, 0 turns it off
 
-void load(const CDetailManager& grass); // reads the cells and keeps them on the video card
+// Reads the cells and keeps them on the video card. "aside": in another thread, the game goes on meanwhile.
+void load(const CDetailManager& grass, bool aside);
 void unload(const CDetailManager& grass);
 void draw(const CDetailManager& grass); // with the main picture, after the near grass
 void ground(const CDetailManager& grass); // far land takes the colour of the grass that grows on it

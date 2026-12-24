@@ -145,7 +145,9 @@ void CALifeUpdateManager::update_switch()
 	GammaMemo::report();
 	START_PROFILE("ALife/switch")
 		;
-		graph().level().update(CSwitchPredicate(this), Device.dwPrecacheFrame > 0);
+		// While the world appears everything is looked over at once. One world holds twenty thousand things and what is
+		// near has its own list, so there the first frames are enough: the other fifty took 60 ms each.
+		graph().level().update(CSwitchPredicate(this), Device.dwPrecacheFrame > (GammaWorld::active() ? 50u : 0u));
 	STOP_PROFILE
 }
 

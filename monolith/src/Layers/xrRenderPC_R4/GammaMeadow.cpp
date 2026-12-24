@@ -11,6 +11,7 @@
 #include "../xrRenderDX10/dx10BufferUtils.h"
 #include "../../xrCore/GammaWork.h"
 #include "../../xrCore/GammaWorld.h"
+#include <future>
 #include <map>
 #include <string>
 #include <vector>
@@ -43,6 +44,20 @@ struct Field
 	std::vector<Chunk> chunks;
 };
 std::map<const CDetailManager*, Field> fields;
+std::map<const CDetailManager*, std::future<Field>> jobs;
+
+const Field* find(const CDetailManager& grass)
+{
+	const auto job = jobs.find(&grass);
+	if (job != jobs.end())
+	{
+		if (job->second.wait_for(std::chrono::seconds(0)) != std::future_status::ready) return nullptr;
+		fields[&grass] = job->second.get();
+		jobs.erase(job);
+	}
+	const auto found = fields.find(&grass);
+	return found == fields.end() || !found->second.buffer ? nullptr : &found->second;
+}
 
 struct Vertex
 {
@@ -434,12 +449,9 @@ Kind study(const CDetail& plant, std::map<std::string, Picture>& pictures)
 	kind.top = pack(sum[1].mul(1.f / weight[1]));
 	return kind;
 }
-}
 
-void load(const CDetailManager& grass)
+Field make(const CDetailManager& grass)
 {
-	unload(grass);
-	if (!grass.dtFS) return;
 	CTimer spent;
 	spent.Start();
 	std::map<std::string, Picture> pictures;
@@ -508,7 +520,7 @@ void load(const CDetailManager& grass)
 		field.chunks.push_back({boxes[i], u32(all.size()), u32(parts[i].size())});
 		all.insert(all.end(), parts[i].begin(), parts[i].end());
 	}
-	if (all.empty()) return;
+	if (all.empty()) return {};
 	D3D11_BUFFER_DESC desc = {};
 	desc.ByteWidth = UINT(all.size() * sizeof(Tuft));
 	desc.Usage = D3D11_USAGE_IMMUTABLE;
@@ -516,23 +528,39 @@ void load(const CDetailManager& grass)
 	desc.MiscFlags = D3D11_RESOURCE_MISC_BUFFER_STRUCTURED;
 	desc.StructureByteStride = sizeof(Tuft);
 	D3D11_SUBRESOURCE_DATA data = {all.data()};
-	if (FAILED(HW.pDevice->CreateBuffer(&desc, &data, &field.buffer))) return;
+	if (FAILED(HW.pDevice->CreateBuffer(&desc, &data, &field.buffer))) return {};
 	if (FAILED(HW.pDevice->CreateShaderResourceView(field.buffer, nullptr, &field.view)))
 	{
 		_RELEASE(field.buffer);
-		return;
+		return {};
 	}
 	D3D11_TEXTURE2D_DESC sheet = {grass.dtH.size_x, grass.dtH.size_z, 1, 1, DXGI_FORMAT_R8G8B8A8_UNORM, {1, 0}, D3D11_USAGE_IMMUTABLE, D3D11_BIND_SHADER_RESOURCE, 0, 0};
 	D3D11_SUBRESOURCE_DATA dots = {map.data(), grass.dtH.size_x * 4, 0};
 	ID3D11Texture2D* texture = nullptr;
 	if (SUCCEEDED(HW.pDevice->CreateTexture2D(&sheet, &dots, &texture))) HW.pDevice->CreateShaderResourceView(texture, nullptr, &field.colours);
 	_RELEASE(texture);
-	fields[&grass] = field;
 	Msg("* GRE meadow: %u tufts, %.1f MB, %.0f ms", u32(all.size()), desc.ByteWidth / 1048576.f, spent.GetElapsed_sec() * 1000.f);
+	return field;
+}
+}
+
+void load(const CDetailManager& grass, bool aside)
+{
+	unload(grass);
+	if (!grass.dtFS) return;
+	if (aside) jobs[&grass] = std::async(std::launch::async, [&grass] { return make(grass); });
+	else fields[&grass] = make(grass);
 }
 
 void unload(const CDetailManager& grass)
 {
+	// It reads the cells of this grass: they have to stay until it is done.
+	const auto job = jobs.find(&grass);
+	if (job != jobs.end())
+	{
+		fields[&grass] = job->second.get();
+		jobs.erase(job);
+	}
 	const auto found = fields.find(&grass);
 	if (found == fields.end()) return;
 	_RELEASE(found->second.view);
@@ -544,8 +572,8 @@ void unload(const CDetailManager& grass)
 void draw(const CDetailManager& grass)
 {
 	if (!distance || RImplementation.phase != CRender::PHASE_NORMAL || RImplementation.o.dx10_msaa || Device.m_SecondViewport.IsSVPFrame()) return;
-	const auto found = fields.find(&grass);
-	if (found == fields.end() || !grass.objects.size()) return;
+	const Field* found = find(grass);
+	if (!found || !grass.objects.size()) return;
 	ShaderElement* element = &*grass.objects[0]->shader->E[0];
 	if (!element || !create(&*element->passes[0]->constants)) return;
 
@@ -559,10 +587,10 @@ void draw(const CDetailManager& grass)
 	RCache.set_Geometry(geometry);
 	RCache.set_c(&*eye, from.x, from.y, from.z, thin);
 	RCache.set_c(&*range, dm_fade * .45f, whole, last * .8f, last);
-	HW.pContext->VSSetShaderResources(TuftSlot, 1, &found->second.view);
+	HW.pContext->VSSetShaderResources(TuftSlot, 1, &found->view);
 	CFrustum view;
 	view.CreateFromMatrix(Device.mFullTransform, FRUSTUM_P_LRTB + FRUSTUM_P_FAR);
-	const auto& chunks = found->second.chunks;
+	const auto& chunks = found->chunks;
 	u32 first = 0, count = 0, blades = 0;
 	const auto flush = [&]
 	{
@@ -590,8 +618,8 @@ void draw(const CDetailManager& grass)
 void ground(const CDetailManager& grass)
 {
 	if (!distance || RImplementation.o.dx10_msaa) return;
-	const auto found = fields.find(&grass);
-	if (found == fields.end() || !found->second.colours || !createGround()) return;
+	const Field* found = find(grass);
+	if (!found || !found->colours || !createGround()) return;
 	GammaFrameLog::mark("far grass land");
 	auto* x = HW.pContext;
 	CRenderTarget& target = *RImplementation.Target;
@@ -609,7 +637,7 @@ void ground(const CDetailManager& grass)
 	x->Unmap(painting.constants, 0);
 	target.u_setrt(target.rt_Color, nullptr, nullptr, nullptr);
 	GammaKeepState keep;
-	ID3D11ShaderResourceView* views[] = {target.rt_Position->pTexture->get_SRView(), found->second.colours};
+	ID3D11ShaderResourceView* views[] = {target.rt_Position->pTexture->get_SRView(), found->colours};
 	x->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
 	x->VSSetShader(painting.vs, nullptr, 0);
 	x->PSSetShader(painting.ps, nullptr, 0);
@@ -624,6 +652,8 @@ void ground(const CDetailManager& grass)
 
 void close()
 {
+	for (auto& j : jobs) fields[j.first] = j.second.get();
+	jobs.clear();
 	for (auto& f : fields)
 	{
 		_RELEASE(f.second.view);

@@ -534,6 +534,9 @@ function on_game_start()
     safe_places()
     teleports()
     RegisterScriptCallback("actor_on_first_update",old_places)
+    -- Hints and the screen of death stand in one large file that scripts change when it is read the first time. That took
+    -- a second and a half at the first campfire or at death, here it is behind the loading screen.
+    RegisterScriptCallback("actor_on_first_update",function() CScriptXmlInit():ParseFile("game_tutorials.xml") end)
     -- Doors between neighbours are not needed: one simply walks there.
     for _,mod in ipairs({lc_custom,lc_extra_transitions}) do 
         if mod and mod.actor_on_first_update then

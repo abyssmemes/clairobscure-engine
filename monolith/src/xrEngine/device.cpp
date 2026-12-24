@@ -484,6 +484,12 @@ void CRenderDevice::on_idle()
 	START_PROFILE("Suspend threads");
 	mt_csEnter.Enter();
 	mt_csLeave.Leave();
+	if (GammaSampler::active() && dwPrecacheFrame)
+	{
+		const float all = slow.GetElapsed_sec() * 1000.f;
+		GammaSampler::frame(all);
+		Msg("GRE first frames: %u left, %.0f ms: world %.0f, picture %.0f, second thread %.0f", dwPrecacheFrame, all, slowMove, slowRender, secondThreadMs);
+	}
 	if (GammaSampler::active() && !dwPrecacheFrame)
 	{
 		static u32 frames = 0, long_ = 0;

@@ -1176,6 +1176,8 @@ void CLevel::destroy_orphans()
 	}
 }
 
+extern "C" int xr_heap_room();
+
 void CLevel::script_gc()
 {
 	PROF_EVENT();
@@ -1185,8 +1187,18 @@ void CLevel::script_gc()
 	static int clean = 0;
 	lua_State* lua = ai().script_engine().lua();
 	const int now = lua_gc(lua, LUA_GCCOUNT, 0);
+	static int worst = 0;
+	worst = _max(worst, now);
 	if (now < clean) clean = now;
-	if (clean && now < clean + _max(clean / 2, 24 * 1024)) return;
+	// Scripts themselves do not stop to clean, this thread does it beside the picture. Only when a lot is made without
+	// a single frame, as while the world appears, they begin on their own.
+	const int spare = _max(now / 2, 64 * 1024);
+	static bool going = false; // a round once begun goes on to its end
+	if (!going && clean && now < clean + 40 * 1024)
+	{
+		lua_gc(lua, LUA_GCAFTER, spare);
+		return;
+	}
 	// What a step costs depends on what lies in it, from 1 to 200 ms, so the time is watched too.
 	CTimer spent;
 	spent.Start();
@@ -1195,7 +1207,10 @@ void CLevel::script_gc()
 	for (int left = psLUA_GCSTEP; left > 0 && !over && spent.GetElapsed_sec() < limit; --left)
 		over = lua_gc(lua, LUA_GCSLICE, 0) != 0;
 	if (over) clean = lua_gc(lua, LUA_GCCOUNT, 0);
-	else clean = _min(clean, now - _max(clean / 2, 24 * 1024)); // go on until the round is over
+	going = !over;
+	lua_gc(lua, LUA_GCAFTER, spare);
+	if (GammaSampler::active() && over) Msg("GRE scripts: %d MB before cleaning, %d after, room for %d more", worst >> 10, clean >> 10, xr_heap_room());
+	if (over) worst = 0;
 }
 
 #ifdef DEBUG_PRECISE_PATH

@@ -193,6 +193,12 @@ public:
 	// The grass of the next square gets ready beside the one in use, then they change places.
 	static CDetailManager* beside;
 	static CDetailManager* reading;
+	static CDetailManager* coming; // not whole yet: one plant is read in a frame
+	IReader* m_plants_file = nullptr;
+	u32 m_plants_read = 0;
+	bool begin();
+	bool plant(); // reads one more, false when there are no more
+	void finish();
 	static void follow(CDetailManager*& now, const Fvector& eye);
 	static void drop();
 	static void take(CDetailManager*& now);

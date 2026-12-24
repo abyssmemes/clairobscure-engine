@@ -1,4 +1,5 @@
 #include "stdafx.h"
+#include "GammaSampler.h"
 #pragma hdrstop
 
 #include "fs_internal.h"
@@ -166,12 +167,15 @@ CInifile::CInifile(LPCSTR szFileName,
 		{
 			if (sect_count)
 				DATA.reserve(sect_count);
+			const u64 from = CPU::QPC();
 			Load(R, path
 #ifndef _EDITOR
 			     , allow_include_func
 #endif
 			);
 			FS.r_close(R);
+			if (GammaSampler::active())
+				if (const float ms = float(CPU::QPC() - from) * 1000.f / float(CPU::qpc_freq); ms > 10.f) Msg("GRE settings: %.0f ms %s", ms, szFileName);
 		}
 	}
 }
@@ -262,6 +266,7 @@ void CInifile::Load(IReader* F, LPCSTR path
 	};
 
 	string_path currentFileName;
+	xr_strcpy(currentFileName, m_file_name);
 	std::unordered_map<std::string, std::unordered_map<std::string, bool>> OverrideToFilename;
 	std::unordered_map<std::string, std::string> SectionToFilename;
 	std::unordered_set<std::string> SectionsToDelete;
@@ -288,6 +293,10 @@ void CInifile::Load(IReader* F, LPCSTR path
 		Sect* Current = 0;
 		MezzStringBuffer str;
 		MezzStringBuffer str2;
+		MezzStringBuffer value_raw;
+		// The short name of the file being read, made again only when the file changes.
+		string_path knownFile = "";
+		shared_str shortName = "";
 
 		BOOL bInsideSTR = FALSE;
 
@@ -324,26 +333,6 @@ void CInifile::Load(IReader* F, LPCSTR path
 			return ParentSet;
 		};
 
-		auto GetRegexMatch = [](std::string InputString, std::string PatternString)
-		{
-			std::regex Pattern = std::regex(PatternString);
-			std::smatch MatchResult;
-
-			std::regex_search(InputString, MatchResult, Pattern);
-
-			if (MatchResult.begin() == MatchResult.end())
-			{
-				return std::string();
-			}
-
-			return MatchResult.begin()->str();
-		};
-
-		auto IsFullRegexMatch = [](std::string InputString, std::string PatternString)
-		{
-			return std::regex_match(InputString, std::regex(PatternString));
-		};
-
 		const auto loadFile = [&, LTXLoad](const string_path _fn, const string_path inc_path, const string_path name)
 		{
 			if (!allow_include_func || allow_include_func(_fn))
@@ -351,9 +340,13 @@ void CInifile::Load(IReader* F, LPCSTR path
 				IReader* I = FS.r_open(_fn);
 				R_ASSERT3(I, "Can't find include file:", name);
 
-				strcpy(currentFileName, name);
+				string_path before;
+				xr_strcpy(before, currentFileName);
+				xr_strcpy(currentFileName, name);
 
 				LTXLoad(I, inc_path, OutputData, ParentDataMap, bOverridesOnly, false);
+
+				xr_strcpy(currentFileName, before);
 
 				FS.r_close(I);
 			}
@@ -374,7 +367,7 @@ void CInifile::Load(IReader* F, LPCSTR path
 					}
 
 					//Overwrite existing override data
-					for (Item CurrentItem : Current->Data)
+					for (const Item& CurrentItem : Current->Data)
 					{
 						insert_item(&SectIt->second, CurrentItem);
 					}
@@ -429,6 +422,17 @@ void CInifile::Load(IReader* F, LPCSTR path
 				FS_FileSet ModFiles;
 				FS.file_list(ModFiles, FilePath.c_str(), FS_ListFiles, ("mod_" + FileName + "_*.ltx").c_str());
 
+				// The names of the other root files, "mod_" before and "_" after. This was a regular expression built anew
+				// for every pair of files, up to 100 ms when a trader appeared.
+				std::vector<std::string> Others;
+				if (!ModFiles.empty())
+					for (auto It2 = AmbiguousFiles.begin(); It2 != AmbiguousFiles.end(); ++It2)
+					{
+						const std::string Name = It2->name.c_str();
+						if (Name.size() > 4 && Name.compare(Name.size() - 3, 3, "ltx") == 0)
+							Others.push_back("mod_" + Name.substr(0, Name.size() - 4) + "_");
+					}
+
 				for (auto It = ModFiles.begin(); It != ModFiles.end(); ++It)
 				{
 					std::string ModFileName = It->name.c_str();
@@ -436,12 +440,11 @@ void CInifile::Load(IReader* F, LPCSTR path
 					//Determine if we should load this mod file, or if it's meant for a different root file
 					BOOL bIsModfileMeantForMe = [&]()
 					{
-						for (auto It2 = AmbiguousFiles.begin(); It2 != AmbiguousFiles.end(); ++It2)
+						for (const std::string& Other : Others)
 						{
-							std::string AmbiguousFileName = GetRegexMatch(It2->name.c_str(), "^.+(?=.ltx$)");
-							std::string AmbiguousFileMatchPattern = std::string("mod_") + AmbiguousFileName + std::string("_.+.ltx");
-
-							if (IsFullRegexMatch(ModFileName, AmbiguousFileMatchPattern))
+							// something, any one sign and "ltx" have to follow
+							if (ModFileName.size() >= Other.size() + 5 && ModFileName.compare(0, Other.size(), Other) == 0 &&
+								ModFileName.compare(ModFileName.size() - 3, 3, "ltx") == 0)
 							{
 								return false;
 							}
@@ -620,7 +623,6 @@ void CInifile::Load(IReader* F, LPCSTR path
 				{
 					bool bIsDelete = str[0] == '!';
 
-					MezzStringBuffer value_raw;
 					char* name = (char*) (str + (bIsDelete ? 1 : 0));
 					char* t = strchr(name, '=');
 					if (t)
@@ -666,13 +668,18 @@ void CInifile::Load(IReader* F, LPCSTR path
 					I.first = (name[0] ? name : NULL);
 					I.second = bIsDelete ? DLTX_DELETE.c_str() : (str2[0] ? str2.GetBuffer() : NULL);
 
-					auto fname = toLowerCaseCopy(trimCopy(getFilename(std::string(currentFileName))));
+					if (strcmp(knownFile, currentFileName) != 0)
+					{
+						xr_strcpy(knownFile, currentFileName);
+						std::string whole(currentFileName);
+						shortName = toLowerCaseCopy(trimCopy(getFilename(whole))).c_str();
+					}
 					// Remove .ltx part, unused for now
 					/*fname.pop_back();
 					fname.pop_back();
 					fname.pop_back();
 					fname.pop_back();*/
-					I.filename = fname.c_str();
+					I.filename = shortName;
 
 					if (*I.first || *I.second)
 					{
@@ -740,14 +747,14 @@ void CInifile::Load(IReader* F, LPCSTR path
 		Sect* CurrentSect = &CurrentSecPair.second;
 		CurrentSect->Name = SectionName.c_str();
 
-		auto IsStringDLTXDelete = [&](shared_str str)
+		auto IsStringDLTXDelete = [&](const shared_str& str)
 		{
 			const char* RawString = str.c_str();
 
-			return RawString && std::string(RawString) == DLTX_DELETE;
+			return RawString && DLTX_DELETE == RawString;
 		};
 
-		auto InsertItemWithDelete = [&](Item CurrentItem, InsertType Type)
+		auto InsertItemWithDelete = [&](const Item& CurrentItem, InsertType Type)
 		{
 			if (IsStringDLTXDelete(CurrentItem.first))
 			{
@@ -790,7 +797,7 @@ void CInifile::Load(IReader* F, LPCSTR path
 			if (It != Data->end())
 			{
 				Sect* DataSection = &It->second;
-				for (Item CurrentItem : DataSection->Data)
+				for (const Item& CurrentItem : DataSection->Data)
 				{
 					InsertItemWithDelete(CurrentItem, bIsBase ? Base : Override);
 				}
@@ -829,10 +836,27 @@ void CInifile::Load(IReader* F, LPCSTR path
 
 			Sect* ParentSec = &ParentIt->second;
 
-			for (Item CurrentItem : ParentSec->Data)
+			// Both lists go by name: they are joined in one pass. Lists of traders have tens of thousands of lines.
+			Items Joined;
+			Joined.reserve(CurrentSect->Data.size() + ParentSec->Data.size());
+			auto Own = CurrentSect->Data.begin();
+			const auto OwnEnd = CurrentSect->Data.end();
+			for (const Item& CurrentItem : ParentSec->Data)
 			{
-				InsertItemWithDelete(CurrentItem, Parent);
+				if (IsStringDLTXDelete(CurrentItem.first))
+				{
+					bDeleteSectionIfEmpty = TRUE;
+					continue;
+				}
+				while (Own != OwnEnd && item_pred(*Own, *CurrentItem.first)) Joined.push_back(std::move(*Own++));
+				if (Own != OwnEnd && Own->first.equal(CurrentItem.first))
+				{
+					if (IsStringDLTXDelete(Own->second)) Own->second = CurrentItem.second;
+				}
+				else Joined.push_back(CurrentItem);
 			}
+			while (Own != OwnEnd) Joined.push_back(std::move(*Own++));
+			CurrentSect->Data.swap(Joined);
 		}
 
 		//Delete entries that are still marked DLTX_DELETE
@@ -937,7 +961,7 @@ void CInifile::Load(IReader* F, LPCSTR path
 		//Finalize
 		if (!bDeleteSectionIfEmpty || CurrentSecPair.second.Data.size())
 		{
-			FinalData.emplace(CurrentSecPair);
+			FinalData.emplace(std::move(CurrentSecPair));
 		}
 
 		FinalizedSections.insert(SectionName);
@@ -951,7 +975,7 @@ void CInifile::Load(IReader* F, LPCSTR path
 	//Merge base and override data together
 	std::vector<std::string> PreviousEvaluations = std::vector<std::string>();
 
-	for (std::pair<std::string, Sect> SectPair : BaseData)
+	for (const auto& SectPair : BaseData)
 	{
 		EvaluateSection(SectPair.first, &PreviousEvaluations);
 	}
@@ -971,10 +995,10 @@ void CInifile::Load(IReader* F, LPCSTR path
 	}
 
 	//Insert all finalized sections into final container
-	for (std::pair<std::string, Sect> SectPair : FinalData)
+	for (auto& SectPair : FinalData)
 	{
 		Sect* NewSect = xr_new<Sect>();
-		*NewSect = SectPair.second;
+		*NewSect = std::move(SectPair.second);
 
 		RootIt I = std::lower_bound(DATA.begin(), DATA.end(), SectPair.first.c_str(), sect_pred);
 		DATA.insert(I, NewSect);
