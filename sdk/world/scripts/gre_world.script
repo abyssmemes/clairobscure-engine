@@ -578,8 +578,37 @@ local function goods_when_asked()
     end
 end
 
+-- Work with an anomaly took any of those that are loaded. They used to be the ones of the location, now a scientist of
+-- the marshes asked to be led to the Red Forest. Going through the list gives those of this location again, and by name
+-- any of the world can still be found.
+local function anomalies_of_here()
+    local list,of,at
+    local function here_only()
+        local now,t=level.name(),time_global()
+        if list and of==now and t-at<5000 and t>=at then return list end
+        list,of,at={},now,t
+        local me,near,best=db.actor:position()
+        for name,binder in pairs(db.anomaly_by_name) do
+            local o=binder.object
+            if o then
+                if alife():level_name(game_graph():vertex(o:game_vertex_id()):level_id())==now then list[name]=binder end
+                local far=o:position():distance_to_sqr(me)
+                if not best or far<best then near,best=name,far end
+            end
+        end
+        if not next(list) and near then list[near]=db.anomaly_by_name[near] end
+        return setmetatable(list,{__index=db.anomaly_by_name})
+    end
+    local places=setmetatable({},{__index=function(_,k)
+        if k=="anomaly_by_name" and db.actor then return here_only() end
+        return db[k]
+    end,__newindex=function(_,k,v) db[k]=v end})
+    for _,mod in ipairs({xr_effects,task_functor,warfare_monkeypatches}) do mod.db=places end
+end
+
 function on_game_start()
     goods_when_asked()
+    anomalies_of_here()
     sounds_around()
     climbing()
     beasts_walk()

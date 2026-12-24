@@ -187,5 +187,6 @@ public:
 // Main configuration file
 extern XRCORE_API CInifile const* pSettings;
 extern XRCORE_API CInifile const* pSettingsAuth;
+extern XRCORE_API void (*read_settings_auth)(); // only a game over the network compares them
 
 #endif //__XR_INI_H__

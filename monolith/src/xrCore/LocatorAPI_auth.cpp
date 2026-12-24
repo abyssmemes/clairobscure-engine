@@ -44,6 +44,7 @@ void CLocatorAPI::auth_runtime(void* params)
 	auth_options* _o = (auth_options*)params;
 
 	CMemoryWriter writer;
+	if (!pSettingsAuth) read_settings_auth();
 	pSettingsAuth->save_as(writer);
 	m_auth_code = crc32(writer.pointer(), writer.size());
 

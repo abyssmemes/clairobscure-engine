@@ -15,6 +15,7 @@
 
 XRCORE_API CInifile const* pSettings = NULL;
 XRCORE_API CInifile const* pSettingsAuth = NULL;
+XRCORE_API void (*read_settings_auth)() = nullptr;
 
 BOOL print_dltx_warnings = FALSE;
 

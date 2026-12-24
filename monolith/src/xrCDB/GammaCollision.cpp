@@ -12,6 +12,7 @@
 namespace Opcode
 {
 #include "OPC_TreeBuilders.h"
+extern std::atomic<int> gWaiting;
 }
 using namespace Opcode;
 
@@ -32,7 +33,7 @@ struct Page
 	std::atomic<int> state{Empty};
 	OPCODE_Model* tree = nullptr;
 	std::thread reader;
-	u32 left = 0, began = 0, took = 0;
+	u32 left = 0, began = 0, took = 0, file = 0, tidy = 0;
 };
 
 CDB::MODEL* model = nullptr;
@@ -75,6 +76,7 @@ void read(u32 index)
 	file->r(verts, l.vertices * sizeof(Fvector));
 	file->r(tris, l.triangles * sizeof(CDB::TRI));
 	FS.r_close(file);
+	page.file = GetTickCount() - page.began;
 	callback(verts, l.vertices, tris, l.triangles, nullptr);
 	for (u32 i = 0; i < l.vertices; ++i) verts[i].add(l.offset);
 
@@ -94,6 +96,7 @@ void read(u32 index)
 			for (auto& v : t.verts) v += l.firstVertex;
 			t.sector = l.sector(t.sector);
 		}
+		page.tidy = GetTickCount() - page.began;
 		OPCODECREATE order;
 		order.NbTris = u32(kept.size());
 		order.NbVerts = l.vertices;
@@ -129,12 +132,14 @@ void begin(u32 i)
 void publish(u32 i)
 {
 	auto& p = *pages[i];
+	++gWaiting;
 	p.reader.join();
+	--gWaiting;
 	model->page(i, GammaWorld::locations[i].bounds, p.tree);
 	p.state = Ready;
 	++changed;
-	Msg("* GRE collision: %s in %u ms, %u triangles", GammaWorld::locations[i].name.c_str(),
-	    p.took, GammaWorld::locations[i].triangles);
+	Msg("* GRE collision: %s in %u ms (file %u, sorted %u), %u triangles", GammaWorld::locations[i].name.c_str(),
+	    p.took, p.file, p.tidy, GammaWorld::locations[i].triangles);
 }
 
 void drop(u32 i)

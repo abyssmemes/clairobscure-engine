@@ -37,6 +37,24 @@ float CLevelGraph::distance(const Fvector& position, const CLevelGraph::CVertex*
 	return (best);
 }
 
+// Around a corner of four cells the way along a line could walk in a circle for ever.
+struct Progress
+{
+	float best = -1.f;
+	u32 still = 0;
+
+	bool stuck(float now)
+	{
+		if (now > best + EPS_L)
+		{
+			best = now;
+			still = 0;
+			return false;
+		}
+		return ++still > 8;
+	}
+};
+
 void CLevelGraph::choose_point(const Fvector& start_point, const Fvector& finish_point, const SContour& _contour,
                                int node_id, Fvector& temp_point, int& saved_index) const
 {
@@ -121,6 +139,7 @@ float CLevelGraph::check_position_in_direction(u32 start_vertex_id, const Fvecto
 	Fvector start_point = start_position, temp_point = start_position, finish_point = finish_position;
 	float fCurDistance = 0.f, fDistance = start_position.distance_to_xz(finish_position);
 	u32 dwCurNode = start_vertex_id;
+	Progress progress;
 
 	while (!inside(vertex(dwCurNode), finish_position) && (fCurDistance < (fDistance + EPS_L)))
 	{
@@ -142,6 +161,7 @@ float CLevelGraph::check_position_in_direction(u32 start_vertex_id, const Fvecto
 		}
 		else
 			return (max_distance);
+		if (progress.stuck(fCurDistance)) return (max_distance);
 	}
 
 	if (inside(vertex(dwCurNode), finish_position) && (_abs(
@@ -178,6 +198,7 @@ float CLevelGraph::mark_nodes_in_direction(u32 start_vertex_id, const Fvector& s
 	Fvector temp_point = start_point;
 	float fDistance = start_point.distance_to(finish_point), fCurDistance = 0.f;
 	u32 dwCurNode = start_vertex_id;
+	Progress progress;
 
 	while (!inside(vertex(dwCurNode), finish_point) && (fCurDistance < (fDistance + EPS_L)))
 	{
@@ -199,6 +220,7 @@ float CLevelGraph::mark_nodes_in_direction(u32 start_vertex_id, const Fvector& s
 		}
 		else
 			return (fCurDistance);
+		if (progress.stuck(fCurDistance)) return (fCurDistance);
 
 		if (tpaMarks)
 			(*tpaMarks)[dwCurNode] = true;
@@ -218,6 +240,7 @@ float CLevelGraph::farthest_vertex_in_direction(u32 start_vertex_id, const Fvect
 	Fvector temp_point = start_point;
 	float fDistance = start_point.distance_to(finish_point), fCurDistance = 0.f;
 	u32 dwCurNode = start_vertex_id;
+	Progress progress;
 
 	while (!inside(vertex(dwCurNode), finish_point) && (fCurDistance < (fDistance + EPS_L)))
 	{
@@ -242,6 +265,7 @@ float CLevelGraph::farthest_vertex_in_direction(u32 start_vertex_id, const Fvect
 		}
 		else
 			return (fCurDistance);
+		if (progress.stuck(fCurDistance)) return (fCurDistance);
 
 		if (tpaMarks)
 			(*tpaMarks)[dwCurNode] = true;

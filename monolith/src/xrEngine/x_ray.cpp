@@ -191,6 +191,20 @@ struct path_excluder_predicate
 
 extern float g_fTimeFactor;
 
+static void ReadSettingsAuth()
+{
+	string_path fname;
+	FS.update_path(fname, "$game_config$", "system.ltx");
+	xr_auth_strings_t tmp_ignore_pathes;
+	xr_auth_strings_t tmp_check_pathes;
+	fill_auth_check_params(tmp_ignore_pathes, tmp_check_pathes);
+
+	path_excluder_predicate tmp_excluder(&tmp_ignore_pathes);
+	CInifile::allow_include_func_t tmp_functor;
+	tmp_functor.bind(&tmp_excluder, &path_excluder_predicate::is_allow_include);
+	pSettingsAuth = xr_new<CInifile>(fname, TRUE, TRUE, FALSE, 0, tmp_functor);
+}
+
 PROTECT_API void InitSettings()
 {
 	string_path fname;
@@ -202,21 +216,7 @@ PROTECT_API void InitSettings()
 	CHECK_OR_EXIT(0 != pSettings->section_count(),
 	              make_string("Cannot find file %s.\nReinstalling application may fix this problem.", fname));
 
-	xr_auth_strings_t tmp_ignore_pathes;
-	xr_auth_strings_t tmp_check_pathes;
-	fill_auth_check_params(tmp_ignore_pathes, tmp_check_pathes);
-
-	path_excluder_predicate tmp_excluder(&tmp_ignore_pathes);
-	CInifile::allow_include_func_t tmp_functor;
-	tmp_functor.bind(&tmp_excluder, &path_excluder_predicate::is_allow_include);
-	pSettingsAuth = xr_new<CInifile>(
-		fname,
-		TRUE,
-		TRUE,
-		FALSE,
-		0,
-		tmp_functor
-	);
+	read_settings_auth = ReadSettingsAuth;
 
 	FS.update_path(fname, "$game_config$", "game.ltx");
 	pGameIni = xr_new<CInifile>(fname, TRUE);

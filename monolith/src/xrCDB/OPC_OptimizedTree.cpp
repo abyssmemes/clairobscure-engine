@@ -63,8 +63,146 @@
 // Precompiled Header
 #include "stdafx.h"
 #pragma hdrstop
+#include <atomic>
+#include <thread>
 
 using namespace Opcode;
+
+namespace Opcode
+{
+std::atomic<int> gWaiting{0}; // somebody waits for a tree: every core helps
+}
+
+namespace
+{
+struct Middle
+{
+	float at[3];
+	udword triangle;
+};
+
+struct Box
+{
+	Point min, max;
+};
+
+struct Direct
+{
+	const IndexedTriangle* triangles;
+	const Point* vertices;
+	Middle* all;
+	AABBNoLeafNode* nodes;
+	std::atomic<int> helpers{0};
+	int most;
+
+	Box triangle(const Middle& m) const
+	{
+		const auto& t = triangles[m.triangle];
+		Box box;
+		box.min = box.max = vertices[t.mVRef[0]];
+		box.min.Min(vertices[t.mVRef[1]]).Min(vertices[t.mVRef[2]]);
+		box.max.Max(vertices[t.mVRef[1]]).Max(vertices[t.mVRef[2]]);
+		return box;
+	}
+
+	// Along the axis where the middles are spread most, at their mean.
+	udword split(Middle* m, udword count) const
+	{
+		if (count == 2) return 1;
+		double sum[3] = {}, square[3] = {};
+		const float zero[3] = {m[0].at[0], m[0].at[1], m[0].at[2]};
+		for (udword i = 0; i < count; ++i)
+			for (int a = 0; a < 3; ++a)
+			{
+				const double v = m[i].at[a] - zero[a];
+				sum[a] += v;
+				square[a] += v * v;
+			}
+		int axis = 0;
+		double widest = -1;
+		for (int a = 0; a < 3; ++a)
+		{
+			const double wide = square[a] - sum[a] * sum[a] / count;
+			if (wide > widest)
+			{
+				widest = wide;
+				axis = a;
+			}
+		}
+		const float mean = float(zero[axis] + sum[axis] / count);
+		Middle *from = m, *to = m + count;
+		for (;;)
+		{
+			while (from < to && from->at[axis] > mean) ++from;
+			while (from < to && !(to[-1].at[axis] > mean)) --to;
+			if (from >= to) break;
+			std::swap(*from++, *--to);
+		}
+		const udword first = udword(from - m);
+		return first && first < count ? first : count / 2;
+	}
+
+	// A branch of N triangles is N-1 nodes in a row, so the place of everything is known at once.
+	Box build(udword first, udword count, udword node)
+	{
+		if (count == 1) return triangle(all[first]);
+		const udword left = split(all + first, count), right = count - left;
+		const udword l = node + 1, r = node + left;
+		Box a, b;
+		std::thread helper;
+		if (count > 40000 && gWaiting.load(std::memory_order_relaxed))
+		{
+			if (helpers.fetch_add(1) < most)
+				helper = std::thread([&]
+				{
+					_initialize_cpu_thread();
+					a = build(first, left, l);
+				});
+			else helpers.fetch_sub(1);
+		}
+		const bool alone = !helper.joinable();
+		if (alone) a = build(first, left, l);
+		b = build(first + left, right, r);
+		if (!alone)
+		{
+			helper.join();
+			helpers.fetch_sub(1);
+		}
+		a.min.Min(b.min);
+		a.max.Max(b.max);
+		auto& n = nodes[node];
+		n.mAABB.mCenter = (a.max + a.min) * .5f;
+		n.mAABB.mExtents = (a.max - a.min) * .5f;
+		n.mData = left == 1 ? size_t(all[first].triangle) << 1 | 1 : size_t(nodes + l);
+		n.mData2 = right == 1 ? size_t(all[first + left].triangle) << 1 | 1 : size_t(nodes + r);
+		return a;
+	}
+};
+}
+
+bool AABBNoLeafTree::Build(const IndexedTriangle* triangles, const Point* vertices, udword count)
+{
+	if (count < 2) return false;
+	mNbNodes = count - 1;
+	mNodes = CALLOC(AABBNoLeafNode, mNbNodes);
+	CHECKALLOC(mNodes);
+	Direct work;
+	work.triangles = triangles;
+	work.vertices = vertices;
+	work.nodes = mNodes;
+	work.most = _max(1, int(std::thread::hardware_concurrency()) - 2);
+	work.all = CALLOC(Middle, count);
+	CHECKALLOC(work.all);
+	for (udword i = 0; i < count; ++i)
+	{
+		const auto& t = triangles[i];
+		const Point &a = vertices[t.mVRef[0]], &b = vertices[t.mVRef[1]], &c = vertices[t.mVRef[2]];
+		work.all[i] = {{(a.x + b.x + c.x) / 3.f, (a.y + b.y + c.y) / 3.f, (a.z + b.z + c.z) / 3.f}, i};
+	}
+	work.build(0, count, 0);
+	CFREE(work.all);
+	return true;
+}
 
 //! Compilation flag:
 //! - true to fix quantized boxes (i.e. make sure they enclose the original ones)
