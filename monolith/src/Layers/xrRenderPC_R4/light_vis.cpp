@@ -18,7 +18,15 @@ void light::vis_prepare()
 	//		. perform testing				= ???,		pending
 
 	u32 frame = Device.dwFrame;
-	if (frame < vis.frame2test) return;
+	if (frame - vis.seen > 2)
+	{
+		// It has just come into the view: shown until the test tells more.
+		if (vis.pending) RImplementation.occq_get(vis.query_id);
+		vis.pending = false;
+		vis.visible = true;
+	}
+	vis.seen = frame;
+	if (vis.pending || frame < vis.frame2test) return;
 
 	float safe_area = VIEWPORT_NEAR;
 	{
@@ -72,7 +80,8 @@ void light::vis_update()
 	//	. test-result:	invisible:
 	//		. shedule for 'next-frame' interval
 
-	if (!vis.pending) return;
+	// The card answers some frames later, the old result holds till then.
+	if (!vis.pending || !RImplementation.HWOCC.occq_ready(vis.query_id)) return;
 
 	u32 frame = Device.dwFrame;
 	u64 fragments = RImplementation.occq_get(vis.query_id);

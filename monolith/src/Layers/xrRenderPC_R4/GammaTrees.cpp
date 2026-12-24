@@ -56,7 +56,7 @@ ID3DShaderResourceView* idView = nullptr;
 u32 idNext = 0;
 ID3DBuffer* grassBuffer = nullptr;
 ID3DShaderResourceView* grassView = nullptr;
-u32 grassNext = 0;
+u32 grassNext = 0, grassTimes = 1;
 
 std::map<std::pair<SVS*, R_constant_table*>, Pass> passes;
 Pass* current = nullptr;
@@ -449,7 +449,11 @@ Grass* grassMap(u32 count, u32& first)
 	if (!grassBuffer) grassBuffer = create(GrassCount, sizeof(Grass), nullptr, grassView);
 	if (!grassView) return nullptr;
 	const bool fresh = !grassNext || grassNext + count > GrassCount;
-	if (fresh) grassNext = 0;
+	if (fresh)
+	{
+		grassNext = 0;
+		++grassTimes;
+	}
 	D3D11_MAPPED_SUBRESOURCE map;
 	if (FAILED(HW.pContext->Map(grassBuffer, 0, fresh ? D3D11_MAP_WRITE_DISCARD : D3D11_MAP_WRITE_NO_OVERWRITE, 0, &map)))
 		return nullptr;
@@ -458,6 +462,7 @@ Grass* grassMap(u32 count, u32& first)
 	return (Grass*)map.pData + first;
 }
 
+u32 grassRound() { return grassTimes; }
 void grassUnmap() { HW.pContext->Unmap(grassBuffer, 0); }
 
 bool grassPass(SVS* vs, R_constant_table* constants)

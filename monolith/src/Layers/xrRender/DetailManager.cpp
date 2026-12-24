@@ -505,6 +505,11 @@ void CDetailManager::UpdateVisibleM()
 						sp.r_items[0].clear_not_free();
 						sp.r_items[1].clear_not_free();
 						sp.r_items[2].clear_not_free();
+#if RENDER==R_R4
+						for (auto& plants : sp.plants) plants.clear_not_free();
+						sp.settled[0] = sp.settled[1] = sp.settled[2] = true;
+						sp.distance = dist_sq;
+#endif
 
 						float R = objects[sp.id]->bv_sphere.R;
 						float Rq_drcp = R * R * dist_sq_rcp; // reordered expression for 'ssa' calc
@@ -535,6 +540,17 @@ void CDetailManager::UpdateVisibleM()
 							Item.alpha_target = 1;
 							Item.distance = dist_sq;
 							Item.position = S.vis.sphere.P;
+#if RENDER==R_R4
+							const Fmatrix& M = Item.mRotY;
+							Plant plant;
+							plant.x.set(M._11 * scale, M._21 * scale, M._31 * scale, M._41);
+							plant.y.set(M._12 * scale, M._22 * scale, M._32 * scale, M._42);
+							plant.z.set(M._13 * scale, M._23 * scale, M._33 * scale, M._43);
+							plant.light.set(Item.c_sun, Item.c_sun, Item.c_sun, Item.c_hemi);
+							plant.ground.set(Item.normal.x, Item.normal.y, Item.normal.z, Item.alpha);
+							sp.plants[vis_id].push_back(plant);
+							if (Item.alpha != 1) sp.settled[vis_id] = false;
+#endif
 							//2							visible[vis_id][sp.id].push_back(&Item);
 						}
 					}
@@ -634,6 +650,9 @@ void __stdcall CDetailManager::MT_CALC()
 			}
 
 			UpdateVisibleM();
+#if RENDER==R_R4
+			gather();
+#endif
 			m_frame_calc = RDEVICE.dwFrame;
 		}
 	MT.Leave();

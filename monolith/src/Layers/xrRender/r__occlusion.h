@@ -41,5 +41,8 @@ public:
 	void occq_destroy();
 	u32 occq_begin(u32& ID); // returns 'order'
 	void occq_end(u32& ID);
+#ifdef USE_DX11
+	bool occq_ready(u32 ID); // the result can be taken without waiting for the card
+#endif
 	occq_result occq_get(u32& ID);
 };
