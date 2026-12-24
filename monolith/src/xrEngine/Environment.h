@@ -450,4 +450,6 @@ public:
 ENGINE_API extern Flags32 psEnvFlags;
 ENGINE_API extern float psVisDistance;
 ENGINE_API extern float gre_far_view; // how many times farther than the weather allows
+ENGINE_API extern float gre_horizon; // the same for clear weather only: fog stays thick, rain opens a part of it
+ENGINE_API extern float gre_far_now; // what came out of both at this moment
 #endif //EnvironmentH

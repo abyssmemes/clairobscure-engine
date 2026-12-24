@@ -493,7 +493,7 @@ void rules(const Fvector& eye, float hour, float strength, const CEnvDescriptor&
 		always += w * a.always;
 		for (u32 k = 0; k < Kinds; ++k) share[k] += w * a.share[k];
 	}
-	const float rain = between(0, .25f, clampr(now.rain_density, 0.f, 1.f)), fog = 1 - between(150, 350, now.fog_distance);
+	const float rain = between(0, .25f, clampr(now.rain_density, 0.f, 1.f)), fog = 1 - between(150, 350, now.fog_distance / gre_far_now);
 	float got[Kinds];
 	for (u32 k = 0; k < Kinds; ++k)
 	{

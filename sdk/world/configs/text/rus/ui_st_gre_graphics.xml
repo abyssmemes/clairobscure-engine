@@ -48,6 +48,9 @@
 	<string id="ui_mcm_gre_graphics_grass">
 		<text>Трава</text>
 	</string>
+	<string id="ui_mcm_gre_graphics_horizon">
+		<text>Дальность обзора в ясную погоду, раз</text>
+	</string>
 	<string id="ui_mcm_gre_graphics_far_grass">
 		<text>Дальняя трава, метров</text>
 	</string>

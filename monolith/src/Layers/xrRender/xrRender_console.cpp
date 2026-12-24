@@ -23,6 +23,7 @@ extern ENGINE_API float gre_thunder;
 #include "../xrRenderPC_R4/GammaBounce.h"
 #include "../xrRenderPC_R4/GammaBatches.h"
 #include "../xrRenderPC_R4/GammaOcclusion.h"
+#include "../xrRenderPC_R4/GammaCull.h"
 #include "../xrRenderPC_R4/GammaLamps.h"
 #include "../xrRenderPC_R4/GammaGlow.h"
 #include "../xrRenderPC_R4/GammaSmoke.h"
@@ -1342,6 +1343,7 @@ void xrRender_initconsole()
 	CMD1(CCC_GreFilm, "gre_film"); // <file.mp4> [frames a second] [megabits], or stop, or shot <file.jpg>
 	CMD4(CCC_Integer, "gre_patient", &GammaFilm::patient, 0, 1); // every picture waits for all its models and textures
 	CMD4(CCC_Float, "gre_near", &Device.ViewportNear, .05f, 5.f); // metres to the nearest thing that is drawn, more of them make far things steadier
+	CMD4(CCC_Float, "gre_horizon", &gre_horizon, 1.f, 8.f); // the same in clear weather, fog stays thick
 	CMD4(CCC_Float, "gre_far_view", &gre_far_view, 1.f, 10.f); // how many times farther than the weather allows
 	CMD4(CCC_Integer, "gre_far_grass", &GammaMeadow::distance, 0, 500); // metres, simple tufts behind the grass of the pack
 	CMD4(CCC_Integer, "gre_swarm", &GammaSwarmR4::enabled, 0, 1); // swarms are drawn
@@ -1357,6 +1359,7 @@ void xrRender_initconsole()
 	CMD4(CCC_Float, "gre_bounce", &GammaBounce::amount, 0.f, 3.f); // light bounced from sunny places
 	CMD4(CCC_Float, "gre_leaves", &GammaBounce::leaves, 0.f, 3.f); // sun through the leaves
 	CMD4(CCC_Integer, "gre_occlusion", &GammaOcclusion::enabled, 0, 1); // what is behind walls and hills is not drawn
+	CMD4(CCC_Integer, "gre_cull", &GammaCull::enabled, 0, 1); // the seen part of the world is chosen by several cores
 	CMD4(CCC_Integer, "gre_batches", &GammaBatches::enabled, 0, 1); // neighbours of one material in one call
 	CMD4(CCC_Integer, "gre_lamps_keep", &GammaLamps::enabled, 0, 1); // shadows of standing lamps are kept between frames
 	extern int gre_shadow_keep;

@@ -45,6 +45,8 @@ public:
 	void __stdcall MT_RENDER();
 	ICF void MT_SYNC()
 	{
+		// Asked for every object: once the picture of this frame is ready, nobody waits for the lock.
+		if (MT_frame_rendered == Device.dwFrame) return;
 		if (g_pGamePersistent->m_pMainMenu && g_pGamePersistent->m_pMainMenu->IsActive())
 			return;
 

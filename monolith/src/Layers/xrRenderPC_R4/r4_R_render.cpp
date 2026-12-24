@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "GammaPostR4.h"
 #include "GammaFrameLog.h"
+#include "GammaCull.h"
 #include "GammaLamps.h"
 #include "GammaOcclusion.h"
 #include "GammaAir.h"
@@ -41,8 +42,11 @@ void CRender::render_main(Fmatrix& m_ViewProjection, bool _fportals)
 		//!!! BECAUSE OF PARALLEL HOM RENDERING TRY TO DELAY ACCESS TO HOM AS MUCH AS POSSIBLE
 		//!!!
 		{
-			// Traverse object database
-			g_SpatialSpace->q_frustum
+			// Traverse object database, the second pass of a frame sees the same things
+			static xr_vector<ISpatial*> sameObjects;
+			const bool second = !_fportals && phase == PHASE_NORMAL && forwardFrame == Device.dwFrame;
+			if (second) lstRenderables = sameObjects;
+			else g_SpatialSpace->q_frustum
 			(
 				lstRenderables,
 				ISpatial_DB::O_ORDERED,
@@ -51,7 +55,11 @@ void CRender::render_main(Fmatrix& m_ViewProjection, bool _fportals)
 			);
 
 			// (almost) Exact sorting order (front-to-back)
-			std::sort(lstRenderables.begin(), lstRenderables.end(), pred_sp_sort);
+			if (!second)
+			{
+				std::sort(lstRenderables.begin(), lstRenderables.end(), pred_sp_sort);
+				if (phase == PHASE_NORMAL) sameObjects = lstRenderables;
+			}
 
 			// Determine visibility for dynamic part of scene
 			set_Object(0);
@@ -83,6 +91,7 @@ void CRender::render_main(Fmatrix& m_ViewProjection, bool _fportals)
 			}
 		}
 
+		if (phase == PHASE_NORMAL) GammaFrameLog::mark(_fportals ? "calc portals" : "forw portals");
 		// Traverse sector/portal structure
 		PortalTraverser.traverse
 		(
@@ -94,6 +103,13 @@ void CRender::render_main(Fmatrix& m_ViewProjection, bool _fportals)
 			//. disabled scissoring (HW.Caps.bScissor?CPortalTraverser::VQ_SCISSOR:0)	// generate scissoring info
 		);
 
+		const bool whole = pmask[0] && phase == PHASE_NORMAL && GammaOcclusion::looking;
+		if (whole)
+		{
+			GammaFrameLog::mark("calc walls"); // the picture of the occluders, if it is not ready yet
+			HOM.MT_SYNC();
+			GammaFrameLog::mark("calc static");
+		}
 		// Determine visibility for static geometry hierrarhy
 		const bool known = !pmask[0] && pmask[1] && phase == PHASE_NORMAL && forwardFrame == Device.dwFrame;
 		if (known)
@@ -105,10 +121,12 @@ void CRender::render_main(Fmatrix& m_ViewProjection, bool _fportals)
 			for (u32 v_it = 0; v_it < sector->r_frustums.size(); v_it++)
 			{
 				set_Frustum(&(sector->r_frustums[v_it]));
-				add_Geometry(root);
+				if (whole && GammaCull::enabled) GammaCull::add(root, sector->r_frustums[v_it]);
+				else add_Geometry(root);
 			}
 		}
 
+		if (phase == PHASE_NORMAL) GammaFrameLog::mark(_fportals ? "calc things" : "forw things");
 		// Traverse frustums
 		for (u32 o_it = 0; o_it < lstRenderables.size(); o_it++)
 		{
@@ -364,6 +382,7 @@ void CRender::Render()
 	GammaOcclusion::looking = true;
 	render_main(Device.mFullTransform, true);
 	GammaOcclusion::looking = false;
+	GammaFrameLog::mark("calc end");
 	set_Recorder(NULL);
 	r_pmask(true, false); // disable priority "1"
 	Device.Statistic->RenderCALC.End();

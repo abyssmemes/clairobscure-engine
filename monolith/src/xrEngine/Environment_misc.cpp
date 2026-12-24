@@ -444,10 +444,13 @@ void CEnvDescriptorMixer::lerp(CEnvironment* env, CEnvDescriptor& A, CEnvDescrip
 
 	sky_rotation = (fi * A.sky_rotation + f * B.sky_rotation);
 
+	const float reach = fi * A.far_plane + f * B.far_plane, wet = clampr(fi * A.rain_density + f * B.rain_density, 0.f, 1.f);
+	const float clear = clampr((reach - 350.f) / 150.f, 0.f, 1.f) * (1.f - .75f * wet);
+	gre_far_now = _max(gre_far_view, 1.f + (gre_horizon - 1.f) * clear);
 	if (Mdf.use_flags.test(eViewDist))
-		far_plane = (fi * A.far_plane + f * B.far_plane + Mdf.far_plane) * psVisDistance * gre_far_view * modif_power;
+		far_plane = (fi * A.far_plane + f * B.far_plane + Mdf.far_plane) * psVisDistance * gre_far_now * modif_power;
 	else
-		far_plane = (fi * A.far_plane + f * B.far_plane) * psVisDistance * gre_far_view;
+		far_plane = reach * psVisDistance * gre_far_now;
 
 	fog_color.lerp(A.fog_color, B.fog_color, f);
 	if (Mdf.use_flags.test(eFogColor))
@@ -460,7 +463,7 @@ void CEnvDescriptorMixer::lerp(CEnvironment* env, CEnvDescriptor& A, CEnvDescrip
 		fog_density *= modif_power;
 	}
 
-	fog_distance = (fi * A.fog_distance + f * B.fog_distance) * gre_far_view;
+	fog_distance = (fi * A.fog_distance + f * B.fog_distance) * gre_far_now;
 	clamp(fog_distance, 1.f, far_plane - 10);
 	fog_near = (1.0f - fog_density) * 0.85f * fog_distance;
 	fog_far = 0.99f * fog_distance;

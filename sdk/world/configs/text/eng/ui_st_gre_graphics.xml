@@ -48,6 +48,9 @@
 	<string id="ui_mcm_gre_graphics_grass">
 		<text>Grass</text>
 	</string>
+	<string id="ui_mcm_gre_graphics_horizon">
+		<text>View distance in clear weather, times</text>
+	</string>
 	<string id="ui_mcm_gre_graphics_far_grass">
 		<text>Distant grass, metres</text>
 	</string>

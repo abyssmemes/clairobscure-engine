@@ -346,7 +346,7 @@ void weather(const Fvector& eye)
 	const float hour = env.GetGameTime() / 3600.f;
 	auto span = [&](const Fvector4& s) { return between(s.x, s.y, hour) * (1 - between(s.z, s.w, hour)); };
 	const float day = between(5, 7, hour) * (1 - between(20, 22, hour));
-	const float rain = clampr(now.rain_density, 0.f, 1.f), thick = 1 - between(150, 350, now.fog_distance);
+	const float rain = clampr(now.rain_density, 0.f, 1.f), thick = 1 - between(150, 350, now.fog_distance / gre_far_now);
 	wet = clampr(wet + Device.fTimeDelta * (rain > .1f ? rain / 60.f : -1 / 400.f), 0.f, 1.f);
 	const float wind = clampr(_max(now.wind_velocity, 60.f) * .001f, 0.f, 1.f);
 

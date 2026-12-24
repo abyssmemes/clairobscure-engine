@@ -7,7 +7,7 @@ local function title(id) return {id="title_"..id,type="title",text="ui_mcm_gre_g
 
 local function all(v)
     return {air_dust=v,air_pollen=v,air_leaves=v,air_midges=v,air_fireflies=v,mist=v,smoke=v,clouds=math.min(v,1),
-        far_grass=280*v,corners=math.min(math.max(0.67*v,0.5),1),bounce=v,leaves=v,water=v,wet=math.min(v,1),
+        far_grass=280*v,horizon=v==0 and 1 or 1+2*v,corners=math.min(math.max(0.67*v,0.5),1),bounce=v,leaves=v,water=v,wet=math.min(v,1),
         drizzle=v,snow=v,frost=math.min(v,1),breath_own=v,breath_people=v,breath_beasts=v}
 end
 
@@ -20,6 +20,7 @@ function on_mcm_load()
         slider("air_dust",2),slider("air_pollen",2),slider("air_leaves",2),slider("air_midges",2),slider("air_fireflies",2),
         title("sky"),
         slider("mist",3),slider("smoke",3),slider("clouds",1),
+        {id="horizon",type="track",val=2,cmd="gre_horizon",min=1,max=8,step=0.5},
         title("grass"),
         metres("far_grass",500),
         title("light"),

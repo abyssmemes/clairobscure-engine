@@ -25,10 +25,28 @@ void R_dsgraph_structure::r_dsgraph_render_lods(bool _setup_zb, bool _clear)
 	u32 shid = _setup_zb ? SE_R1_LMODELS : SE_R1_NORMAL_LQ;
 	// Forests of several locations use several pictures. They write depth, so one draw per picture is enough.
 	if (_setup_zb)
-		std::stable_sort(lstLODs.begin(), lstLODs.end(), [shid](const R_dsgraph::_LodItem& a, const R_dsgraph::_LodItem& b)
+	{
+		// The pictures are few: gather the trees of each one and keep their order.
+		static xr_vector<std::pair<ShaderElement*, xr_vector<R_dsgraph::_LodItem>>> groups;
+		u32 last = 0;
+		for (auto& g : groups) g.second.clear_not_free();
+		for (const auto& item : lstLODs)
 		{
-			return a.pVisual->shader->E[shid]._get() < b.pVisual->shader->E[shid]._get();
-		});
+			ShaderElement* e = item.pVisual->shader->E[shid]._get();
+			if (last >= groups.size() || groups[last].first != e)
+			{
+				for (last = 0; last < groups.size() && groups[last].first != e; ++last);
+				if (last == groups.size())
+				{
+					groups.push_back(std::make_pair(e, xr_vector<R_dsgraph::_LodItem>()));
+				}
+			}
+			groups[last].second.push_back(item);
+		}
+		lstLODs.clear();
+		for (const auto& g : groups) lstLODs.insert(lstLODs.end(), g.second.begin(), g.second.end());
+		if (groups.size() > 256) groups.clear();
+	}
 	FLOD* firstV = (FLOD*)lstLODs[0].pVisual;
 	ref_selement cur_S = firstV->shader->E[shid];
 	float ssaRange = r_ssaLOD_A - r_ssaLOD_B;
