@@ -176,6 +176,12 @@ extern bool IsGameTypeSingle();
 void CMainMenu::Activate(bool bActivate)
 {
 	if (!!m_Flags.test(flActive) == bActivate) return;
+	if (bActivate && !g_pGameLevel)
+	{
+		// the game was left in the middle of a save: there is nothing to take the picture of, and the menu must come
+		m_Flags.set(flGameSaveScreenshot, FALSE);
+		m_screenshotFrame = u32(-1);
+	}
 	if (m_Flags.test(flGameSaveScreenshot)) return;
 	if ((m_screenshotFrame == Device.dwFrame) ||
 		(m_screenshotFrame == Device.dwFrame - 1) ||
@@ -295,6 +301,8 @@ bool CMainMenu::ReloadUI()
 			m_startDialog->HideDialog();
 		CleanInternals();
 	}
+	::luabind::functor<void> ours;
+	if (ai().script_engine().functor("clair_menu.install", ours)) ours();
 	DLL_Pure* dlg = NEW_INSTANCE(TEXT2CLSID("MAIN_MNU"));
 	if (!dlg)
 	{

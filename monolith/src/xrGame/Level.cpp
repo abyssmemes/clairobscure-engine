@@ -1,5 +1,6 @@
 #include "pch_script.h"
 #include "../xrCore/GammaSampler.h"
+#include "../xrCore/GammaWorld.h"
 #include "xrEngine/FDemoRecord.h"
 #include "xrEngine/FDemoPlay.h"
 #include "xrEngine/Environment.h"
@@ -69,6 +70,10 @@
 #include "debug_text_tree.h"
 #endif
 #include "GammaSwarm.h"
+#include "GammaBreath.h"
+#include "GammaDive.h"
+#include "GammaAmbience.h"
+#include "GammaPlace.h"
 #ifdef DEBUG
 #endif
 extern ENGINE_API bool g_dedicated_server;
@@ -279,6 +284,9 @@ CLevel::~CLevel()
 	hud_zones_list = nullptr;
 	Msg("- Destroying level");
 	GammaSwarmLife::clear();
+	GammaBreath::clear();
+	GammaDive::clear();
+	GammaAmbience::clear();
 	Engine.Event.Handler_Detach(eEntitySpawn, this);
 	Engine.Event.Handler_Detach(eEnvironment, this);
 	Engine.Event.Handler_Detach(eChangeTrack, this);
@@ -582,7 +590,9 @@ void CLevel::ProcessPrefetchEvents(void* args)
 				if (prefetched_models->find(model) == prefetched_models->end())
 				{
 					if (spawn_antifreeze_debug) Msg("[ProcessPrefetchEvents] Prefetching model '%s' for spawn event", model.c_str());
+					::Render->hud_loading_ahead = E.hands ? GetCurrentThreadId() : 0;
 					::Render->models_PrefetchOne(model.c_str(), false);
+					::Render->hud_loading_ahead = 0;
 					prefetched_models->insert(model); // add model to prefetched models set to avoid double prefetching
 				}
 			}
@@ -591,17 +601,44 @@ void CLevel::ProcessPrefetchEvents(void* args)
 		g.Enter();
 		for (auto& E : saved_prefetch_events)
 		{
-			spawn_events->insert(E.p); // reinsert the event to spawn_events queue for further processing
+			if (E.spawn) spawn_events->insert(E.p); // reinsert the event to spawn_events queue for further processing
 		}
 
 		if (spawn_antifreeze_debug) Msg("[ProcessPrefetchEvents] finished, spawn_events queue size %d", spawn_events->queue.size());
 	}
 }
 
+// Scripts want models of those who are about to come near. They are read in the background as well.
+void CLevel::read_model_ahead(LPCSTR name, bool hands)
+{
+	if (hands && (!spawn_antifreeze || !prefetch_events)) return; // it is read when taken in the hands
+	if (!hands && (!spawn_antifreeze || !g_bootComplete || !prefetch_events))
+	{
+		::Render->models_PrefetchOne(name);
+		return;
+	}
+	string_path model;
+	xr_strcpy(model, name);
+	xr_strlwr(model);
+	if (strext(model)) *strext(model) = 0;
+	if (!model[0]) return;
+	prefetch_event E;
+	E.models.insert(model);
+	E.spawn = false;
+	E.hands = hands;
+	xrCriticalSectionGuard g(prefetch_cs);
+	prefetch_events->push_back(E);
+}
+
 // demonized: If called manually, be aware of ProcessPrefetchEvents thread, which may modify spawn_events queue at the same time, maybe fix later
 void CLevel::ProcessSpawnEvents()
 {
 	PROF_EVENT("ProcessSpawnEvents");
+	// A camp that wakes up brings dozens of people and their things at once. They come in the same
+	// order, but only as many in one frame as it can bear: the first one always, the rest while there is time.
+	CTimer spent;
+	spent.Start();
+	const bool one_world = GammaWorld::active();
 	for (auto it = spawn_events->queue.begin(); it != spawn_events->queue.end();)
 	{
 		const NET_Event& E = *it;
@@ -640,8 +677,12 @@ void CLevel::ProcessSpawnEvents()
 	spawn:
 		u16 dummy16;
 		P.r_begin(dummy16);
-		cl_Process_Spawn(P);
+		{
+			GammaSampler::Part part(*section);
+			cl_Process_Spawn(P);
+		}
 		it = spawn_events->queue.erase(it);
+		if (one_world && Device.dwPrecacheFrame == 0 && spent.GetElapsed_sec() > .004f) break;
 	}
 }
 #endif
@@ -786,12 +827,16 @@ void CLevel::ProcessGameEvents()
 
 					u16 dummy16;
 					P.r_begin(dummy16);
+					GammaSampler::Part part("spawn at once");
 					cl_Process_Spawn(P);
 					break;
 				}
 			case M_EVENT:
 				{
 					PROF_EVENT("ProcessGameEvents M_EVENT");
+					string64 name = "";
+					if (GammaSampler::active()) xr_sprintf(name, "event %d", int(type));
+					GammaSampler::Part part(name);
 					cl_Process_Event(dest, type, P);
 					break;
 				}
@@ -916,6 +961,9 @@ void CLevel::OnFrame()
 	Device.Statistic->TEST0.Begin();
 	BulletManager().CommitEvents();
 	GammaSwarmLife::frame();
+	GammaBreath::frame();
+	GammaDive::frame();
+	GammaPlace::pass();
 	Device.Statistic->TEST0.End();
 	// Client receive
 	if (net_isDisconnected())
@@ -933,6 +981,7 @@ void CLevel::OnFrame()
 	else
 	{
 		Device.Statistic->netClient1.Begin();
+		GammaSampler::Part part("client receive");
 		ClientReceive();
 		Device.Statistic->netClient1.End();
 	}
@@ -969,9 +1018,15 @@ void CLevel::OnFrame()
 			GameTaskManager().UpdateTasks();
 		}
 	}
-	destroy_orphans();
+	{
+		GammaSampler::Part part("orphans");
+		destroy_orphans();
+	}
 	// Inherited update
-	inherited::OnFrame();
+	{
+		GammaSampler::Part part("objects");
+		inherited::OnFrame();
+	}
 	// Draw client/server stats
 	if (!g_dedicated_server && psDeviceFlags.test(rsStatistic))
 	{
@@ -1121,6 +1176,8 @@ void CLevel::destroy_orphans()
 	}
 }
 
+extern "C" int xr_heap_room();
+
 void CLevel::script_gc()
 {
 	PROF_EVENT();
@@ -1130,10 +1187,30 @@ void CLevel::script_gc()
 	static int clean = 0;
 	lua_State* lua = ai().script_engine().lua();
 	const int now = lua_gc(lua, LUA_GCCOUNT, 0);
+	static int worst = 0;
+	worst = _max(worst, now);
 	if (now < clean) clean = now;
-	if (clean && now < clean + _max(clean / 2, 24 * 1024)) return;
-	if (lua_gc(lua, LUA_GCSTEP, psLUA_GCSTEP)) clean = lua_gc(lua, LUA_GCCOUNT, 0);
-	else clean = _min(clean, now - _max(clean / 2, 24 * 1024)); // go on until the round is over
+	// Scripts themselves do not stop to clean, this thread does it beside the picture. Only when a lot is made without
+	// a single frame, as while the world appears, they begin on their own.
+	const int spare = _max(now / 2, 64 * 1024);
+	static bool going = false; // a round once begun goes on to its end
+	if (!going && clean && now < clean + 40 * 1024)
+	{
+		lua_gc(lua, LUA_GCAFTER, spare);
+		return;
+	}
+	// What a step costs depends on what lies in it, from 1 to 200 ms, so the time is watched too.
+	CTimer spent;
+	spent.Start();
+	const float limit = now > clean * 3 ? .012f : .004f;
+	bool over = false;
+	for (int left = psLUA_GCSTEP; left > 0 && !over && spent.GetElapsed_sec() < limit; --left)
+		over = lua_gc(lua, LUA_GCSLICE, 0) != 0;
+	if (over) clean = lua_gc(lua, LUA_GCCOUNT, 0);
+	going = !over;
+	lua_gc(lua, LUA_GCAFTER, spare);
+	if (GammaSampler::active() && over) Msg("GRE scripts: %d MB before cleaning, %d after, room for %d more", worst >> 10, clean >> 10, xr_heap_room());
+	if (over) worst = 0;
 }
 
 #ifdef DEBUG_PRECISE_PATH

@@ -3,10 +3,14 @@
 
 #pragma warning(push)
 #pragma warning(disable:4995)
+#if defined(USE_DX11)
+#include "../xrRenderPC_R4/GammaScale.h"
+#endif
 #include <d3dx9.h>
 #pragma warning(pop)
 
 #include "ResourceManager.h"
+#include "../../xrCore/GammaCold.h"
 #include "blenders\Blender_Recorder.h"
 #include "blenders\Blender.h"
 
@@ -670,7 +674,7 @@ static class cl_rain_params : public R_constant_setup
 
 	virtual void setup(R_constant* C)
 	{
-		float rainDensity = g_pGamePersistent->Environment().CurrentEnv->rain_density;
+		float rainDensity = g_pGamePersistent->Environment().CurrentEnv->rain_density * (1 - GammaCold::snow) + .12f * GammaCold::drizzle; // snow makes no splashes
 		float rainWetness = g_pGamePersistent->Environment().wetness_factor;
 
 		RCache.set_c(C, rainDensity, rainWetness, 0.0f, 0.0f);
@@ -1162,6 +1166,12 @@ static class ssfx_jitter : public R_constant_setup
 		float JitterY = 0;
 
 #if defined(USE_DX11)
+		Fvector2 shift;
+		if (GammaScale::shift(shift))
+		{
+			RCache.set_c(C, shift.x, shift.y, 1.f, ps_ssfx_taa.w);
+			return;
+		}
 		if (ps_ssfx_taa.x > 0 && RImplementation.o.ssfx_taa)
 		{
 			static Fvector2 TAA_Offset[4] = 

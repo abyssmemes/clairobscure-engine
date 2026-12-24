@@ -740,6 +740,22 @@ bool CUIXmlInit::InitFont(CUIXml& xml_doc, LPCSTR path, int index, u32& color, C
 	color = GetColor(xml_doc, path, index, 0xff);
 
 	LPCSTR font_name = xml_doc.ReadAttrib(path, index, "font", NULL);
+	if (font_name && CUITextureMaster::Plain())
+	{
+		// The menu has letters and tones of its own
+		static const LPCSTR ours[][2] = {{"arial_14", "clair_small"}, {LETTERICA16_FONT_NAME, "clair_small"}, {SMALL_FONT_NAME, "clair_small"},
+			{LETTERICA18_FONT_NAME, "clair_text"}, {MEDIUM_FONT_NAME, "clair_text"}, {GRAFFITI19_FONT_NAME, "clair_head"}, {GRAFFITI22_FONT_NAME, "clair_head"},
+			{LETTERICA25_FONT_NAME, "clair_head"}, {GRAFFITI32_FONT_NAME, "clair_menu"}, {GRAFFITI50_FONT_NAME, "clair_title"}};
+		for (auto& f : ours)
+			if (!xr_strcmp(font_name, f[0]))
+			{
+				font_name = f[1];
+				const u32 r = color_get_R(color), g = color_get_G(color), b = color_get_B(color), most = _max(r, _max(g, b));
+				const u32 tone = _min(255u, most * 11 / 10 + 12);
+				color = color_rgba(tone, tone, tone, color_get_A(color));
+				break;
+			}
+	}
 	if (!font_name)
 	{
 		pFnt = NULL;
@@ -793,8 +809,8 @@ bool CUIXmlInit::InitFont(CUIXml& xml_doc, LPCSTR path, int index, u32& color, C
 		}
 		else
 		{
-			R_ASSERT3(0, "unknown font", font_name);
-			pFnt = NULL;
+			pFnt = UI().Font().More(font_name);
+			R_ASSERT3(pFnt, "unknown font", font_name);
 		}
 	}
 	return true;

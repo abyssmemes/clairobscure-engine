@@ -1,61 +1,269 @@
 -- One world: objects of far places leave memory while the player stays on the same level.
 -- The game used to do that only when the whole level was left, so a few lists must be cleaned here.
 
--- Where the old locations lie in the world: name, west, south, east, north.
-local places={
-    {"jupiter",-754,4382,206,5382},
-    {"k00_marsh",-1418,-570,-414,406},
-    {"k01_darkscape",844,-546,2116,770},
-    {"k02_trucks_cemetery",1216,2202,1972,3082},
-    {"l01_escape",-292,-484,392,716},
-    {"l02_garbage",-274,1038,426,1742},
-    {"l03_agroprom",-1034,904,-442,1484},
-    {"l04_darkvalley",1004,1184,1428,1940},
-    {"l05_bar",-486,2022,274,2918},
-    {"l06_rostok",-454,2162,-58,2738},
-    {"l07_military",-96,3176,520,3712},
-    {"l08_yantar",-1272,1976,-724,2476},
-    {"l09_deadcity",-1388,2962,-876,3430},
-    {"l10_limansk",-1270,4232,-1074,5028},
-    {"l10_radar",394,3888,1098,4508},
-    {"l10_red_forest",-898,3700,-354,4360},
-    {"l11_hospital",-872,5344,-824,5656},
-    {"l11_pripyat",532,4716,904,5512},
-    {"l12_stancia",-370,6658,782,7162},
-    {"l12_stancia_2",-370,7150,758,7618},
-    {"l13_generators",-864,7718,-276,8302},
-    {"pripyat",1018,4842,1614,5686},
-    {"y04_pole",218,620,574,924},
-    {"zaton",-830,5448,398,6724},
-}
--- The old location a point belongs to, between the locations the nearest one.
-function place(p)
-    local best,name=1e9
-    for _,v in ipairs(places) do
-        local dx,dz=math.max(v[2]-p.x,0,p.x-v[4]),math.max(v[3]-p.z,0,p.z-v[5])
-        local d=dx*dx+dz*dz+(v[4]-v[2])*(v[5]-v[3])*1e-7 -- where two overlap the smaller one is meant
-        if d<best then best,name=d,v[1] end
-    end
-    return name
+-- The engine tells scripts the old location of every place: level.name(), level_id() of a game vertex.
+-- A few scripts only want to know what is loaded together with the player. For them the world is one level.
+local function whole_world(mod)
+    if not mod then return end
+    local known={}
+    local graph={valid_vertex_id=function(_,id) return game_graph():valid_vertex_id(id) end,vertex=function(_,id)
+        local v=known[id]
+        if not v then
+            local real=game_graph():vertex(id)
+            v={level_id=function() return real:world_id() end,level_point=function() return real:level_point() end,
+                game_point=function() return real:game_point() end,level_vertex_id=function() return real:level_vertex_id() end}
+            known[id]=v
+        end
+        return v
+    end}
+    mod.game_graph=function() return graph end
+    mod.level=setmetatable({name=level.world_name},{__index=level})
 end
 
--- Monolith, Sin and ISG are kept out of the south by the name of the location. The world has one name,
--- the southern one, so they were removed everywhere, even in Pripyat.
-local function north_stays_north()
-    local mod=grok_no_north_faction_in_south
-    if not mod then return end
-    local real=alife
-    mod.alife=function()
-        local sim=real()
-        return {actor=function() return sim:actor() end,object=function(_,id) return sim:object(id) end,release=function(_,o) if o then return sim:release(o,true) end end,
-            level_name=function() return place(db.actor:position()) end}
+-- Scripts that look at the name of the location once, when it is loaded. Nothing is loaded at the
+-- border of two locations, so they are asked again there.
+local FIRST={"ssfx_lut","ssfx_terrain_parallax","ssfx_underground_check","grok_psy_fields_in_the_north",
+    "grok_artefacts_random_spawner","bind_anomaly_field","bind_anomaly_zone","npe_gamma_tutorial_vehicle_mcm"}
+local first
+local function first_updates()
+    first={}
+    for i=1,10 do
+        local n,v=debug.getupvalue(axr_main.callback_set,i)
+        if n=="intercepts" then
+            for f in pairs(v["actor_on_first_update"] or {}) do
+                local from=type(f)=="function" and string.lower(debug.getinfo(f,"S").source) or ""
+                for _,name in ipairs(FIRST) do if string.find(from,name..".script",1,true) then first[#first+1]=f end end
+            end
+        end
     end
+end
+
+-- The pack of dynamic anomalies goes through all the 65534 numbers an object can have, several times on entering a
+-- location, 150-250 ms in one go. All it looks for is the living and the anomalies. Their numbers are gathered
+-- beforehand, a part every frame, and then its own functions run at once and ask only of these.
+-- Not a coroutine: the engine keeps the thread a script object was made in, and crashed when it was gone.
+local living,anomalies,at_id,ready={},{},nil,{}
+local new_living,new_anomalies
+local function sort_out(o)
+    local class=o:clsid()
+    if IsMonster(nil,class) or IsStalker(nil,class) then new_living[o.id]=true
+    elseif IsAnomaly(nil,class) then new_anomalies[o.id]=true end
+end
+local function gather()
+    local sim=alife()
+    for id=at_id,math.min(at_id+1499,65534) do
+        local o=sim:object(id)
+        if o then sort_out(o) end
+    end
+    at_id=at_id+1500
+    if at_id<=65534 then return false end
+    at_id=nil
+    living,anomalies=new_living,new_anomalies
+    UnregisterScriptCallback("server_entity_on_register",sort_out)
+    local now=ready
+    ready={}
+    for _,f in ipairs(now) do f() end
+    return at_id==nil
+end
+local function when_gathered(f)
+    for _,g in ipairs(ready) do if g==f then return end end
+    ready[#ready+1]=f
+    if at_id then return end
+    new_living,new_anomalies,at_id={},{},1
+    RegisterScriptCallback("server_entity_on_register",sort_out)
+    AddUniqueCall(gather)
+end
+
+-- The two functions of the pack that look for the living only.
+local function only_living(mod,name)
+    local whole,sim=mod[name],mod.alife
+    local simulator=setmetatable({},{__index=function(t,k)
+        local f=function(_,...)
+            if k=="object" and not living[(...)] then return nil end
+            local real=sim()
+            return real[k](real,...)
+        end
+        rawset(t,k,f)
+        return f
+    end})
+    mod[name]=function(...)
+        mod.alife=function() return simulator end
+        local ok,result=pcall(whole,...)
+        mod.alife=sim
+        if not ok then log("! GRE world: "..name..": "..tostring(result)) end
+        return result
+    end
+    return function() mod[name]=whole end
+end
+local function change_anomalies()
+    local mod=drx_da_main
+    local back={only_living(mod,"remove_all_restrictions"),only_living(mod,"get_obj_restrictions")}
+    for i=1,20 do -- it does not work twice in five seconds, but there may be two borders in that time
+        if debug.getupvalue(mod.drx_da_actor_on_update_callback,i)=="tg" then debug.setupvalue(mod.drx_da_actor_on_update_callback,i,0) end
+    end
+    local ok,why=pcall(mod.drx_da_actor_on_update_callback)
+    for _,f in ipairs(back) do f() end
+    if not ok then log("! GRE world: anomalies of the location: "..tostring(why)) end
+end
+
+-- One matter in a frame: nobody should feel the border.
+local todo={}
+local function later(f) todo[#todo+1]=f end
+local function do_one() if todo[1] then table.remove(todo,1)() end end
+
+local here,since,through
+local function entered(old,new)
+    if not first then later(first_updates) end
+    later(function() for i=#first,1,-1 do table.insert(todo,1,first[i]) end end)
+    if game_statistics then later(game_statistics.on_game_load) end
+    xr_box.ph_item_box_manager=nil -- what lies in boxes depends on the location
+    local under=level_weathers.valid_levels[new]==nil
+    if under~=level_weathers.bLevelUnderground then
+        level_weathers.bLevelUnderground=under
+        SetEvent("underground",under)
+        level_weathers.get_weather_manager():reset()
+    end
+    -- anomalies of the location that change after an emission
+    if drx_da_main then later(function()
+        drx_da_main.unregister_anomalies_behaviour()
+        UnregisterScriptCallback("actor_on_update",drx_da_main.actor_on_update)
+        alife_storage_manager.get_state().drx_da_previous_level=old
+        when_gathered(change_anomalies)
+    end) end
+end
+local function watch()
+    do_one()
+    crows_left_behind()
+    local now=level.name()
+    if now==here then since=nil return end
+    if not here then here=now return end
+    -- walking along the border is not entering every time, a door is
+    since=since or time_global()
+    if time_global()-since<3000 and not through then return end
+    local old=here
+    here,since,through=now,nil,nil
+    log("* GRE world: the player is in "..now)
+    entered(old,now)
+end
+
+-- The engine carried the player through a door of a laboratory. Friends come along.
+function passed(from,to)
+    through=true
+    level.remove_pp_effector(1313)
+    RemoveTimeEvent(0,"delay_travel") -- the zone at the door carries the player to it 3 s later, one is through already
+    CreateTimeEvent("gre_world","friends",1,function()
+        local cell,game,place=db.actor:level_vertex_id(),db.actor:game_vertex_id(),db.actor:position()
+        for id,friends in pairs(axr_companions and axr_companions.companion_squads or {}) do
+            local squad=alife():object(id)
+            if friends and squad and squad.commander_id then
+                local near=true
+                for k in squad:squad_members() do
+                    local npc=db.storage[k.id] and db.storage[k.id].object
+                    if (npc and npc:has_info("npcx_beh_wait")) or k.object.position:distance_to(from)>150 then near=false end
+                end
+                if near then TeleportSquad(squad,place,cell,game) end
+            end
+        end
+        return true
+    end)
+end
+
+-- Who is carried away while in sight writes down the old cell when leaving, after the teleport cleared it,
+-- and goes back there on the next meeting. That one note is thrown away.
+local FORGET={__newindex=function(t,k,v)
+    if k=="level_vertex_id" and v then setmetatable(t,nil) else rawset(t,k,v) end
+end}
+local function teleports()
+    local object,squad=TeleportObject,TeleportSquad
+    local function seen(id)
+        local o=alife():object(id)
+        return o and o.online and db.offline_objects[id]
+    end
+    local function forget(t) t.level_vertex_id=nil setmetatable(t,FORGET) end
+    _G.TeleportObject=function(id,pos,cell,game)
+        local t=seen(id)
+        object(id,pos,cell,game)
+        if t then forget(t) end
+    end
+    _G.TeleportSquad=function(who,pos,cell,game)
+        local list={}
+        for k in who:squad_members() do local t=seen(k.id) if t then list[#list+1]=t end end
+        squad(who,pos,cell,game)
+        for _,t in ipairs(list) do forget(t) end
+    end
+end
+
+-- These places are written in the numbers of the old locations.
+local function safe_places()
+    local mod=tb_coordinate_based_safe_zones
+    if not mod then return end
+    local check=mod.checkifinsafearea
+    mod.checkifinsafearea=function(x1,y1,z1,x2,y2,z2)
+        local o=level.place_of(level.name())
+        return check(x1+o.x,y1+o.y,z1+o.z,x2+o.x,y2+o.y,z2+o.z)
+    end
+end
+
+-- Tasks written with places of the old locations. A game vertex beside the place tells the location,
+-- a place without one belongs where the nearest place of the same script is.
+local TASKS={"a_the_living_fire_configs","baba_yaga_configs","big_game_configs","dead_night_configs","house_of_horrors_configs",
+    "mirage_configs","mystery_of_the_swamps_configs","tasks_hold_the_ground","tasks_no_step_back","tasks_skyfall","tasks_urgent_orders"}
+local function is_place(v)
+    if type(v)~="userdata" then return end
+    local ok,x,y,z,far=pcall(function() return v.x,v.y,v.z,v.distance_to_sqr end)
+    return ok and x and far and (x~=0 or y~=0 or z~=0)
+end
+local function old_places()
+    local count,odd=0,0
+    for _,name in ipairs(TASKS) do
+        local mod=_G[name]
+        local known,lone,seen={},{},{}
+        local function look(k,v,owner)
+            if k~="angle" and is_place(v) then
+                if owner and owner.gvid then known[#known+1]={at=v,owner=owner} else lone[#lone+1]=v end
+            elseif type(v)=="table" and not seen[v] and not getmetatable(v) then
+                seen[v]=true
+                for kk,vv in pairs(v) do look(kk,vv,v) end
+            end
+        end
+        for k,v in pairs(mod or {}) do
+            if type(v)=="function" then
+                for i=1,60 do
+                    local n,u=debug.getupvalue(v,i)
+                    if not n then break end
+                    look(n,u)
+                end
+            else look(k,v) end
+        end
+        local moved={}
+        for _,p in ipairs(known) do p.offset=level.place_of(alife():level_name(game_graph():vertex(p.owner.gvid):level_id())) end
+        for _,v in ipairs(lone) do
+            local best,offset=1e12
+            for _,p in ipairs(known) do local d=p.at:distance_to_sqr(v) if d<best then best=d offset=p.offset end end
+            if offset then moved[#moved+1]={v,offset} else odd=odd+1 end
+        end
+        local done={}
+        for _,p in ipairs(known) do moved[#moved+1]={p.at,p.offset} end
+        for _,m in ipairs(moved) do
+            local v,o=m[1],m[2]
+            local new=vector():set(v.x+o.x,v.y+o.y,v.z+o.z)
+            if not done[v] then done[v]=true v:set(new) count=count+1 end
+        end
+        for _,p in ipairs(known) do p.owner.lvid=level.vertex_id(p.at) end
+    end
+    log("* GRE world: "..count.." places of tasks moved, "..odd.." left")
 end
 
 -- Every anomaly of the world asked in every frame whether the player is near. Now only near ones ask.
 local function near_anomalies()
     local mod=drx_da_main
     if not mod or not mod.register_callback or not debug or not debug.getupvalue then return end
+    -- Artefacts are asked for a location that was entered a moment ago, before its anomalies are made.
+    local spawn=mod.spawn_artefacts_on_level
+    mod.spawn_artefacts_on_level=function(name)
+        mod.init_anomaly_table_on_level(name or level.name())
+        return spawn(name)
+    end
     local add,remove=mod.register_callback,mod.unregister_callback
     local list,place,near={},{},{}
     local at=0
@@ -88,7 +296,7 @@ local function near_anomalies()
         local count=#list
         if count==0 then return end
         local me=db.actor:position()
-        for i=1,math.min(count,120) do
+        for i=1,math.min(count,15) do
             at=at%count+1
             local z=list[at]
             if z.at:distance_to_sqr(me)<REACH then near[z.key]=z else near[z.key]=nil end
@@ -97,29 +305,249 @@ local function near_anomalies()
     end)
 end
 
--- Squads that are not near the player fight inside one location. The whole world is one level now,
--- so squares of a kilometre take the place of locations.
-local function squads_by_place()
-    local mod=sim_offline_combat
-    if not mod then return end
-    local known={}
-    local squares={vertex=function(self,id)
-        local v=known[id]
-        if not v then
-            local p=game_graph():vertex(id):level_point()
-            local n=(math.floor(p.x/1000)+50)*100+math.floor(p.z/1000)+50
-            v={level_id=function() return n end}
-            known[id]=v
+-- Beasts of the pack never leave their location, so there was nobody but people between them. Now a pack of beasts also
+-- goes to the camps of the neighbours that are not far from where it was born. It does not move further from there,
+-- so those of the north stay in the north.
+BEASTS_REACH=900
+local function beasts_walk()
+    if not bind_monster or not level_weathers then return end
+    -- a pack whose goal is in another location was carried there in one moment, in front of the player too
+    bind_monster.simulation_objects=setmetatable({is_on_the_same_level=function(a,b)
+        if simulation_objects.is_on_the_same_level(a,b) then return true end
+        if not (a and b) then return false end
+        local sim,gg,open=alife(),game_graph(),level_weathers.valid_levels
+        return open[sim:level_name(gg:vertex(a.m_game_vertex_id):level_id())]~=nil and open[sim:level_name(gg:vertex(b.m_game_vertex_id):level_id())]~=nil
+    end},{__index=simulation_objects})
+end
+
+-- Crows are made wherever the player comes, often too far to be seen, and nobody took away those left behind.
+-- The pack counted only those in sight and went on making them.
+local crows,crow_looked={},0
+local function crows_counted()
+    if not sr_crow_spawner or not bind_crow then return end
+    sr_crow_spawner.alife_create=function(name,at,...)
+        if db.actor:position():distance_to(at)>alife():switch_distance()*.9 then return end
+        local o=alife_create(name,at,...)
+        if o then crows[o.id]=time_global() end
+        return o
+    end
+    sr_crow_spawner.bind_crow=setmetatable({},{__index=function(_,k)
+        if k~="crow_counter" then return bind_crow[k] end
+        local n=0
+        for _ in pairs(crows) do n=n+1 end
+        return math.max(n,bind_crow.crow_counter)
+    end})
+end
+function crows_left_behind()
+    local now=time_global()
+    if now<crow_looked then return end
+    crow_looked=now+5000
+    local sim=alife()
+    for id in pairs(bind_crow and bind_crow.crow_storage or {}) do crows[id]=crows[id] or now end
+    for id,seen in pairs(crows) do
+        local o=sim:object(id)
+        if not o or o:section_name()~="m_crow" then crows[id]=nil
+        elseif o.online then crows[id]=now
+        elseif now-seen>30000 then crows[id]=nil sim:release(o,true) end
+    end
+end
+
+-- A squad that looks for a new goal weighs every camp of the world, about 800 of them. For each camp the pack counted
+-- the ranks of the same people and asked for the same names and places again, 20-100 ms in one go. The weights stay
+-- those of the pack: its tables are taken from its own function, only what does not change is asked once.
+function goals_of_squads()
+    local slow=simulation_objects.evaluate_prior
+    local own={}
+    for i=1,60 do local name,value=debug.getupvalue(slow,i) if not name then break end own[name]=value end
+    local ranks_of,shared,places,factions,least=own.rank_to_mult,own.shared_rank,own.prior_t,own.factions_t,own.minimum_chance
+    local people,beasts=own.default_squad_behaviour,own.default_monster_behaviour
+    if not (ranks_of and shared and places and factions and least and people and beasts and own.ALLOW_NPC_LEVEL_TRANSITION) then return end
+    local names={}
+    for name,value in pairs(ranks_of) do names[value]=name end
+    local camp_class,floor=clsid.smart_terrain,math.floor
+    local camps,who={},nil
+    local function rank_of(squad)
+        local kind=squad:get_squad_community()
+        if not (kind and factions[kind]) then return end
+        local count,sum=0,0
+        for npc in squad:squad_members() do
+            count=count+1
+            local o=alife_object(npc.id)
+            if o and IsStalker(nil,o:clsid()) and o:alive() then sum=sum+ranks_of[ranks.get_se_obj_rank_name(o)] end
         end
-        return v
-    end}
-    mod.game_graph=function() return squares end
+        if count==0 then return end
+        local rank=names[floor(sum/count+.5)]
+        return rank and (shared[rank] or rank)
+    end
+    local function about(squad)
+        local v=game_graph():vertex(squad.m_game_vertex_id)
+        local p=v:game_point()
+        local w={id=squad.id,kind=squad.player_id,beast=is_squad_monster[squad.player_id],level=v:level_id(),x=p.x,y=p.y,z=p.z,rank=rank_of(squad)}
+        w.home=w.level
+        local den=w.beast and squad.respawn_point_id and alife_object(squad.respawn_point_id)
+        if den then w.home,w.den=game_graph():vertex(den.m_game_vertex_id):level_id(),den.position end
+        return w
+    end
+    local function fast(camp,squad)
+        local id=camp.id
+        local c=camps[id]
+        if not c or c.vertex~=camp.m_game_vertex_id then
+            if camp:clsid()~=camp_class then return slow(camp,squad) end
+            local v=game_graph():vertex(camp.m_game_vertex_id)
+            local p=v:game_point()
+            c={vertex=camp.m_game_vertex_id,level=v:level_id(),x=p.x,y=p.y,z=p.z,at=vector():set(camp.position)}
+            c.name=alife():level_name(c.level)
+            camps[id]=c
+        end
+        if camp.disabled then return 0 end
+        local board=SIMBOARD.smarts[id]
+        if not board or board.population>=camp.max_population or board.squads==nil then return 0 end
+        local w=who and who.id==squad.id and who or about(squad)
+        if w.beast and w.home~=c.level and not (w.den and w.den:distance_to(c.at)<BEASTS_REACH) then return 0 end
+        local props=camp.props
+        local prior=5+(props[w.kind] or 0)
+        for k,v in pairs(w.beast and beasts or people) do prior=prior+v*(props[k] or 0) end
+        local away=((c.x-w.x)^2+(c.y-w.y)^2+(c.z-w.z)^2)^.5
+        prior=prior*(1+1/(away<1 and 1 or away))
+        if not w.rank then return prior end
+        local part=places[c.name] and places[c.name][w.rank] or 100
+        return prior*(part<least and least or part)/100
+    end
+    simulation_objects.evaluate_prior=fast
+    local choose=sim_board.simulation_board.get_squad_target
+    sim_board.simulation_board.get_squad_target=function(self,squad)
+        who=about(squad)
+        local goal=choose(self,squad)
+        who=nil
+        return goal
+    end
+    return slow,fast
+end
+
+-- The same for the detectors: the pack asked of every number whether it is an anomaly.
+local function anomalies_for_detectors()
+    local mod=drx_da_main
+    if not mod or not mod.build_anomalies_pos_tree or not mod.get_anomaly_obj then return end
+    local build,ask=mod.build_anomalies_pos_tree,mod.get_anomaly_obj
+    local function of_those()
+        mod.get_anomaly_obj=function(id,name) if anomalies[id] then return ask(id,name) end end
+        local ok,why=pcall(build)
+        mod.get_anomaly_obj=ask
+        if not ok then log("! GRE world: anomalies for detectors: "..tostring(why)) end
+    end
+    mod.build_anomalies_pos_tree=function() when_gathered(of_those) end
+end
+
+-- Whether a campfire is near was asked several times a second of all the campfires of the world.
+-- Once a second those around are gathered, and only they are asked.
+local function near_campfires()
+    local mod=bind_campfire
+    if not mod or not mod.campfires_all or not mod.get_nearby_campfire then return end
+    local ask=mod.get_nearby_campfire
+    local near,next_time={},0
+    mod.get_nearby_campfire=function(dist,what)
+        if dist+4>400 then return ask(dist,what) end
+        local me,all=db.actor:position(),mod.campfires_all
+        if time_global()>=next_time then
+            next_time=time_global()+1000
+            near={}
+            for id,b in pairs(all) do
+                if b and b.campfire and b.object:position():distance_to_sqr(me)<1600 then near[id]=b end
+            end
+        end
+        for id,b in pairs(near) do
+            if all[id]==b and me:distance_to_sqr(b.object:position())<=dist+4 then
+                if what==true then return b.campfire elseif what==false then return b.object end
+                return true
+            end
+        end
+        return false
+    end
+end
+
+-- Birds, insects, far howls: the pack plays those of the location where the player is. Now each location around has
+-- its own turn, and what it wanted to play is heard as often as much of it is here.
+local function sounds_around()
+    local mod=sound_ambient
+    if not mod or not mod.update_ambient or not level.around then return end
+    local whole,at=mod.update_ambient,{}
+    for i=1,30 do
+        local name=debug.getupvalue(whole,i)
+        if not name then break end
+        at[name]=i
+    end
+    if not (at.snd_chanels and at.tot_size and at.next_idx and at.last_hour) then return end
+    local place
+    mod.level=setmetatable({name=function() return place or level.name() end},{__index=level})
+    local own={}
+    local function set(what,value) debug.setupvalue(whole,at[what],value) end
+    local function get(what) local _,value=debug.getupvalue(whole,at[what]) return value end
+    mod.update_ambient=function()
+        ResetTimeEvent("sound_channels","update_ambient",1)
+        local heard={}
+        for n=0,7 do
+            place=level.around(n)
+            if not place then break end
+            heard[place]=true
+            local o=own[place] or {channels={},next=0}
+            own[place]=o
+            local hour=level.get_time_hours()
+            if o.size~=0 or o.hour~=hour then
+                -- the channel whose time has come waits for another time if chance says so
+                local c=o.size and o.channels[o.next%math.max(o.size,1)+1]
+                if c and c.next and c.next<=time_global() and math.random()>level.around_share(n) then c.next=time_global()+c.periods[math.random(4)] end
+                set("snd_chanels",o.channels) set("tot_size",o.size or 0) set("next_idx",o.next) set("last_hour",o.hour)
+                local over=whole()
+                o.size,o.next,o.hour=over and 0 or get("tot_size"),get("next_idx"),get("last_hour")
+            end
+        end
+        place=nil
+        for name in pairs(own) do if not heard[name] then own[name]=nil end end
+        return false
+    end
+end
+
+-- The place to climb was looked for with fifteen rays in every frame, twenty times a second is enough for a hand.
+local function climbing()
+    local mod=demonized_ledge_grabbing
+    if not (mod and mod.checkLedgeGrabbing) then return end
+    local check,last=mod.checkLedgeGrabbing,0
+    mod.checkLedgeGrabbing=function()
+        local now=time_global()
+        if now>=last and now-last<50 then return end
+        last=now
+        return check()
+    end
 end
 
 function on_game_start()
+    sounds_around()
+    climbing()
+    beasts_walk()
+    crows_counted()
+    anomalies_for_detectors()
+    near_campfires()
     near_anomalies()
-    squads_by_place()
-    north_stays_north()
+    goals_of_squads()
+    -- jobs and covers of camps, paths, flights of helicopters
+    for _,mod in ipairs({smart_terrain,cover_manager,se_smart_cover,move_mgr,heli_alife,heli_alife_warfare,se_legs,swm_legs}) do whole_world(mod) end
+    safe_places()
+    teleports()
+    RegisterScriptCallback("actor_on_first_update",old_places)
+    -- Hints and the screen of death stand in one large file that scripts change when it is read the first time. That took
+    -- a second and a half at the first campfire or at death, here it is behind the loading screen.
+    RegisterScriptCallback("actor_on_first_update",function() CScriptXmlInit():ParseFile("game_tutorials.xml") end)
+    -- Doors between neighbours are not needed: one simply walks there.
+    for _,mod in ipairs({lc_custom,lc_extra_transitions}) do 
+        if mod and mod.actor_on_first_update then
+            UnregisterScriptCallback("actor_on_first_update",mod.actor_on_first_update)
+            mod.actor_on_first_update=function() end
+        end
+    end
+    -- sounds that belong to one location were left out unless the game started there
+    local parse=parse_list
+    sound_theme.parse_list=function(ini,section,line,...) if line=="levels" then return nil end return parse(ini,section,line,...) end
+    RegisterScriptCallback("actor_on_update",watch)
     -- Every person read the same settings again and again.
     local kept,read={},ini_file
     xr_logic.ini_file=function(name) local r=kept[name]; if not r then r=read(name); kept[name]=r end return r end
@@ -137,6 +565,19 @@ function on_game_start()
     end
     ph_door.try_to_open_door=function(npc,doors) clean(db.level_doors); return open(npc,doors) end
     ph_door.try_to_close_door=function(npc,doors) clean(doors); return close(npc,doors) end
+    -- A squad may be gone and its number given to something else: the game fell on such a person.
+    local release=alife_release
+    _G.alife_release=function(se,msg)
+        local o=se and type(se.id)=="function" and alife_object(se:id()) or se
+        local g=o and type(o.id)=="number" and (IsStalker(nil,o:clsid()) or IsMonster(nil,o:clsid())) and o.group_id
+        local squad=g and g~=65535 and alife_object(g)
+        if squad and not squad.remove_npc then
+            log(string.format("! GRE world: %s was in squad %d, now it is %s",o:name(),g,squad:name()))
+            alife_record(o,false); alife():release(o,true)
+            return true
+        end
+        return release(se,msg)
+    end
     -- An object may be gone by the time the game is saved.
     local state=alife_storage_manager.get_game_object_state
     alife_storage_manager.get_game_object_state=function(obj,create) if obj then return state(obj,create) end end

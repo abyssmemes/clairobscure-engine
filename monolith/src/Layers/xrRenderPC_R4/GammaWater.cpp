@@ -51,6 +51,8 @@ const Edit edits[] = {
 	{"ssfx_water", "\t\t\tNw\t= normalize (Nw);\n", "\t\t\tNw\t= normalize (Nw);\n\tNw = normalize(Nw - float3(gammaRing.x, 0, gammaRing.y));\n"},
 	{"ssfx_water", "\tacc += spec * water_shadows;\n",
 		"\tacc += spec * water_shadows * gammaWater[1].y;\n\tacc += gammaGlint(gammaAt, v2point, Nw, length(I.v2point_w)) * water_shadows;\n"},
+	// The pack makes water transparent in the haze: far away the bottom of a wide river is seen instead of the water.
+	{"ssfx_water", "waterDepth + fresnel_amount) * fogging * fogging));", "waterDepth + fresnel_amount) * (1 - pow(1 - fogging, 6))));"},
 };
 
 struct
@@ -298,6 +300,15 @@ void step()
 	_RELEASE(before);
 }
 
+ID3D11ShaderResourceView* copy()
+{
+	if (!createWet()) return nullptr;
+	ID3DBaseTexture* colour = RImplementation.Target->rt_Color->pTexture->surface_get();
+	HW.pContext->CopyResource(wetting.copy, colour);
+	_RELEASE(colour);
+	return wetting.copied;
+}
+
 void wet()
 {
 	if (wetness <= 0 || !g_pGamePersistent || !g_pGameLevel || RImplementation.o.dx10_msaa) return;
@@ -313,9 +324,7 @@ void wet()
 	auto* x = HW.pContext;
 	CRenderTarget& target = *RImplementation.Target;
 	// The shine is read from a copy, since the same picture is drawn into.
-	ID3DBaseTexture* colour = target.rt_Color->pTexture->surface_get();
-	x->CopyResource(wetting.copy, colour);
-	_RELEASE(colour);
+	copy();
 	Fvector4 v[4];
 	v[0].set(Device.vCameraRight.x, Device.vCameraRight.y, Device.vCameraRight.z, 1 / Device.mProject._11);
 	v[1].set(Device.vCameraTop.x, Device.vCameraTop.y, Device.vCameraTop.z, 1 / Device.mProject._22);

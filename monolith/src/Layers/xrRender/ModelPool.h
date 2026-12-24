@@ -50,7 +50,13 @@ private:
 	POOL Pool; // Unused / Inactive
 	BOOL bLogging;
 	BOOL bForceDiscard;
-	BOOL bAllowChildrenDuplicate;
+
+	// Models are also loaded ahead of time by a thread in the background. The lists are guarded,
+	// the loading itself is not, so nobody waits for a file that somebody else is reading,
+	// unless it is the very same model.
+	xrCriticalSection guard;
+	xr_vector<shared_str> loading;
+	void loaded(LPCSTR name);
 
 	void Destroy();
 public:

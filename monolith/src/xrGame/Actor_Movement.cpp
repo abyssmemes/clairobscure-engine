@@ -1,6 +1,7 @@
 #include "stdafx.h"
 
 #include "actor.h"
+#include "GammaDive.h"
 #include "inventory.h"
 #include "weapon.h"
 #include "../xrEngine/CameraBase.h"
@@ -308,6 +309,7 @@ void CActor::g_cl_CheckControls(u32 mstate_wf, Fvector& vControlAccel, float& Ju
 						scale *= m_fWalk_StrafeFactor;
 				}
 
+				scale *= GammaDive::speed;
 				vControlAccel.mul(scale);
 				cam_eff_factor = scale;
 			} //scale>EPS

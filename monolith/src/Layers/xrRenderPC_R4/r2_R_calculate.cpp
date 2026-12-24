@@ -30,12 +30,14 @@ void CRender::Calculate()
 	if (!vLastCameraPos.similar(Device.vCameraPosition, EPS_S))
 	{
 		CSector* pSector = (CSector*)detectSector(Device.vCameraPosition);
+		const bool found = !!pSector;
 		if (pSector && (pSector != pLastSector))
 			g_pGamePersistent->OnSectorChanged(translateSector(pSector));
 
 		if (0 == pSector) pSector = pLastSector;
 		pLastSector = pSector;
-		vLastCameraPos.set(Device.vCameraPosition);
+		// After a jump the ground below may not be loaded yet, then ask again in the next frame
+		if (found) vLastCameraPos.set(Device.vCameraPosition);
 	}
 
 	// Check if camera is too near to some portal - if so force DualRender

@@ -4,7 +4,7 @@
 		<text>Clair Obscure</text>
 	</string>
 	<string id="ui_mcm_gre_graphics_set">
-		<text>Набор</text>
+		<text>Количество эффектов</text>
 	</string>
 	<string id="gre_graphics_set_lst_off">
 		<text>Выключено</text>
@@ -33,6 +33,9 @@
 	<string id="ui_mcm_gre_graphics_air_midges">
 		<text>Мошкара</text>
 	</string>
+	<string id="ui_mcm_gre_graphics_air_moths">
+		<text>Мошкара у ламп ночью</text>
+	</string>
 	<string id="ui_mcm_gre_graphics_air_fireflies">
 		<text>Светлячки</text>
 	</string>
@@ -48,6 +51,9 @@
 	<string id="ui_mcm_gre_graphics_grass">
 		<text>Трава</text>
 	</string>
+	<string id="ui_mcm_gre_graphics_horizon">
+		<text>Дальность обзора в ясную погоду, раз</text>
+	</string>
 	<string id="ui_mcm_gre_graphics_far_grass">
 		<text>Дальняя трава, метров</text>
 	</string>
@@ -60,6 +66,9 @@
 	<string id="ui_mcm_gre_graphics_bounce">
 		<text>Отражённый свет</text>
 	</string>
+	<string id="ui_mcm_gre_graphics_corners">
+		<text>Чёткость теней в углах</text>
+	</string>
 	<string id="ui_mcm_gre_graphics_leaves">
 		<text>Свет сквозь листву</text>
 	</string>
@@ -71,5 +80,104 @@
 	</string>
 	<string id="ui_mcm_gre_graphics_wet">
 		<text>Мокрая земля после дождя</text>
+	</string>
+	<string id="ui_mcm_gre_graphics_drizzle">
+		<text>Морось</text>
+	</string>
+	<string id="ui_mcm_gre_graphics_cold">
+		<text>Холод</text>
+	</string>
+	<string id="ui_mcm_gre_graphics_snow">
+		<text>Мокрый снег</text>
+	</string>
+	<string id="ui_mcm_gre_graphics_frost">
+		<text>Иней по утрам</text>
+	</string>
+	<string id="ui_mcm_gre_graphics_breath_own">
+		<text>Пар от своего дыхания</text>
+	</string>
+	<string id="ui_mcm_gre_graphics_breath_people">
+		<text>Пар от людей</text>
+	</string>
+	<string id="ui_mcm_gre_graphics_breath_beasts">
+		<text>Пар от мутантов</text>
+	</string>
+	<string id="ui_mcm_gre_graphics_quality">
+		<text>Качество графики</text>
+	</string>
+	<string id="gre_graphics_quality_lst_low">
+		<text>Низкое</text>
+	</string>
+	<string id="gre_graphics_quality_lst_medium">
+		<text>Среднее</text>
+	</string>
+	<string id="gre_graphics_quality_lst_high">
+		<text>Высокое</text>
+	</string>
+	<string id="gre_graphics_quality_lst_ultra">
+		<text>Ультра</text>
+	</string>
+	<string id="ui_mcm_gre_graphics_texture_side">
+		<text>Качество текстур</text>
+	</string>
+	<string id="gre_graphics_texture_side_lst_512">
+		<text>Низкое (512)</text>
+	</string>
+	<string id="gre_graphics_texture_side_lst_1024">
+		<text>Среднее (1024)</text>
+	</string>
+	<string id="gre_graphics_texture_side_lst_2048">
+		<text>Высокое (2048)</text>
+	</string>
+	<string id="gre_graphics_texture_side_lst_0">
+		<text>Полное</text>
+	</string>
+	<string id="ui_mcm_gre_graphics_texture_budget">
+		<text>Видеопамять для текстур, МБ</text>
+	</string>
+	<string id="gre_graphics_memory_fits">
+		<text>Видеопамять: игра займёт около $all из $card ГБ, из них текстуры $textures ГБ</text>
+	</string>
+	<string id="gre_graphics_memory_over">
+		<text>Видеопамяти не хватит: нужно около $all ГБ, доступно $card. Текстуры будут мягче</text>
+	</string>
+	<string id="gre_graphics_memory_alone">
+		<text>Видеопамять: игра займёт около $all ГБ, из них текстуры $textures ГБ</text>
+	</string>
+	<string id="ui_mcm_gre_graphics_upscale">
+		<text>Масштабирование</text>
+	</string>
+	<string id="gre_graphics_upscale_lst_0">
+		<text>Выключено, родное разрешение</text>
+	</string>
+	<string id="gre_graphics_upscale_lst_1">
+		<text>Своё, для любой видеокарты</text>
+	</string>
+	<string id="gre_graphics_upscale_lst_2">
+		<text>DLSS, для GeForce RTX</text>
+	</string>
+	<string id="ui_mcm_gre_graphics_upscale_quality">
+		<text>Режим масштабирования</text>
+	</string>
+	<string id="gre_graphics_upscale_quality_lst_0">
+		<text>Полное разрешение, только сглаживание</text>
+	</string>
+	<string id="gre_graphics_upscale_quality_lst_1">
+		<text>Качество</text>
+	</string>
+	<string id="gre_graphics_upscale_quality_lst_2">
+		<text>Баланс</text>
+	</string>
+	<string id="gre_graphics_upscale_quality_lst_3">
+		<text>Скорость</text>
+	</string>
+	<string id="ui_mcm_gre_graphics_upscale_sharp">
+		<text>Резкость при масштабировании</text>
+	</string>
+	<string id="ui_mcm_gre_graphics_focus">
+		<text>Размытие фона вблизи предметов</text>
+	</string>
+	<string id="ui_mcm_gre_graphics_halo">
+		<text>Мягкий свет вокруг ламп</text>
 	</string>
 </string_table>

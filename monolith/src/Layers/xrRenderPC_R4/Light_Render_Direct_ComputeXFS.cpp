@@ -100,4 +100,6 @@ void CLight_Compute_XFORM_and_VIS::compute_xf_spot(light* L)
 	/* Ray Twitty end */
 	L->X.S.project.build_projection(L->cone + tan_shift, 1.f, L->virtual_size, L->range + EPS_S);
 	L->X.S.combine.mul(L->X.S.project, L->X.S.view);
+	L->beam_view = L->X.S.view;
+	L->beam_project = L->X.S.project;
 }

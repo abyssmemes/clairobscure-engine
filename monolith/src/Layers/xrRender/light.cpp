@@ -50,6 +50,9 @@ light::~light()
 	for (int f = 0; f < 6; f++) xr_delete(omnipart[f]);
 #endif // (RENDER==R_R2) || (RENDER==R_R3) || (RENDER==R_R4)
 	set_active(false);
+#if RENDER==R_R4
+	if (vis.pending) RImplementation.occq_get(vis.query_id); // gives the query back
+#endif
 
 	// remove from Lights_LastFrame
 #if (RENDER==R_R2) || (RENDER==R_R3) || (RENDER==R_R4)

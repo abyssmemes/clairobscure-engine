@@ -51,21 +51,22 @@ u32 look(HANDLE thread, u64* to)
 }
 
 xrCriticalSection symbols; // the library of symbols knows only one thread at a time
+std::atomic<u32> frames{0};
+std::atomic<bool> lastLong{false};
 
 void work(HANDLE thread, u32 seconds, LPCSTR name)
 {
 	const HANDLE self = GetCurrentProcess();
-	SymSetOptions(SYMOPT_UNDNAME | SYMOPT_DEFERRED_LOADS);
-	static bool ready = false;
-	symbols.Enter();
-	if (!ready) SymInitialize(self, nullptr, TRUE);
-	ready = true;
-	symbols.Leave();
+	GammaSampler::lock();
+	GammaSampler::unlock();
 	for (;;)
 	{
 		std::unordered_map<u64, Count> found;
 		std::map<std::array<u64, 9>, u32> ways; // the last calls together
 		u32 total = 0;
+		std::vector<std::vector<u64>> now; // stacks of the frame that is still going on
+		std::unordered_map<u64, u32> slow;
+		u32 slowTotal = 0, frame = frames;
 		for (const u32 until = GetTickCount() + seconds * 1000; GetTickCount() < until;)
 		{
 			Sleep(2);
@@ -74,6 +75,20 @@ void work(HANDLE thread, u32 seconds, LPCSTR name)
 			const u32 n = look(thread, stack);
 			ResumeThread(thread);
 			if (!n) continue;
+			if (const u32 next = frames; next != frame)
+			{
+				if (lastLong)
+					for (auto& s : now)
+					{
+						++slowTotal;
+						std::sort(s.begin(), s.end());
+						s.erase(std::unique(s.begin(), s.end()), s.end());
+						for (const u64 at : s) ++slow[at];
+					}
+				now.clear();
+				frame = next;
+			}
+			now.emplace_back(stack, stack + n);
 			++total;
 			++found[stack[0]].own;
 			std::array<u64, 9> way{};
@@ -97,6 +112,19 @@ void work(HANDLE thread, u32 seconds, LPCSTR name)
 			if (list[i].first == 1 || !SymFromAddr(self, list[i].first, &away, s)) xr_strcpy(s->Name, 255, "scripts or unknown");
 			Msg("GRE sampler: %5.1f%% own %5.1f%% %.110s", 100.f * list[i].second.with / total, 100.f * list[i].second.own / total, s->Name);
 		}
+		std::vector<std::pair<u64, u32>> slowest(slow.begin(), slow.end());
+		std::sort(slowest.begin(), slowest.end(), [](const auto& a, const auto& b) { return a.second > b.second; });
+		Msg("GRE slow: %s, %u samples in long frames", name, slowTotal);
+		for (u32 i = 0; i < slowest.size() && i < 140 && slowest[i].second * 100 > slowTotal; ++i)
+		{
+			alignas(SYMBOL_INFO) char memory[sizeof(SYMBOL_INFO) + 256] = {};
+			auto* s = (SYMBOL_INFO*)memory;
+			s->SizeOfStruct = sizeof(SYMBOL_INFO);
+			s->MaxNameLen = 255;
+			DWORD64 away = 0;
+			if (slowest[i].first == 1 || !SymFromAddr(self, slowest[i].first, &away, s)) xr_strcpy(s->Name, 255, "scripts or unknown");
+			Msg("GRE slow: %5.1f%% %.110s", 100.f * slowest[i].second / slowTotal, s->Name);
+		}
 		std::vector<std::pair<std::array<u64, 9>, u32>> often(ways.begin(), ways.end());
 		std::sort(often.begin(), often.end(), [](const auto& a, const auto& b) { return a.second > b.second; });
 		for (u32 i = 0; i < often.size() && i < 25; ++i)
@@ -118,6 +146,24 @@ void work(HANDLE thread, u32 seconds, LPCSTR name)
 		symbols.Leave();
 	}
 }
+}
+
+void GammaSampler::lock()
+{
+	symbols.Enter();
+	static bool ready = false;
+	if (ready) return;
+	SymSetOptions(SYMOPT_UNDNAME | SYMOPT_DEFERRED_LOADS);
+	SymInitialize(GetCurrentProcess(), nullptr, TRUE);
+	ready = true;
+}
+
+void GammaSampler::unlock() { symbols.Leave(); }
+
+void GammaSampler::frame(float ms)
+{
+	lastLong = ms > 50.f;
+	++frames;
 }
 
 void GammaSampler::start(LPCSTR name)

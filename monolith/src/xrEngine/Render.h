@@ -214,6 +214,7 @@ public:
 public:
 	// options
 	bool hud_loading;
+	volatile u32 hud_loading_ahead = 0; // the thread that reads a model for the hands in the background
 	s32 m_skinning;
 	s32 m_MSAASample;
 

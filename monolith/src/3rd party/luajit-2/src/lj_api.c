@@ -1170,6 +1170,17 @@ LUA_API int lua_gc(lua_State *L, int what, int data)
       }
     break;
   }
+  case LUA_GCSLICE:
+    g->gc.debt = 0;
+    g->gc.threshold = g->gc.total;
+    res = lj_gc_step(L) > 0;
+    break;
+  case LUA_GCAFTER: {
+    MSize more = (MSize)data << 10;
+    g->gc.debt = 0;
+    g->gc.threshold = more < LJ_MAX_MEM - g->gc.total ? g->gc.total + more : LJ_MAX_MEM;
+    break;
+  }
   case LUA_GCSETPAUSE:
     res = (int)(g->gc.pause);
     g->gc.pause = (MSize)data;

@@ -193,7 +193,7 @@ void CInput::KeyUpdate()
 
 	HRESULT hr;
 	DWORD dwElements = KEYBOARDBUFFERSIZE;
-	auto od = std::make_unique<DIDEVICEOBJECTDATA[]>(KEYBOARDBUFFERSIZE);
+	static const auto od = std::make_unique<DIDEVICEOBJECTDATA[]>(KEYBOARDBUFFERSIZE);
 	DWORD key = 0;
 
 	VERIFY(pKeyboard);
@@ -372,7 +372,7 @@ void CInput::MouseUpdate()
 {
 	HRESULT hr;
 	DWORD dwElements = MOUSEBUFFERSIZE;
-	auto od = std::make_unique<DIDEVICEOBJECTDATA[]>(MOUSEBUFFERSIZE);
+	static const auto od = std::make_unique<DIDEVICEOBJECTDATA[]>(MOUSEBUFFERSIZE);
 
 	VERIFY(pMouse);
 

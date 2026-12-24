@@ -37,6 +37,7 @@ struct Grass
 };
 Grass* grassMap(u32 count, u32& first);
 void grassUnmap();
+u32 grassRound(); // changes when what was put there is gone
 bool grassPass(SVS* vs, R_constant_table* constants); // false when this pass has no such version
 void grassDraw(const GrassDraw& draw, u32 vBase, u32 vertices, u32 iBase, u32 triangles);
 }

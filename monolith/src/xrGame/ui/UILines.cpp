@@ -11,6 +11,7 @@
 
 #include "UILines.h"
 #include "UIXmlInit.h"
+#include "UITextureMaster.h"
 #include "uilinestd.h"
 #include "../string_table.h"
 
@@ -88,7 +89,7 @@ void CUILines::SetWordWrap(bool mode)
 void CUILines::SetText(const char* text)
 {
 	if (!m_pFont)
-		m_pFont = UI().Font().pFontLetterica16Russian;
+		m_pFont = CUITextureMaster::Plain() ? UI().Font().More("clair_small") : UI().Font().pFontLetterica16Russian;
 
 	if (text && text[0] != 0)
 	{

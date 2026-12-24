@@ -237,6 +237,28 @@ namespace R_dsgraph
 			_LodItem val;
 		};
 		xr_vector<TNode> all;
+		xr_vector<std::pair<u32, u32>> order, spare; // bits of the distance, number
+
+		void sort() // by parts of the number, the distances are positive
+		{
+			const u32 count = u32(all.size());
+			order.resize(count);
+			spare.resize(count);
+			for (u32 i = 0; i < count; ++i) order[i] = std::make_pair(*(const u32*)&all[i].key, i);
+			for (u32 shift = 10; shift < 32; shift += 11)
+			{
+				u32 place[2048] = {}, sum = 0;
+				for (const auto& o : order) place[o.first >> shift & 2047]++;
+				for (u32& p : place)
+				{
+					const u32 n = p;
+					p = sum;
+					sum += n;
+				}
+				for (const auto& o : order) spare[place[o.first >> shift & 2047]++] = o;
+				order.swap(spare);
+			}
+		}
 
 		TNode* insertInAnyWay(float key)
 		{
@@ -246,14 +268,14 @@ namespace R_dsgraph
 		template <typename T>
 		void getLR(T& out)
 		{
-			std::sort(all.begin(), all.end(), [](const TNode& a, const TNode& b) { return a.key < b.key; });
-			for (const TNode& n : all) out.push_back(n.val);
+			sort();
+			for (const auto& o : order) out.push_back(all[o.second].val);
 		}
 		template <typename T>
 		void getRL(T& out)
 		{
-			std::sort(all.begin(), all.end(), [](const TNode& a, const TNode& b) { return a.key > b.key; });
-			for (const TNode& n : all) out.push_back(n.val);
+			sort();
+			for (size_t i = order.size(); i--;) out.push_back(all[order[i].second].val);
 		}
 		void clear() { all.clear_not_free(); }
 		void destroy() { all.clear(); }

@@ -1,4 +1,5 @@
 #include "stdafx.h"
+#include "../xrCore/GammaSampler.h"
 #include "xrSheduler.h"
 #include "xr_object.h"
 
@@ -376,7 +377,10 @@ void CSheduler::ProcessStep()
 		gre_ai_thoughts[2] = _max(gre_ai_thoughts[2], delta_ms);
 		m_current_step_obj = T.Object;
 		// try {
-		T.Object->shedule_Update(clampr(Elapsed, u32(1), u32(_max(u32(T.Object->shedule.t_max), u32(1000)))));
+		{
+			GammaSampler::Part part(*T.scheduled_name);
+			T.Object->shedule_Update(clampr(Elapsed, u32(1), u32(_max(u32(T.Object->shedule.t_max), u32(1000)))));
+		}
 		if (!m_current_step_obj)
 		{
 #ifdef DEBUG_SCHEDULER
@@ -499,7 +503,10 @@ void CSheduler::Update()
         VERIFY(T.Object->dbg_startframe != Device.dwFrame);
         T.Object->dbg_startframe = Device.dwFrame;
 #endif
-		T.Object->shedule_Update(Elapsed);
+		{
+			GammaSampler::Part part(*T.scheduled_name);
+			T.Object->shedule_Update(Elapsed);
+		}
 		T.dwTimeOfLastExecute = dwTime;
 	}
 
@@ -507,7 +514,13 @@ void CSheduler::Update()
 	static Fvector eye = {0, 0, 0};
 	if (GammaWorld::active() && eye.distance_to_sqr(Device.vCameraPosition) > 100.f * 100.f)
 	{
-		for (Item& item : Items) item.dwTimeForExecute = _min(item.dwTimeForExecute, dwTime + ::Random.randI(1000));
+		// Only those around, and the far ones step back: thousands of them would keep the near waiting for seconds.
+		for (Item& item : Items)
+		{
+			if (!item.Object) continue;
+			if (item.Object->shedule_Scale() < 2.25f) item.dwTimeForExecute = _min(item.dwTimeForExecute, dwTime + ::Random.randI(300));
+			else item.dwTimeForExecute = _max(item.dwTimeForExecute, dwTime + 4000 + ::Random.randI(15000));
+		}
 		std::make_heap(Items.begin(), Items.end());
 	}
 	eye = Device.vCameraPosition;

@@ -29,6 +29,7 @@
 #include "ActorHelmet.h"
 #include "Inventory.h"
 #include "HUDManager.h"
+#include "../xrCore/GammaWorld.h"
 //#include "CustomMonster.h"
 
 CMapLocation::CMapLocation(LPCSTR type, u16 object_id)
@@ -354,6 +355,13 @@ xr_vector<u32> map_point_path;
 
 void CMapLocation::UpdateSpot(CUICustomMap* map, CMapSpot* sp)
 {
+	// No signal under the ground: the player is not on the map there.
+	if (const CActor* actor = Actor(); actor && m_objectID == actor->ID())
+	{
+		const Fvector2 at = Fvector2().set(actor->Position().x, actor->Position().z);
+		if (!GammaWorld::onMap(at).similar(at)) return;
+	}
+
 	if (map->MapName() == GetLevelName())
 	{
 		bool b_alife = !!ai().get_alife();

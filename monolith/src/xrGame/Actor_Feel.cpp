@@ -181,8 +181,9 @@ void CActor::PickupModeUpdate_COD(pickup_result_t pickup_result)
 	CFrustum frustum;
 	frustum.CreateFromMatrix(Device.mFullTransform, FRUSTUM_P_LRTB | FRUSTUM_P_FAR);
 
+	// Only what lies within two metres can be taken. It used to go through all that is seen up to the horizon.
 	ISpatialResult.clear_not_free();
-	g_SpatialSpace->q_frustum(ISpatialResult, 0, STYPE_COLLIDEABLE, frustum);
+	g_SpatialSpace->q_sphere(ISpatialResult, 0, STYPE_COLLIDEABLE, Position(), 3.f);
 
 	float maxlen = 1000.0f;
 	CInventoryItem* pNearestItem = NULL;
@@ -190,6 +191,7 @@ void CActor::PickupModeUpdate_COD(pickup_result_t pickup_result)
 	for (u32 o_it = 0; o_it < ISpatialResult.size(); o_it++)
 	{
 		ISpatial* spatial = ISpatialResult[o_it];
+		if (!frustum.testSphere_dirty(spatial->spatial.sphere.P, spatial->spatial.sphere.R)) continue;
 		CInventoryItem* pIItem = smart_cast<CInventoryItem*>(spatial->dcast_CObject());
 
 		if (0 == pIItem) continue;

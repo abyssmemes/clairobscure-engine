@@ -21,10 +21,12 @@ if(mode==='stills'){
     if(k.look){const [lx,ly,lz]=k.look,Y=typeof ly==='number'?land(lx,lz)+ly:+ly;r.yaw=Math.atan2(lx-r.x,lz-r.z);r.pitch=Math.atan2(Y-r.y,Math.hypot(lx-r.x,lz-r.z));}
     if(prev.yaw!==undefined)while(Math.abs(r.yaw-prev.yaw)>Math.PI)r.yaw+=r.yaw>prev.yaw?-2*Math.PI:2*Math.PI;
     delete r.look;prev=r;return r;});
-  const line=(name,t)=>{if(t<=keys[0].t)return keys[0][name];for(let i=1;i<keys.length;i++)if(t<=keys[i].t){const a=keys[i-1],b=keys[i],f=(t-a.t)/(b.t-a.t);
+  // A key with cut:true begins a new shot at once.
+  const cuts=K.filter(k=>k.cut).map(k=>Math.round(k.t*step)),shot=i=>cuts.filter(c=>c<=i).length;
+  const line=(name,t)=>{if(t<=keys[0].t)return keys[0][name];for(let i=1;i<keys.length;i++)if(t<=keys[i].t){const a=keys[i-1],b=keys[i],f=b.cut?(t>=b.t-1e-6?1:0):(t-a.t)/(b.t-a.t);
     return a[name]+(b[name]-a[name])*f;}return keys.at(-1)[name];};
   const round=(name,sigma)=>{const r=Math.ceil(sigma*step*3),w=[];let s=0;for(let i=-r;i<=r;i++){const v=Math.exp(-i*i/(2*(sigma*step)**2));w.push(v);s+=v;}
-    return Array.from({length:n},(_,i)=>{let a=0;for(let k=-r;k<=r;k++)a+=w[k+r]*line(name,(i+k)/step);return a/s;});};
+    return Array.from({length:n},(_,i)=>{let a=0,s=0;const mine=shot(i);for(let k=-r;k<=r;k++){if(shot(i+k)!==mine)continue;a+=w[k+r]*line(name,(i+k)/step);s+=w[k+r];}return a/s;});};
   const soft=S.soft??1.8,col=Object.fromEntries(names.map(k=>[k,round(k,k==='speed'||k==='near'?.6:soft)]));
   // hours on the way instead of the speed of the clock
   if(K.some(k=>k.clock!==undefined)){const c=K.filter(k=>k.clock!==undefined);keys.forEach(k=>{const b=c.findIndex(e=>e.t>=k.t);if(b<0)k.clock=c.at(-1).clock;else if(b===0)k.clock=c[0].clock;else{const p=c[b-1],q=c[b];k.clock=p.clock+(q.clock-p.clock)*(k.t-p.t)/(q.t-p.t);}});const h=round('clock',1.5);col.speed=h.map((v,i)=>Math.max(5,(h[Math.min(n-1,i+1)]-h[Math.max(0,i-1)])*3600*step/(i&&i<n-1?2:1)));}
@@ -37,5 +39,5 @@ if(mode==='stills'){
   for(const e of S.events)console.log(`  ${e[0]} s = ${(when(e[0])%24).toFixed(2)} h  ${e[2]}`);
   const rows=Array.from({length:n},(_,i)=>names.map(k=>+col[k][i].toFixed(k==='yaw'||k==='pitch'?6:4)).concat(+land(col.x[i],col.z[i]).toFixed(2)).join(' '));
   const draft=mode==='draft';
-  fs.writeFileSync(out,`width=${names.length+1}\nstep=${step}\nrate=${mode==='draft'?12:60}\nmegabits=${S.megabits??45}\nhour=${S.hour}\nweather="${S.weather}"\nout="${slash(work)}"\n${file?`file="${path.resolve(file).replaceAll('\\','\\\\')}"\n`:''}every=${(S.every??3)*(draft?12:120)}\nsetup={${setup.map(q)}}\nevents={${S.events.map(e=>`{${e.map(q)}}`)}}\nrows=[[${rows.join('\n')}]]\n`);
+  fs.writeFileSync(out,`width=${names.length+1}\ncuts={${cuts}}\nstep=${step}\nrate=${mode==='draft'?12:60}\nmegabits=${S.megabits??45}\nhour=${S.hour}\nweather="${S.weather}"\nout="${slash(work)}"\n${file?`file="${path.resolve(file).replaceAll('\\','\\\\')}"\n`:''}every=${(S.every??3)*(draft?12:120)}\nsetup={${setup.map(q)}}\nevents={${S.events.map(e=>`{${e.map(q)}}`)}}\nrows=[[${rows.join('\n')}]]\n`);
 }

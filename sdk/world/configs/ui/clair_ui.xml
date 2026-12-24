@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="windows-1251" ?>
+<!-- Pieces that clair_ui.script puts together. Places and sizes are given there. -->
+<w>
+	<plate x="0" y="0" width="8" height="8" stretch="1"><texture>ui\clair_white</texture></plate>
+	<shade x="0" y="0" width="8" height="8" stretch="1"><texture>ui\clair_shade</texture></shade>
+	<line x="0" y="0" width="8" height="8" stretch="1"><texture>ui\clair_line</texture></line>
+	<sign x="0" y="0" width="8" height="8" stretch="1"><texture>ui\clair_sign</texture></sign>
+	<title x="0" y="0" width="8" height="8"><text font="clair_title" r="236" g="236" b="236" vert_align="t"/></title>
+	<menu x="0" y="0" width="8" height="8"><text font="clair_menu" r="226" g="226" b="226" vert_align="t"/></menu>
+	<head x="0" y="0" width="8" height="8"><text font="clair_head" r="226" g="226" b="226" vert_align="t"/></head>
+	<text x="0" y="0" width="8" height="8" complex_mode="1"><text font="clair_text" r="196" g="196" b="196" vert_align="t"/></text>
+	<bold x="0" y="0" width="8" height="8"><text font="clair_bold" r="226" g="226" b="226" vert_align="t"/></bold>
+	<small x="0" y="0" width="8" height="8" complex_mode="1"><text font="clair_small" r="150" g="150" b="150" vert_align="t"/></small>
+	<button_menu x="0" y="0" width="8" height="8">
+		<text font="clair_menu" align="l" vert_align="c"/>
+		<text_color><e r="178" g="178" b="178"/><h r="255" g="255" b="255"/><t r="255" g="255" b="255"/><d r="78" g="78" b="78"/></text_color>
+	</button_menu>
+	<button_head x="0" y="0" width="8" height="8">
+		<text font="clair_head" align="l" vert_align="c"/>
+		<text_color><e r="178" g="178" b="178"/><h r="255" g="255" b="255"/><t r="255" g="255" b="255"/><d r="78" g="78" b="78"/></text_color>
+	</button_head>
+	<button_text x="0" y="0" width="8" height="8">
+		<text font="clair_text" align="l" vert_align="c"/>
+		<text_color><e r="178" g="178" b="178"/><h r="255" g="255" b="255"/><t r="255" g="255" b="255"/><d r="78" g="78" b="78"/></text_color>
+	</button_text>
+	<edit x="0" y="0" width="240" height="26" max_symb_count="24">
+		<text font="clair_text" r="236" g="236" b="236" x="6" vert_align="c"/>
+	</edit>
+	<scroll x="0" y="0" width="240" height="26" always_show_scroll="0" vert_interval="0" can_select="0"/>
+</w>

@@ -230,6 +230,7 @@ public:
 	Fvector3 Position_previous;
 	//bool RVelocity;
 
+	ref_rt rt_scale[3], rt_scale_depth; // small pictures of GammaScale
 	ref_rt rt_tempzb; // Redotix99: for 3D Shader Based Scopes
 
 	ref_shader s_ssfx_dumb;

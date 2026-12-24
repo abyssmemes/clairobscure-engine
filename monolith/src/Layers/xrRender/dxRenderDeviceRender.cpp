@@ -1,4 +1,10 @@
 #include "stdafx.h"
+#if defined(USE_DX11)
+#include "../xrRenderPC_R4/GammaScale.h"
+#endif
+#ifdef USE_DX11
+#include "../xrRenderPC_R4/GammaMemory.h"
+#endif
 #include "dxRenderDeviceRender.h"
 
 #include "ResourceManager.h"
@@ -105,7 +111,11 @@ void dxRenderDeviceRender::SetupStates()
 	//	TODO: DX10: Implement Resetting of render states into default mode
 	//VERIFY(!"dxRenderDeviceRender::SetupStates not implemented.");
 	SSManager.SetMaxAnisotropy(ps_r__tf_Anisotropic);
-	SSManager.SetMipLODBias(ps_r__tf_Mipbias);
+	SSManager.SetMipLODBias(ps_r__tf_Mipbias
+#if defined(USE_DX11)
+		+ GammaScale::mips()
+#endif
+	);
 #else	//	USE_DX10
 	for (u32 i = 0; i < HW.Caps.raster.dwStages; i++)
 	{
@@ -348,6 +358,9 @@ u32 dxRenderDeviceRender::GetCacheStatPolys()
 
 void dxRenderDeviceRender::Begin()
 {
+#ifdef USE_DX11
+	GammaMemory::update(); // in the menu too: its page of settings shows the memory
+#endif
 #if !defined(USE_DX10) && !defined(USE_DX11)
 	CHK_DX(HW.pDevice->BeginScene());
 #endif	//	USE_DX10

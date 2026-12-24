@@ -79,7 +79,7 @@
 typedef struct dir_data {
 	int  closed;
 #ifdef _WIN32
-	long hFile;
+	intptr_t hFile; /* a long would lose half of it in 64 bits */
 	char pattern[MAX_DIR_LENGTH+1];
 #else
 	DIR *dir;

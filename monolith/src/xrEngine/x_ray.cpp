@@ -16,6 +16,7 @@
 #include "xr_input.h"
 #include "xr_ioconsole.h"
 #include "x_ray.h"
+#include "GammaStage.h"
 #include "std_classes.h"
 #include "GameFont.h"
 #include "resource.h"
@@ -1159,7 +1160,7 @@ int APIENTRY WinMain(HINSTANCE hInstance,
 
 LPCSTR _GetFontTexName(LPCSTR section)
 {
-	static char* tex_names[] = {"texture800", "texture", "texture1600", "texture2160"};
+	static char* tex_names[] = {"texture800", "texture", "texture1600", "texture2160", "texture_4k"};
 	int def_idx = 1; //default 1024x768
 	int idx = def_idx;
 
@@ -1175,7 +1176,8 @@ LPCSTR _GetFontTexName(LPCSTR section)
 	if (h <= 600) idx = 0;
 	else if (h < 1024) idx = 1;
 	else if (h < 1440) idx = 2;
-	else idx = 3;
+	else if (h < 2000) idx = 3;
+	else idx = 4;
 #endif
 
 	while (idx >= 0)
@@ -1402,6 +1404,7 @@ void CApplication::LoadBegin()
 #endif
 		phase_timer.Start();
 		load_stage = 0;
+		gamma_loading.begin();
 	}
 }
 
@@ -1414,6 +1417,7 @@ void CApplication::LoadEnd()
 		Msg("* phase cmem: %lld K", Memory.mem_usage() / 1024);
 		Console->Execute("stat_memory");
 		g_appLoaded = TRUE;
+		gamma_loading.passed(-1);
 		// DUMP_PHASE;
 	}
 }
@@ -1421,6 +1425,7 @@ void CApplication::LoadEnd()
 void CApplication::destroy_loading_shaders()
 {
 	m_pRender->destroy_loading_shaders();
+	gamma_loading.end();
 
 	//AVO:
 	g_bootComplete = TRUE;
@@ -1462,6 +1467,7 @@ void CApplication::LoadTitleInt(LPCSTR str1, LPCSTR str2, LPCSTR str3)
 void CApplication::LoadStage()
 {
 	load_stage++;
+	gamma_loading.passed(load_stage);
 	VERIFY(ll_dwReference);
 	Msg("* phase time: %d ms", phase_timer.GetElapsed_ms());
 	phase_timer.Start();

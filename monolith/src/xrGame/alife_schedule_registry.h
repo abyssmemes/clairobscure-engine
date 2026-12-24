@@ -12,6 +12,7 @@
 #include "xrServer_Objects_ALife.h"
 #include "ai_debug.h"
 #include "profiler.h"
+#include "../xrCore/GammaSampler.h"
 
 class CALifeScheduleRegistry : public CSafeMapIterator<
 		ALife::_OBJECT_ID, CSE_ALifeSchedulable, std::less<ALife::_OBJECT_ID>, false>
@@ -45,6 +46,9 @@ private:
 		IC void operator()(_iterator& i, u64 cycle_count) const
 		{
 			START_PROFILE("ALife/scheduled/update")
+				string256 name = "";
+				if (GammaSampler::active()) xr_strcpy(name, (*i).second->base()->name_replace());
+				GammaSampler::Part part(name);
 				(*i).second->update();
 			STOP_PROFILE
 		}
@@ -62,6 +66,7 @@ public:
 	void add(CSE_ALifeDynamicObject* object);
 	void remove(CSE_ALifeDynamicObject* object, bool no_assert = false);
 	IC void update();
+	IC void update(u32 count);
 	IC CSE_ALifeSchedulable* object(const ALife::_OBJECT_ID& id, bool no_assert = false) const;
 	IC const u32& objects_per_update() const;
 	IC void objects_per_update(const u32& objects_per_update);

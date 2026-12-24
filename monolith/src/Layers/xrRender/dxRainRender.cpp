@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "dxRainRender.h"
+#include "../../xrCore/GammaCold.h"
 
 #include "../../xrEngine/Rain.h"
 
@@ -59,7 +60,7 @@ void dxRainRender::Copy(IRainRender& _in)
 
 void dxRainRender::Render(CEffect_Rain& owner)
 {
-	float factor = g_pGamePersistent->Environment().CurrentEnv->rain_density;
+	float factor = g_pGamePersistent->Environment().CurrentEnv->rain_density * (1 - GammaCold::snow);
 	if (factor < EPS_L) return;
 
 	float _drop_len = drop_length;

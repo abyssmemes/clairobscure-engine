@@ -1,0 +1,98 @@
+-- What may be turned around while a world is read: creatures, people, weapons, artefacts and other things of the game.
+
+local creatures = {
+	{"bloodsucker", "monsters\\krovosos\\krovosos"}, {"boar", "monsters\\kaban\\kaban"}, {"burer", "monsters\\burer\\burer"},
+	{"cat", "monsters\\cat\\cat_strong"}, {"chimera", "monsters\\chimera\\chimera"}, {"controller", "monsters\\controller\\controller_fast"},
+	{"blind_dog", "monsters\\dog\\dog_strong"}, {"flesh", "monsters\\flesh\\flesh_strong"}, {"fracture", "monsters\\fracture\\fracture"},
+	{"pseudogiant", "monsters\\pseudogigant\\gigant_strong"}, {"snork", "monsters\\snork\\snork"}, {"zombie", "monsters\\zombie\\zombie_1"},
+	{"pseudodog", "monsters\\pseudodog\\pseudodog_strong"}, {"psydog", "monsters\\pseudodog\\pseudodog_control"}, {"tushkano", "monsters\\tushkano\\tushkano"},
+	{"karlik", "monsters\\karlik\\karlik"}, {"lurker", "monsters\\lurker\\lurker"}, {"rat", "monsters\\rat\\rat"}}
+local people = {
+	{"loner", "neutral\\stalker_neutral_2", "neutral\\stalker_neutral_1", "neutral\\stalker_neutral_4", "neutral\\stalker_neutral2b"},
+	{"bandit", "bandit\\stalker_bandit_1", "bandit\\stalker_bandit_4", "bandit\\stalker_bandit_2a"}, {"duty", "dolg\\stalker_dolg_3", "dolg\\stalker_dolg_2_mas2"},
+	{"freedom", "freedom\\stalker_freedom_2_mas4", "freedom\\dark_free"}, {"clear_sky", "nebo\\stalker_nebo_1", "nebo\\stalker_nebo_smask1"},
+	{"ecologist", "ecologist\\stalker_ecolog", "ecologist\\stalker_ecolog_guard", "ecologist\\stalker_ecolog_military"},
+	{"mercenary", "merc\\stalker_merc_4", "merc\\stalker_merc_2"}, {"military", "soldier\\stalker_soldier_3", "soldier\\stalker_soldier_2", "soldier\\stalker_military_exo"},
+	{"monolith", "monolith\\stalker_monolith_2", "monolith\\stalker_monolith_1", "monolith\\stalker_monolith_3", "monolith\\stalker_monolith_preacher"},
+	{"greh", "greh\\stalker_greh_castigator"}, {"isg", "isg\\stalker_isg_scientific"}, {"renegade", "renegade\\stalker_renegade_1b_face_2"}, {"zombified", "zombied\\stalker_zombied_3"}}
+local idle = "stand_idle_0,idle_0_idle_0,idle_0,stand_idle_1"
+
+local function has(visual)
+	return getFS():exist("$game_meshes$", visual .. ".ogf") ~= nil
+end
+local function text(id)
+	local s = game.translate_string(id)
+	return s ~= id and s or nil
+end
+local function brief(s, most) -- the first sentences
+	if not s then return "" end
+	s = s:gsub("%%c%[[^%]]*%]", ""):gsub("\\n", " "):gsub("[\r\n\t]+", " "):gsub("%s+", " ")
+	if #s <= most then return s end
+	local cut = s:sub(1, most)
+	return cut:match("^(.*[%.!%?])%s") or cut:match("^(.*)%s") .. "..."
+end
+
+local shelves -- sections of things by kind, found once
+local function find()
+	shelves = {gun = {}, art = {}, item = {}}
+	ini_sys:section_for_each(function(s)
+		local kind = ini_sys:r_string_ex(s, "kind")
+		if not kind then return false end
+		local to = (kind:find("^w_") and kind ~= "w_ammo" and kind ~= "w_misc") and "gun" or kind == "i_arty" and "art"
+			or (kind == "i_medical" or kind == "i_device" or kind == "i_food" or kind == "i_drink" or kind == "o_helmet") and "item"
+		if to and ini_sys:r_string_ex(s, "inv_name") and ini_sys:r_string_ex(s, "visual") then
+			local parent = ini_sys:r_string_ex(s, "parent_section")
+			if not parent or parent == s then table.insert(shelves[to], s) end
+		end
+		return false
+	end)
+end
+
+local function any(list) return list[math.random(#list)] end
+local make = {
+	creature = function()
+		local c = any(creatures)
+		local id = "encyclopedia_mutants_" .. c[1]
+		return has(c[2]) and text(id) and {c[2], idle, "", text(id), brief(text(id .. "_text"), 700), 2.7, 1.0}
+	end,
+	person = function()
+		local p = any(people)
+		local v = "actors\\stalker_" .. p[math.random(2, #p)]
+		local id = "encyclopedia_factions_" .. p[1]
+		return has(v) and text(id) and {v, idle, "", text(id), brief(text(id .. "_text"), 700), 2.75, 1.0}
+	end}
+local function thing(shelf, yaw, size)
+	return function()
+		if #shelves[shelf] == 0 then return end
+		local s = any(shelves[shelf])
+		local v = ini_sys:r_string_ex(s, "visual"):gsub("%.ogf$", "")
+		local name = text(ini_sys:r_string_ex(s, "inv_name"))
+		if not name or not has(v) then return end
+		local hide = {}
+		if shelf == "gun" then
+			for bone, status in pairs({wpn_scope = "scope_status", wpn_silencer = "silencer_status", wpn_launcher = "grenade_launcher_status"}) do
+				if ini_sys:r_string_ex(s, status) ~= "1" then hide[#hide + 1] = bone end
+			end
+		end
+		return {v, "idle", table.concat(hide, ","), name, brief(text(ini_sys:r_string_ex(s, "description") or ""), 700), yaw, size}
+	end
+end
+make.gun = thing("gun", 1.2, 1.05)
+make.art = thing("art", 0, 0.8)
+make.item = thing("item", 0.4, 0.8)
+
+function fill()
+	if not shelves then find() end
+	local order = {"gun", "creature", "person", "art", "gun", "creature", "item", "person"}
+	local from, seen = math.random(#order), {}
+	for i = 0, 15 do
+		for try = 1, 12 do
+			local it = make[order[(from + i) % #order + 1]]()
+			if it and not seen[it[4]] then
+				seen[it[4]] = true
+				clair.loading(unpack(it))
+				break
+			end
+		end
+	end
+end

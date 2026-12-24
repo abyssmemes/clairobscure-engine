@@ -19,6 +19,7 @@
 #include "alife_registry_container.h"
 #include "xrServer.h"
 #include "level.h"
+#include "GammaPlace.h"
 
 using namespace luabind;
 
@@ -148,7 +149,12 @@ void remove_out_restriction(CALifeSimulator* alife, CSE_ALifeMonsterAbstract* mo
 
 u32 get_level_id(CALifeSimulator* self)
 {
-	return (self->graph().level().level_id());
+	// While the level changes the actor is already elsewhere: scripts tell it by the difference.
+	const u32 level = self->graph().level().level_id();
+	const CSE_ALifeCreatureActor* actor = self->graph().actor();
+	if (actor && ai().game_graph().vertex(actor->m_tGraphID)->level_id() == level)
+		return GammaPlace::here(actor->m_tGraphID);
+	return level;
 }
 
 CSE_ALifeDynamicObject* CALifeSimulator__create(CALifeSimulator* self, ALife::_SPAWN_ID spawn_id)
@@ -165,14 +171,16 @@ CSE_ALifeDynamicObject* CALifeSimulator__create(CALifeSimulator* self, ALife::_S
 	return (object);
 }
 
-CSE_Abstract* CALifeSimulator__spawn_item(CALifeSimulator* self, LPCSTR section, const Fvector& position, u32 level_vertex_id, GameGraph::_GRAPH_ID game_vertex_id)
+CSE_Abstract* CALifeSimulator__spawn_item(CALifeSimulator* self, LPCSTR section, Fvector position, u32 level_vertex_id, GameGraph::_GRAPH_ID game_vertex_id)
 {
+	GammaWorld::settle(position, level_vertex_id, game_vertex_id);
 	THROW(self);
 	return (self->spawn_item(section, position, level_vertex_id, game_vertex_id, ALife::_OBJECT_ID(-1)));
 }
 
-CSE_Abstract* CALifeSimulator__spawn_item2(CALifeSimulator* self, LPCSTR section, const Fvector& position, u32 level_vertex_id, GameGraph::_GRAPH_ID game_vertex_id, ALife::_OBJECT_ID id_parent)
+CSE_Abstract* CALifeSimulator__spawn_item2(CALifeSimulator* self, LPCSTR section, Fvector position, u32 level_vertex_id, GameGraph::_GRAPH_ID game_vertex_id, ALife::_OBJECT_ID id_parent)
 {
+	if (id_parent == ALife::_OBJECT_ID(-1)) GammaWorld::settle(position, level_vertex_id, game_vertex_id);
 	if (id_parent == ALife::_OBJECT_ID(-1))
 		return (self->spawn_item(section, position, level_vertex_id, game_vertex_id, id_parent));
 
@@ -205,8 +213,9 @@ CSE_Abstract* CALifeSimulator__spawn_item2(CALifeSimulator* self, LPCSTR section
 }
 
 //Alundaio: Allows to call alife():register(se_obj) manually afterward so that packet editing can be done safely when spawning object with a parent
-CSE_Abstract* CALifeSimulator__spawn_item3(CALifeSimulator* self, LPCSTR section, const Fvector& position, u32 level_vertex_id, GameGraph::_GRAPH_ID game_vertex_id, ALife::_OBJECT_ID id_parent, bool reg = true)
+CSE_Abstract* CALifeSimulator__spawn_item3(CALifeSimulator* self, LPCSTR section, Fvector position, u32 level_vertex_id, GameGraph::_GRAPH_ID game_vertex_id, ALife::_OBJECT_ID id_parent, bool reg = true)
 {
+	if (id_parent == ALife::_OBJECT_ID(-1)) GammaWorld::settle(position, level_vertex_id, game_vertex_id);
 	if (reg == true)
 		return CALifeSimulator__spawn_item2(self, section, position, level_vertex_id, game_vertex_id, id_parent);
 
@@ -228,8 +237,9 @@ CSE_Abstract* CALifeSimulator__spawn_item3(CALifeSimulator* self, LPCSTR section
 	return (item);
 }
 
-CSE_Abstract* CALifeSimulator__spawn_ammo(CALifeSimulator* self, LPCSTR section, const Fvector& position, u32 level_vertex_id, GameGraph::_GRAPH_ID game_vertex_id, ALife::_OBJECT_ID id_parent, int ammo_to_spawn)
+CSE_Abstract* CALifeSimulator__spawn_ammo(CALifeSimulator* self, LPCSTR section, Fvector position, u32 level_vertex_id, GameGraph::_GRAPH_ID game_vertex_id, ALife::_OBJECT_ID id_parent, int ammo_to_spawn)
 {
+	if (id_parent == ALife::_OBJECT_ID(-1)) GammaWorld::settle(position, level_vertex_id, game_vertex_id);
 	//	if (id_parent == ALife::_OBJECT_ID(-1))
 	//		return							(self->spawn_item(section,position,level_vertex_id,game_vertex_id,id_parent));
 	CSE_ALifeDynamicObject* object = 0;
@@ -376,8 +386,9 @@ void AlifeRemoveInfo(const CALifeSimulator *alife, const ALife::_OBJECT_ID &id, 
 
 //Alundaio: teleport object
 void teleport_object(CALifeSimulator* alife, ALife::_OBJECT_ID id, GameGraph::_GRAPH_ID game_vertex_id,
-                     u32 level_vertex_id, const Fvector& position)
+                     u32 level_vertex_id, Fvector position)
 {
+	GammaWorld::settle(position, level_vertex_id, game_vertex_id);
 	alife->teleport_object(id, game_vertex_id, level_vertex_id, position);
 }
 

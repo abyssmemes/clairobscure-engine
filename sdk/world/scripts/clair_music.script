@@ -1,0 +1,83 @@
+-- Music of the main menu: one piece, a minute of the place itself, the next piece.
+-- The player's own files from appdata\clair\music go first; with none there the game's own pieces are played.
+
+local own = {mp3 = true, m4a = true, aac = true, flac = true, wav = true, wma = true}
+local pieces = {"_anomaly_ilya_ponomarenko_day_one"}
+local wait = 60
+local list, now, piece, rest
+
+local function find()
+	local lfs = lfs or (require("lua_extensions") and require("lfs"))
+	local folder = getFS():update_path("$app_data_root$", "") .. "clair\\music\\"
+	clair.folder(folder)
+	local r = {}
+	for name in lfs.dir(folder) do
+		if own[(name:match("%.(%w+)$") or ""):lower()] then r[#r + 1] = {file = folder .. name} end
+	end
+	if #r == 0 then for _, p in ipairs(pieces) do r[#r + 1] = {game = "music\\" .. p} end end
+	for i = #r, 2, -1 do
+		local j = math.random(i)
+		r[i], r[j] = r[j], r[i]
+	end
+	-- the same piece does not come twice running when there is another one
+	if #r > 1 and now and (r[1].file or r[1].game) == now then r[1], r[#r] = r[#r], r[1] end
+	return r
+end
+function stop()
+	clair.tune_stop()
+	if piece then clair.silence(piece) end
+	piece = nil
+end
+function start()
+	list, piece, rest = nil, nil, 3
+end
+local function sounds()
+	return clair.tune_on() or (piece and clair.sounding(piece)) or false
+end
+function update(dt)
+	if not rest then return end
+	if not ui_options.get("sound/general/menu_music") then
+		if sounds() then stop() end
+		rest = math.min(rest, 1)
+		return
+	end
+	if sounds() then
+		if piece then clair.music(piece, 0.75) end
+		rest = wait
+		return
+	end
+	rest = rest - dt
+	if rest > 0 then return end
+	rest = wait
+	if not list or #list == 0 then list = find() end
+	local next = table.remove(list, 1)
+	piece, now = nil, next.file or next.game
+	-- a little above the sounds of the place
+	if next.file then clair.tune(next.file, 0.65) else piece = clair.sound(next.game, 0.05, false) end
+end
+
+-- The switch among the sound settings
+function add_switch()
+	local coder = ui_options.init_opt_coder
+	local function add()
+		for _, page in ipairs(ui_options.options) do
+			if page.id == "sound" then
+				for _, part in ipairs(page.gr) do
+					if part.id == "general" then
+						for _, o in ipairs(part.gr) do if o.id == "menu_music" then return end end
+						for i, o in ipairs(part.gr) do
+							if o.id == "music_volume" then
+								table.insert(part.gr, i + 1, {id = "menu_music", type = "check", val = 1, def = true})
+								return
+							end
+						end
+					end
+				end
+			end
+		end
+	end
+	-- it has to be there before the pages are counted
+	ui_options.init_opt_coder = function() add() coder() end
+	if #ui_options.options > 0 then ui_options.init_opt_base() end
+end
+add_switch()

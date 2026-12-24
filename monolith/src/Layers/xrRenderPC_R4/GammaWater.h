@@ -15,6 +15,7 @@ void extend(LPCSTR shader, std::string& text); // adds our lines to the source o
 void splash(LPCSTR effect, const Fvector& place); // a particle effect has started; any thread
 void step(); // once a frame, after the clouds
 void wet(); // before the light: what the rain has wetted stays wet and dries slowly
+ID3D11ShaderResourceView* copy(); // colour and shine of what is seen, as they are now
 void bind(); // right before the water is drawn
 void close();
 }

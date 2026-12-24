@@ -189,6 +189,13 @@ void dump	(CDetailManager::vis_list& lst)
 */
 void CDetailManager::Load()
 {
+	if (!begin()) return;
+	while (plant());
+	finish();
+}
+
+bool CDetailManager::begin()
+{
 	reading = this;
 	// Open file stream
 	if (GammaWorld::active())
@@ -197,14 +204,14 @@ void CDetailManager::Load()
 		const auto& l = GammaWorld::locations[m_location];
 		m_shift = l.offset;
 		dtFS = GammaWorld::read(l, "level.details");
-		if (!dtFS) return;
+		if (!dtFS) return false;
 	}
 	else
 	{
 		if (!FS.exist("$level$", "level.details"))
 		{
 			dtFS = NULL;
-			return;
+			return false;
 		}
 
 		string_path fn;
@@ -218,19 +225,29 @@ void CDetailManager::Load()
 	// Places of locations are multiples of a slot.
 	dtH.offs_x -= iFloor(m_shift.x / dm_slot_size + .5f);
 	dtH.offs_z -= iFloor(m_shift.z / dm_slot_size + .5f);
-	u32 m_count = dtH.object_count;
 
 	// Models
-	IReader* m_fs = dtFS->open_chunk(1);
-	for (u32 m_id = 0; m_id < m_count; m_id++)
-	{
-		CDetail* dt = xr_new<CDetail>();
-		IReader* S = m_fs->open_chunk(m_id);
-		dt->Load(S);
-		objects.push_back(dt);
-		S->close();
-	}
-	m_fs->close();
+	m_plants_file = dtFS->open_chunk(1);
+	m_plants_read = 0;
+	return true;
+}
+
+bool CDetailManager::plant()
+{
+	if (m_plants_read >= dtH.object_count) return false;
+	reading = this;
+	CDetail* dt = xr_new<CDetail>();
+	IReader* S = m_plants_file->open_chunk(m_plants_read++);
+	dt->Load(S);
+	objects.push_back(dt);
+	S->close();
+	return true;
+}
+
+void CDetailManager::finish()
+{
+	m_plants_file->close();
+	m_plants_file = nullptr;
 
 	// Get pointer to database (slots)
 	IReader* m_slots = dtFS->open_chunk(2);
@@ -262,7 +279,7 @@ void CDetailManager::Load()
 	swing_desc[1].rot2 = pSettings->r_float("details", "swing_fast_rot2");
 	swing_desc[1].speed = pSettings->r_float("details", "swing_fast_speed");
 #if RENDER==R_R4
-	GammaMeadow::load(*this);
+	GammaMeadow::load(*this, this == coming);
 #endif
 }
 #endif
@@ -289,9 +306,15 @@ int CDetailManager::nearest(const Fvector& eye) const
 
 CDetailManager* CDetailManager::beside = nullptr;
 CDetailManager* CDetailManager::reading = nullptr;
+CDetailManager* CDetailManager::coming = nullptr;
 
 void CDetailManager::drop()
 {
+	if (coming)
+	{
+		coming->Unload();
+		xr_delete(coming);
+	}
 	if (!beside) return;
 	beside->Unload();
 	xr_delete(beside);
@@ -346,6 +369,7 @@ void CDetailManager::follow(CDetailManager*& now, const Fvector& eye)
 		{
 			want = -1;
 			if (beside && away(beside->m_location) < Far) want = beside->m_location;
+			else if (coming && away(coming->m_location) < Far) want = coming->m_location;
 			else
 			{
 				float best = Near;
@@ -357,13 +381,30 @@ void CDetailManager::follow(CDetailManager*& now, const Fvector& eye)
 				}
 			}
 		}
-		if (beside && beside->m_location != want) drop();
+		if (beside && beside->m_location != want || coming && coming->m_location != want) drop();
 		if (want >= 0 && !beside)
 		{
-			beside = xr_new<CDetailManager>();
-			beside->m_location = want;
-			beside->Load();
-			if (!beside->dtFS) xr_delete(beside);
+			GammaSampler::Part part("grass of a neighbour");
+			static int bare = -1; // has no grass at all
+			if (coming)
+			{
+				if (!coming->plant())
+				{
+					coming->finish();
+					beside = coming;
+					coming = nullptr;
+				}
+			}
+			else if (want != bare)
+			{
+				coming = xr_new<CDetailManager>();
+				coming->m_location = want;
+				if (!coming->begin())
+				{
+					xr_delete(coming);
+					bare = want;
+				}
+			}
 		}
 		if (beside && to == beside->m_location && beside->cache_cx == iFloor(eye.x / dm_slot_size + .5f) &&
 			beside->cache_task.empty())
@@ -378,6 +419,8 @@ void CDetailManager::follow(CDetailManager*& now, const Fvector& eye)
 void CDetailManager::Unload()
 {
 	if (!dtFS) return;
+	if (m_plants_file) m_plants_file->close();
+	m_plants_file = nullptr;
 #if RENDER==R_R4
 	GammaMeadow::unload(*this);
 #endif
@@ -505,6 +548,11 @@ void CDetailManager::UpdateVisibleM()
 						sp.r_items[0].clear_not_free();
 						sp.r_items[1].clear_not_free();
 						sp.r_items[2].clear_not_free();
+#if RENDER==R_R4
+						for (auto& plants : sp.plants) plants.clear_not_free();
+						sp.settled[0] = sp.settled[1] = sp.settled[2] = true;
+						sp.distance = dist_sq;
+#endif
 
 						float R = objects[sp.id]->bv_sphere.R;
 						float Rq_drcp = R * R * dist_sq_rcp; // reordered expression for 'ssa' calc
@@ -535,6 +583,17 @@ void CDetailManager::UpdateVisibleM()
 							Item.alpha_target = 1;
 							Item.distance = dist_sq;
 							Item.position = S.vis.sphere.P;
+#if RENDER==R_R4
+							const Fmatrix& M = Item.mRotY;
+							Plant plant;
+							plant.x.set(M._11 * scale, M._21 * scale, M._31 * scale, M._41);
+							plant.y.set(M._12 * scale, M._22 * scale, M._32 * scale, M._42);
+							plant.z.set(M._13 * scale, M._23 * scale, M._33 * scale, M._43);
+							plant.light.set(Item.c_sun, Item.c_sun, Item.c_sun, Item.c_hemi);
+							plant.ground.set(Item.normal.x, Item.normal.y, Item.normal.z, Item.alpha);
+							sp.plants[vis_id].push_back(plant);
+							if (Item.alpha != 1) sp.settled[vis_id] = false;
+#endif
 							//2							visible[vis_id][sp.id].push_back(&Item);
 						}
 					}
@@ -634,6 +693,9 @@ void __stdcall CDetailManager::MT_CALC()
 			}
 
 			UpdateVisibleM();
+#if RENDER==R_R4
+			gather();
+#endif
 			m_frame_calc = RDEVICE.dwFrame;
 		}
 	MT.Leave();

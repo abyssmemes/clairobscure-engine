@@ -484,12 +484,19 @@ void CRenderDevice::on_idle()
 	START_PROFILE("Suspend threads");
 	mt_csEnter.Enter();
 	mt_csLeave.Leave();
+	if (GammaSampler::active() && dwPrecacheFrame)
+	{
+		const float all = slow.GetElapsed_sec() * 1000.f;
+		GammaSampler::frame(all);
+		Msg("GRE first frames: %u left, %.0f ms: world %.0f, picture %.0f, second thread %.0f", dwPrecacheFrame, all, slowMove, slowRender, secondThreadMs);
+	}
 	if (GammaSampler::active() && !dwPrecacheFrame)
 	{
 		static u32 frames = 0, long_ = 0;
 		static float sum[4] = {};
 		const float all = slow.GetElapsed_sec() * 1000.f;
 		const float now[] = {slowMove, slowRender, all - slowMove - slowRender, secondThreadMs};
+		GammaSampler::frame(all);
 		for (int i = 0; i < 4; ++i) sum[i] += now[i];
 		if (all > 50.f && ++long_ < 12)
 			Msg("GRE long frame: %.0f ms: world %.0f, picture %.0f, wait %.0f, second thread %.0f", all, now[0], now[1], now[2], now[3]);
@@ -630,6 +637,13 @@ void CRenderDevice::Run()
 u32 app_inactive_time = 0;
 u32 app_inactive_time_start = 0;
 
+static void __fastcall frame_part(void* object)
+{
+	pureFrame* o = (pureFrame*)object;
+	GammaSampler::Part part(GammaSampler::active() ? typeid(*o).name() : "");
+	o->OnFrame();
+}
+
 void CRenderDevice::FrameMove()
 {
 	PROF_EVENT();
@@ -680,7 +694,7 @@ void CRenderDevice::FrameMove()
 	// TODO: HACK to test loading screen.
 	//if(!g_bLoaded)
 	START_PROFILE("Process seqFrame");
-	Device.seqFrame.Process(rp_Frame);
+	Device.seqFrame.Process(frame_part);
 	STOP_PROFILE;
 	g_bLoaded = TRUE;
 	//else

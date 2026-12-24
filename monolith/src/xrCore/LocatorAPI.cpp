@@ -4,6 +4,7 @@
 
 #include "stdafx.h"
 #pragma hdrstop
+#include "GammaPulse.h"
 
 #pragma warning(disable:4995)
 #include <direct.h>
@@ -1449,8 +1450,11 @@ CStreamReader* CLocatorAPI::rs_open(LPCSTR path, LPCSTR _fname)
 	return (r_open_impl<CStreamReader>(path, _fname));
 }
 
+XRCORE_API void (*gamma_pulse)() = nullptr;
+
 IReader* CLocatorAPI::r_open(LPCSTR path, LPCSTR _fname)
 {
+	GammaPulse();
 	return (r_open_impl<IReader>(path, _fname));
 }
 

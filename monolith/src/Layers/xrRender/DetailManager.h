@@ -91,12 +91,23 @@ public:
 
 	DEFINE_VECTOR(SlotItem*, SlotItemVec, SlotItemVecIt);
 
+	// A plant as the shader takes it, the same as GammaTrees::Grass.
+	struct Plant
+	{
+		Fvector4 x, y, z, light, ground;
+	};
+
 	struct SlotPart
 	{
 		// 
 		u32 id; // ID модельки
 		SlotItemVec items; // список кустиков
 		SlotItemVec r_items[3]; // список кустиков for render
+#if RENDER==R_R4
+		xr_vector<Plant> plants[3]; // the same as r_items, made when they change and copied as a whole
+		bool settled[3]; // nothing appears or fades
+		float distance;
+#endif
 	};
 
 	enum SlotType
@@ -182,6 +193,12 @@ public:
 	// The grass of the next square gets ready beside the one in use, then they change places.
 	static CDetailManager* beside;
 	static CDetailManager* reading;
+	static CDetailManager* coming; // not whole yet: one plant is read in a frame
+	IReader* m_plants_file = nullptr;
+	u32 m_plants_read = 0;
+	bool begin();
+	bool plant(); // reads one more, false when there are no more
+	void finish();
 	static void follow(CDetailManager*& now, const Fvector& eye);
 	static void drop();
 	static void take(CDetailManager*& now);
@@ -189,6 +206,20 @@ public:
 public:
 	DetailVec objects;
 	vis_list m_visibles [3]; // 0=still, 1=Wave1, 2=Wave2
+#if RENDER==R_R4
+	// All the grass of a frame lies in the buffer once: the picture and the shadows of the sun take it from there.
+	struct Heap
+	{
+		u32 variant, kind, from, to; // the parts that lie here
+		u32 first, shade, count; // the plants that cast shadows go first
+	};
+
+	xr_vector<Heap> m_heaps;
+	u32 m_plants_ready = 0, m_plants_round = 0, m_plants_first = 0, m_plants_count = 0;
+	xr_vector<Plant> m_plants;
+	void gather();
+	bool lay();
+#endif
 
 #ifndef _EDITOR
 	xrXRC xrc;

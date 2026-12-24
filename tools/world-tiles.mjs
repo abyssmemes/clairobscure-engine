@@ -1,8 +1,9 @@
-// Builds the land between the locations as compiled locations of its own, 896 m each.
+// Run world-cover.mjs first. Builds the land between the locations as compiled locations of its own, 896 m each.
 //   node tools/world-tiles.mjs <unpacked locations> <world.json> <work folder> <global map, rgba dds> <game data folder> <sample .thm>
 import fs from 'node:fs';
 import {spawn} from 'node:child_process';
 import {CELL,X0,Z0,NX,NZ} from './world-cut.mjs';
+import {biomes,nature} from './world-biome.mjs';
 const [SRC,WORLD,TMP,MAP,OUT,THM,ONE]=process.argv.slice(2),W=JSON.parse(fs.readFileSync(WORLD,'utf8')).locations,names=Object.keys(W).filter(n=>!n.startsWith('land_')),N=NX*NZ;
 const T=224,TX=NX/T,TZ=NZ/T,SIZE=T*CELL,PATCH=28,LOW=16; // patches of 112 m
 const read=(n,A)=>{const b=fs.readFileSync(`${TMP}/${n}`);return new A(b.buffer,b.byteOffset,b.length/A.BYTES_PER_ELEMENT);};
@@ -13,22 +14,22 @@ if(!ONE){
     const known=read('known.bin',Uint8Array),solid=read('solid.bin',Uint8Array),list=[];
     for(let j=0;j<TZ;j++)for(let i=0;i<TX;i++){let n=0;for(let b=0;b<T;b++)for(let a=0;a<T;a++){const q=(j*T+b)*NX+i*T+a;if(!known[q])n++;}if(n>200)list.push(`${i}_${j}`);}
     const queue=[...list],done=[],next=()=>new Promise(ok=>{const t=queue.shift();if(!t)return ok();const p=spawn(process.execPath,['--max-old-space-size=3000',...process.argv.slice(1,8),t],{stdio:['ignore','pipe','inherit']});let s='';p.stdout.on('data',d=>s+=d);p.on('exit',c=>{if(c){console.log('failed',t);process.exitCode=1;}else done.push(JSON.parse(s.trim().split('\n').at(-1)));next().then(ok);});});
-    await Promise.all([1,2,3,4,5].map(next));
+    await Promise.all([1,2,3,4].map(next));
     // the list of the engine: the locations first, then the land
     const file=`${OUT}/levels/l01_escape/world.ltx`;let text=fs.readFileSync(file,'latin1');text=text.slice(0,(text.indexOf('\r\n[land_')+1||text.length+1)-1);done.sort((a,b)=>a.name<b.name?-1:1);const f=v=>v.map(x=>+x.toFixed(3)).join(', ');
     for(const t of done)text+=`\r\n[${t.name}]\r\noffset = ${f(t.offset)}\r\nbounds_min = ${f(t.min)}\r\nbounds_max = ${f(t.max)}\r\nwalk = 0, 0, ${SIZE}, ${SIZE}\r\nvertices = ${t.vertices}\r\ntriangles = ${t.triangles}\r\nsectors = 1\r\noutdoor = 0\r\n`;
     fs.writeFileSync(file,text,'latin1');const sum=k=>done.reduce((s,t)=>s+t[k],0);
-    console.log('land',done.length,'pieces, ground squares',sum('squares'),'trees',sum('trees'),'bushes',sum('bushes'),'visuals',sum('visuals'),'triangles for collision',sum('triangles'));
+    console.log('land',done.length,'pieces, ground squares',sum('squares'),'trees',sum('trees'),'bushes',sum('bushes'),'reeds',sum('reeds'),'visuals',sum('visuals'),'triangles for collision',sum('triangles'));
     process.exit();
 }
 const [ti,tj]=ONE.split('_').map(Number),name=`land_${ONE}`,I0=ti*T,J0=tj*T,OX=X0+I0*CELL,OZ=Z0+J0*CELL;
-const Y=read('height.bin',Float32Array),kind=read('kind.bin',Uint8Array),known=read('known.bin',Uint8Array),solid=read('solid.bin',Uint8Array),road=read('road.bin',Float32Array),waterOf=read('water.bin',Uint8Array),own=read('own.bin',Uint8Array),dist=read('dist.bin',Float32Array),warp=read('warp.bin',Float32Array),land=JSON.parse(fs.readFileSync(`${TMP}/land.json`,'utf8'));
+const Y=read('height.bin',Float32Array),kind=read('kind.bin',Uint8Array),known=read('known.bin',Uint8Array),solid=read('solid.bin',Uint8Array),cover=read('cover.bin',Uint8Array),firm=q=>(cover[q]&7)>=4,road=read('road.bin',Float32Array),waterOf=read('water.bin',Uint8Array),own=read('own.bin',Uint8Array),dist=read('dist.bin',Float32Array),warp=read('warp.bin',Float32Array),land=JSON.parse(fs.readFileSync(`${TMP}/land.json`,'utf8'));
 let seed=(ti*73856093^tj*19349663)>>>0||1;const rnd=()=>{seed^=seed<<13;seed>>>=0;seed^=seed>>>17;seed^=seed<<5;seed>>>=0;return seed/4294967296;};
 const Q=(i,j)=>clamp(j,0,NZ-1)*NX+clamp(i,0,NX-1);
 const height=(x,z)=>{const i=clamp((x-X0)/CELL,0,NX-1.001),j=clamp((z-Z0)/CELL,0,NZ-1.001),a=i|0,b=j|0,c=i-a,d=j-b,q=b*NX+a;return lerp(lerp(Y[q],Y[q+1],c),lerp(Y[q+NX],Y[q+NX+1],c),d);};
 // the look of the nearest location decides what grows here
 let near={d:1e9};for(const n of names){const o=W[n].offset,w=W[n].walk,d=Math.hypot(OX+SIZE/2-(w[0]+w[2])/2-o[0],OZ+SIZE/2-(w[1]+w[3])/2-o[2]);if(d<near.d)near={n,d};}
-const red=/red_forest|radar|limansk/.test(near.n);
+const B=biomes(W,own,dist);
 // --- shaders
 const shaders=[''],shader=s=>{let i=shaders.indexOf(s);if(i<0)i=shaders.push(s)-1;return i;};
 const GROUND={l10_red_forest:'levels\\red_forest_grass',l10_radar:'levels\\radar_grass',l10_limansk:'levels\\limansk_grass',l07_military:'levels\\military_grass',l02_garbage:'levels\\garbage_grass',l03_agroprom:'levels\\agroprom_grass',l04_darkvalley:'levels\\darkvalley_grass',jupiter:'levels\\jupiter_grass',pripyat:'levels\\pripyat_grass',l11_pripyat:'levels\\pripyat_grass',l05_bar:'levels\\bar_grass',l06_rostok:'levels\\bar_grass'};
@@ -41,20 +42,21 @@ const decl=e=>{const b=Buffer.alloc(e.length*8+8);e.forEach(([us,off,ty,ix=0],i)
 const gv={decl:decl([[0,0,2],[3,12,4],[6,16,4],[7,20,4],[5,24,6],[5,28,6,1]]),stride:32,parts:[],count:0},gi={parts:[],count:0};vbs.push(gv);ibs.push(gi);
 // Ground that can be walked on but was drawn by a hill that is gone: only the picture is missing.
 // Where the ground of a location ends in the air above ours the step between them is drawn too.
-const step=(i,j,c)=>{const y=c.map(q=>Y[q]),d=Math.max(...y)-Math.min(...y);if(d<2.5)return false;if(!c.every(q=>known[q]))return solid[c[0]]>=4&&dist[c[0]]<110;for(let b=-1;b<=2;b++)for(let e=-1;e<=2;e++){const q=Q(i+e,j+b);if(known[q]&&own[q]!==own[c[0]])return true;}return false;};
-const bound=q=>known[q],hole=(i,j)=>!solid[Q(i,j)]&&[Q(i,j),Q(i+1,j),Q(i,j+1),Q(i+1,j+1)].every(bound),square=(i,j)=>{const c=[Q(i,j),Q(i+1,j),Q(i,j+1),Q(i+1,j+1)];if(hole(i,j)||step(i,j,c))return 3;if(solid[c[0]]>=4&&dist[c[0]]<110&&!c.every(q=>!known[q]&&dist[q]>60))return c.some(bound)&&!c.every(bound)?2:0;if(!c.every(bound))return 1;
-    // one more ring under the edge of the location closes the cracks
-    for(let b=-1;b<=1;b++)for(let a=-1;a<=1;a++){const e=[Q(i+a,j+b),Q(i+a+1,j+b),Q(i+a,j+b+1),Q(i+a+1,j+b+1)];if(!e.every(bound)&&solid[e[0]]<4||hole(i+a,j+b))return 2;}return 0;};
+const step=(i,j,c)=>{const y=c.map(q=>Y[q]),d=Math.max(...y)-Math.min(...y);if(d<2.5)return false;if(!c.every(q=>known[q]))return firm(c[0])&&dist[c[0]]<110;/* a wall of one location is no step between two */if(d>=6&&own[c[y.indexOf(Math.max(...y))]]===own[c[y.indexOf(Math.min(...y))]])return false;for(let b=-1;b<=2;b++)for(let e=-1;e<=2;e++){const q=Q(i+e,j+b);if(known[q]&&own[q]!==own[c[0]])return true;}return false;};
+const bound=q=>known[q],/* a wall of a house is no hole */hole=(i,j)=>{if(cover[Q(i,j)]>=16)return false;const c=[Q(i,j),Q(i+1,j),Q(i,j+1),Q(i+1,j+1)],y=c.map(q=>Y[q]);return c.every(bound)&&Math.max(...y)-Math.min(...y)<6;},square=(i,j)=>{const c=[Q(i,j),Q(i+1,j),Q(i,j+1),Q(i+1,j+1)];if(hole(i,j)||step(i,j,c))return 3;if(firm(c[0])&&dist[c[0]]<110&&!c.every(q=>!known[q]&&dist[q]>60))return c.some(bound)&&!c.every(bound)?2:0;if(!c.every(bound))return 1;
+    // one more ring under the edge of the location closes the cracks, but does not climb the walls
+    {const y=c.map(q=>Y[q]);if(Math.max(...y)-Math.min(...y)>=15)return 0;}
+    for(let b=-1;b<=1;b++)for(let a=-1;a<=1;a++){const e=[Q(i+a,j+b),Q(i+a+1,j+b),Q(i+a,j+b+1),Q(i+a+1,j+b+1)];if(!e.every(bound)&&!firm(e[0])||hole(i+a,j+b))return 2;}return 0;};
 const deep=(i,j)=>{if(!known[Q(i,j)])return 0;for(let b=-1;b<=0;b++)for(let a=-1;a<=0;a++)if(square(i+a,j+b)&1)return 0;return .7;};
 const at=(i,j)=>Y[Q(i,j)]-deep(i,j),normal=(i,j)=>{const x=(Y[Q(i-1,j)]-Y[Q(i+1,j)])/(2*CELL),z=(Y[Q(i,j-1)]-Y[Q(i,j+1)])/(2*CELL),l=Math.hypot(x,1,z);return [x/l,1/l,z/l];};
 const pack=(b,o,v,w)=>{b[o]=clamp(Math.round((v[2]+1)*127.5),0,255);b[o+1]=clamp(Math.round((v[1]+1)*127.5),0,255);b[o+2]=clamp(Math.round((v[0]+1)*127.5),0,255);b[o+3]=w;};
 let squares=0;const roots=[];
 for(let pj=0;pj<T/PATCH;pj++)for(let pi=0;pi<T/PATCH;pi++){
     const ids=new Map(),v=[],t=[],vertex=(i,j)=>{const k=j*10000+i;let r=ids.get(k);if(r===undefined){ids.set(k,r=v.length);v.push([i,j]);}return r;};
-    for(let b=0;b<PATCH;b++)for(let a=0;a<PATCH;a++){const i=I0+pi*PATCH+a,j=J0+pj*PATCH+b;if(i>=NX-1||j>=NZ-1||!square(i,j))continue;squares++;
+    for(let b=0;b<PATCH;b++)for(let a=0;a<PATCH;a++){const i=I0+pi*PATCH+a,j=J0+pj*PATCH+b;if(!square(i,j))continue;squares++;
         const p=vertex(i,j),q=vertex(i+1,j),r=vertex(i,j+1),s=vertex(i+1,j+1),m=M[kind[Q(i,j)]],f=Math.abs(at(i,j)-at(i+1,j+1))<Math.abs(at(i+1,j)-at(i,j+1));
-        for(const e of f?[[p,r,s],[p,s,q]]:[[p,r,q],[q,r,s]]){t.push(e);if(square(i,j)!==3)ct.push([cv.length+e[0],cv.length+e[1],cv.length+e[2],m]);}}
-    if(!t.length)continue;
+        for(const e of f?[[p,r,s],[p,s,q]]:[[p,r,q],[q,r,s]]){if(!(cover[Q(i,j)]&128))t.push(e);if(square(i,j)!==3||!(cover[Q(i,j)]&8))ct.push([cv.length+e[0],cv.length+e[1],cv.length+e[2],m]);}}
+    if(!t.length){for(const [i,j] of v)cv.push([(i-I0)*CELL,at(i,j),(j-J0)*CELL]);continue;}
     const b=Buffer.alloc(v.length*32),box=[1e9,1e9,1e9,-1e9,-1e9,-1e9];
     v.forEach(([i,j],k)=>{const o=k*32,x=(i-I0)*CELL,z=(j-J0)*CELL,y=at(i,j),n=normal(i,j),tl=Math.hypot(n[0],n[1]);[x,y,z].forEach((c,e)=>{b.writeFloatLE(c,o+e*4);box[e]=Math.min(box[e],c);box[e+3]=Math.max(box[e+3],c);});cv.push([x,y,z]);
         const T0=[n[1]/tl,-n[0]/tl,0],B0=[n[1]*T0[2]-n[2]*T0[1],n[2]*T0[0]-n[0]*T0[2],n[0]*T0[1]-n[1]*T0[0]],u=x/SIZE,w=1-z/SIZE,U=Math.min(1023.99,u*1024),V=Math.min(1023.99,w*1024),shade=clamp(205+n[1]*30,0,235);
@@ -62,19 +64,55 @@ for(let pj=0;pj<T/PATCH;pj++)for(let pi=0;pi<T/PATCH;pi++){
     const ib=Buffer.alloc(t.length*6);t.forEach((e,k)=>e.forEach((c,q)=>ib.writeUInt16LE(c,k*6+q*2)));
     roots.push(put(0,ground,box,chunk(21,u32(0,gv.count,v.length,0,gi.count,t.length*3))));gv.parts.push(b);gv.count+=v.length;gi.parts.push(ib);gi.count+=t.length*3;
 }
-// --- trees: taken whole from the locations that have such a forest
-const DONORS=red?['l10_red_forest']:/marsh|darkscape|escape|pole|garbage|agroprom/.test(near.n)?['l01_escape','l07_military']:['l07_military','l01_escape'];
-let trees=0,bushes=0;
+// --- earth under the edges: the ground of a location ends in the air over the land, and the sky was seen under it
 {
-    const kinds=[];
-    for(const [dn,D] of DONORS.entries()){
+    const rims=fs.existsSync(`${TMP}/rims.bin`)?read('rims.bin',Float32Array):new Float32Array(0),groups=new Map(),hang=(p,q)=>{const x=(p[0]+q[0])/2-OX,z=(p[2]+q[2])/2-OZ;if(x<0||z<0||x>=SIZE||z>=SIZE)return;const k=(z/112|0)*100+(x/112|0);if(!groups.has(k))groups.set(k,[]);groups.get(k).push([p,q]);};
+    for(let k=0;k<rims.length;k+=6){const e=rims.subarray(k,k+6),x=(e[0]+e[3])/2,z=(e[2]+e[5])/2,i=Math.floor((x-X0)/CELL),j=Math.floor((z-Z0)/CELL);if(i<I0||j<J0||i>=I0+T||j>=J0+T)continue;
+        let near=false;for(let b=-1;b<=1&&!near;b++)for(let a=-1;a<=1;a++)if(square(i+a,j+b)){near=true;break;}
+        // down to the land that lies deeper under the location
+        const low=y=>y-1.1,a=low(height(e[0],e[2])),b=low(height(e[3],e[5]));if(near&&(e[1]>a+.35||e[4]>b+.35))hang([e[0],e[1],e[2],Math.min(a,e[1]-.05)],[e[3],e[4],e[5],Math.min(b,e[4]-.05)]);}
+    for(const list of groups.values())for(let s=0;s<list.length;s+=8000){const l=list.slice(s,s+8000),b=Buffer.alloc(l.length*128),ib=Buffer.alloc(l.length*24),box=[1e9,1e9,1e9,-1e9,-1e9,-1e9];
+        l.forEach(([p,q],k)=>{const c0=cv.length;[[p[0],p[1],p[2]],[q[0],q[1],q[2]],[p[0],p[3],p[2]],[q[0],q[3],q[2]]].forEach((c,e)=>{const o=(k*4+e)*32,x=c[0]-OX,z=c[2]-OZ,y=c[1];[x,y,z].forEach((w,a)=>{b.writeFloatLE(w,o+a*4);box[a]=Math.min(box[a],w);box[a+3]=Math.max(box[a+3],w);});cv.push([x,y,z]);
+                // the light of the ground around, so that the edge does not catch the eye
+                const u=clamp(x/SIZE,0,1),w=clamp(1-z/SIZE,0,1),U=Math.min(1023.99,u*1024),V=Math.min(1023.99,w*1024);pack(b,o+12,[0,1,0],e<2?215:150);pack(b,o+16,[1,0,0],Math.floor((U-Math.floor(U))*255));pack(b,o+20,[0,0,1].map(a=>-a),Math.floor((V-Math.floor(V))*255));b.writeInt16LE(Math.floor(U),o+24);b.writeInt16LE(Math.floor(V),o+26);b.writeInt16LE(Math.min(32767,Math.round(u*32768)),o+28);b.writeInt16LE(Math.min(32767,Math.round(w*32768)),o+30);});
+            [0,2,1,1,2,3,0,1,2,1,3,2].forEach((e,a)=>ib.writeUInt16LE(k*4+e,(k*12+a)*2));const m=M[3];ct.push([c0,c0+2,c0+1,m],[c0+1,c0+2,c0+3,m],[c0,c0+1,c0+2,m],[c0+1,c0+3,c0+2,m]);});
+        roots.push(put(0,ground,box,chunk(21,u32(0,gv.count,l.length*4,0,gi.count,l.length*12))));gv.parts.push(b);gv.count+=l.length*4;gi.parts.push(ib);gi.count+=l.length*12;}
+}
+// --- ground of the locations that was hidden together with the hills behind it: only the triangles over an empty floor
+if(fs.existsSync(`${TMP}/patches.json`)){
+    const by=new Map();for(const e of JSON.parse(fs.readFileSync(`${TMP}/patches.json`,'utf8'))){if(!by.has(e.n))by.set(e.n,[]);by.get(e.n).push(e);}
+    const STEP=[4,8,12,16,4,4,4,8,4,4,8,4,4];
+    for(const [n,list] of by){const o=W[n].offset,w=W[n].walk;if(o[0]+w[0]-600>OX+SIZE||o[0]+w[2]+600<OX||o[2]+w[1]-600>OZ+SIZE||o[2]+w[3]+600<OZ)continue;
+        const dir=`${SRC}/${n}/gamedata/levels/${n}`,d=fs.readFileSync(`${dir}/level`),g=fs.readFileSync(`${dir}/level.geom`),top=chunks(d),t3=top.find(c=>c.id===3),V=chunks(d,t3.s,t3.e),sh=[],vb=[],ib=[],mine=new Map();
+        {const s=top.find(c=>c.id===2);let p=s.s+4;for(let i=0,k=d.readUInt32LE(s.s);i<k;i++){const e=d.indexOf(0,p);sh.push(d.toString('latin1',p,e));p=e+1;}}
+        for(const c of chunks(g)){let q=c.s;if(c.id===9)for(let k=g.readUInt32LE(q),i=(q+=4,0);i<k;i++){let e=q,s=0;while(g.readUInt16LE(e)!==255){s=Math.max(s,g.readUInt16LE(e+2)+STEP[g[e+4]]);e+=8;}e+=8;const v=g.readUInt32LE(e);vb.push({decl:g.subarray(q,e),p:e+4,s});q=e+4+v*s;}
+            if(c.id===10)for(let k=g.readUInt32LE(q),i=(q+=4,0);i<k;i++){ib.push(q+4);q+=4+g.readUInt32LE(q)*2;}}
+        for(const {i,tris} of list){const c=chunks(d,V[i].s,V[i].e),h=c.find(e=>e.id===1).s,m=c.find(e=>e.id===21),[B,vs,,I,is]=[0,4,8,12,16].map(e=>d.readUInt32LE(m.s+e)),b=vb[B],sw=c.find(e=>e.id===6),P=ib[I]+(is+(sw?d.readUInt32LE(sw.s+20):0))*2;
+            const ids=new Map(),rows=[],idx=[],box=[1e9,1e9,1e9,-1e9,-1e9,-1e9],place=v=>{const p=b.p+(vs+v)*b.s;return [0,1,2].map(e=>g.readFloatLE(p+e*4)+o[e]);};
+            for(const k of tris){const T=[0,1,2].map(e=>g.readUInt16LE(P+(k*3+e)*2)),A=T.map(place),x=(A[0][0]+A[1][0]+A[2][0])/3-OX,z=(A[0][2]+A[1][2]+A[2][2])/3-OZ;if(x<0||z<0||x>=SIZE||z>=SIZE)continue;
+                T.forEach((v,e)=>{let r=ids.get(v);if(r===undefined){ids.set(v,r=rows.length);const p=b.p+(vs+v)*b.s,row=Buffer.from(g.subarray(p,p+b.s)),a=[A[e][0]-OX,A[e][1],A[e][2]-OZ];a.forEach((w,q)=>{row.writeFloatLE(w,q*4);box[q]=Math.min(box[q],w);box[q+3]=Math.max(box[q+3],w);});rows.push(row);}idx.push(r);});}
+            if(!idx.length)continue;let to=mine.get(B);if(!to){to={decl:Buffer.from(b.decl),stride:b.s,parts:[],count:0};mine.set(B,to);vbs.push(to);}
+            const q=Buffer.alloc(idx.length*2);idx.forEach((v,k)=>q.writeUInt16LE(v,k*2));roots.push(put(0,shader(sh[d.readUInt16LE(h+2)]),box,chunk(21,u32(vbs.indexOf(to),to.count,rows.length,0,gi.count,idx.length))));to.parts.push(...rows);to.count+=rows.length;gi.parts.push(q);gi.count+=idx.length;}}
+}
+// --- trees: taken whole from the locations that have such a forest
+// who gives how much to this piece, the few main ones: every one of them brings its own sorts of trees
+const DONORS=[];{const sum=new Map();for(let z=28;z<SIZE;z+=56)for(let x=28;x<SIZE;x+=56){const q=Q(I0+(x>>2),J0+(z>>2));if(known[q])continue;for(const [k,w] of B.shares(OX+x,OZ+z))sum.set(k,(sum.get(k)||0)+w);}
+    const all=[...sum.values()].reduce((a,b)=>a+b,0),main=[...sum].sort((a,b)=>b[1]-a[1]).filter(e=>e[1]>all*.03).slice(0,5);for(const [k,w] of main)DONORS.push({k,n:B.names[k],share:w/all});}
+let trees=0,bushes=0,reedsGrown=0;
+{
+    const kinds=[],read1=D=>{
         const dir=`${SRC}/${D}/gamedata/levels/${D}`,d=fs.readFileSync(`${dir}/level`),t=chunks(d),get=i=>t.find(c=>c.id===i),sh=[];{let p=get(2).s+4;for(let i=0,k=d.readUInt32LE(get(2).s);i<k;i++){const e=d.indexOf(0,p);sh.push(d.toString('latin1',p,e));p=e+1;}}
         const vis=chunks(d,get(3).s,get(3).e),V=i=>vis[i].c??=chunks(d,vis[i].s,vis[i].e),head=i=>V(i).find(c=>c.id===1).s,G=new Map();
         for(let i=0;i<vis.length;i++){if(d[head(i)+1]!==6)continue;const l=V(i).find(c=>c.id===10).s,k=[...Array(d.readUInt32LE(l))].map((_,j)=>d.readUInt32LE(l+4+j*4));if(!k.length||!k.every(j=>d[head(j)+1]===7&&/lfo/.test(sh[d.readUInt16LE(head(j)+2)])))continue;const g=k.map(j=>V(j).find(c=>c.id===21).s);
             const key=g.map(p=>d.readUInt32LE(p)+'.'+d.readUInt32LE(p+4)).sort().join('|');let e=G.get(key);const h=head(i),b=[4,8,12,16,20,24].map(o=>d.readFloatLE(h+o)),hemi=d.readFloatLE(V(k[0]).find(c=>c.id===12).s+76);if(!e)G.set(key,e={n:0,best:-1});e.n++;if(hemi>e.best)Object.assign(e,{best:hemi,i,k,b,tri:g.reduce((s,p)=>s+d.readUInt32LE(p+20)/3,0),high:b[4]-b[1],wide:Math.max(b[3]-b[0],b[5]-b[2]),names:k.map(j=>sh[d.readUInt16LE(head(j)+2)]).join(' ')});}
-        const all=[...G.values()].filter(e=>e.n>8&&!/dead/.test(e.names)),high=all.filter(e=>e.high>13&&e.high<52&&e.wide<32&&e.tri<5200).sort((a,b)=>b.n-a.n).slice(0,dn?3:6),low=all.filter(e=>e.high<9&&e.wide<13&&e.tri<700).sort((a,b)=>b.n-a.n).slice(0,dn?2:4);
-        for(const e of [...high,...low])kinds.push({...e,D,dir,d,sh,V,head,tall:e.high>13});
-    }
+        const all=[...G.values()].filter(e=>e.n>(G.size>40?8:3)&&(!/dead/.test(e.names)||/generators|stancia|radar/.test(D))),reed=e=>/kamish|kamysh|osoka/.test(e.names),high=all.filter(e=>e.high>13&&e.high<52&&e.wide<32&&e.tri<5200).sort((a,b)=>b.n-a.n),low=all.filter(e=>!reed(e)&&e.high>1.5&&e.high<11&&e.wide<15&&e.tri<700).sort((a,b)=>b.n-a.n),reeds=all.filter(e=>reed(e)&&e.high<7&&e.wide<9&&e.tri<800).sort((a,b)=>b.n-a.n),full=e=>({...e,D,dir,d,sh,V,head,tall:e.high>13});
+        return {high:high.map(full),low:low.map(full),reeds:reeds.map(full)};
+    };
+    const flora=new Map(),of=D=>{if(!flora.has(D))flora.set(D,read1(D));return flora.get(D);},SETS=new Map();
+    for(const e of DONORS){const own1=of(e.n),lender=nature(e.n).from,more=lender?of(lender):null,some=e.share>.45?[6,5]:e.share>.15?[4,3]:[3,2],set={};
+        for(const [what,n] of [['high',some[0]],['low',some[1]],['reeds',3]]){set[what]=own1[what].slice(0,n);if(more&&what!=='reeds'&&set[what].length<n)set[what].push(...more[what].slice(0,n-set[what].length));}
+        SETS.set(e.k,set);kinds.push(...set.high,...set.low,...set.reeds);}
+    if(!DONORS.length){const s=of(near.n);SETS.set(-1,{high:s.high.slice(0,4),low:s.low.slice(0,3),reeds:[]});}
     // geometry of the chosen ones goes into this piece
     const store=new Map(),files=new Map();
     const take=K=>{if(K.ready)return;K.ready=[];let F=files.get(K.D);if(!F){const f=fs.openSync(`${K.dir}/level.geom`),at=(p,k)=>{const b=Buffer.alloc(k);fs.readSync(f,b,0,k,p);return b;},size=fs.fstatSync(f).size,vb=[],ib=[],S=[4,8,12,16,4,4,4,8,4,4,8,4,4];for(let p=0;p<size;){const h=at(p,8),id=h.readUInt32LE(0)&0x7fffffff,k=h.readUInt32LE(4);let q=p+8;if(id===9){const c=at(q,4).readUInt32LE(0);q+=4;for(let i=0;i<c;i++){const b=at(q,528);let e=0,s=0;while(b.readUInt16LE(e)!==255){s=Math.max(s,b.readUInt16LE(e+2)+S[b[e+4]]);e+=8;}e+=8;const v=b.readUInt32LE(e);vb.push({p:q+e+4,s,decl:b.subarray(0,e)});q+=e+4+v*s;}}if(id===10){const c=at(q,4).readUInt32LE(0);q+=4;for(let i=0;i<c;i++){ib.push(q+4);q+=4+at(q,4).readUInt32LE(0)*2;}}p+=8+k;}files.set(K.D,F={at,vb,ib});}
@@ -91,22 +129,35 @@ let trees=0,bushes=0;
         const id=put(6,K.lodShader,turned(K.b),chunk(10,u32(kids.length,...kids)),chunk(11,lod)),cell=`${x>>7},${z>>7}`;let g=groups.get(cell);if(!g)groups.set(cell,g=[]);g.push(id);
         if(K.tall){const n=cv.length,r=.32*size;for(let k=0;k<5;k++){const a=k/5*Math.PI*2;cv.push([x+Math.cos(a)*r,y-.5,z+Math.sin(a)*r],[x+Math.cos(a)*r,y+5,z+Math.sin(a)*r]);}for(let k=0;k<5;k++){const a=n+k*2,b=n+(k+1)%5*2;ct.push([a,a+1,b,wood],[b,a+1,b+1,wood]);}}};
     const hash=(i,j)=>{let h=Math.imul(i,374761393)+Math.imul(j,668265263)|0;h=Math.imul(h^h>>>13,1274126177);return ((h^h>>>16)>>>0)/4294967295;},noise=(x,z)=>{const i=Math.floor(x),j=Math.floor(z),u=smooth(x-i),v=smooth(z-j);return lerp(lerp(hash(i,j),hash(i+1,j),u),lerp(hash(i,j+1),hash(i+1,j+1),u),v);};
-    const high=kinds.filter(k=>k.tall),low=kinds.filter(k=>!k.tall),STEP=8;
-    for(let z=0;z<SIZE;z+=STEP)for(let x=0;x<SIZE;x+=STEP){const px=x+rnd()*STEP,pz=z+rnd()*STEP,i=I0+Math.floor(px/CELL),j=J0+Math.floor(pz/CELL),q=Q(i,j),k=kind[q];const a=rnd(),b=rnd(),c=rnd(),e=rnd(),g=rnd();
+    const STEP=8,setOf=k=>SETS.get(k)??SETS.values().next().value;
+    // how far the ground is above the nearest water within 24 m, big when dry
+    const wet=(i,j)=>{let best=1e9;for(let b=-6;b<=6;b+=2)for(let a=-6;a<=6;a+=2){const w=waterOf[Q(i+a,j+b)];if(w)best=Math.min(best,Y[Q(i,j)]-land.waters[w-1].level);}return best;};
+    for(let z=0;z<SIZE;z+=STEP)for(let x=0;x<SIZE;x+=STEP){const px=x+rnd()*STEP,pz=z+rnd()*STEP,i=I0+Math.floor(px/CELL),j=J0+Math.floor(pz/CELL),q=Q(i,j),k=kind[q];const a=rnd(),b=rnd(),c=rnd(),e=rnd(),g=rnd(),gx=OX+px,gz=OZ+pz;
+        const list=B.shares(gx,gz),S=setOf(B.pick(gx,gz,rnd(),list)),N=nature(B.names[B.pick(gx,gz,.5,list)]);
+        // reeds stand at the shore and in shallow water, and in low flat places of the swamp lands
+        if(!known[q]&&!solid[q]&&road[q]>5){const w=wet(i,j),R=DONORS.map(d=>SETS.get(d.k).reeds).filter(r=>r.length),mine=S.reeds.length?S.reeds:R[0];
+            const share=B.mean(gx,gz,'reeds',list),clump=noise(gx/23,gz/23+40),flat=normal(i,j)[1]>.985;
+            if(mine&&((w<1.1&&w>-.9&&clump>.35)||(w>.9&&flat&&!waterOf[q]&&share>.3&&clump>1.02-share*.55))){for(let k=0;k<3;k++){const x1=px+(rnd()-.5)*7,z1=pz+(rnd()-.5)*7,q1=Q(I0+Math.floor(x1/CELL),J0+Math.floor(z1/CELL));if(x1<0||z1<0||x1>=SIZE||z1>=SIZE||known[q1]||solid[q1]||road[q1]<4||waterOf[q1]&&Y[q1]<land.waters[waterOf[q1]-1].level-1)continue;plant(mine[Math.floor(rnd()*mine.length*.999)],x1,z1,rnd()*6.283,.75+rnd()*.45);reedsGrown++;}continue;}}
+        const high=S.high,low=S.low;
         if(known[q]||known[Q(i+1,j)]||known[Q(i,j+1)]||known[Q(i+1,j+1)]||solid[q]||k===4||k===5||road[q]<6.5||waterOf[q])continue;
-        const n=normal(i,j);if(n[1]<.8)continue;const rim=Math.min(OX+px-X0,OZ+pz-Z0,X0+NX*CELL-OX-px,Z0+NZ*CELL-OZ-pz);if(rim<19)continue;const close=dist[q]<170||road[q]<44,patch=noise((px+OX)/70,(pz+OZ)/70),dense=k===1?(close?.62:.3):k===2?.05:.018,gx=OX+px,gz=OZ+pz;
-        if(a<dense*(.55+patch*.9)){ // the same sorts stand together
+        const n=normal(i,j);if(n[1]<.8)continue;const rim=Math.min(OX+px-X0,OZ+pz-Z0,X0+NX*CELL-OX-px,Z0+NZ*CELL-OZ-pz);if(rim<19)continue;const close=dist[q]<170||road[q]<44,patch=noise((px+OX)/70,(pz+OZ)/70),dense=(k===1?(close?.62:.3):k===2?.05:.018)*N.trees;
+        if(high.length&&a<dense*(.55+patch*.9)){ // the same sorts stand together
             const o=Math.floor(clamp(noise(gx/120+31,gz/120)*1.5-.25,0,.999)*high.length*.999),K=high[(o+(b<.25?1+Math.floor(c*high.length):0))%high.length];plant(K,px,pz,e*6.283,.8+g*.4);trees++;
-        }else if(low.length&&b<(k===1?(close?.3:.1):k===2?.09:.03)*(.4+patch)){plant(low[Math.floor(c*low.length*.999)],px,pz,e*6.283,.75+g*.5);bushes++;}}
+        }else if(low.length&&b<(k===1?(close?.3:.1):k===2?.09:.03)*(.4+patch)*N.bushes){plant(low[Math.floor(c*low.length*.999)],px,pz,e*6.283,.75+g*.5);bushes++;}}
     for(const g of groups.values()){const b=[1e9,1e9,1e9,-1e9,-1e9,-1e9];for(const i of g){const h=visuals[i][0];for(let e=0;e<3;e++){b[e]=Math.min(b[e],h.readFloatLE(12+e*4));b[e+3]=Math.max(b[e+3],h.readFloatLE(24+e*4));}}roots.push(put(1,0,b,chunk(10,u32(g.length,...g))));}
 }
 // --- water
 {
     const sh=shader('effects\\water/water\\water_water'),m=mat('water');const lakes=new Map();
     for(let j=J0;j<J0+T;j++)for(let i=I0;i<I0+T;i++){const w=waterOf[Q(i,j)];if(!w||known[Q(i,j)])continue;const k=`${w}.${(i-I0)>>4}.${(j-J0)>>4}`;let l=lakes.get(k);if(!l)lakes.set(k,l={w,c:[]});l.c.push([i,j]);}
+    // the vertices of the water of the pack also have a colour
+    const wv={decl:decl([[0,0,2],[3,12,4],[6,16,4],[7,20,4],[10,24,4],[5,28,6]]),stride:32,parts:[],count:0},wn=lakes.size?vbs.push(wv)-1:0;
     if(lakes.size)for(const l of lakes.values()){const y=land.waters[l.w-1].level,ids=new Map(),v=[],t=[],vertex=(i,j)=>{const k=j*10000+i;let r=ids.get(k);if(r===undefined){ids.set(k,r=v.length);v.push([i,j]);}return r;};for(const [i,j] of l.c){const p=vertex(i,j),q=vertex(i+1,j),r=vertex(i,j+1),s=vertex(i+1,j+1);t.push([p,r,s],[p,s,q]);}
-        const b=Buffer.alloc(v.length*32),box=[1e9,y,1e9,-1e9,y+.01,-1e9];v.forEach(([i,j],k)=>{const o=k*32,x=(i-I0)*CELL,z=(j-J0)*CELL;b.writeFloatLE(x,o);b.writeFloatLE(y,o+4);b.writeFloatLE(z,o+8);box[0]=Math.min(box[0],x);box[2]=Math.min(box[2],z);box[3]=Math.max(box[3],x);box[5]=Math.max(box[5],z);pack(b,o+12,[0,1,0],220);pack(b,o+16,[1,0,0],0);pack(b,o+20,[0,0,-1],0);b.writeInt16LE(Math.round(x*1024/8)%32767,o+24);b.writeInt16LE(Math.round(z*1024/8)%32767,o+26);});
-        const ib=Buffer.alloc(t.length*6);t.forEach((e,k)=>e.forEach((c,q)=>ib.writeUInt16LE(c,k*6+q*2)));roots.push(put(0,sh,box,chunk(21,u32(0,gv.count,v.length,0,gi.count,t.length*3))));gv.parts.push(b);gv.count+=v.length;gi.parts.push(ib);gi.count+=t.length*3;}
+        const b=Buffer.alloc(v.length*32),box=[1e9,y,1e9,-1e9,y+.01,-1e9];v.forEach(([i,j],k)=>{const o=k*32,x=(i-I0)*CELL,z=(j-J0)*CELL;b.writeFloatLE(x,o);b.writeFloatLE(y,o+4);b.writeFloatLE(z,o+8);box[0]=Math.min(box[0],x);box[2]=Math.min(box[2],z);box[3]=Math.max(box[3],x);box[5]=Math.max(box[5],z);pack(b,o+12,[0,1,0],220);pack(b,o+16,[1,0,0],0);pack(b,o+20,[0,0,-1],0);/* 9 whole pictures on 64 m, as large as in the pack */b.writeInt16LE((x-((l.c[0][0]-I0)>>4)*64)*144,o+28);b.writeInt16LE(-(z-((l.c[0][1]-J0)>>4)*64)*144,o+30);});
+        const ib=Buffer.alloc(t.length*6);t.forEach((e,k)=>e.forEach((c,q)=>ib.writeUInt16LE(c,k*6+q*2)));
+        // bullets, steps and things feel the water: whole strips are enough
+        for(let j=J0;j<J0+T;j++){const row=l.c.filter(c=>c[1]===j).map(c=>c[0]).sort((a,b)=>a-b);for(let k=0;k<row.length;){let e=k;while(row[e+1]===row[e]+1)e++;const n=cv.length,x0=(row[k]-I0)*CELL,x1=(row[e]+1-I0)*CELL,z=(j-J0)*CELL;cv.push([x0,y,z],[x1,y,z],[x0,y,z+CELL],[x1,y,z+CELL]);ct.push([n,n+2,n+1,m],[n+1,n+2,n+3,m]);k=e+1;}}
+        roots.push(put(0,sh,box,chunk(21,u32(wn,wv.count,v.length,0,gi.count,t.length*3))));wv.parts.push(b);wv.count+=v.length;gi.parts.push(ib);gi.count+=t.length*3;}
 }
 // --- the end of the world: a concrete wall of the pack along the whole border, and above it a wall nobody sees
 {
@@ -148,14 +199,17 @@ const lo=[1e9,1e9,1e9],hi=[-1e9,-1e9,-1e9];for(const v of cv)for(let k=0;k<3;k++
     const place=(x,z)=>{const u=[358+(x+335)/3.64,2434-(z+630)/3.64],i=clamp((x-X0)/32,0,wx-1.001),j=clamp((z-Z0)/32,0,wz-1.001),a=i|0,b=j|0,c=i-a,d=j-b,at=k=>lerp(lerp(warp[(b*wx+a)*2+k],warp[(b*wx+a+1)*2+k],c),lerp(warp[((b+1)*wx+a)*2+k],warp[((b+1)*wx+a+1)*2+k],c),d);return [(u[0]+at(0))/1024*mw,(u[1]+at(1))/2634*mh];};
     const cs=[place(OX,OZ),place(OX+SIZE,OZ),place(OX,OZ+SIZE),place(OX+SIZE,OZ+SIZE)],y0=clamp(Math.floor(Math.min(...cs.map(c=>c[1])))-80,0,mh-2),y1=clamp(Math.ceil(Math.max(...cs.map(c=>c[1])))+80,y0+1,mh-1),part=Buffer.alloc((y1-y0+1)*mw*4);fs.readSync(map,part,0,part.length,mo+y0*mw*4);
     const tone=(X,Yy)=>{X=clamp(X,0,mw-1.001);Yy=clamp(Yy,y0,y1-.001);const a=X|0,b=(Yy|0)-y0,c=X-a,d=Yy-(Yy|0),g=q=>(part[q*4]+part[q*4+1]+part[q*4+2])/3,q=b*mw+a;return lerp(lerp(g(q),g(q+1),c),lerp(g(Math.min(q+mw,part.length/4-1)),g(Math.min(q+mw+1,part.length/4-1)),c),d);};
-    const C=red?{1:[92,74,46],2:[112,98,62],3:[122,110,88],4:[60,58,44],5:[128,116,96]}:{1:[58,68,34],2:[84,93,46],3:[106,102,70],4:[56,58,44],5:[124,114,94]},D={1:[190,0,70,8],2:[235,0,25,8],3:[70,0,150,60],4:[10,0,170,90],5:[0,0,120,190]};
-    for(const c of Object.values(C)){const l=(c[0]+c[1]+c[2])/3;for(let e=0;e<3;e++)c[e]=(l*.42+c[e]*.58)*.5;} // as calm and dark as the ground of the locations
+    const CB={1:[92,74,46],2:[112,98,62],3:[122,110,88],4:[60,58,44],5:[128,116,96]},C={1:[58,68,34],2:[84,93,46],3:[106,102,70],4:[56,58,44],5:[124,114,94]},D={1:[190,0,70,8],2:[235,0,25,8],3:[70,0,150,60],4:[10,0,170,90],5:[0,0,120,190]};
+    // brown share of the ground on a coarse grid
+    const BW=SIZE/16+1,brown=new Float32Array(BW*BW);for(let j=0;j<BW;j++)for(let i=0;i<BW;i++)brown[j*BW+i]=clamp(B.mean(OX+i*16,OZ+j*16,'bare')+(B.noise((OX+i*16)/60,(OZ+j*16)/60)-.5)*.3,0,1);
+    const bare=(x,z)=>{const i=clamp((x-OX)/16,0,BW-1.001),j=clamp((z-OZ)/16,0,BW-1.001),a=i|0,b=j|0,q=b*BW+a;return lerp(lerp(brown[q],brown[q+1],i-a),lerp(brown[q+BW],brown[q+BW+1],i-a),j-b);};
+    for(const c of [...Object.values(C),...Object.values(CB)]){const l=(c[0]+c[1]+c[2])/3;for(let e=0;e<3;e++)c[e]=(l*.42+c[e]*.58)*.5;} // as calm and dark as the ground of the locations
     const col=Buffer.alloc(S*S*4),msk=Buffer.alloc(S*S*4),R=(x,z)=>{const i=clamp((x-X0)/CELL,0,NX-1.001),j=clamp((z-Z0)/CELL,0,NZ-1.001),a=i|0,b=j|0,c=i-a,d=j-b,q=b*NX+a;return lerp(lerp(road[q],road[q+1],c),lerp(road[q+NX],road[q+NX+1],c),d);};
     for(let j=0;j<S;j++)for(let i=0;i<S;i++){const x=OX+(i+.5)/S*SIZE,z=OZ+(1-(j+.5)/S)*SIZE,p=(j*S+i)*4,fi=(x-X0)/CELL-.5,fj=(z-Z0)/CELL-.5,a=Math.floor(fi),b=Math.floor(fj),c=fi-a,d=fj-b,[X,Yy]=place(x,z),t=tone(X,Yy);
-        const inside=X>1&&Yy>1&&X<mw-2&&Yy<mh-2,wall=[[a,b,(1-c)*(1-d)],[a+1,b,c*(1-d)],[a,b+1,(1-c)*d],[a+1,b+1,c*d]],cc=[0,0,0],mm=[0,0,0,0];let mean=0;
-        for(const [u,v,w] of wall){let k=kind[Q(u,v)];if(k===5)k=2;for(let e=0;e<3;e++)cc[e]+=C[k][e]*w;for(let e=0;e<4;e++)mm[e]+=D[k][e]*w;mean+=(k===1?52:k===2?82:k===3?118:30)*w;}
+        const inside=X>1&&Yy>1&&X<mw-2&&Yy<mh-2,wall=[[a,b,(1-c)*(1-d)],[a+1,b,c*(1-d)],[a,b+1,(1-c)*d],[a+1,b+1,c*d]],cc=[0,0,0],mm=[0,0,0,0],br=bare(x,z);let mean=0;
+        for(const [u,v,w] of wall){let k=kind[Q(u,v)];if(k===5)k=2;for(let e=0;e<3;e++)cc[e]+=lerp(C[k][e],CB[k][e],br)*w;for(let e=0;e<4;e++)mm[e]+=D[k][e]*w;mean+=(k===1?52:k===2?82:k===3?118:30)*w;}
         const l=inside?clamp(.35+.65*t/mean,.55,1.6):.95+((i*7919+j*104729)%17)/170,n=normal(clamp(Math.round(fi+.5),1,NX-2),clamp(Math.round(fj+.5),1,NZ-2)),steep=smooth((.86-n[1])/.16),r=1-smooth((R(x,z)-2.3)/2.2);
-        for(let e=0;e<3;e++)col[p+e]=clamp(lerp(cc[e]*l,C[5][e],r*.85),0,255);for(let e=0;e<4;e++)msk[p+e]=clamp(lerp(lerp(mm[e],D[3][e],steep),D[5][e],r),0,255);col[p+3]=255;}
+        for(let e=0;e<3;e++)col[p+e]=clamp(lerp(cc[e]*l,lerp(C[5][e],CB[5][e],br),r*.85),0,255);for(let e=0;e<4;e++)msk[p+e]=clamp(lerp(lerp(mm[e],D[3][e],steep),D[5][e],r),0,255);col[p+3]=255;}
     // block compression: colour by its two farthest colours, the fourth channel by eight levels
     const pack565=c=>(Math.round(c[0]/255*31)<<11)|(Math.round(c[1]/255*63)<<5)|Math.round(c[2]/255*31),un=v=>[(v>>11)*255/31,((v>>5)&63)*255/63,(v&31)*255/31];
     const encode=(px,w,alpha)=>{const bw=Math.max(1,w>>2),o=Buffer.alloc(bw*bw*(alpha?16:8));let q=0;for(let y=0;y<bw;y++)for(let x=0;x<bw;x++){const c=[];for(let k=0;k<16;k++){const i=(Math.min(w-1,y*4+(k>>2))*w+Math.min(w-1,x*4+(k&3)))*4;c.push([px[i],px[i+1],px[i+2],px[i+3]]);}
@@ -173,4 +227,4 @@ const lo=[1e9,1e9,1e9],hi=[-1e9,-1e9,-1e9];for(const v of cv)for(let k=0;k<3;k++
         for(let k=0;k<16;k++){const X=x+(k&3),Y1=y+(k>>2),q=(Y1*W+X)*4,e=p[bits>>>(k*2)&3],moss=clamp(noise1(X/23,Y1/23)*1.7-.75+Y1/W*.45,0,1),run=.8+.2*noise1(X/7,Y1/90);[.24,.26,.21].forEach((m,h)=>{px[q+h]=clamp(e[h]*m*run*(1-moss*.45*[1,.55,1.2][h]),0,255);});px[q+3]=255;}}save(`${tx}/edge_wall.dds`,px,W,false);}
     if(!fs.existsSync(`${tx}/land_lm.dds`)){const px=Buffer.alloc(16*16*4,255);for(let i=0;i<256;i++)px[i*4+3]=200;save(`${tx}/land_lm.dds`,px,16,true);}
 }
-console.log(JSON.stringify({name,offset:[OX,0,OZ],min:lo,max:hi,vertices:cv.length,triangles:ct.length,squares,trees,bushes,visuals:visuals.length}));
+console.log(JSON.stringify({name,offset:[OX,0,OZ],min:lo,max:hi,vertices:cv.length,triangles:ct.length,squares,trees,bushes,reeds:reedsGrown,visuals:visuals.length}));

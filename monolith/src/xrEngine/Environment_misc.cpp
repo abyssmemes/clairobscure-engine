@@ -444,10 +444,13 @@ void CEnvDescriptorMixer::lerp(CEnvironment* env, CEnvDescriptor& A, CEnvDescrip
 
 	sky_rotation = (fi * A.sky_rotation + f * B.sky_rotation);
 
+	const float reach = fi * A.far_plane + f * B.far_plane, wet = clampr(fi * A.rain_density + f * B.rain_density, 0.f, 1.f);
+	const float clear = clampr((reach - 350.f) / 150.f, 0.f, 1.f) * (1.f - .75f * wet);
+	gre_far_now = _max(gre_far_view, 1.f + (gre_horizon - 1.f) * clear);
 	if (Mdf.use_flags.test(eViewDist))
-		far_plane = (fi * A.far_plane + f * B.far_plane + Mdf.far_plane) * psVisDistance * gre_far_view * modif_power;
+		far_plane = (fi * A.far_plane + f * B.far_plane + Mdf.far_plane) * psVisDistance * gre_far_now * modif_power;
 	else
-		far_plane = (fi * A.far_plane + f * B.far_plane) * psVisDistance * gre_far_view;
+		far_plane = reach * psVisDistance * gre_far_now;
 
 	fog_color.lerp(A.fog_color, B.fog_color, f);
 	if (Mdf.use_flags.test(eFogColor))
@@ -460,8 +463,16 @@ void CEnvDescriptorMixer::lerp(CEnvironment* env, CEnvDescriptor& A, CEnvDescrip
 		fog_density *= modif_power;
 	}
 
-	fog_distance = (fi * A.fog_distance + f * B.fog_distance) * gre_far_view;
+	fog_distance = (fi * A.fog_distance + f * B.fog_distance) * gre_far_now;
 	clamp(fog_distance, 1.f, far_plane - 10);
+	if (gre_under > 0)
+	{
+		// Muddy water: some metres are seen, the colour comes from the light of the sky.
+		const float light = (fog_color.x + fog_color.y + fog_color.z) / 3.f;
+		fog_distance += (9.f - fog_distance) * gre_under;
+		fog_density += (1.f - fog_density) * gre_under;
+		fog_color.lerp(Fvector(fog_color), Fvector().set(light * .30f, light * .46f, light * .38f), gre_under);
+	}
 	fog_near = (1.0f - fog_density) * 0.85f * fog_distance;
 	fog_far = 0.99f * fog_distance;
 
@@ -605,6 +616,18 @@ CEnvAmbient* CEnvironment::AppendEnvAmb(const shared_str& sect)
 		sect
 	);
 	return (Ambients.back());
+}
+
+CEnvAmbient* CEnvironment::ambient_of(const shared_str& location, const shared_str& section)
+{
+	CEnvAmbient*& result = ambients_of_locations[{location, section}];
+	if (result) return result;
+	string_path name, path;
+	strconcat(sizeof(name), name, "environment\\ambients\\", *location, ".ltx");
+	CInifile own(FS.update_path(path, "$game_config$", name), TRUE, TRUE, FALSE);
+	result = xr_new<CEnvAmbient>();
+	result->load(own.section_exist(section) ? own : *m_ambients_config, *m_sound_channels_config, *m_effects_config, section);
+	return result;
 }
 
 void CEnvironment::mods_load()
@@ -898,6 +921,8 @@ void CEnvironment::unload()
 	for (EnvAmbVecIt it = Ambients.begin(); it != Ambients.end(); it++)
 		xr_delete(*it);
 	Ambients.clear();
+	for (auto& a : ambients_of_locations) xr_delete(a.second);
+	ambients_of_locations.clear();
 	// misc
 	xr_delete(eff_Rain);
 	xr_delete(eff_LensFlare);

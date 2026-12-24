@@ -4,7 +4,8 @@ static const char GammaAirCommon[] = R"(
 #define POLLEN 3584
 #define LEAVES 4608
 #define MIDGES 5408
-#define TOTAL 5664
+#define FLIES 5664
+#define TOTAL 6048
 struct Speck { float3 p; float light; float3 v; float a; };
 cbuffer Air : register(b0)
 {
@@ -15,6 +16,7 @@ cbuffer Air : register(b0)
 	int4 options;
 	float4 lampPos[8], lampDir[8], lampColor[8];
 	float4 where[5], where2[5]; // open, water, grass, crown; indoors, dry, lamps, red leaves
+	float4 moths; // how many, lamps that hang still
 }
 Texture2D<float4> coverA : register(t0); // floor, ceiling, crown from, crown to
 Texture2D<float4> coverB : register(t1); // open sky, damp, grass, dry soil
@@ -162,6 +164,33 @@ void midge(uint id, inout Speck s)
 	s.a = (pick(h, 6) < amount) * (.7 + .3 * sin(eye.w * 39 + seed * 91)) * (1 - smoothstep(13, 18, distance(s.p, eye.xyz)));
 }
 
+// What circles around a lamp at night: 48 gnats and 16 moths for each of the nearest six.
+void moth(uint id, inout Speck s)
+{
+	uint slot = id - FLIES, n = slot / 64, i = slot % 64;
+	s.v = 0; s.a = 0; s.p = eye.xyz;
+	if (n >= uint(moths.y)) return;
+	float3 lamp = lampPos[n].xyz;
+	// The first of them is the soft light around the lamp itself, by day as well.
+	if (i == 0) { s.p = lamp; s.a = lampColor[n].w * moths.z * (1 - smoothstep(20, 28, distance(lamp, eye.xyz))); return; }
+	uint h = place(int2(floor((lamp.xz + world.xy) * 2))) + i * 131;
+	if (pick(h, 1) * lerp(.6, 1.4, pick(place(int2(floor(lamp.xz + world.xy))), 2)) >= moths.x) return;
+	bool moth = i >= 48;
+	float seed = pick(h, 3), t = eye.w * (moth ? .8 + 1.1 * seed : 1.4 + 2.4 * seed) + pick(h, 4) * 90;
+	// Circles that lean, now wide, now right at the glass.
+	float reach = moth ? .3 + .9 * seed : .14 + .6 * seed * seed;
+	reach *= .35 + .65 * abs(sin(t * .37 + seed * 20));
+	float side = pick(h, 5) < .5 ? -1 : 1, turn = side * t * (moth ? 1.9 : 1.5);
+	float3 way = float3(cos(turn), (pick(h, 6) * 1.4 - .7) * sin(turn + seed * 9) + .3 * sin(t * 1.7), sin(turn)) * reach;
+	way += float3(sin(t * 4.3), sin(t * 5.1 + 2), cos(t * 3.7)) * (moth ? .075 : .05);
+	way += float3(sin(t * 11.7), cos(t * 9.9), sin(t * 13.1)) * .018;
+	float3 w = windAt(lamp.xz, 1);
+	s.p = lamp + way + float3(w.x, 0, w.y) * .03 * reach;
+	s.p.y -= reach * .25; // the hood is above
+	s.v = float3(-sin(turn) * side, .2, cos(turn) * side);
+	s.a = lampColor[n].w * saturate((moths.x - pick(h, 1) + .1) * 6) * (1 - smoothstep(moth ? 24 : 17, moth ? 32 : 23, distance(s.p, eye.xyz)));
+}
+
 void firefly(uint id, inout Speck s)
 {
 	uint slot = id - MIDGES;
@@ -187,7 +216,8 @@ void moveCS(uint3 thread : SV_DispatchThreadID)
 	if (id < POLLEN) drift(id, s);
 	else if (id < LEAVES) leaf(id, s);
 	else if (id < MIDGES) midge(id, s);
-	else firefly(id, s);
+	else if (id < FLIES) firefly(id, s);
+	else moth(id, s);
 	specks[id] = s;
 }
 
@@ -294,6 +324,36 @@ Pixel airVS(uint v : SV_VertexID)
 		alpha *= saturate((.005 + .002 * seed) / shown * 1.6) * smoothstep(.4, 1.1, z) * .85;
 		lit = .05 * sky + sun * (.08 + 2.2 * back) + lamp;
 	}
+	else if (id >= FLIES && (id - FLIES) % 64 == 0)
+	{
+		uint n = (id - FLIES) / 64;
+		float3 to = -ray;
+		float cone = lampDir[n].w < -1 ? 1 : lerp(.35, 1, smoothstep(-.3, .6, dot(to, lampDir[n].xyz)));
+		size = .5 + .03 * r;
+		d -= ray * min(.2, r * .3); // before the wall the lamp hangs on
+		lit = lampColor[n].rgb * .4 * cone;
+		alpha = s.a * smoothstep(.3, 1.2, z);
+		kind = 4;
+		solid = 0; // laid over softly in the pixel shader
+	}
+	else if (id >= FLIES)
+	{
+		bool moth = (id - FLIES) % 64 >= 48;
+		float real = moth ? .007 + .007 * seed * seed : .0022 + .0016 * seed, shown = max(real, pixel * (moth ? 1.6 : 1.1));
+		size = shown;
+		alpha *= saturate(real / shown * 1.5) * smoothstep(.3, .8, z);
+		// Wings let the light of the lamp through.
+		lamp /= 1 + dot(lamp, .3333) * exposure * 1.15; // never as bright as the lamp itself
+		lit = sky * .15 + lamp * (moth ? .75 : 1) * lerp(float3(1, .86, .66), float3(.9, .92, .9), pick(id, 10));
+		if (moth && shown < real * 2.5)
+		{
+			float flap = eye.w * (52 + 20 * seed) + seed * 80, lean = seed * 40 + eye.w * (1 + seed);
+			axis = normalize(float2(.45 * sin(lean), 1));
+			size.x *= .3 + .7 * abs(sin(flap));
+			kind = 3;
+		}
+		solid = .6;
+	}
 	else
 	{
 		size = max(.085, pixel * 7);
@@ -329,6 +389,22 @@ Result airPS(Pixel p)
 		o.colour = float4((core * float3(.95, 1, .62) + halo * .3 * float3(.62, .9, .22)) * a, 0);
 		o.motion = saturate(core * a);
 		return o;
+	}
+	else if (p.kind.x == 4)
+	{
+		float glow = (exp(-r * 6) * .25 + exp(-r * 1.8) * .1) * saturate(1 - r) * a;
+		// What is lit already takes less of it, so a wall behind the lamp never burns out.
+		o.colour = float4(c * glow, saturate(glow * max(c.r, max(c.g, c.b))));
+		return o;
+	}
+	else if (p.kind.x == 3)
+	{
+		// two pairs of wings and a body
+		float2 q = float2(abs(p.uv.x), p.uv.y);
+		float2 f = (q - float2(.5, .22)) / float2(.5, .6), b = (q - float2(.34, -.45)) / float2(.36, .42);
+		float body = saturate(1.4 - 9 * q.x) * saturate(3 - 4 * abs(q.y + .05));
+		a *= saturate(max(max(2.2 - 2.2 * dot(f, f), 2 - 2 * dot(b, b)), body));
+		c *= lerp(.6 + .4 * q.x - .25 * saturate(1 - 9 * length(q - float2(.55, .3))), .3, body);
 	}
 	else a *= saturate(1 - r) * saturate(1.6 - r);
 	clip(a - .002);

@@ -5,6 +5,7 @@
 
 #include "level.h"
 #include "level_sounds.h"
+#include "GammaPlace.h"
 
 //-----------------------------------------------------------------------------
 // static level sounds
@@ -173,22 +174,39 @@ void CLevelSoundManager::Load()
 		}
 	});
 
-	// music
-	m_CurrentTrack = -1;
+	m_Music = nullptr;
+	read_music(*Level().name());
+}
 
+// In the joined world each location has its own list, as before; most have the same one, and then it goes on.
+void CLevelSoundManager::read_music(LPCSTR place)
+{
 	CInifile& gameLtx = *pGameIni;
 
-	if (gameLtx.section_exist(Level().name()))
+	if (gameLtx.section_exist(place))
 	{
-		if (gameLtx.line_exist(Level().name(), "music_tracks"))
+		if (gameLtx.line_exist(place, "music_tracks"))
 		{
-			LPCSTR music_sect = gameLtx.r_string(Level().name(), "music_tracks");
+			LPCSTR music_sect = gameLtx.r_string(place, "music_tracks");
 			if (music_sect && music_sect[0])
 			{
 #ifdef DEBUG
 				Msg("- Loading music tracks from '%s'...",music_sect);
 #endif // #ifdef DEBUG
 				CInifile::Sect& S = gameLtx.r_section(music_sect);
+				if (m_Music == music_sect) return;
+				if (m_Music.size() && gameLtx.section_exist(m_Music))
+				{
+					const CInifile::Sect& old = gameLtx.r_section(m_Music);
+					m_Music = music_sect;
+					if (old.Data.size() == S.Data.size() && std::is_permutation(old.Data.begin(), old.Data.end(), S.Data.begin(),
+						[](const CInifile::Item& a, const CInifile::Item& b) { return a.first == b.first && a.second == b.second; })) return;
+				}
+				m_Music = music_sect;
+				m_CurrentTrack = -1;
+				m_NextTrackTime = Device.dwTimeGlobal + 5000;
+				m_MusicTracks.clear();
+				m_PlayedMusicIndices.clear();
 				std::random_device rd;
 				std::mt19937 g(rd());
 				std::shuffle(S.Data.begin(), S.Data.end(), g);
@@ -228,6 +246,7 @@ void CLevelSoundManager::Update()
 	}
 
 	// music track
+	if (GammaWorld::active() && engine_time % 64 == 0) read_music(GammaPlace::name());
 	if (!m_MusicTracks.empty())
 	{
 		if (m_CurrentTrack < 0 && engine_time > m_NextTrackTime)

@@ -38,6 +38,8 @@ struct Page
 CDB::MODEL* model = nullptr;
 CDB::build_callback* callback = nullptr;
 std::vector<std::unique_ptr<Page>> pages;
+Fvector next; // where the player is about to appear
+u32 until = 0; // and till when it counts like the camera
 
 template <typename T>
 void commit(T* from, u32 count)
@@ -168,7 +170,8 @@ void update(const Fvector& eye)
 	for (u32 i = 0; i < pages.size(); ++i)
 	{
 		auto& p = *pages[i];
-		const float away = GammaWorld::locations[i].distance(eye);
+		float away = GammaWorld::locations[i].distance(eye);
+		if (now < until) away = _min(away, GammaWorld::locations[i].distance(next));
 		if (p.state == Empty && away < Near) begin(i);
 		if (p.state == Built || (p.state == Loading && away < Must)) publish(i);
 		if (p.state == Ready && away > Far)
@@ -183,10 +186,20 @@ void update(const Fvector& eye)
 			{
 				model->page(i, GammaWorld::locations[i].bounds, p.tree);
 				p.state = Ready;
+				++changed;
 			}
 			else if (now - p.left > Hold) drop(i);
 		}
 	}
+}
+
+void arrive(const Fvector& there)
+{
+	next = there;
+	until = GetTickCount() + 3000;
+	// The first call begins to read, the second one waits for it.
+	update(there);
+	update(there);
 }
 
 void close()

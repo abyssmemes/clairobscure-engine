@@ -199,6 +199,8 @@ public:
 	IC void RenderHud(BOOL B) { m_huditem_flags.set(fl_renderhud, B); }
 	IC BOOL RenderHud() { return m_huditem_flags.test(fl_renderhud); }
 	attachable_hud_item* HudItemData();
+	// Added by upgrades. Kept here, so that the model for the hands is not loaded for the weapon of everybody around.
+	float m_hud_inertion_added[2] = {0.f, 0.f};
 	bool IsAttachedToHUD();
 	virtual bool ParentIsActor();
 	virtual float GetNearWallRange();

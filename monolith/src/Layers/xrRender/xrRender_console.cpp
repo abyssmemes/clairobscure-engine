@@ -7,8 +7,14 @@
 #include "../xrRenderPC_R4/GammaFrameLog.h"
 #include "../xrRenderPC_R4/GammaGeometry.h"
 #include "../xrRenderPC_R4/GammaTextures.h"
+#include "../xrRenderPC_R4/GammaMemory.h"
 #include "../xrRenderPC_R4/GammaTrees.h"
 #include "../xrRenderPC_R4/GammaAir.h"
+#include "../xrRenderPC_R4/GammaCold.h"
+#include "../xrRenderPC_R4/GammaScale.h"
+#include "../xrRenderPC_R4/GammaFocus.h"
+#include "../xrRenderPC_R4/GammaScreen.h"
+#include "../../xrCore/GammaCold.h"
 #include "../xrRenderPC_R4/GammaMist.h"
 #include "../xrRenderPC_R4/GammaClouds.h"
 #include "../xrRenderPC_R4/GammaWater.h"
@@ -20,6 +26,7 @@ extern ENGINE_API float gre_thunder;
 #include "../xrRenderPC_R4/GammaBounce.h"
 #include "../xrRenderPC_R4/GammaBatches.h"
 #include "../xrRenderPC_R4/GammaOcclusion.h"
+#include "../xrRenderPC_R4/GammaCull.h"
 #include "../xrRenderPC_R4/GammaLamps.h"
 #include "../xrRenderPC_R4/GammaGlow.h"
 #include "../xrRenderPC_R4/GammaSmoke.h"
@@ -651,7 +658,11 @@ public:
 		//	TODO: DX10: Implement mip bias control
 		//VERIFY(!"apply not implmemented.");
 		//Done. Thanks for reminding me.
-		SSManager.SetMipLODBias(*value);
+		SSManager.SetMipLODBias(*value
+#if defined(USE_DX11)
+			+ GammaScale::mips()
+#endif
+		);
 #else	//	USE_DX10
 		for (u32 i = 0; i < HW.Caps.raster.dwStages; i++)
 			CHK_DX(HW.pDevice->SetSamplerState( i, D3DSAMP_MIPMAPLODBIAS, *((LPDWORD) value)));
@@ -1336,9 +1347,17 @@ void xrRender_initconsole()
 	CMD4(CCC_Vector4, "r__bloom_weight", &ps_pp_bloom_weight, twb_min, twb_max);
 	CMD4(CCC_Vector4, "r__bloom_thresh", &ps_pp_bloom_thresh, twb_min, twb_max);
 #ifdef USE_DX11
+	class CCC_Told : public CCC_Integer // a number that the engine tells and nobody sets
+	{
+	public:
+		CCC_Told(LPCSTR N, int* V, int _min, int _max) : CCC_Integer(N, V, _min, _max) {}
+		virtual void Execute(LPCSTR) {}
+		virtual void Save(IWriter*) {}
+	};
 	CMD1(CCC_GreFilm, "gre_film"); // <file.mp4> [frames a second] [megabits], or stop, or shot <file.jpg>
 	CMD4(CCC_Integer, "gre_patient", &GammaFilm::patient, 0, 1); // every picture waits for all its models and textures
 	CMD4(CCC_Float, "gre_near", &Device.ViewportNear, .05f, 5.f); // metres to the nearest thing that is drawn, more of them make far things steadier
+	CMD4(CCC_Float, "gre_horizon", &gre_horizon, 1.f, 8.f); // the same in clear weather, fog stays thick
 	CMD4(CCC_Float, "gre_far_view", &gre_far_view, 1.f, 10.f); // how many times farther than the weather allows
 	CMD4(CCC_Integer, "gre_far_grass", &GammaMeadow::distance, 0, 500); // metres, simple tufts behind the grass of the pack
 	CMD4(CCC_Integer, "gre_swarm", &GammaSwarmR4::enabled, 0, 1); // swarms are drawn
@@ -1347,6 +1366,18 @@ void xrRender_initconsole()
 	CMD4(CCC_Integer, "gre_tree_batches", &GammaTrees::enabled, 0, 1);
 	CMD4(CCC_Integer, "gre_texture_stream", &GammaTextures::enabled, 0, 1); // applied when a texture is loaded
 	CMD4(CCC_Integer, "gre_texture_budget", &GammaTextures::budget, 256, 16384); // MB of full versions
+	CMD4(CCC_Integer, "gre_texture_side", &GammaTextures::largest, 0, 4096); // 0 = as they are
+	CMD4(CCC_Told, "gre_video_textures_512", &GammaTextures::needs[0], 0, 1 << 20);
+	CMD4(CCC_Told, "gre_video_textures_1024", &GammaTextures::needs[1], 0, 1 << 20);
+	CMD4(CCC_Told, "gre_video_textures_2048", &GammaTextures::needs[2], 0, 1 << 20);
+	CMD4(CCC_Told, "gre_video_textures_0", &GammaTextures::needs[3], 0, 1 << 20);
+	CMD4(CCC_Told, "gre_video_others", &GammaMemory::others, 0, 1 << 20); // for the page of settings
+	CMD4(CCC_Told, "gre_video_card", &GammaMemory::card, 0, 1 << 20);
+	CMD4(CCC_Integer, "gre_upscale", &GammaScale::mode, 0, 2); // the world is drawn smaller: 1 own way, 2 DLSS
+	CMD4(CCC_Integer, "gre_upscale_quality", &GammaScale::quality, 0, 3); // 0 full size, 1 two thirds, 2 58 %, 3 half
+	CMD4(CCC_Float, "gre_focus", &GammaFocus::amount, 0.f, 2.f); // soft distance behind a thing close by
+	CMD4(CCC_Float, "gre_upscale_sharp", &GammaScale::sharp, 0.f, 1.f);
+	CMD4(CCC_Integer, "gre_video_memory", &GammaMemory::limit, 0, 65536); // MB for the whole game, 0 = what the card can give
 	CMD4(CCC_Integer, "gre_geometry_stream", &GammaGeometry::enabled, 0, 1); // applied when a level is loaded
 	CMD4(CCC_Float, "gre_glow", &GammaGlow::amount, 0.f, 1.f); // days when the air glows
 	CMD4(CCC_Integer, "gre_glow_force", &GammaGlow::force, 0, 32); // show one of them always, 0 = by the table
@@ -1354,6 +1385,7 @@ void xrRender_initconsole()
 	CMD4(CCC_Float, "gre_bounce", &GammaBounce::amount, 0.f, 3.f); // light bounced from sunny places
 	CMD4(CCC_Float, "gre_leaves", &GammaBounce::leaves, 0.f, 3.f); // sun through the leaves
 	CMD4(CCC_Integer, "gre_occlusion", &GammaOcclusion::enabled, 0, 1); // what is behind walls and hills is not drawn
+	CMD4(CCC_Integer, "gre_cull", &GammaCull::enabled, 0, 1); // the seen part of the world is chosen by several cores
 	CMD4(CCC_Integer, "gre_batches", &GammaBatches::enabled, 0, 1); // neighbours of one material in one call
 	CMD4(CCC_Integer, "gre_lamps_keep", &GammaLamps::enabled, 0, 1); // shadows of standing lamps are kept between frames
 	extern int gre_shadow_keep;
@@ -1366,8 +1398,18 @@ void xrRender_initconsole()
 	CMD4(CCC_Float, "gre_air_pollen", &GammaAir::wish[1], 0.f, 2.f);
 	CMD4(CCC_Float, "gre_air_leaves", &GammaAir::wish[2], 0.f, 2.f);
 	CMD4(CCC_Float, "gre_air_midges", &GammaAir::wish[3], 0.f, 2.f);
+	CMD4(CCC_Float, "gre_halo", &GammaAir::halo, 0.f, 2.f); // soft light around the lamps
+	CMD4(CCC_Float, "gre_air_moths", &GammaAir::wish[5], 0.f, 2.f); // around the lamps at night
 	CMD4(CCC_Float, "gre_air_fireflies", &GammaAir::wish[4], 0.f, 2.f);
 	CMD4(CCC_Float, "gre_air", &GammaAir::amount, 0.f, 2.f); // dust, pollen, leaves, midges and fireflies
+	CMD4(CCC_Float, "gre_corners", &GammaScreen::corners, .5f, 1.f); // detail of corner shadows
+	CMD4(CCC_Float, "gre_drizzle", &GammaCold::wish[GammaCold::Drizzle], 0.f, 2.f);
+	CMD4(CCC_Float, "gre_snow", &GammaCold::wish[GammaCold::Snow], 0.f, 2.f); // 0 = it always rains
+	CMD4(CCC_Float, "gre_frost", &GammaCold::wish[GammaCold::Frost], 0.f, 1.f);
+	CMD4(CCC_Float, "gre_breath_own", &GammaCold::wish[GammaCold::Mine], 0.f, 2.f);
+	CMD4(CCC_Float, "gre_breath_people", &GammaCold::wish[GammaCold::People], 0.f, 2.f);
+	CMD4(CCC_Float, "gre_breath_beasts", &GammaCold::wish[GammaCold::Beasts], 0.f, 2.f);
+	CMD4(CCC_Float, "gre_degrees", &GammaColdR4::force, -100.f, 40.f); // always so warm outside, below -90 = by the table
 	extern int gre_far_poses;
 	CMD4(CCC_Integer, "gre_far_poses", &gre_far_poses, 0, 200); // longest rest between poses of far bodies, milliseconds, 0 = every frame
 	CMD4(CCC_Integer, "gre_frame_log", &GammaFrameLog::period, 0, 60); // seconds between reports in the log

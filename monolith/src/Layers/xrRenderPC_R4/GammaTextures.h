@@ -8,6 +8,8 @@ namespace GammaTextures
 {
 struct Entry;
 extern ECORE_API int enabled; // applied when a texture is loaded
+extern ECORE_API int largest; // side of the largest texture, 0 is as they are
+extern ECORE_API int needs[4]; // MB for what is around with sides up to 512, 1024, 2048 and as they are
 extern ECORE_API int budget; // MB of full versions, the longest unseen go first
 
 // The loader of files asks which level of detail to begin with.

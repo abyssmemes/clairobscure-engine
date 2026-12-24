@@ -4,6 +4,7 @@
 #include "../map_manager.h"
 #include "../map_spot.h"
 #include "UIMap.h"
+#include "../../xrCore/GammaWorld.h"
 #include "UIMapWnd.h"
 #include "../../xrEngine/xr_input.h"		//remove me !!!
 
@@ -138,9 +139,10 @@ Fvector2 CUICustomMap::ConvertRealToLocal(const Fvector2& src, bool for_drawing)
 	return res;
 }
 
-Fvector2 CUICustomMap::ConvertRealToLocalNoTransform(const Fvector2& src, Frect const& bound_rect)
+Fvector2 CUICustomMap::ConvertRealToLocalNoTransform(const Fvector2& real, Frect const& bound_rect)
 // meters->pixels (relatively own left-top pos)
 {
+	const Fvector2 src = GammaWorld::onMap(real);
 	Fvector2 res;
 	res.x = (src.x - bound_rect.lt.x) * GetCurrentZoom().x;
 	res.y = (bound_rect.height() - (src.y - bound_rect.lt.y)) * GetCurrentZoom().x;
@@ -219,6 +221,7 @@ void CUICustomMap::SetActivePoint(const Fvector& vNewPoint)
 {
 	Fvector2 pos;
 	pos.set(vNewPoint.x, vNewPoint.z);
+	pos = GammaWorld::onMap(pos);
 	Frect bound = BoundRect();
 	if (FALSE == bound.in(pos))return;
 

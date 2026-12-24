@@ -145,15 +145,19 @@ bool CWeapon::install_upgrade_disp(LPCSTR section, bool test)
 
 bool CWeapon::install_upgrade_hud(LPCSTR section, bool test)
 {
-	if (!HudItemData())
-		return false;
-
 	bool result = false;
 	//	Inertion additions
-	result |= process_if_exists(section, "inertion_tendto_speed", &CInifile::r_float, HudItemData()->m_measures.m_inertion_params.m_tendto_speed,
-	                            test);
-	result |= process_if_exists(section, "inertion_tendto_aim_speed", &CInifile::r_float,
-		HudItemData()->m_measures.m_inertion_params.m_tendto_speed_aim, test);
+	float added[2] = {0.f, 0.f};
+	result |= process_if_exists(section, "inertion_tendto_speed", &CInifile::r_float, added[0], test);
+	result |= process_if_exists(section, "inertion_tendto_aim_speed", &CInifile::r_float, added[1], test);
+	if (!result || test) return result;
+	m_hud_inertion_added[0] += added[0];
+	m_hud_inertion_added[1] += added[1];
+	if (m_attachable)
+	{
+		m_attachable->m_measures.m_inertion_params.m_tendto_speed += added[0];
+		m_attachable->m_measures.m_inertion_params.m_tendto_speed_aim += added[1];
+	}
 	return result;
 }
 

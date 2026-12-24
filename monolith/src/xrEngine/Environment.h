@@ -82,6 +82,7 @@ public:
 		typedef xr_vector<ref_sound> sounds_type;
 
 		void load(CInifile& config, LPCSTR sect);
+		const shared_str& name() const { return m_load_section; }
 		ref_sound& get_rnd_sound() { return sounds()[Random.randI(sounds().size())]; }
 
 		u32 get_rnd_sound_time()
@@ -340,6 +341,8 @@ public:
 
 	void UpdateAmbient();
 	INGAME_EDITOR_VIRTUAL CEnvAmbient* AppendEnvAmb(const shared_str& sect);
+	CEnvAmbient* ambient_of(const shared_str& location, const shared_str& section); // in the joined world, read when first asked for
+	xr_map<std::pair<shared_str, shared_str>, CEnvAmbient*> ambients_of_locations;
 
 	void Invalidate();
 public:
@@ -450,4 +453,7 @@ public:
 ENGINE_API extern Flags32 psEnvFlags;
 ENGINE_API extern float psVisDistance;
 ENGINE_API extern float gre_far_view; // how many times farther than the weather allows
+ENGINE_API extern float gre_horizon; // the same for clear weather only: fog stays thick, rain opens a part of it
+ENGINE_API extern float gre_under; // 1 when the camera is under water
+ENGINE_API extern float gre_far_now; // what came out of both at this moment
 #endif //EnvironmentH

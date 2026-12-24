@@ -62,20 +62,19 @@ protected:
 	void _inc()
 	{
 		if (0 == p_) return;
-		p_->dwReference++;
+		_InterlockedIncrement((volatile long*)&p_->dwReference);
 	}
 
 	void _dec()
 	{
 		if (0 == p_) return;
-		p_->dwReference--;
-		if (0 == p_->dwReference) xr_delete(p_);
+		if (0 == _InterlockedDecrement((volatile long*)&p_->dwReference)) xr_delete(p_);
 	}
 
 public:
 	ICF void _set(T* rhs)
 	{
-		if (0 != rhs) rhs->dwReference++;
+		if (0 != rhs) _InterlockedIncrement((volatile long*)&rhs->dwReference);
 		_dec();
 		p_ = rhs;
 	}

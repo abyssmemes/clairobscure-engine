@@ -8,7 +8,7 @@
 #define C_DEFAULT	D3DCOLOR_XRGB(0xff,0xff,0xff)
 
 CUICursor::CUICursor()
-	: m_static(NULL), m_b_use_win_cursor(false)
+	: m_static(NULL), m_sign(NULL), m_b_use_win_cursor(false)
 {
 	bVisible = false;
 	vPrevPos.set(0.0f, 0.0f);
@@ -22,6 +22,7 @@ CUICursor::CUICursor()
 CUICursor::~CUICursor()
 {
 	xr_delete(m_static);
+	xr_delete(m_sign);
 	Device.seqRender.Remove(this);
 	Device.seqResolutionChanged.Remove(this);
 }
@@ -29,19 +30,23 @@ CUICursor::~CUICursor()
 void CUICursor::OnScreenResolutionChanged()
 {
 	xr_delete(m_static);
+	xr_delete(m_sign);
 	InitInternal();
 }
 
 void CUICursor::InitInternal()
 {
 	m_static = xr_new<CUIStatic>();
-	m_static->InitTextureEx("ui\\ui_ani_cursor", "hud\\cursor");
-	Frect rect;
-	rect.set(0.0f, 0.0f, 40.0f, 40.0f);
-	m_static->SetTextureRect(rect);
+	m_static->InitTextureEx("ui\\clair_pointer", "hud\\cursor");
+	m_static->SetTextureRect(Frect().set(0.f, 0.f, 256.f, 256.f));
 	Fvector2 sz;
-	sz.set(rect.rb);
-	sz.x *= UI().get_current_kx();
+	sz.set(30.f * UI().get_current_kx(), 30.f);
+	m_sign = xr_new<CUIStatic>();
+	m_sign->InitTextureEx("ui\\clair_pointer_sign", "hud\\cursor");
+	m_sign->SetTextureRect(Frect().set(0.f, 0.f, 128.f, 128.f));
+	m_sign->SetWndSize(Fvector2().set(14.f, 14.f));
+	m_sign->SetStretchTexture(true);
+	m_sign->EnableHeading(true);
 
 	m_static->SetWndSize(sz);
 	m_static->SetStretchTexture(true);
@@ -80,9 +85,14 @@ void CUICursor::OnRender()
 	if (curFrame == last_render_frame)
 		return;
 
-	m_static->SetWndPos(vPos);
+	const float kx = UI().get_current_kx();
+	m_static->SetWndPos(Fvector2().set(vPos.x - 1.17f * kx, vPos.y - 1.17f)); // the tip of the blade is the point
 	m_static->Update();
 	m_static->Draw();
+	m_sign->SetWndPos(Fvector2().set(vPos.x + (15.4f - 7.f) * kx, vPos.y + 18.4f - 7.f));
+	m_sign->SetHeading(fmodf(Device.dwTimeContinual * .0007f, PI_MUL_2));
+	m_sign->Update();
+	m_sign->Draw();
 
 	last_render_frame = curFrame;
 }

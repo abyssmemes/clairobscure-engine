@@ -94,12 +94,23 @@ void R_occlusion::occq_end(u32& ID)
 	CHK_DX(EndQuery(used[ID].Q));
 }
 
+#ifdef USE_DX11
+bool R_occlusion::occq_ready(u32 ID)
+{
+	if (!enabled || ID >= used.size() || !used[ID].Q) return true;
+	occq_result fragments;
+	return HW.pContext->GetData(used[ID].Q, &fragments, sizeof(fragments), D3D11_ASYNC_GETDATA_DONOTFLUSH) != S_FALSE;
+}
+#endif
+
 R_occlusion::occq_result R_occlusion::occq_get(u32& ID)
 {
 	if (!enabled) return 0xffffffff;
 
 	//	Igor: prevent release crash if we issue too many queries
 	if (ID == iInvalidHandle) return 0xFFFFFFFF;
+	// The query was asked before the screen mode changed.
+	if (ID >= used.size() || !used[ID].Q) return 0xFFFFFFFF;
 
 	occq_result fragments = 0;
 	HRESULT hr;

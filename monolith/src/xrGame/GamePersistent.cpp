@@ -10,6 +10,7 @@
 #include "UICursor.h"
 #include "game_base_space.h"
 #include "level.h"
+#include "GammaAmbience.h"
 #include "ParticlesObject.h"
 #include "game_base_space.h"
 #include "stalker_animation_data_storage.h"
@@ -292,7 +293,14 @@ void CGamePersistent::WeathersUpdate()
 		CEnvAmbient* env_amb = Environment().m_paused ? Environment().CurrentEnv->env_ambient : _env->env_ambient;
 		if (env_amb)
 		{
-			CEnvAmbient::SSndChannelVec& vec = env_amb->get_snd_channels();
+			static CEnvAmbient::SSndChannelVec none;
+			const auto& around = GammaAmbience::around();
+			if (!around.empty())
+			{
+				GammaAmbience::frame();
+				env_amb = Environment().ambient_of(around[0].place, env_amb->name());
+			}
+			CEnvAmbient::SSndChannelVec& vec = around.empty() ? env_amb->get_snd_channels() : none;
 			CEnvAmbient::SSndChannelVecIt I = vec.begin();
 			CEnvAmbient::SSndChannelVecIt E = vec.end();
 

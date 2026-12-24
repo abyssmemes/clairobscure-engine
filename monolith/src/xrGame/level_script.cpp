@@ -58,7 +58,11 @@
 #include "game_news.h"
 #include "alife_registry_wrappers.h"
 #include "GammaSwarm.h"
+#include "GammaPlace.h"
+#include "GammaAmbience.h"
+#include "alife_graph_registry.h"
 
+#include "GammaStageScript.h"
 using namespace luabind;
 
 extern ENGINE_API float ps_r2_sun_shafts_min;
@@ -436,6 +440,44 @@ bool patrol_path_exists(LPCSTR patrol_path)
 }
 
 LPCSTR get_name()
+{
+	// In the joined world: the location where the player is.
+	if (GammaWorld::active() && ai().get_alife() && ai().alife().initialized() && ai().alife().graph().actor())
+	{
+		const u32 place = GammaPlace::here(ai().alife().graph().actor()->m_tGraphID);
+		const auto& levels = ai().game_graph().header().levels();
+		const auto found = levels.find(GameGraph::_LEVEL_ID(place));
+		if (found != levels.end()) return *found->second.name();
+	}
+	return (*Level().name());
+}
+
+LPCSTR GammaPlace::name()
+{
+	return get_name();
+}
+
+// What is heard from the locations around, n from 0: a name or nothing, and how much
+LPCSTR get_around(u32 n)
+{
+	const auto& all = GammaAmbience::around();
+	return n < all.size() ? *all[n].place : nullptr;
+}
+
+float get_around_share(u32 n)
+{
+	const auto& all = GammaAmbience::around();
+	return n < all.size() ? all[n].share : 0.f;
+}
+
+Fvector get_place_of(LPCSTR location)
+{
+	for (const auto& l : GammaWorld::locations)
+		if (l.name == location) return l.offset;
+	return Fvector().set(0, 0, 0);
+}
+
+LPCSTR get_world_name()
 {
 	return (*Level().name());
 }
@@ -1931,7 +1973,7 @@ void prefetch_texture(LPCSTR name)
 
 void prefetch_model(LPCSTR name)
 {
-	::Render->models_PrefetchOne(name);
+	Level().read_model_ahead(name);
 }
 #endif
 //-Alundaio
@@ -2164,6 +2206,7 @@ extern void open_originals_link();
 void CLevel::script_register(lua_State* L)
 {
 	GammaSwarmLife::register_script(L);
+	GammaStageScript::register_script(L);
 	module(L)
 		[
 			class_<CEnvDescriptor>("CEnvDescriptor")
@@ -2292,6 +2335,10 @@ void CLevel::script_register(lua_State* L)
 			def("patrol_path_exists", patrol_path_exists),
 			def("vertex_position", vertex_position),
 			def("name", get_name),
+			def("world_name", get_world_name),
+			def("around", get_around),
+			def("around_share", get_around_share),
+			def("place_of", get_place_of),
 			def("prefetch_sound", prefetch_sound),
 
 			def("client_spawn_manager", get_client_spawn_manager),

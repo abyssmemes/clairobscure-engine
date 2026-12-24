@@ -9,6 +9,12 @@
 #include "stdafx.h"
 #include "../xrCore/GammaSampler.h"
 #include "GammaMemo.h"
+#include "GammaPlace.h"
+#include "ai_object_location.h"
+#include "Actor.h"
+#include "../xrCDB/GammaCollision.h"
+#include "level_graph.h"
+#include "game_level_cross_table.h"
 #include "alife_update_manager.h"
 #include "alife_simulator_header.h"
 #include "alife_time_manager.h"
@@ -97,15 +103,51 @@ float CALifeUpdateManager::shedule_Scale()
 	return (.5f); // (schedule_min + schedule_max)*0.5f
 }
 
+// Looking over the whole world takes many seconds. After a jump the surroundings of the player go first.
+void CALifeUpdateManager::update_near()
+{
+	static Fvector place = {0, 0, 0};
+	static xr_vector<std::pair<float, ALife::_OBJECT_ID>> list; // the nearest is the last
+	static u32 began = 0, count = 0;
+	const Fvector now = graph().actor()->o_Position;
+	const bool jump = now.distance_to_sqr(place) > 100.f * 100.f;
+	place = now;
+	if (jump)
+	{
+		list.clear();
+		for (const auto& it : graph().level().objects())
+		{
+			const float away = it.second->o_Position.distance_to(now);
+			if (!it.second->m_bOnline && away < online_distance()) list.emplace_back(-away, it.first);
+		}
+		std::sort(list.begin(), list.end());
+		began = Device.dwTimeGlobal;
+		count = u32(list.size());
+	}
+	if (list.empty()) return;
+	CTimer timer;
+	timer.Start();
+	while (!list.empty() && timer.GetElapsed_sec() < .006f)
+	{
+		CSE_ALifeDynamicObject* object = objects().object(list.back().second, true);
+		list.pop_back();
+		if (object) switch_object(object);
+	}
+	if (list.empty()) Msg("* GRE life: %u things around are here after %u ms", count, Device.dwTimeGlobal - began);
+}
+
 void CALifeUpdateManager::update_switch()
 {
 	init_ef_storage();
+	if (GammaWorld::active() && graph().actor()) update_near();
 
 	GammaSampler::Part part("life: near or far");
 	GammaMemo::report();
 	START_PROFILE("ALife/switch")
 		;
-		graph().level().update(CSwitchPredicate(this), Device.dwPrecacheFrame > 0);
+		// While the world appears everything is looked over at once. One world holds twenty thousand things and what is
+		// near has its own list, so there the first frames are enough: the other fifty took 60 ms each.
+		graph().level().update(CSwitchPredicate(this), Device.dwPrecacheFrame > (GammaWorld::active() ? 50u : 0u));
 	STOP_PROFILE
 }
 
@@ -124,8 +166,16 @@ void CALifeUpdateManager::update_scheduled(bool init_ef)
 void CALifeUpdateManager::update()
 {
 	update_switch();
-	static u32 turn = 0;
-	if (GammaWorld::active() && ++turn % 8) return; // squads keep their old pace
+	if (GammaWorld::active())
+	{
+		// Squads keep their old pace, but a few come every time instead of all twenty at every eighth.
+		static u32 owed = 0;
+		owed += scheduled().objects_per_update();
+		GammaSampler::Part part("life: squads and places");
+		scheduled().update(owed / 8);
+		owed %= 8;
+		return;
+	}
 	update_scheduled(false);
 }
 
@@ -172,10 +222,105 @@ void CALifeUpdateManager::init_ef_storage() const
 	ai().ef_storage().alife_evaluation(true);
 }
 
+void GammaWorld::settle(Fvector& position, u32& level_vertex_id, GameGraph::_GRAPH_ID& game_vertex_id)
+{
+	if (!ai().get_game_graph() || !ai().game_graph().valid_vertex_id(game_vertex_id)) return;
+	const auto* vertex = ai().game_graph().vertex(game_vertex_id);
+	const auto& world = places(*ai().game_graph().header().level(vertex->level_id()).name());
+	const Fvector& place = vertex->level_point();
+	const auto away = [&](const Fvector& offset)
+	{
+		return _sqr(position.x + offset.x - place.x) + _sqr(position.z + offset.z - place.z);
+	};
+	float best = away(Fvector().set(0, 0, 0));
+	const Location* home = nullptr;
+	for (const auto& l : world)
+		if (l.distance(place) < 1.f && away(l.offset) < best)
+		{
+			best = away(l.offset);
+			home = &l;
+		}
+	if (!home) return;
+	position.add(home->offset);
+	level_vertex_id = vertex->level_vertex_id();
+	// A new game creates things before the level is there.
+	const CLevelGraph* graph = ai().get_level_graph();
+	if (graph && graph->level_id() == vertex->level_id() && graph->valid_vertex_position(position))
+	{
+		const u32 cell = graph->vertex_id(position);
+		if (graph->valid_vertex_id(cell))
+		{
+			level_vertex_id = cell;
+			game_vertex_id = ai().cross_table().vertex(cell).game_vertex_id();
+		}
+	}
+	static u32 moved = 0;
+	if (!(moved++ % 1000)) Msg("* GRE world: %u places of old locations moved, now in %s", moved, home->name.c_str());
+}
+
+namespace
+{
+struct
+{
+	bool waits = false;
+	Fvector position, angles;
+	u32 cell;
+	GameGraph::_GRAPH_ID game;
+} passage;
+}
+
+void GammaPlace::floor(const Fvector& there)
+{
+	if (GammaWorld::active()) GammaCollision::arrive(there);
+}
+
+// The other side of a door may be in memory already: then one simply appears there.
+void GammaPlace::pass()
+{
+	if (!passage.waits) return;
+	passage.waits = false;
+	CActor* actor = Actor();
+	if (!actor || !actor->g_Alive()) return;
+	const u32 began = GetTickCount();
+	floor(passage.position);
+	const Fvector from = actor->Position();
+	actor->MoveActor(passage.position, passage.angles);
+	// Scripts ask at once where the player is.
+	if (ai().level_graph().valid_vertex_id(passage.cell)) actor->ai_location().level_vertex(passage.cell);
+	actor->ai_location().game_vertex(passage.game);
+	Msg("* GRE world: passed to %.1f %.1f %.1f in %u ms", VPUSH(passage.position), GetTickCount() - began);
+	::luabind::functor<void> passed;
+	if (ai().script_engine().functor("gre_world.passed", passed)) passed(from, passage.position);
+}
+
 bool CALifeUpdateManager::change_level(NET_Packet& net_packet)
 {
 	if (m_changing_level)
 		return (false);
+
+	if (GammaWorld::active() && graph().actor()->m_holderID == 0xffff)
+	{
+		const u32 start = net_packet.r_tell();
+		GameGraph::_GRAPH_ID game;
+		u32 cell;
+		Fvector position, angles;
+		net_packet.r(&game, sizeof(game));
+		net_packet.r(&cell, sizeof(cell));
+		net_packet.r_vec3(position);
+		net_packet.r_vec3(angles);
+		net_packet.r_seek(start);
+		if (ai().game_graph().valid_vertex_id(game) &&
+			ai().game_graph().vertex(game)->level_id() == ai().level_graph().level_id())
+		{
+			GammaWorld::settle(position, cell, game);
+			passage.position = position;
+			passage.angles = angles;
+			passage.cell = cell;
+			passage.game = game;
+			passage.waits = true;
+			return false;
+		}
+	}
 
 #ifdef	ENGINE_LUA_ALIFE_UPDAGE_MANAGER_CALLBACKS
 	::luabind::functor<void> funct;
@@ -208,6 +353,7 @@ bool CALifeUpdateManager::change_level(NET_Packet& net_packet)
 	net_packet.r(&graph().actor()->m_tGraphID, sizeof(graph().actor()->m_tGraphID));
 	net_packet.r(&graph().actor()->m_tNodeID, sizeof(graph().actor()->m_tNodeID));
 	net_packet.r_vec3(graph().actor()->o_Position);
+	GammaWorld::settle(graph().actor()->o_Position, graph().actor()->m_tNodeID, graph().actor()->m_tGraphID);
 	net_packet.r_vec3(graph().actor()->o_Angle);
 
 	Level().ClientSave();

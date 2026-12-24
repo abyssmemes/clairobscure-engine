@@ -6,4 +6,9 @@
 <ClCompile><WholeProgramOptimization>false</WholeProgramOptimization></ClCompile>
 <Link><LinkTimeCodeGeneration>Default</LinkTimeCodeGeneration></Link>
 <Lib><LinkTimeCodeGeneration>false</LinkTimeCodeGeneration></Lib>
+</ItemDefinitionGroup>
+<!-- DLSS: the SDK of NVIDIA is not kept in the repository, without it the engine is built with its own upscaling only. -->
+<ItemDefinitionGroup Condition="Exists('$(MSBuildThisFileDirectory)..\.build\vendor\DLSS\include\nvsdk_ngx.h')">
+<ClCompile><AdditionalIncludeDirectories>%(AdditionalIncludeDirectories);$(MSBuildThisFileDirectory)..\.build\vendor\DLSS\include</AdditionalIncludeDirectories></ClCompile>
+<Link><AdditionalLibraryDirectories>%(AdditionalLibraryDirectories);$(MSBuildThisFileDirectory)..\.build\vendor\DLSS\lib\Windows_x86_64\x64</AdditionalLibraryDirectories></Link>
 </ItemDefinitionGroup></Project>

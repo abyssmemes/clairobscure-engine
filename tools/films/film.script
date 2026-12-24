@@ -25,7 +25,9 @@ local function clock(h) -- only forward: the engine takes a minus for thousands 
 end
 local function console(k,v,step) if not last[k] or math.abs(last[k]-v)>=step then last[k]=v; cmd(k..' '..string.format('%.4f',v)) end end
 local function pick(i,k,f) -- smooth curve through the rows
-    local a,b,c,d=cell(i-1,k),cell(i,k),cell(i+1,k),cell(i+2,k); local g=1-f
+    local lo,hi=0,count-1; for _,c in ipairs(plan.cuts or {}) do if c<=i then lo=c elseif c-1<hi then hi=c-1 end end
+    local function at(n) return cell(math.max(lo,math.min(hi,n)),k) end
+    local a,b,c,d=at(i-1),at(i),at(i+1),at(i+2); local g=1-f
     return (g*g*g*a+(3*f*f*f-6*f*f+4)*b+(-3*f*f*f+3*f*f+3*f+1)*c+f*f*f*d)/6
 end
 local function quiet()
@@ -47,15 +49,15 @@ end
 local events=1
 local function tick()
     local now=time_global()
-    if device().precache_frame>0 then return end
+    if device().precache_frame>0 or gre_film_free then return end -- a test may take the player for itself
     if not wait then wait=now+15000; db.actor:invulnerable(true); cmd('gre_patient 1'); cmd('g_god on'); calm(); for _,c in ipairs(plan.setup) do cmd(c) end; return end
     quiet()
     if plan.stills then
-        if now<wait then if at>0 then camera(cell(at-1,1),cell(at-1,2),cell(at-1,3),cell(at-1,4),cell(at-1,5),cell(at-1,12)) end return end
+        if now<wait then if at>0 then camera(cell(at-1,1),cell(at-1,2),cell(at-1,3),cell(at-1,4)+(gre_film_sway or 0)*math.sin((now-wait)*.003),cell(at-1,5),cell(at-1,12)) end return end -- a swaying camera passes the same view when the picture is taken
         if at>0 and not shot then shot=true; say('GRE film: %02d:%02d, rain %.2f',level.get_time_hours(),level.get_time_minutes(),level.rain_factor()); cmd('gre_film shot '..plan.out..cell(at-1,10)..'.jpg'); wait=now+120; return end
         at=at+1; shot=nil
         if at>count then if not ends then ends=true; say('GRE film: all done') end return end
-        local i=at-1; say('GRE film: picture %s',cell(i,10)); for c in string.gmatch(plan.cmds[at],'[^;]+') do cmd((string.gsub(c,'^ +',''))) end
+        local i=at-1; say('GRE film: picture %s',cell(i,10)); for c in string.gmatch(plan.cmds[at],'[^;]+') do local l=string.match(c,'^ *lua (.+)'); if l then local f,m=loadstring(l); local ok,e=pcall(f or function() error(m) end); if not ok then say('GRE film: SCRIPT ERR %s',tostring(e)) end else cmd((string.gsub(c,'^ +',''))) end end
         console('fov',cell(i,6),.01); console('gre_far_view',cell(i,9),.01); console('gre_near',cell(i,11),.01)
         local h=cell(i,8); level.set_time_factor(1); clock(h); level.set_weather(cell(i,7),true)
         camera(cell(i,1),cell(i,2),cell(i,3),cell(i,4),cell(i,5),cell(i,12))

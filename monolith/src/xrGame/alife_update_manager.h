@@ -47,6 +47,7 @@ public:
 	virtual float shedule_Scale();
 	virtual void shedule_Update(u32 dt);
 	virtual bool shedule_Needed() { return true; };
+	void update_near();
 	void update_switch();
 	void update_scheduled(bool init_ef = true);
 	void load(LPCSTR game_name = 0, bool no_assert = false, bool new_only = false);
@@ -67,5 +68,12 @@ public:
 	                        const RestrictionSpace::ERestrictorTypes& restriction_type);
 	void remove_all_restrictions(ALife::_OBJECT_ID id, const RestrictionSpace::ERestrictorTypes& restriction_type);
 };
+
+namespace GammaWorld
+{
+// Scripts keep places as numbers of the old separate locations. Moves such a place to where the location
+// of its game vertex stands in the one world; a place that is already right stays as it is.
+void settle(Fvector& position, u32& level_vertex_id, GameGraph::_GRAPH_ID& game_vertex_id);
+}
 
 #include "alife_update_manager_inline.h"

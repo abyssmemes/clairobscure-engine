@@ -5,6 +5,11 @@ namespace GammaSampler
 {
 XRCORE_API void start(LPCSTR name);
 XRCORE_API bool active();
+// The library of names knows only one thread at a time.
+void lock();
+void unlock();
+// End of a frame of the main thread. What it did in the long ones is reported apart.
+XRCORE_API void frame(float ms);
 
 // Names a piece of work in the log when it alone took long enough to be felt.
 class XRCORE_API Part

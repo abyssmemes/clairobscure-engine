@@ -1,0 +1,96 @@
+-- The main menu: the wheel of Pripyat behind a column of words. The engine calls install() before it makes the window,
+-- everything the menu could do before stays, only its look and the first steps to a game are ours.
+
+local pages = {
+	menu = {
+		{"clair_menu_continue", "OnButton_clair_continue", "continue"},
+		{"clair_menu_play", "OnButton_clair_play"},
+		{"clair_menu_load", "OnButton_load_clicked", "old"},
+		{"clair_menu_options", "OnButton_options_clicked"},
+		{"clair_menu_mods", "OnButton_mcm_clicked"},
+		{"clair_menu_quit", "OnButton_quit_clicked"}},
+	game = {
+		{"clair_menu_back", "OnButton_return_game", "alive"},
+		{"clair_menu_last", "OnButton_last_save"},
+		{"clair_menu_load", "OnButton_load_clicked"},
+		{"clair_menu_save", "OnButton_save_clicked", "alive"},
+		{"clair_menu_options", "OnButton_options_clicked"},
+		{"clair_menu_mods", "OnButton_mcm_clicked"},
+		{"clair_menu_leave", "OnButton_disconnect_clicked"},
+		{"clair_menu_quit", "OnButton_quit_clicked"}}}
+
+local function may(what)
+	if what == "alive" then return db.actor ~= nil and db.actor:alive() end
+	if what == "continue" then return clair_worlds.last() ~= nil end
+	if what == "old" then return clair_worlds.has_old() end
+	return true
+end
+
+local installed = false
+function install()
+	if level.present() then clair.clear() clair.still(true)
+	else clair.still(false) clair_scene.start() end
+	if installed then return end
+	installed = true
+	-- The colours of the old windows become tones of grey
+	local function grey(a, r, g, b)
+		local m = math.min(255, math.max(r, g, b) * 1.1)
+		return GetARGB(a, m, m, m)
+	end
+	for _, s in ipairs({ui_options, ui_mcm, ui_load_dialog, ui_save_dialog}) do
+		if s then s.GetARGB = grey end
+	end
+	local M = ui_main_menu.main_menu
+
+	M.InitControls = function(self)
+		self:SetWndRect(Frect():set(0, 0, 1024, 768))
+		self.message_box = CUIMessageBoxEx()
+		self:Register(self.message_box, "msg_box")
+		-- The words live on a window of their own, so that other pages may hide them.
+		self.front = CUIStatic()
+		self.front:SetAutoDelete(true)
+		self.front:SetWndRect(Frect():set(0, 0, 1024, 768))
+		self:AttachChild(self.front)
+		local u, k = clair_ui, clair_ui.kx()
+		u.picture(self.front, "shade", 0, 0, 560, 768, 225)
+		self.items = {}
+		self:clair_fill()
+		-- mods write here
+		local xml = CScriptXmlInit()
+		xml:ParseFile("clair_ui.xml")
+		self.msg_wnd = xml:InitStatic("plate", self)
+		self.msg_wnd:SetTextureColor(GetARGB(235, 0, 0, 0))
+		self.msg_wnd_text = xml:InitTextWnd("text", self.msg_wnd)
+		self.msg_wnd:Show(false)
+		self.shniaga = {SetVisibleMagnifier = function(_, on) self.front:Show(on) end, SetPage = function() end, ShowPage = function() end}
+	end
+	M.clair_fill = function(self)
+		local u, k = clair_ui, clair_ui.kx()
+		local list, y = level.present() and pages.game or pages.menu, 268
+		for i, it in ipairs(list) do
+			if may(it[3]) then
+				local b = u.button(self, self.front, "clair_" .. i, "menu", 92 * k, y, 420, 42, u.t(it[1]), function(w) w[it[2]](w) end)
+				self.items[#self.items + 1] = b
+				y = y + 47
+			end
+		end
+	end
+	-- the saves of before, that belong to no world
+	local load = M.OnButton_load_clicked
+	M.OnButton_load_clicked = function(self)
+		if not level.present() then clair.saves("") end
+		load(self)
+	end
+	local last = M.OnButton_last_save
+	M.OnButton_last_save = function(self)
+		if not clair_worlds.reload() then last(self) end
+	end
+	M.OnButton_clair_continue = function(self) clair_worlds.continue(self) end
+	M.OnButton_clair_play = function(self) clair_worlds.open(self) end
+
+	local update = M.Update
+	M.Update = function(self)
+		update(self)
+		if not level.present() and not clair_worlds.on_stage then clair_scene.update() end
+	end
+end

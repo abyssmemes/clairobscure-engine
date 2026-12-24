@@ -139,6 +139,130 @@ void CDetailManager::hw_Render()
 	}
 }
 
+#if RENDER==R_R4
+namespace
+{
+struct Bend
+{
+	float x, z, radius;
+};
+Bend bends[32];
+u32 bendCount = 0;
+
+// Those who bend the grass now.
+void findBends(const Fvector4& player, int count)
+{
+	bendCount = 0;
+	if (ps_ssfx_grass_interactive.y <= 0) return;
+	const auto& data = g_pGamePersistent->grass_shader_data;
+	auto bend = [](float x, float z, float radius)
+	{
+		// Half of a slot, the plant itself and its lean in the wind.
+		bends[bendCount++] = {x, z, (radius > 0 ? radius : ps_ssfx_int_grass_params_1.x) + 5.f};
+	};
+	bend(player.x, player.z, 0);
+	for (int i = 1; i < count; ++i) bend(data.pos[i].x, data.pos[i].z, data.radius_curr[i]);
+	for (int i = 0; i < count; ++i) bend(data.prev_pos[i].x, data.prev_pos[i].z, data.prev_pos[i].w);
+}
+
+bool isBent(const Fvector& place)
+{
+	for (u32 b = 0; b < bendCount; ++b)
+		if (_sqr(place.x - bends[b].x) + _sqr(place.z - bends[b].z) < _sqr(bends[b].radius)) return true;
+	return false;
+}
+}
+
+// Puts the seen grass together. Works in the second thread while the main one makes the world move.
+void CDetailManager::gather()
+{
+	static_assert(sizeof(Plant) == sizeof(GammaTrees::Grass), "one and the same");
+	Fvector4 player = {0, 0, 0, 0};
+	if (ps_ssfx_grass_interactive.x > 0) player.set(Device.vCameraPosition.x, Device.vCameraPosition.y, Device.vCameraPosition.z, -1);
+	findBends(player, _min(16, ps_ssfx_grass_interactive.y + 1));
+	m_heaps.clear();
+	u32 plants = 0, from = 0;
+	auto close = [&](u32 to)
+	{
+		if (from == to) return;
+		m_heaps.back().from = from;
+		m_heaps.back().to = to;
+		from = to;
+	};
+	static xr_vector<SlotPart*> parts;
+	parts.clear();
+	for (u32 v = 0; v < 3; ++v)
+		for (u32 O = 0; O < objects.size(); ++O)
+		{
+			bool fresh = true;
+			for (SlotItemVec* items : m_visibles[v][O])
+			{
+				// r_items lies inside of its part
+				SlotPart* part = reinterpret_cast<SlotPart*>(reinterpret_cast<u8*>(items - v) - offsetof(SlotPart, r_items));
+				if (fresh || plants - m_heaps.back().first >= 2048)
+				{
+					close(u32(parts.size()));
+					m_heaps.push_back({v, O, 0, 0, plants, 0, 0});
+					fresh = false;
+				}
+				parts.push_back(part);
+				plants += u32(part->plants[v].size());
+			}
+			close(u32(parts.size()));
+		}
+	if (m_plants.size() < plants) m_plants.resize(plants + plants / 4);
+	// The shadow stops where it used to be half as high.
+	const float limit = dm_fade * dm_fade * ps_ssfx_grass_shadows.y + 100.f;
+	for (Heap& h : m_heaps)
+	{
+		Plant* to = m_plants.data() + h.first;
+		for (u32 round = 0; round < 2; ++round)
+		{
+			for (u32 i = h.from; i < h.to; ++i)
+			{
+				SlotPart& part = *parts[i];
+				if ((part.distance < limit) != (round == 0)) continue;
+				xr_vector<Plant>& ready = part.plants[h.variant];
+				const SlotItemVec& items = part.r_items[h.variant];
+				const u32 count = u32(ready.size());
+				if (!part.settled[h.variant])
+				{
+					bool settled = true;
+					for (u32 k = 0; k < count; ++k)
+					{
+						SlotItem& item = *items[k];
+						item.alpha += GoToValue(item.alpha, item.alpha_target);
+						ready[k].ground.w = item.alpha;
+						settled = settled && item.alpha == item.alpha_target;
+					}
+					part.settled[h.variant] = settled;
+				}
+				CopyMemory(to, ready.data(), count * sizeof(Plant));
+				if (isBent(items.front()->position))
+					for (u32 k = 0; k < count; ++k) to[k].ground.w = ready[k].ground.w + 2.f;
+				to += count;
+				h.count += count;
+			}
+			if (!round) h.shade = h.count;
+		}
+	}
+	m_plants_count = plants;
+}
+
+// Puts it into the buffer, once for all passes.
+bool CDetailManager::lay()
+{
+	if (m_plants_ready == m_frame_calc && m_plants_round == GammaTrees::grassRound()) return true;
+	GammaTrees::Grass* memory = GammaTrees::grassMap(m_plants_count, m_plants_first);
+	if (!memory) return false;
+	CopyMemory(memory, m_plants.data(), m_plants_count * sizeof(Plant));
+	GammaTrees::grassUnmap();
+	m_plants_ready = m_frame_calc;
+	m_plants_round = GammaTrees::grassRound();
+	return true;
+}
+#endif
+
 void CDetailManager::hw_Render_dump(const Fvector4& consts, const Fvector4& wave, const Fvector4& wind, 
 									const Fvector4& prev_wave, const Fvector4& prev_wind, u32 var_id, u32 lod_id)
 {
@@ -193,8 +317,14 @@ void CDetailManager::hw_Render_dump(const Fvector4& consts, const Fvector4& wave
 	};
 	static xr_vector<Job> jobs;
 	jobs.clear();
+	const bool sun = fade_distance < 90000, laid = fade_distance > -1 && lay();
+	if (!laid) findBends(player_pos, BendersQty);
+	if (laid)
+		for (const Heap& h : m_heaps)
+			if (h.variant == var_id && (sun ? h.shade : h.count)) jobs.push_back({{h.kind, m_plants_first + h.first, sun ? h.shade : h.count}, 0, 0});
 	u32 plants = 0;
-	for (u32 O = 0; O < objects.size(); O++)
+	// Lamps have fading of their own.
+	for (u32 O = 0; O < objects.size() && !laid; O++)
 	{
 		const xr_vector<SlotItemVec*>& vis = list[O];
 		for (u32 i = 0; i < vis.size();)
@@ -206,26 +336,9 @@ void CDetailManager::hw_Render_dump(const Fvector4& consts, const Fvector4& wave
 		}
 	}
 	u32 firstPlant = 0;
-	GammaTrees::Grass* memory = GammaTrees::grassMap(plants, firstPlant);
+	GammaTrees::Grass* memory = plants ? GammaTrees::grassMap(plants, firstPlant) : nullptr;
 	if (memory)
 	{
-		struct Bend
-		{
-			float x, z, radius;
-		};
-		Bend bends[32];
-		u32 bendCount = 0;
-		auto bend = [&](float x, float z, float radius)
-		{
-			// Half of a slot, the plant itself and its lean in the wind.
-			bends[bendCount++] = {x, z, (radius > 0 ? radius : ps_ssfx_int_grass_params_1.x) + 5.f};
-		};
-		if (ps_ssfx_grass_interactive.y > 0)
-		{
-			bend(player_pos.x, player_pos.z, 0);
-			for (int i = 1; i < BendersQty; ++i) bend(GData.pos[i].x, GData.pos[i].z, GData.radius_curr[i]);
-			for (int i = 0; i < BendersQty; ++i) bend(GData.prev_pos[i].x, GData.prev_pos[i].z, GData.prev_pos[i].w);
-		}
 		GammaWork::parallel(jobs.size(), [&](u32 index)
 		{
 			Job& job = jobs[index];
@@ -234,9 +347,7 @@ void CDetailManager::hw_Render_dump(const Fvector4& consts, const Fvector4& wave
 			for (u32 i = job.from; i < job.to; ++i)
 			{
 				const Fvector& place = list[job.draw.kind][i]->front()->position;
-				bool beside = false;
-				for (u32 b = 0; b < bendCount && !beside; ++b)
-					beside = _sqr(place.x - bends[b].x) + _sqr(place.z - bends[b].z) < _sqr(bends[b].radius);
+				const bool beside = isBent(place);
 				for (SlotItem* item : *list[job.draw.kind][i])
 				{
 					SlotItem& Instance = *item;
@@ -278,7 +389,7 @@ void CDetailManager::hw_Render_dump(const Fvector4& consts, const Fvector4& wave
 				RCache.set_Element(Object.shader->E[lod_id], iPass);
 #if RENDER==R_R4
 				const SPass& pass = *Object.shader->E[lod_id]->passes[iPass];
-				const bool many = memory && GammaTrees::grassPass(&*pass.vs, &*pass.constants);
+				const bool many = (laid || memory) && GammaTrees::grassPass(&*pass.vs, &*pass.constants);
 #endif
 				RImplementation.apply_lmaterial();
 

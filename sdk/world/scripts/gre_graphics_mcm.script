@@ -2,27 +2,139 @@
 -- so the engine applies it at once and keeps it in user.ltx.
 local function slider(id,max) return {id=id,type="track",val=2,cmd="gre_"..id,min=0,max=max,step=0.1} end
 local function metres(id,max) return {id=id,type="track",val=2,cmd="gre_"..id,min=0,max=max,step=10} end
+local function share(id) return {id=id,type="track",val=2,cmd="gre_"..id,min=0.5,max=1,step=0.05} end
 local function title(id) return {id="title_"..id,type="title",text="ui_mcm_gre_graphics_"..id,align="l",clr={255,200,175,75}} end
 
 local function all(v)
-    return {air_dust=v,air_pollen=v,air_leaves=v,air_midges=v,air_fireflies=v,mist=v,smoke=v,clouds=math.min(v,1),
-        far_grass=280*v,bounce=v,leaves=v,water=v,wet=math.min(v,1)}
+    return {air_dust=v,air_pollen=v,air_leaves=v,air_midges=v,air_fireflies=v,air_moths=v,mist=v,smoke=v,clouds=math.min(v,1),
+        far_grass=280*v,horizon=v==0 and 1 or 1+2*v,corners=math.min(math.max(0.67*v,0.5),1),bounce=v,leaves=v,water=v,wet=math.min(v,1),
+        drizzle=v,focus=v,halo=v,snow=v,frost=math.min(v,1),breath_own=v,breath_people=v,breath_beasts=v}
 end
 
+-- Quality: "ultra" is what GAMMA is set up with. Only what works at once, without a restart.
+-- page: sliders of this page; ssfx: the pages of Screen Space Shaders; engine: the usual graphics options.
+local quality={
+    low={page={texture_side=512,texture_budget=1000,clouds=0,bounce=0,leaves=0,corners=0.5,far_grass=120,horizon=1.5},
+        ssfx={["ao/res"]=0.5,["il/global_int"]=0,["ssr/render_scale"]=0.5,["sss/enable_dir"]=false,["sss/enable_point"]=false,
+            ["parallax/range"]=4,["terrain/pom_range"]=6,["shw_cascades/size_3"]=120,["shw_cascades/grass_shw_quality"]=0},
+        engine={r__geometry_lod=0.7,rs_vis_distance=0.8,r__optimize_static_geom=2,r__optimize_dynamic_geom=2}},
+    medium={page={texture_side=1024,texture_budget=2000,clouds=1,bounce=0,leaves=1,corners=0.5,far_grass=200,horizon=2},
+        ssfx={["ao/res"]=0.5,["il/global_int"]=0.8,["ssr/render_scale"]=0.5,["sss/enable_dir"]=true,["sss/enable_point"]=false,
+            ["parallax/range"]=8,["terrain/pom_range"]=12,["shw_cascades/size_3"]=140,["shw_cascades/grass_shw_quality"]=0},
+        engine={r__geometry_lod=1,rs_vis_distance=1,r__optimize_static_geom=1,r__optimize_dynamic_geom=1}},
+    high={page={texture_side=2048,texture_budget=3000,clouds=1,bounce=1,leaves=1,corners=0.65,far_grass=280,horizon=3},
+        ssfx={["ao/res"]=0.75,["il/global_int"]=0.8,["ssr/render_scale"]=0.7,["sss/enable_dir"]=true,["sss/enable_point"]=true,
+            ["parallax/range"]=12,["terrain/pom_range"]=20,["shw_cascades/size_3"]=160,["shw_cascades/grass_shw_quality"]=1},
+        engine={r__geometry_lod=1.2,rs_vis_distance=1.3,r__optimize_static_geom=1,r__optimize_dynamic_geom=1}},
+    ultra={page={texture_side=0,texture_budget=3000,clouds=1,bounce=1,leaves=1,corners=0.65,far_grass=280,horizon=3},
+        ssfx={["ao/res"]=1,["il/global_int"]=0.8,["ssr/render_scale"]=1,["sss/enable_dir"]=true,["sss/enable_point"]=true,
+            ["parallax/range"]=12,["terrain/pom_range"]=20,["shw_cascades/size_3"]=160,["shw_cascades/grass_shw_quality"]=1},
+        engine={r__geometry_lod=1.5,rs_vis_distance=1.5,r__optimize_static_geom=1,r__optimize_dynamic_geom=1}}
+}
+
+-- What is not on this page; the page itself is set by the menu.
+function set_quality(name)
+    local q=quality[name]
+    if not q then return end
+    for path,v in pairs(q.ssfx) do
+        axr_main.config:w_value("mcm","ssfx_module/"..path.."_mcm",v)
+    end
+    axr_main.config:save()
+    for cmd,v in pairs(q.engine) do exec_console_cmd(cmd.." "..v) end
+end
+
+-- All of it at once, for scripts and checks.
+function use_quality(name)
+    set_quality(name)
+    for id,v in pairs(quality[name].page) do exec_console_cmd("gre_"..id.." "..v) end
+    axr_main.config:w_value("mcm","gre_graphics/quality",name)
+    axr_main.config:save()
+    SendScriptCallback("on_option_change",true)
+end
+
+-- The bar of the video memory: what the game takes with the settings on the page, before they are applied.
+local gauge
+local typical={[512]=300,[1024]=600,[2048]=1300,[0]=1700,others=2400} -- MB, while no world is loaded
+
+local function pending(id,cmd)
+    local v=ui_mcm.UI_MCM.GetCurrentValue({_Cap={}},"gre_graphics",id,{val=2,cmd=cmd})
+    return tonumber(v) or 0
+end
+
+local function refresh()
+    if not gauge then return end
+    local c=get_console()
+    local side=pending("texture_side","gre_texture_side")
+    local here=level.present()
+    local need=here and c:get_integer("gre_video_textures_"..side) or 0
+    if need==0 then need,here=typical[side] or typical[0],false end
+    need=math.min(need,pending("texture_budget","gre_texture_budget"))
+    local others=here and c:get_integer("gre_video_others") or typical.others
+    local card=c:get_integer("gre_video_card")
+    local all=others+need
+    local function gb(v) return string.format("%.1f",v/1024) end
+    local text=game.translate_string(card==0 and "gre_graphics_memory_alone" or all>card and "gre_graphics_memory_over" or "gre_graphics_memory_fits")
+    text=text:gsub("$all",gb(all)):gsub("$card",gb(card)):gsub("$textures",gb(need))
+    gauge.text:SetText(text)
+    local w=gauge.width
+    local top=math.max(card,all,1)
+    local a,b=w*others/top,w*need/top
+    gauge.rest:SetWndSize(vector2():set(a,gauge.height))
+    gauge.textures:SetWndPos(vector2():set(gauge.x+a,gauge.y))
+    gauge.textures:SetWndSize(vector2():set(b,gauge.height))
+    gauge.textures:SetTextureColor(all>card and card>0 and GetARGB(255,200,70,50) or GetARGB(255,200,175,75))
+end
+
+function make_gauge(box,handlers)
+    local xml=CScriptXmlInit()
+    xml:ParseFile("ui_mcm.xml")
+    local function strip(colour)
+        local s=xml:InitStatic("elements:image",box)
+        s:InitTexture("ui_inGame2_white_rect")
+        s:SetStretchTexture(true)
+        s:SetTextureColor(colour)
+        return s
+    end
+    local g={text=handlers.desc,x=10,y=34,height=8,width=box:GetWidth()-30}
+    g.back=strip(GetARGB(255,45,45,45))
+    g.back:SetWndPos(vector2():set(g.x,g.y))
+    g.back:SetWndSize(vector2():set(g.width,g.height))
+    g.rest=strip(GetARGB(255,120,120,110))
+    g.rest:SetWndPos(vector2():set(g.x,g.y))
+    g.textures=strip(GetARGB(255,200,175,75))
+    gauge=g
+    refresh()
+end
+
+function on_page(path,opt,value) refresh() end
+
 function on_mcm_load()
+    local pages={}
+    for name,q in pairs(quality) do pages[name]=q.page end
     return {id="gre_graphics",sh=true,gr={
+        {id="quality",type="preset",val=0,def="ultra",functor={set_quality},
+            content={{"low","low"},{"medium","medium"},{"high","high"},{"ultra","ultra"}},presets=pages},
+        {id="memory",type="desc",text="gre_graphics_memory_alone",ui_hook_functor={make_gauge}},
+        {id="texture_side",type="list",val=2,cmd="gre_texture_side",content={{512,"512"},{1024,"1024"},{2048,"2048"},{0,"0"}},on_selection_functor={on_page}},
+        {id="texture_budget",type="track",val=2,cmd="gre_texture_budget",min=500,max=8000,step=100,on_selection_functor={on_page}},
+        {id="upscale",type="list",val=2,cmd="gre_upscale",content={{0,"0"},{2,"2"},{1,"1"}}},
+        {id="upscale_quality",type="list",val=2,cmd="gre_upscale_quality",content={{0,"0"},{1,"1"},{2,"2"},{3,"3"}}},
+        slider("upscale_sharp",1),
         {id="set",type="preset",val=0,def="usual",
             content={{"off","off"},{"light","light"},{"usual","usual"},{"rich","rich"}},
             presets={off=all(0),light=all(0.5),usual=all(1),rich=all(1.5)}},
         title("particles"),
-        slider("air_dust",2),slider("air_pollen",2),slider("air_leaves",2),slider("air_midges",2),slider("air_fireflies",2),
+        slider("air_dust",2),slider("air_pollen",2),slider("air_leaves",2),slider("air_midges",2),slider("air_fireflies",2),slider("air_moths",2),
         title("sky"),
         slider("mist",3),slider("smoke",3),slider("clouds",1),
+        {id="horizon",type="track",val=2,cmd="gre_horizon",min=1,max=8,step=0.5},
         title("grass"),
         metres("far_grass",500),
         title("light"),
-        slider("bounce",3),slider("leaves",3),
+        slider("bounce",3),share("corners"),slider("leaves",3),slider("focus",2),slider("halo",2),
         title("rain"),
-        slider("water",2),slider("wet",1)
+        slider("water",2),slider("wet",1),slider("drizzle",2),
+        title("cold"),
+        slider("snow",2),slider("frost",1),slider("breath_own",2),slider("breath_people",2),slider("breath_beasts",2)
     }}
 end

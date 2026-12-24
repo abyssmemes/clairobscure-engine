@@ -35,6 +35,9 @@
 //////////////////////////////////////////////////////////////////////
 ENGINE_API float psVisDistance = 1.f;
 ENGINE_API float gre_far_view = 1.f;
+ENGINE_API float gre_horizon = 3.f;
+ENGINE_API float gre_far_now = 1.f;
+ENGINE_API float gre_under = 0.f;
 static const float MAX_NOISE_FREQ = 0.03f;
 
 //#define WEATHER_LOGGING

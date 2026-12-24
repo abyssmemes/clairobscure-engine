@@ -1,17 +1,23 @@
 #include "stdafx.h"
+#include "GammaScale.h"
 #include "GammaPostR4.h"
 #include "GammaFrameLog.h"
+#include "GammaCull.h"
 #include "GammaLamps.h"
 #include "GammaOcclusion.h"
 #include "GammaAir.h"
 #include "GammaMist.h"
+#include "GammaStageDraw.h"
+#include "../../xrEngine/GammaStage.h"
 #include "GammaClouds.h"
 #include "GammaWater.h"
 #include "GammaMeadow.h"
 #include "GammaEdge.h"
 #include "GammaSwarm.h"
+#include "GammaCold.h"
 #include "GammaGeometry.h"
 #include "GammaTextures.h"
+#include "GammaMemory.h"
 #include "GammaTrees.h"
 #include "../../xrEngine/igame_persistent.h"
 #include "../xrRender/FBasicVisual.h"
@@ -40,8 +46,11 @@ void CRender::render_main(Fmatrix& m_ViewProjection, bool _fportals)
 		//!!! BECAUSE OF PARALLEL HOM RENDERING TRY TO DELAY ACCESS TO HOM AS MUCH AS POSSIBLE
 		//!!!
 		{
-			// Traverse object database
-			g_SpatialSpace->q_frustum
+			// Traverse object database, the second pass of a frame sees the same things
+			static xr_vector<ISpatial*> sameObjects;
+			const bool second = !_fportals && phase == PHASE_NORMAL && forwardFrame == Device.dwFrame;
+			if (second) lstRenderables = sameObjects;
+			else g_SpatialSpace->q_frustum
 			(
 				lstRenderables,
 				ISpatial_DB::O_ORDERED,
@@ -50,7 +59,11 @@ void CRender::render_main(Fmatrix& m_ViewProjection, bool _fportals)
 			);
 
 			// (almost) Exact sorting order (front-to-back)
-			std::sort(lstRenderables.begin(), lstRenderables.end(), pred_sp_sort);
+			if (!second)
+			{
+				std::sort(lstRenderables.begin(), lstRenderables.end(), pred_sp_sort);
+				if (phase == PHASE_NORMAL) sameObjects = lstRenderables;
+			}
 
 			// Determine visibility for dynamic part of scene
 			set_Object(0);
@@ -82,6 +95,7 @@ void CRender::render_main(Fmatrix& m_ViewProjection, bool _fportals)
 			}
 		}
 
+		if (phase == PHASE_NORMAL) GammaFrameLog::mark(_fportals ? "calc portals" : "forw portals");
 		// Traverse sector/portal structure
 		PortalTraverser.traverse
 		(
@@ -93,6 +107,13 @@ void CRender::render_main(Fmatrix& m_ViewProjection, bool _fportals)
 			//. disabled scissoring (HW.Caps.bScissor?CPortalTraverser::VQ_SCISSOR:0)	// generate scissoring info
 		);
 
+		const bool whole = pmask[0] && phase == PHASE_NORMAL && GammaOcclusion::looking;
+		if (whole)
+		{
+			GammaFrameLog::mark("calc walls"); // the picture of the occluders, if it is not ready yet
+			HOM.MT_SYNC();
+			GammaFrameLog::mark("calc static");
+		}
 		// Determine visibility for static geometry hierrarhy
 		const bool known = !pmask[0] && pmask[1] && phase == PHASE_NORMAL && forwardFrame == Device.dwFrame;
 		if (known)
@@ -104,10 +125,12 @@ void CRender::render_main(Fmatrix& m_ViewProjection, bool _fportals)
 			for (u32 v_it = 0; v_it < sector->r_frustums.size(); v_it++)
 			{
 				set_Frustum(&(sector->r_frustums[v_it]));
-				add_Geometry(root);
+				if (whole && GammaCull::enabled) GammaCull::add(root, sector->r_frustums[v_it]);
+				else add_Geometry(root);
 			}
 		}
 
+		if (phase == PHASE_NORMAL) GammaFrameLog::mark(_fportals ? "calc things" : "forw things");
 		// Traverse frustums
 		for (u32 o_it = 0; o_it < lstRenderables.size(); o_it++)
 		{
@@ -193,6 +216,26 @@ void CRender::render_menu()
 	RCache.set_Stencil(FALSE);
 	RCache.set_ColorWriteEnable();
 
+	// The stage or the stopped game behind the menu
+	static u32 menuFrame = 0;
+	if (g_pGameLevel && gamma_stage.still && Device.dwFrame > menuFrame + 1) GammaStageDraw::keep(Target->rt_Generic_0->pSurface);
+	menuFrame = Device.dwFrame;
+	if (gamma_stage.on) GammaStageDraw::draw(gamma_stage, Target->rt_Generic_0->pRT);
+	else
+	{
+		GammaStageDraw::rest(gamma_stage);
+		if (gamma_stage.still && g_pGameLevel) GammaStageDraw::still(Target->rt_Generic_0->pRT);
+		else
+		{
+			const FLOAT black[4] = {0, 0, 0, 1};
+			HW.pContext->ClearRenderTargetView(Target->rt_Generic_0->pRT, black);
+		}
+	}
+	RCache.set_CullMode(CULL_CCW);
+	RCache.set_Stencil(FALSE);
+	RCache.set_ColorWriteEnable();
+	rmNormal();
+
 	// Main Render
 	{
 		Target->u_setrt(Target->rt_Generic_0, 0, 0, HW.pBaseZB); // LDR RT
@@ -240,6 +283,12 @@ extern u32 g_r;
 void CRender::Render()
 {
 	PIX_EVENT(CRender_Render);
+	if (GammaScale::changed())
+	{
+		reset_begin();
+		reset_end();
+		RCache.OnFrameBegin();
+	}
 	GammaTextures::update();
 	GammaGeometry::update();
 	GammaOcclusion::update();
@@ -255,6 +304,7 @@ void CRender::Render()
 		render_menu();
 		return;
 	};
+	GammaStageDraw::rest(gamma_stage);
 
 	IMainMenu* pMainMenu = g_pGamePersistent ? g_pGamePersistent->m_pMainMenu : 0;
 	bool bMenu = pMainMenu ? pMainMenu->CanSkipSceneRendering() : false;
@@ -282,6 +332,7 @@ void CRender::Render()
 	// Msg						("sstatic: %s, sun: %s",o.sunstatic?;"true":"false", bSUN?"true":"false");
 
 	// HOM
+	GammaScale::enter();
 	GammaFrameLog::begin();
 	GammaFrameLog::mark("occluders");
 	ViewBase.CreateFromMatrix(Device.mFullTransform, FRUSTUM_P_LRTB + FRUSTUM_P_FAR);
@@ -363,6 +414,7 @@ void CRender::Render()
 	GammaOcclusion::looking = true;
 	render_main(Device.mFullTransform, true);
 	GammaOcclusion::looking = false;
+	GammaFrameLog::mark("calc end");
 	set_Recorder(NULL);
 	r_pmask(true, false); // disable priority "1"
 	Device.Statistic->RenderCALC.End();
@@ -577,6 +629,7 @@ void CRender::Render()
 	}
 	if (Details) GammaMeadow::ground(*Details);
 	GammaWater::wet();
+	GammaColdR4::frost();
 
 	GammaFrameLog::mark("contact shadows");
 	{
@@ -707,6 +760,7 @@ void CRender::Render()
 		PIX_EVENT(DEFER_LIGHT_COMBINE);
 		GammaFrameLog::mark("combine");
 		Target->phase_combine();
+		GammaScale::leave();
 	}
 	GammaFrameLog::end();
 

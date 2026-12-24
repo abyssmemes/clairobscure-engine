@@ -51,7 +51,11 @@ public:
 	static Frect GetTextureRect(const shared_str& texture_name);
 	static void GetTextureShader(const shared_str& texture_name, ui_shader& sh);
 	static TEX_INFO FindItem(const shared_str& texture_name);
+	// Windows that are made while the main menu is open take the plain pictures clair_<name> where there are such.
+	static bool Plain();
+	static bool Replaced(LPCSTR texture_name) { return Plain() && Find(texture_name) != m_textures.end(); }
 protected:
+	static xr_map<shared_str, TEX_INFO>::iterator Find(const shared_str& texture_name);
 	IC static bool IsSh(const shared_str& texture_name);
 
 	static xr_map<shared_str, TEX_INFO> m_textures;

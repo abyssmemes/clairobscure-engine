@@ -275,13 +275,17 @@ motions_container::~motions_container()
 	//s_bones_array_const = 0;
 }
 
+static xrCriticalSection motions_guard; // models are loaded by two threads
+
 bool motions_container::has(shared_str key)
 {
+	xrCriticalSectionGuard g(motions_guard);
 	return (container.find(key) != container.end());
 }
 
 motions_value* motions_container::dock(shared_str key, IReader* data, vecBones* bones)
 {
+	xrCriticalSectionGuard g(motions_guard);
 	motions_value* result = 0;
 	SharedMotionsMapIt I = container.find(key);
 	if (I != container.end()) result = I->second;
@@ -302,6 +306,7 @@ motions_value* motions_container::dock(shared_str key, IReader* data, vecBones* 
 
 void motions_container::clean(bool force_destroy)
 {
+	xrCriticalSectionGuard g(motions_guard);
 	SharedMotionsMapIt it = container.begin();
 	SharedMotionsMapIt _E = container.end();
 	if (force_destroy)

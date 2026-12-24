@@ -12,4 +12,6 @@ try{
     & "$vs\MSBuild\Current\Bin\amd64\MSBuild.exe" src\engine-vs2022.sln /m:4 /nr:false "/p:Configuration=$Configuration" /p:Platform=x64 "/p:GammaFast=$([int]$Fast.IsPresent)" /p:CL_MPCount=8 "/p:ForceImportBeforeCppTargets=$root\tools\monolith.props" /nologo /clp:ErrorsOnly /fl "/flp:logfile=$root\.build\monolith-$Configuration.log;verbosity=minimal;encoding=utf-8"
     if($LASTEXITCODE){throw "Engine build failed. See .build/monolith-$Configuration.log"}
 }finally{Pop-Location}
+$dlss="$root/.build/vendor/DLSS/lib/Windows_x86_64/rel/nvngx_dlss.dll"
+if(Test-Path $dlss){Copy-Item $dlss "$root/monolith/_build/_game/bin_dbg/"}
 Get-Item "$root/monolith/_build/_game/bin_dbg/Anomaly$Configuration.exe"

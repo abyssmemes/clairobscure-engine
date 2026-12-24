@@ -2,6 +2,8 @@
 #define xrsharedmemH
 #pragma once
 
+#include <unordered_map>
+
 #pragma pack(push,4)
 //////////////////////////////////////////////////////////////////////////
 #pragma warning(push)
@@ -46,7 +48,9 @@ IC bool smem_equal(const smem_value* A, u32 dwCRC, u32 dwLength, u8* ptr)
 class XRCORE_API smem_container
 {
 private:
-	typedef xr_vector<smem_value*> cdb;
+	// It was a sorted list. Every new piece of a motion moved all the pieces after it, and there are
+	// hundreds of thousands: reading motions spent most of its time on that.
+	typedef std::unordered_multimap<u64, smem_value*> cdb;
 	xrCriticalSection cs;
 	cdb container;
 public:
@@ -73,15 +77,14 @@ protected:
 	void _dec()
 	{
 		if (0 == p_) return;
-		p_->dwReference--;
-		if (0 == p_->dwReference) p_ = 0;
+		if (0 == _InterlockedDecrement((volatile long*)&p_->dwReference)) p_ = 0;
 	}
 
 public:
 	void _set(ref_smem const& rhs)
 	{
 		smem_value* v = rhs.p_;
-		if (0 != v) v->dwReference++;
+		if (0 != v) _InterlockedIncrement((volatile long*)&v->dwReference);
 		_dec();
 		p_ = v;
 	}
@@ -102,7 +105,7 @@ public:
 	void create(u32 dwCRC, u32 dwLength, T* ptr)
 	{
 		smem_value* v = g_pSharedMemoryContainer->dock(dwCRC, dwLength * sizeof(T), ptr);
-		if (0 != v) v->dwReference++;
+		if (0 != v) _InterlockedIncrement((volatile long*)&v->dwReference);
 		_dec();
 		p_ = v;
 	}

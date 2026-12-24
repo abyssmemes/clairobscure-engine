@@ -19,9 +19,21 @@ extern PNTAVM ntavm;
 // Луаджит выделяет память кусками, кратными 128К
 // Поэтому сделаю два пула по эти размеры
 #define CHUNK_SIZE (64 * 1024)
-#define CHUNK_COUNT 4096
+// It was 4096 (256 MB), all taken from the computer at once. The scripts of GAMMA hold 200 MB by themselves, so with
+// the rubbish between two cleanings the game could end with "not enough memory". Now only the addresses are taken,
+// the memory comes when it is needed and goes back.
+#define CHUNK_COUNT 16384
+static int chunk_count = 0;
 
 #define CHUNKS_FROM_SIZE(x) ((x + CHUNK_SIZE - 1) / CHUNK_SIZE)
+
+int xr_heap_room(void) /* MB of addresses that nobody took */
+{
+	extern char g_heapMap[];
+	int n = 0;
+	for (int i = 0; i < chunk_count; i++) n += g_heapMap[i] == 'x';
+	return n / 16;
+}
 
 static int inited = 0;
 void* g_heap;
@@ -40,13 +52,19 @@ void XR_INIT()
 	if (inited)
 		return;
 	g_heap = NULL;
-	size_t size = CHUNK_SIZE * CHUNK_COUNT;
-	long st = ntavm(INVALID_HANDLE_VALUE, &g_heap, NTAVM_ZEROBITS, &size,
-	                MEM_RESERVE|MEM_COMMIT, PAGE_READWRITE);
+	long st = -1;
+	for (chunk_count = CHUNK_COUNT; chunk_count >= 1024; chunk_count -= 1024)
+	{
+		size_t size = (size_t)CHUNK_SIZE * chunk_count;
+		g_heap = NULL;
+		st = ntavm(INVALID_HANDLE_VALUE, &g_heap, NTAVM_ZEROBITS, &size, MEM_RESERVE, PAGE_READWRITE);
+		if (st >= 0) break;
+	}
+	if (st < 0) chunk_count = 0;
 
-	for (int i = 0; i < CHUNK_COUNT; i++)
+	for (int i = 0; i < chunk_count; i++)
 		g_heapMap[i] = 'x';
-	g_heapMap[CHUNK_COUNT] = 0;
+	g_heapMap[chunk_count] = 0;
 	g_firstFreeChunk = g_heapMap;
 
 #ifdef DEBUG_MEM	
@@ -67,6 +85,7 @@ void* XR_MMAP(size_t size)
 	void* ptr = MFAIL;
 	if (s != NULL) {
 		ptr = (char*)g_heap + CHUNK_SIZE * (s - g_heapMap);
+		if (!VirtualAlloc(ptr, (size_t)CHUNK_SIZE * chunks, MEM_COMMIT, PAGE_READWRITE)) return MFAIL;
 		for (int i = 0; i < chunks; i++)
 			s[i] = 'a';
 		if (s == g_firstFreeChunk)
@@ -90,6 +109,7 @@ void XR_DESTROY(void* ptr, size_t size)
 #endif
 	char* s = g_heapMap + ((char*)ptr - (char*)g_heap) / CHUNK_SIZE;
 	int count = CHUNKS_FROM_SIZE(size);
+	VirtualFree(ptr, (size_t)CHUNK_SIZE * count, MEM_DECOMMIT);
 	for (int i = 0; i < count; i++)
 		s[i] = 'x';
 	if (s < g_firstFreeChunk || !g_firstFreeChunk)

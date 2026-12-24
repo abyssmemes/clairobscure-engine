@@ -2,6 +2,7 @@
 #pragma once
 
 #include "Rain.h"
+#include "../xrCore/GammaCold.h"
 #include "igame_persistent.h"
 #include "environment.h"
 
@@ -242,6 +243,7 @@ void CEffect_Rain::OnFrame()
 		// snd_Ambient.set_position(sndP);
 		rain_volume = factor * hemi_factor;
 		clamp(rain_volume, .1f, 1.f);
+		rain_volume *= 1 - .92f * GammaCold::snow; // snow is almost silent
 		snd_Ambient.set_volume(rain_volume);
 	}
 }

@@ -346,7 +346,7 @@ void weather(const Fvector& eye)
 	const float hour = env.GetGameTime() / 3600.f;
 	auto span = [&](const Fvector4& s) { return between(s.x, s.y, hour) * (1 - between(s.z, s.w, hour)); };
 	const float day = between(5, 7, hour) * (1 - between(20, 22, hour));
-	const float rain = clampr(now.rain_density, 0.f, 1.f), thick = 1 - between(150, 350, now.fog_distance);
+	const float rain = clampr(now.rain_density, 0.f, 1.f), thick = 1 - between(150, 350, now.fog_distance / gre_far_now);
 	wet = clampr(wet + Device.fTimeDelta * (rain > .1f ? rain / 60.f : -1 / 400.f), 0.f, 1.f);
 	const float wind = clampr(_max(now.wind_velocity, 60.f) * .001f, 0.f, 1.f);
 
@@ -390,6 +390,17 @@ void weather(const Fvector& eye)
 		c.glow.set(g.ground.x * g.share, g.ground.y * g.share, g.ground.z * g.share, 0);
 	}
 	else c.glow.set(0, 0, 0, 0);
+	if (gre_under > 0)
+	{
+		// Muddy water around the camera hides the sky too. Its colour is already in the haze of the weather.
+		auto to = [&](float& v, float t) { v += (t - v) * gre_under; };
+		to(c.low.x, 0);
+		to(c.haze.x, .32f);
+		to(c.haze.y, 1e5f);
+		to(c.haze.z, .32f);
+		to(c.sunDir.w, table.sun * .12f);
+		to(c.sunColor.w, 1.f);
+	}
 	const float angle = -now.wind_direction + PI_DIV_2, speed = .25f + 3 * wind;
 	c.wind.set(_cos(angle) * speed, _sin(angle) * speed, 0, 0);
 

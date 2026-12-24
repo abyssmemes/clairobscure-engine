@@ -10,6 +10,7 @@
 #if RENDER==R_R4
 #include "../xrRenderPC_R4/GammaTextures.h"
 #include "../xrRenderPC_R4/GammaHaze.h"
+#include "../xrRenderPC_R4/GammaCold.h"
 #include "../xrRenderPC_R4/GammaGlow.h"
 #endif
 
@@ -241,6 +242,7 @@ void dxEnvironmentRender::OnFrame(CEnvironment& env)
 	//. Setup skybox textures, somewhat ugly
 	ref_texture sky0 = mixRen.sky_r_textures[0].second, sky1 = mixRen.sky_r_textures[1].second;
 #if RENDER==R_R4
+	GammaColdR4::adjust(env);
 	GammaGlow::adjust(env);
 	GammaHaze::adjust(env);
 	if (sky0) GammaTextures::need(*sky0, true);
