@@ -1,0 +1,255 @@
+-- The place behind the main menu lives by itself: the day goes round, the weather changes, someone passes by.
+-- Everything is drawn by lot anew at every visit.
+
+local day = 540 -- seconds of a whole day and night
+local clock, last, lean = 0, 0, {x = 0, y = 0}
+local hour, weather, air, change, flash, strike
+local loops, single, passers, nextPass, cast, thunder, again, single_in
+
+local kinds = { -- clouds, haze, rain, wind, leaves, dust, how often
+	clear  = {cover = 0.10, fog = 0.0038, rain = 0,    wind = 0.35, leaves = 0.10, dust = 0.8, often = 3},
+	windy  = {cover = 0.35, fog = 0.0036, rain = 0,    wind = 1.40, leaves = 1.00, dust = 0.5, often = 3},
+	clouds = {cover = 0.60, fog = 0.0048, rain = 0,    wind = 0.70, leaves = 0.35, dust = 0.2, often = 2},
+	mist   = {cover = 0.55, fog = 0.0100, rain = 0,    wind = 0.12, leaves = 0.05, dust = 0.1, often = 2},
+	rain   = {cover = 0.80, fog = 0.0062, rain = 0.65, wind = 0.80, leaves = 0.15, dust = 0,   often = 2},
+	storm  = {cover = 0.95, fog = 0.0066, rain = 1.00, wind = 1.90, leaves = 0.30, dust = 0,   often = 2}}
+
+local function range(a, b) return a + (b - a) * math.random() end
+local function pick(list) return list[math.random(#list)] end
+local function lot()
+	local sum = 0
+	for name, k in pairs(kinds) do if name ~= weather then sum = sum + k.often end end
+	local at = math.random() * sum
+	for name, k in pairs(kinds) do
+		if name ~= weather then
+			at = at - k.often
+			if at <= 0 then return name end
+		end
+	end
+	return "clear"
+end
+
+-- Ways on the ground, from the left of the picture to the right
+local near = {{44, 29}, {32, 30}, {21, 31}, {9, 31}, {-3, 30}, {-14, 28}}
+local close = {{38, 34}, {30, 35}, {20, 36}, {10, 35.5}, {0, 34}, {-8, 31}}
+local middle = {{54, 24}, {40, 24}, {26, 25}, {12, 24}, {-4, 22}, {-22, 21}}
+
+local men = {"neutral\\stalker_neutral_1", "neutral\\stalker_neutral_2", "neutral\\stalker_neutral_4", "neutral\\stalker_neutral2b", "neutral\\stalker_neutral2d",
+	"bandit\\stalker_bandit_1", "bandit\\stalker_bandit_4", "dolg\\stalker_dolg_3", "freedom\\stalker_freedom_2_mas4", "nebo\\stalker_nebo_1", "merc\\stalker_merc_4", "monolith\\stalker_monolith_2"}
+local guns = {"wpn_ak74", "wpn_akm", "wpn_aks74u", "wpn_toz34", "wpn_abakan"}
+local dogs = {"monsters\\dog\\dog", "monsters\\dog\\dog_red", "monsters\\dog\\dog_white"}
+local rats = {"monsters\\rat\\rat_1", "monsters\\rat\\rat_strong1"}
+
+local function walker(visual, motions, speed, way, back, behind, beside, gun)
+	local w = {i = clair.model(visual, motions, ""), speed = speed, way = way, s = -behind, side = beside, back = back}
+	if gun and ini_sys:section_exist(gun) then w.gun = clair.hold(w.i, gun) end
+	clair.hide(w.i, true)
+	passers[#passers + 1] = w
+end
+local acts = {
+	men = function()
+		local way, back = pick({close, close, near, middle}), math.random() < 0.5
+		local n, kin = pick({1, 1, 2, 3, 4}), pick(men):match("^(.-)\\")
+		for i = 1, n do
+			local v = pick(men)
+			for _ = 1, 20 do if v:find(kin, 1, true) == 1 then break end v = pick(men) end
+			walker("actors\\stalker_" .. v, "norm_walk_fwd_0+norm_torso_2_walk_1", 1.45, way, back, (i - 1) * range(1.7, 2.4), range(-0.8, 0.8), pick(guns))
+		end
+	end,
+	dogs = function()
+		local way, back, run = pick({near, middle}), math.random() < 0.5, math.random() < 0.7
+		for i = 1, math.random(2, 5) do
+			walker(pick(dogs), run and "stand_run_0" or "stand_walk_fwd_0", run and range(6.4, 7) or 1.1, way, back, (i - 1) * range(1.4, 2.6), range(-1.8, 1.8))
+		end
+		single("ambient\\soundscape\\mutants\\dog\\distant_" .. math.random(8), 0.5)
+	end,
+	rats = function()
+		local back = math.random() < 0.5
+		for i = 1, math.random(6, 14) do
+			walker(pick(rats), "stand_run_0", range(3.2, 3.8), near, back, range(0, 5), range(-1.5, 1.5))
+		end
+	end,
+	hunt = function() -- dogs after rats
+		local back = math.random() < 0.5
+		for i = 1, 7 do walker(pick(rats), "stand_run_0", range(4.6, 5), near, back, range(0, 2.5), range(-0.9, 0.9)) end
+		for i = 1, 3 do walker(pick(dogs), "stand_run_0", range(5.6, 6), near, back, range(8, 12), range(-1.3, 1.3)) end
+		single("ambient\\soundscape\\mutants\\dog\\distant_" .. math.random(8), 0.6)
+	end}
+
+single = function(name, volume) clair.sound(name, volume, false) end
+
+local function along(way, s)
+	for i = 1, #way - 1 do
+		local a, b = way[i], way[i + 1]
+		local dx, dz = b[1] - a[1], b[2] - a[2]
+		local l = math.sqrt(dx * dx + dz * dz)
+		if s <= l or i == #way - 1 then return a[1] + dx * s / l, a[2] + dz * s / l, dx / l, dz / l, s > l end
+		s = s - l
+	end
+end
+local function length(way)
+	local n = 0
+	for i = 1, #way - 1 do n = n + math.sqrt((way[i + 1][1] - way[i][1]) ^ 2 + (way[i + 1][2] - way[i][2]) ^ 2) end
+	return n
+end
+local function pass(dt)
+	for k = #passers, 1, -1 do
+		local w = passers[k]
+		w.s = w.s + w.speed * dt
+		w.len = w.len or length(w.way)
+		if w.s > w.len then
+			clair.remove(w.i)
+			if w.gun then clair.remove(w.gun) end
+			table.remove(passers, k)
+		elseif w.s >= 0 then
+			local x, z, dx, dz = along(w.way, w.back and w.len - w.s or w.s)
+			if w.back then dx, dz = -dx, -dz end
+			-- turns come smoothly
+			w.dx = w.dx and w.dx + (dx - w.dx) * math.min(dt * 3, 1) or dx
+			w.dz = w.dz and w.dz + (dz - w.dz) * math.min(dt * 3, 1) or dz
+			x, z = x - w.dz * w.side, z + w.dx * w.side
+			local y = clair.ground(x, z)
+			if y > 50 then y = w.y end
+			if y then
+				w.y = w.y and w.y + (y - w.y) * math.min(dt * 8, 1) or y
+				clair.place(w.i, x, w.y, z, math.atan2(w.dx, w.dz), 0, 0)
+				clair.hide(w.i, false)
+				if w.gun then clair.hide(w.gun, false) end
+			end
+		end
+	end
+	nextPass = nextPass - dt
+	if #passers == 0 and nextPass <= 0 then
+		cast = pick({"men", "men", "men", "dogs", "dogs", "rats", "hunt"})
+		acts[cast]()
+		nextPass = range(12, 35)
+	end
+end
+
+local function smooth(a, b, x)
+	x = math.max(0, math.min(1, (x - a) / (b - a)))
+	return x * x * (3 - 2 * x)
+end
+-- The sun goes from the left behind the wheel to the right, at night the moon does the same.
+local function heaven()
+	local up = (hour - 0.23) / 0.54
+	local night = 1 - smooth(0.20, 0.29, hour) * (1 - smooth(0.71, 0.80, hour))
+	if up < 0 or up > 1 then up = ((hour - 0.77) % 1) / 0.46 end
+	local high = math.rad(5 + 36 * math.sin(math.pi * up))
+	local side = math.rad(62 - 84 * up)
+	clair.sun(-math.sin(side) * math.cos(high), -math.sin(high), math.cos(side) * math.cos(high))
+	-- it is dark for a moment when one takes the place of the other
+	local edge = smooth(0, 0.07, up) * (1 - smooth(0.93, 1, up))
+	local power = (night > 0.5 and 0.75 or 5.2) * edge * (1 - 0.72 * air.cover)
+	clair.set("night", night)
+	clair.set("power", power)
+	clair.set("around", (0.30 - 0.23 * night) * (1 - 0.25 * air.cover))
+	clair.set("flies", night * (1 - math.min(1, air.rain * 2)) * (air.wind < 1 and 1 or 0.2))
+	return night
+end
+
+local function hear(dt, night)
+	local level = {day = (1 - night) * (1 - 0.6 * air.rain), night = night * (1 - 0.6 * air.rain), wind = math.min(1, 0.25 + air.wind * 0.45), rain = air.rain}
+	for name, l in pairs(loops) do
+		l.v = l.v + (level[name] * l.most - l.v) * math.min(dt * 0.8, 1)
+		clair.volume(l.i, l.v)
+	end
+	single_in = single_in - dt
+	if single_in <= 0 then
+		single_in = range(5, 16)
+		if air.wind > 1 and math.random() < 0.6 then single("ambient\\soundscape\\wind\\windtree_" .. math.random(12), 0.35)
+		elseif air.rain < 0.3 and night < 0.5 then single("ambient\\soundscape\\animals\\birds_meadow_single_" .. math.random(69), 0.3)
+		elseif air.rain < 0.3 and math.random() < 0.6 then single("ambient\\soundscape\\animals\\birds_single_night_" .. math.random(26), 0.3)
+		elseif night > 0.5 then single("ambient\\soundscape\\mutants\\" .. pick({"dog", "flesh", "boar"}) .. "\\distant_" .. math.random(5), 0.3) end
+	end
+	if thunder and clock > thunder.at then
+		single("ambient\\soundscape\\thunder\\" .. (thunder.close and "thunder_" or "thunderfar_") .. math.random(26), thunder.close and 0.8 or 0.55)
+		thunder = nil
+	end
+end
+
+local function storm(dt)
+	flash = flash * math.exp(-dt * 7)
+	if again and clock > again then again = nil flash = math.max(flash, range(0.5, 1)) end
+	if air.rain > 0.75 and clock > strike then
+		strike = clock + range(5, 17)
+		flash = range(0.7, 1.3)
+		again = clock + range(0.08, 0.2)
+		local away = range(0.4, 4.5)
+		thunder = {at = clock + away, close = away < 1.8}
+	end
+	clair.set("flash", flash)
+end
+
+function start()
+	clair.clear()
+	clair.scenery("clair\\menu.scene")
+	clair.set("rim", 0.5)
+	clair.set("fog_height", 26)
+	clair.set("sky", 1)
+	clair.set("colour", 0)
+	clair.set("shift", 0.3)
+	clair.set("reach", 75)
+	math.randomseed(device():time_continual() + os.time())
+	for _ = 1, 5 do math.random() end
+	clock, last = 0, time_global()
+	hour = pick({range(0.26, 0.42), range(0.30, 0.68), range(0.62, 0.74), range(0.85, 1.1)}) % 1
+	weather = lot()
+	air = {}
+	for k, v in pairs(kinds[weather]) do air[k] = v end
+	change, flash, strike = range(50, 110), 0, range(2, 6)
+	passers, nextPass, single_in = {}, range(3, 8), range(3, 8)
+	thunder, again = nil, nil
+	loops = {
+		day = {i = clair.sound("ambient\\soundscape\\background\\Field\\field_day", 0.01, true), v = 0, most = 0.5},
+		night = {i = clair.sound("ambient\\soundscape\\background\\Field\\field_night", 0.01, true), v = 0, most = 0.55},
+		wind = {i = clair.sound("ambient\\soundscape\\background\\Field\\field_wind_med", 0.01, true), v = 0, most = 0.6},
+		rain = {i = clair.sound("ambient\\rain", 0.01, true), v = 0, most = 0.6}}
+	clair.sound("music\\_anomaly_ilya_ponomarenko_day_one", 0.5, true)
+	clair.show(true)
+	update()
+end
+
+function update()
+	local now = time_global()
+	local dt = math.min((now - last) * 0.001, 0.1)
+	last = now
+	clock = clock + dt
+	hour = (hour + dt / day) % 1
+	change = change - dt
+	if change <= 0 then weather = lot() change = range(60, 130) end
+	for k, v in pairs(kinds[weather]) do
+		air[k] = air[k] + (v - air[k]) * math.min(dt * 0.16, 1)
+		if k ~= "often" then clair.set(k, air[k]) end
+	end
+	local night = heaven()
+	storm(dt)
+	pass(dt)
+	hear(dt, night)
+
+	-- The camera breathes a little and leans after the pointer.
+	local c = GetCursorPosition()
+	lean.x = lean.x + ((c.x / 1024 - 0.5) - lean.x) * 0.04
+	lean.y = lean.y + ((c.y / 768 - 0.5) - lean.y) * 0.04
+	local x = math.sin(clock * 0.11) * 0.7 + lean.x * 2.4
+	local y = math.sin(clock * 0.17) * 0.25 - lean.y * 0.9
+	clair.camera(21 - x, 1.35 + y, 46, 3 - x * 0.5, 17.5 + y * 0.5, 0, 60)
+end
+
+-- For looking at one state at once
+function force(h, w, who)
+	hour, weather, change = h, w, 1000
+	for k, v in pairs(kinds[w]) do air[k] = v end
+	if who then
+		acts[who]()
+		for _, w in ipairs(passers) do w.s = w.s + length(w.way) * 0.3 end
+		nextPass = 1000
+	end
+end
+function drop()
+	for _, w in ipairs(passers) do
+		clair.remove(w.i)
+		if w.gun then clair.remove(w.gun) end
+	end
+	passers = {}
+end

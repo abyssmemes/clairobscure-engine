@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="windows-1251" ?>
+<string_table>
+	<string id="clair_menu_continue"><text>Continue</text></string>
+	<string id="clair_menu_play"><text>Play</text></string>
+	<string id="clair_menu_load"><text>Load</text></string>
+	<string id="clair_menu_options"><text>Settings</text></string>
+	<string id="clair_menu_mods"><text>Mod settings</text></string>
+	<string id="clair_menu_quit"><text>Quit</text></string>
+	<string id="clair_menu_back"><text>Resume</text></string>
+	<string id="clair_menu_last"><text>Last save</text></string>
+	<string id="clair_menu_save"><text>Save</text></string>
+	<string id="clair_menu_leave"><text>Leave to menu</text></string>
+</string_table>

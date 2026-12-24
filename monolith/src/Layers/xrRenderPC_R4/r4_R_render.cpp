@@ -6,6 +6,8 @@
 #include "GammaOcclusion.h"
 #include "GammaAir.h"
 #include "GammaMist.h"
+#include "GammaStageDraw.h"
+#include "../../xrEngine/GammaStage.h"
 #include "GammaClouds.h"
 #include "GammaWater.h"
 #include "GammaMeadow.h"
@@ -213,6 +215,26 @@ void CRender::render_menu()
 	RCache.set_Stencil(FALSE);
 	RCache.set_ColorWriteEnable();
 
+	// The stage or the stopped game behind the menu
+	static u32 menuFrame = 0;
+	if (g_pGameLevel && gamma_stage.still && Device.dwFrame > menuFrame + 1) GammaStageDraw::keep(Target->rt_Generic_0->pSurface);
+	menuFrame = Device.dwFrame;
+	if (gamma_stage.on) GammaStageDraw::draw(gamma_stage, Target->rt_Generic_0->pRT);
+	else
+	{
+		GammaStageDraw::rest(gamma_stage);
+		if (gamma_stage.still && g_pGameLevel) GammaStageDraw::still(Target->rt_Generic_0->pRT);
+		else
+		{
+			const FLOAT black[4] = {0, 0, 0, 1};
+			HW.pContext->ClearRenderTargetView(Target->rt_Generic_0->pRT, black);
+		}
+	}
+	RCache.set_CullMode(CULL_CCW);
+	RCache.set_Stencil(FALSE);
+	RCache.set_ColorWriteEnable();
+	rmNormal();
+
 	// Main Render
 	{
 		Target->u_setrt(Target->rt_Generic_0, 0, 0, HW.pBaseZB); // LDR RT
@@ -275,6 +297,7 @@ void CRender::Render()
 		render_menu();
 		return;
 	};
+	GammaStageDraw::rest(gamma_stage);
 
 	IMainMenu* pMainMenu = g_pGamePersistent ? g_pGamePersistent->m_pMainMenu : 0;
 	bool bMenu = pMainMenu ? pMainMenu->CanSkipSceneRendering() : false;

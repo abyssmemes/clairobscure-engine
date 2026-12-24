@@ -66,11 +66,25 @@ void CFontManager::InitializeFonts()
 	InitializeFont(pFontLetterica25, "ui_font_letter_25");
 	InitializeFont(pFontStat, "stat_font", CGameFont::fsDeviceIndependent);
 	pFontStat->SetInterval(0.75f, 1.0f);
+	for (auto& f : m_more) InitializeFont(f.second, *f.first);
+}
+
+CGameFont* CFontManager::More(LPCSTR name)
+{
+	string128 section;
+	strconcat(sizeof(section), section, "ui_font_", name);
+	auto it = m_more.find(section);
+	if (it != m_more.end()) return it->second;
+	if (!pSettings->section_exist(section)) return nullptr;
+	CGameFont* font = nullptr;
+	InitializeFont(font, section);
+	m_more.insert(mk_pair(shared_str(section), font));
+	return font;
 }
 
 LPCSTR CFontManager::GetFontTexName(LPCSTR section)
 {
-	static char* tex_names[] = {"texture800", "texture", "texture1600", "texture2160"};
+	static char* tex_names[] = {"texture800", "texture", "texture1600", "texture2160", "texture_4k"};
 	int def_idx = 1; //default 1024x768
 	int idx = def_idx;
 #if 0
@@ -85,7 +99,8 @@ LPCSTR CFontManager::GetFontTexName(LPCSTR section)
 	if (h <= 600) idx = 0;
 	else if (h < 1024) idx = 1;
 	else if (h < 1440) idx = 2;
-	else idx = 3;
+	else if (h < 2000) idx = 3;
+	else idx = 4;
 #endif
 
 	while (idx >= 0)
@@ -119,6 +134,7 @@ CFontManager::~CFontManager()
 	FONTS_VEC_IT it_e = m_all_fonts.end();
 	for (; it != it_e; ++it)
 		xr_delete(**it);
+	for (auto& f : m_more) xr_delete(f.second);
 }
 
 void CFontManager::Render()
@@ -127,6 +143,7 @@ void CFontManager::Render()
 	FONTS_VEC_IT it_e = m_all_fonts.end();
 	for (; it != it_e; ++it)
 		(**it)->OnRender();
+	for (auto& f : m_more) f.second->OnRender();
 }
 
 void CFontManager::OnDeviceReset()

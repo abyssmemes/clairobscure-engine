@@ -22,7 +22,8 @@ private:
 	ref_geom ll_hGeom;
 	ref_geom ll_hGeom2;
 
-	ref_shader sh_progress;
+	ref_shader sh_progress, sh_sign, sh_shade;
+	bool draw_stage(CApplication& owner);
 	void draw_face(ref_shader& sh, Frect& coords, Frect& tex_coords, const Fvector2& tex_size);
 };
 

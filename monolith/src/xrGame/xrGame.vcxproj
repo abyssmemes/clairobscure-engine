@@ -3075,6 +3075,10 @@
     <ClCompile Include="LevelDebugScript.cpp" />
     <ClCompile Include="Level_Bullet_Manager.cpp" />
     <ClCompile Include="GammaSquad.cpp" />
+    <ClCompile Include="GammaStageScript.cpp">
+      <PrecompiledHeaderFile>pch_script.h</PrecompiledHeaderFile>
+      <PrecompiledHeaderOutputFile>$(IntDir)$(ProjectName)_script.pch</PrecompiledHeaderOutputFile>
+    </ClCompile>
     <ClCompile Include="GammaSwarm.cpp" />
     <ClCompile Include="GammaBreath.cpp" />
     <ClCompile Include="GammaAmbience.cpp" />

@@ -1,0 +1,57 @@
+-- Windows of Clair Obscure Engine are put together from a few plain pieces, see configs/ui/clair_ui.xml.
+-- Places are given on a screen of 1024 by 768, as everywhere in the game.
+
+local xml
+local function pieces()
+	if not xml then xml = CScriptXmlInit() xml:ParseFile("clair_ui.xml") end
+	return xml
+end
+
+function t(id) return game.translate_string(id) end
+function kx() -- a square is this much narrower than high
+	return (device().height / device().width) * (1024 / 768)
+end
+
+local function lay(w, x, y, a, b)
+	w:SetWndPos(vector2():set(x, y))
+	w:SetWndSize(vector2():set(a, b))
+	return w
+end
+
+-- kind: plate shade line sign
+function picture(owner, kind, x, y, a, b, alpha, tone)
+	local w = lay(pieces():InitStatic(kind, owner), x, y, a, b)
+	tone = tone or 255
+	w:SetTextureColor(GetARGB(alpha or 255, tone, tone, tone))
+	return w
+end
+
+-- kind: title menu head text bold small; side: l c r
+function label(owner, kind, x, y, a, b, text, side)
+	local w = lay(pieces():InitTextWnd(kind, owner), x, y, a, b)
+	w:SetTextAlignment(side == "c" and 2 or side == "r" and 1 or 0)
+	w:SetText(text or "")
+	return w
+end
+
+-- kind: menu head text. The name of a button is unique in its window.
+function button(window, owner, name, kind, x, y, a, b, text, act)
+	local w = lay(pieces():Init3tButton("button_" .. kind, owner), x, y, a, b)
+	w:TextControl():SetText(text or "")
+	window:Register(w, name)
+	if act then window:AddCallback(name, ui_events.BUTTON_CLICKED, act, window) end
+	return w
+end
+
+function edit(window, owner, name, x, y, a, b, text)
+	picture(owner, "plate", x, y, a, b, 40)
+	picture(owner, "plate", x, y + b - 1, a, 1, 150)
+	local w = lay(pieces():InitEditBox("edit", owner), x, y, a, b)
+	w:SetText(text or "")
+	window:Register(w, name)
+	return w
+end
+
+function scroll(owner, x, y, a, b)
+	return lay(pieces():InitScrollView("scroll", owner), x, y, a, b)
+end

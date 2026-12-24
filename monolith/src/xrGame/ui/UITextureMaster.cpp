@@ -10,6 +10,7 @@
 #include "StdAfx.h"
 #include "UITextureMaster.h"
 #include "UIStaticItem.h"
+#include "../MainMenu.h"
 #include "uiabstract.h"
 #include "xrUIXmlParser.h"
 #include "../Include/xrRender/UIShader.h"
@@ -70,6 +71,26 @@ void CUITextureMaster::ParseShTexInfo(LPCSTR xml_file)
 	}
 }
 
+bool CUITextureMaster::Plain()
+{
+	return MainMenu() && MainMenu()->IsActive();
+}
+
+xr_map<shared_str, TEX_INFO>::iterator CUITextureMaster::Find(const shared_str& texture_name)
+{
+	if (texture_name.size() && Plain())
+	{
+		// drawn heads of the pages
+		for (LPCSTR head : {"ui_options_slider_", "anner", "menuslide", "headerimg"})
+			if (strstr(*texture_name, head)) return m_textures.find("clair_banner");
+		string256 name;
+		strconcat(sizeof(name), name, "clair_", *texture_name);
+		auto it = m_textures.find(name);
+		if (it != m_textures.end()) return it;
+	}
+	return m_textures.find(texture_name);
+}
+
 bool CUITextureMaster::IsSh(const shared_str& texture_name)
 {
 	return strstr(texture_name.c_str(), "\\") ? false : true;
@@ -78,7 +99,7 @@ bool CUITextureMaster::IsSh(const shared_str& texture_name)
 void CUITextureMaster::InitTexture(const shared_str& texture_name, const shared_str& shader_name, ui_shader& out_shader,
                                    Frect& out_rect)
 {
-	xr_map<shared_str, TEX_INFO>::iterator it = m_textures.find(texture_name);
+	xr_map<shared_str, TEX_INFO>::iterator it = Find(texture_name);
 	if (it != m_textures.end())
 	{
 		sh_pair p = {it->second.file, shader_name};
@@ -95,7 +116,7 @@ void CUITextureMaster::InitTexture(const shared_str& texture_name, const shared_
 
 void CUITextureMaster::InitTexture(const shared_str& texture_name, CUIStaticItem* tc, const shared_str& shader_name)
 {
-	xr_map<shared_str, TEX_INFO>::iterator it = m_textures.find(texture_name);
+	xr_map<shared_str, TEX_INFO>::iterator it = Find(texture_name);
 	if (it != m_textures.end())
 	{
 		sh_pair p = {it->second.file, shader_name};
@@ -132,7 +153,7 @@ float CUITextureMaster::GetTextureWidth(const shared_str& texture_name)
 TEX_INFO CUITextureMaster::FindItem(const shared_str& texture_name)
 {
 	xr_map<shared_str, TEX_INFO>::iterator it;
-	it = m_textures.find(texture_name);
+	it = Find(texture_name);
 
 	if (it != m_textures.end())
 		return (it->second);
@@ -145,7 +166,7 @@ TEX_INFO CUITextureMaster::FindItem(const shared_str& texture_name)
 void CUITextureMaster::GetTextureShader(const shared_str& texture_name, ui_shader& sh)
 {
 	xr_map<shared_str, TEX_INFO>::iterator it;
-	it = m_textures.find(texture_name);
+	it = Find(texture_name);
 
 	R_ASSERT3(it != m_textures.end(), "can't find texture", texture_name.c_str());
 

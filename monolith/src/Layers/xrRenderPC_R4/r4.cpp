@@ -5,6 +5,7 @@
 #include "GammaHaze.h"
 #include "GammaAir.h"
 #include "GammaMist.h"
+#include "GammaStageDraw.h"
 #include "GammaClouds.h"
 #include "GammaWater.h"
 #include "GammaScreen.h"
@@ -586,6 +587,7 @@ void CRender::destroy()
 	GammaAir::close();
 	GammaColdR4::close();
 	GammaMist::close();
+	GammaStageDraw::close();
 	GammaClouds::close();
 	GammaWater::close();
 	GammaMeadow::close();

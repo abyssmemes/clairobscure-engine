@@ -2,6 +2,10 @@
 
 #include "dxApplicationRender.h"
 #include "../../xrEngine/GameFont.h"
+#if RENDER==R_R4
+#include "../../xrEngine/GammaStage.h"
+#include "../xrRenderPC_R4/GammaStageDraw.h"
+#endif
 
 void draw_multiline_text(CGameFont* F, float fTargetWidth, LPCSTR pszText);
 
@@ -31,6 +35,8 @@ void dxApplicationRender::destroy_loading_shaders()
 	hLevelLogo.destroy();
 	sh_progress.destroy();
 	hLevelLogo_Add.destroy();
+	sh_sign.destroy();
+	sh_shade.destroy();
 
 	//Discord
 	discord_gameinfo.loadscreen = false;
@@ -76,6 +82,8 @@ void dxApplicationRender::load_draw_internal(CApplication& owner)
 
 	if (use_reshade)
 		render_reshade_effects();
+
+	if (draw_stage(owner)) return;
 
 	if (!sh_progress)
 	{
@@ -271,6 +279,116 @@ void dxApplicationRender::load_draw_internal(CApplication& owner)
 		draw_face(hLevelLogo, r, logo_tex_coords, Fvector2().set(1, 1));
 	}
 }
+
+#if RENDER==R_R4
+extern void _InitializeFont(CGameFont*& F, LPCSTR section, u32 flags);
+
+namespace
+{
+CGameFont *fTitle = nullptr, *fText = nullptr, *fPercent = nullptr;
+u32 fontsFor = 0;
+
+// Breaks the text into lines by words; the marks of colour are left out.
+void paragraph(CGameFont* F, LPCSTR text, float x, float y, float width, float step, u32 most)
+{
+	std::string line, word;
+	u32 lines = 0;
+	auto put = [&] { if (line.size() && lines++ < most) F->OutSet(x, y), F->OutNext("%s", line.c_str()), y += step; line.clear(); };
+	auto take = [&]
+	{
+		if (word.empty()) return;
+		const std::string longer = line.empty() ? word : line + " " + word;
+		if (F->SizeOf_(longer.c_str()) > width) put(), line = word;
+		else line = longer;
+		word.clear();
+	};
+	for (LPCSTR c = text; *c; ++c)
+	{
+		if (c[0] == '%' && c[1] == 'c' && c[2] == '[')
+		{
+			while (*c && *c != ']') ++c;
+			if (!*c) break;
+		}
+		else if (c[0] == '\\' && c[1] == 'n') take(), put(), ++c;
+		else if (*c == '\n') take(), put();
+		else if (*c == ' ' || *c == '\r' || *c == '\t') take();
+		else word += *c;
+	}
+	take();
+	put();
+}
+}
+
+bool dxApplicationRender::draw_stage(CApplication& owner)
+{
+	if (!gamma_loading.on) return false;
+	gamma_loading.update();
+	GammaStageDraw::draw(gamma_stage, HW.pBaseRT);
+
+	RCache.set_RT(HW.pBaseRT);
+	RCache.set_ZB(HW.pBaseZB);
+	RImplementation.rmNormal();
+	RCache.set_CullMode(CULL_CCW);
+	RCache.set_Stencil(FALSE);
+	RCache.set_ColorWriteEnable();
+	const float w = float(Device.dwWidth), h = float(Device.dwHeight);
+	if (fontsFor != Device.dwHeight)
+	{
+		fontsFor = Device.dwHeight;
+		_InitializeFont(fTitle, "ui_font_clair_title", 0);
+		_InitializeFont(fText, "ui_font_clair_text", 0);
+		_InitializeFont(fPercent, "ui_font_clair_menu", 0);
+	}
+	if (!sh_sign) sh_sign.create("hud\\default", "ui\\clair_sign");
+	if (!sh_shade) sh_shade.create("hud\\default", "ui\\clair_shade");
+
+	auto quad = [&](ref_shader& s, float x, float y, float a, float b, u32 colour)
+	{
+		u32 at;
+		FVF::TL* v = (FVF::TL*)RCache.Vertex.Lock(4, ll_hGeom.stride(), at);
+		v[0].set(x, y + b, colour, 0, 1);
+		v[1].set(x, y, colour, 0, 0);
+		v[2].set(x + a, y + b, colour, 1, 1);
+		v[3].set(x + a, y, colour, 1, 0);
+		RCache.Vertex.Unlock(4, ll_hGeom.stride());
+		RCache.set_Shader(s);
+		RCache.set_Geometry(ll_hGeom);
+		RCache.Render(D3DPT_TRIANGLELIST, at, 0, 4, 0, 2);
+	};
+
+	const float left = h * .1f;
+	if (const auto* i = gamma_loading.item())
+	{
+		quad(sh_shade, 0, 0, w * .62f, h, color_rgba(255, 255, 255, 150));
+		fTitle->SetAligment(CGameFont::alLeft);
+		fTitle->SetColor(color_rgba(236, 236, 236, 255));
+		// The name in one or two lines, from below up.
+		std::string name = i->name.size() ? *i->name : "";
+		const float step = fTitle->CurrentHeight_() * .92f, room = w * .46f;
+		const bool two = fTitle->SizeOf_(name.c_str()) > room;
+		paragraph(fTitle, name.c_str(), left, h * .5f - (two ? 2 : 1) * step, room, step, 2);
+		fText->SetAligment(CGameFont::alLeft);
+		fText->SetColor(color_rgba(190, 190, 190, 255));
+		if (i->text.size()) paragraph(fText, *i->text, left, h * .53f, w * .36f, fText->CurrentHeight_() * 1.12f, 11);
+	}
+
+	// The sign goes from white to black and back, per cent are above it.
+	const float size = h * .075f, x = w - left - size, y = h * .9f - size;
+	const float wave = .5f + .5f * _cos(float(GetTickCount() % 1600) / 1600 * PI_MUL_2);
+	const u32 tone = u32(245 * wave * wave * (3 - 2 * wave));
+	quad(sh_sign, x, y, size, size, color_rgba(tone, tone, tone, 255));
+	fPercent->SetAligment(CGameFont::alCenter);
+	fPercent->SetColor(color_rgba(236, 236, 236, 255));
+	fPercent->OutSet(x + size * .5f, y - fPercent->CurrentHeight_() * 1.15f);
+	fPercent->OutNext("%d%%", iFloor(gamma_loading.share() * 100));
+	fTitle->OnRender();
+	fText->OnRender();
+	fPercent->OnRender();
+	return true;
+}
+#else
+bool dxApplicationRender::draw_stage(CApplication&) { return false; }
+#endif
 
 void dxApplicationRender::draw_face(ref_shader& sh, Frect& coords, Frect& tex_coords, const Fvector2& tsz)
 {

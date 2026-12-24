@@ -1,0 +1,5 @@
+on_stage = false
+function last() return nil end
+function has_old() return true end
+function open(menu) menu:OnButton_new_game() end
+function continue(menu) end

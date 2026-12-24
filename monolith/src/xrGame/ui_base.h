@@ -40,6 +40,8 @@ struct CFontManager : public pureDeviceReset
 	CGameFont* pFontGraffiti50Russian;
 	CGameFont* pFontLetterica25;
 	CGameFont* pFontStat;
+	xr_map<shared_str, CGameFont*> m_more; // any section ui_font_<name>, made when a window asks for it
+	CGameFont* More(LPCSTR name);
 
 	void InitializeFonts();
 	void InitializeFont(CGameFont*& F, LPCSTR section, u32 flags = 0);

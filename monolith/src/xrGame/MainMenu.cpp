@@ -295,6 +295,8 @@ bool CMainMenu::ReloadUI()
 			m_startDialog->HideDialog();
 		CleanInternals();
 	}
+	::luabind::functor<void> ours;
+	if (ai().script_engine().functor("clair_menu.install", ours)) ours();
 	DLL_Pure* dlg = NEW_INSTANCE(TEXT2CLSID("MAIN_MNU"));
 	if (!dlg)
 	{

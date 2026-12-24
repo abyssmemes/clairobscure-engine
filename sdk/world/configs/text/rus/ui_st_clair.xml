@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="windows-1251" ?>
+<string_table>
+	<string id="clair_menu_continue"><text>Продолжить</text></string>
+	<string id="clair_menu_play"><text>Играть</text></string>
+	<string id="clair_menu_load"><text>Загрузить</text></string>
+	<string id="clair_menu_options"><text>Настройки</text></string>
+	<string id="clair_menu_mods"><text>Настройки модов</text></string>
+	<string id="clair_menu_quit"><text>Выход</text></string>
+	<string id="clair_menu_back"><text>Вернуться</text></string>
+	<string id="clair_menu_last"><text>Последнее сохранение</text></string>
+	<string id="clair_menu_save"><text>Сохранить</text></string>
+	<string id="clair_menu_leave"><text>Выйти в меню</text></string>
+</string_table>
