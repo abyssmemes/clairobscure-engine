@@ -51,6 +51,8 @@ const Edit edits[] = {
 	{"ssfx_water", "\t\t\tNw\t= normalize (Nw);\n", "\t\t\tNw\t= normalize (Nw);\n\tNw = normalize(Nw - float3(gammaRing.x, 0, gammaRing.y));\n"},
 	{"ssfx_water", "\tacc += spec * water_shadows;\n",
 		"\tacc += spec * water_shadows * gammaWater[1].y;\n\tacc += gammaGlint(gammaAt, v2point, Nw, length(I.v2point_w)) * water_shadows;\n"},
+	// The pack makes water transparent in the haze: far away the bottom of a wide river is seen instead of the water.
+	{"ssfx_water", "waterDepth + fresnel_amount) * fogging * fogging));", "waterDepth + fresnel_amount) * (1 - pow(1 - fogging, 6))));"},
 };
 
 struct
