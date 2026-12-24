@@ -438,6 +438,38 @@ local function anomalies_for_detectors()
     mod.build_anomalies_pos_tree=function() when_gathered(of_those) end
 end
 
+-- Which place of people an anomaly belongs to: the pack compared every anomaly with all the places of the world.
+local function anomalies_by_place()
+    local mod=drx_da_main
+    if not mod or not mod.get_anomalies_by_smart then return end
+    local whole=mod.get_anomalies_by_smart
+    mod.get_anomalies_by_smart=function(name)
+        local all=mod.updated_anomaly_levels
+        local l=all and all[name or level.name()]
+        if not l or not l.anomalies or not l.anomaly_types_by_smart then return whole(name) end
+        if l.anomalies_by_smart and next(l.anomalies_by_smart) then return end
+        local at={}
+        for place,smart in pairs(SIMBOARD.smarts_by_names) do
+            if smart then
+                local v=smart.m_game_vertex_id
+                at[v]=at[v] or {}
+                table.insert(at[v],place)
+            end
+        end
+        for _,id in pairs(l.anomalies) do
+            local o=alife_object(id)
+            for _,place in ipairs(o and at[o.m_game_vertex_id] or {}) do
+                l.anomalies_by_smart=l.anomalies_by_smart or {}
+                l.smart_by_anomalies=l.smart_by_anomalies or {}
+                l.anomalies_by_smart[place]=l.anomalies_by_smart[place] or {}
+                l.anomaly_types_by_smart[place]=l.anomaly_types_by_smart[place] or ""
+                l.anomalies_by_smart[place][id]=true
+                l.smart_by_anomalies[id]=place
+            end
+        end
+    end
+end
+
 -- Whether a campfire is near was asked several times a second of all the campfires of the world.
 -- Once a second those around are gathered, and only they are asked.
 local function near_campfires()
@@ -526,6 +558,7 @@ function on_game_start()
     beasts_walk()
     crows_counted()
     anomalies_for_detectors()
+    anomalies_by_place()
     near_campfires()
     near_anomalies()
     goals_of_squads()

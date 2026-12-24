@@ -53,6 +53,7 @@ void show_restriction(const CRestrictionPtr& restriction)
 void CSpaceRestrictionManager::clear()
 {
 	m_clients->clear();
+	m_defaults_changed = false;
 	delete_data(m_space_restrictions);
 
 	CSpaceRestrictionHolder::clear();
@@ -97,6 +98,7 @@ shared_str CSpaceRestrictionManager::base_out_restrictions(ALife::_OBJECT_ID id)
 
 CSpaceRestrictionManager::CRestrictionPtr CSpaceRestrictionManager::restriction(ALife::_OBJECT_ID id)
 {
+	settle_defaults();
 	CLIENT_RESTRICTIONS::iterator I = m_clients->find(id);
 	VERIFY(m_clients->end() != I);
 	return ((*I).second.m_restriction);
@@ -104,6 +106,8 @@ CSpaceRestrictionManager::CRestrictionPtr CSpaceRestrictionManager::restriction(
 
 IC void CSpaceRestrictionManager::collect_garbage()
 {
+	if (Device.dwTimeGlobal - m_garbage_time < 1000) return;
+	m_garbage_time = Device.dwTimeGlobal;
 	SPACE_RESTRICTIONS::iterator I = m_space_restrictions.begin(), J;
 	SPACE_RESTRICTIONS::iterator E = m_space_restrictions.end();
 	for (; I != E;)
@@ -122,6 +126,12 @@ IC void CSpaceRestrictionManager::collect_garbage()
 
 void CSpaceRestrictionManager::restrict(ALife::_OBJECT_ID id, shared_str out_restrictors, shared_str in_restrictors)
 {
+	restrict_one(id, out_restrictors, in_restrictors);
+	collect_garbage();
+}
+
+void CSpaceRestrictionManager::restrict_one(ALife::_OBJECT_ID id, shared_str out_restrictors, shared_str in_restrictors)
+{
 	shared_str merged_out_restrictions = out_restrictors;
 	shared_str merged_in_restrictions = in_restrictors;
 	shared_str _default_out_restrictions = default_out_restrictions();
@@ -139,8 +149,6 @@ void CSpaceRestrictionManager::restrict(ALife::_OBJECT_ID id, shared_str out_res
 	(*m_clients)[id].m_restriction = restriction(merged_out_restrictions, merged_in_restrictions);
 	(*m_clients)[id].m_base_out_restrictions = out_restrictors;
 	(*m_clients)[id].m_base_in_restrictions = in_restrictors;
-
-	collect_garbage();
 }
 
 void CSpaceRestrictionManager::unrestrict(ALife::_OBJECT_ID id)
@@ -311,8 +319,16 @@ void CSpaceRestrictionManager::change_restrictions(ALife::_OBJECT_ID id, shared_
 
 void CSpaceRestrictionManager::on_default_restrictions_changed()
 {
+	m_defaults_changed = true;
+}
+
+void CSpaceRestrictionManager::settle_defaults()
+{
+	if (!m_defaults_changed) return;
+	m_defaults_changed = false;
 	CLIENT_RESTRICTIONS::const_iterator I = m_clients->begin();
 	CLIENT_RESTRICTIONS::const_iterator E = m_clients->end();
 	for (; I != E; ++I)
-		restrict((*I).first, (*I).second.m_base_out_restrictions, (*I).second.m_base_in_restrictions);
+		restrict_one((*I).first, (*I).second.m_base_out_restrictions, (*I).second.m_base_in_restrictions);
+	collect_garbage();
 }

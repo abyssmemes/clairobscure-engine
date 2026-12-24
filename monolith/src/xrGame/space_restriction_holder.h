@@ -45,6 +45,7 @@ private:
 protected:
 	shared_str normalize_string(shared_str space_restrictors);
 	IC void collect_garbage();
+	u32 m_garbage_time = 0; // when it was last collected
 	virtual void on_default_restrictions_changed() = 0;
 	void clear();
 

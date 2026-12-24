@@ -49,12 +49,17 @@ protected:
 	CRestrictionPtr restriction(shared_str out_restrictors, shared_str in_restrictors);
 	IC void collect_garbage();
 	virtual void on_default_restrictions_changed();
+	void restrict_one(ALife::_OBJECT_ID id, shared_str out_restrictors, shared_str in_restrictors);
+	u32 m_garbage_time = 0;
+	bool m_defaults_changed = false;
 
 public:
 	CSpaceRestrictionManager();
 	virtual ~CSpaceRestrictionManager();
 	void restrict(ALife::_OBJECT_ID id, shared_str out_restrictors, shared_str in_restrictors);
 	void unrestrict(ALife::_OBJECT_ID id);
+	// Anomalies come and go by hundreds in a frame, everybody learns of all of them at once.
+	void settle_defaults();
 	void add_restrictions(ALife::_OBJECT_ID id, shared_str out_restrictions, shared_str in_restrictions);
 	void remove_restrictions(ALife::_OBJECT_ID id, shared_str out_restrictions, shared_str in_restrictions);
 	void change_restrictions(ALife::_OBJECT_ID id, shared_str add_out_restrictions, shared_str add_in_restrictions,

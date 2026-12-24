@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #pragma hdrstop
 #include "GammaTextures.h"
+#include "GammaSmall.h"
 #include "GammaMemory.h"
 #include "GammaFrameLog.h"
 #include "../xrRender/SH_Texture.h"
@@ -249,6 +250,32 @@ int first(u32 width, u32 height, u32 mips, bool cube, u32 fileSize)
 
 bool skipped() { return wasSkipped; }
 
+ID3DBaseTexture* ready(LPCSTR file, int lod, u32& size)
+{
+	if (wantSide != SmallSide) return nullptr;
+	const GammaSmall::Found found = GammaSmall::find(file, lod);
+	if (!found.surface) return nullptr;
+	wasReduced = true;
+	reducedWidth = found.width;
+	reducedHeight = found.height;
+	size = found.bytes;
+	return found.surface;
+}
+
+void made(LPCSTR file, int lod, IReader& dds, ID3DBaseTexture* surface, u32 size)
+{
+	static const bool tell = !!getenv("GRE_SAMPLER");
+	if (tell && wantSide == SmallSide)
+	{
+		const u32* head = (const u32*)dds.pointer();
+		Msg("GRE missed: %u kb %ux%u levels %u format %c%c%c%c %u reduced %d %s", dds.length() / 1024, head[4], head[3], head[7],
+			head[21] ? char(head[21]) : '-', head[21] ? char(head[21] >> 8) : '-', head[21] ? char(head[21] >> 16) : '-', head[21] ? char(head[21] >> 24) : '-',
+			head[21] == MAKEFOURCC('D', 'X', '1', '0') ? head[32] : 0, wasReduced, file);
+	}
+	if (wantSide == SmallSide && wasReduced)
+		GammaSmall::keep(file, lod, dds.pointer(), dds.length(), surface, reducedWidth, reducedHeight, size);
+}
+
 ID3DBaseTexture* load(CTexture& texture, LPCSTR name, u32& size, bool& taken)
 {
 	taken = false;
@@ -423,5 +450,6 @@ void close()
 	threads.clear();
 	done.clear();
 	entries.clear();
+	GammaSmall::close();
 }
 }

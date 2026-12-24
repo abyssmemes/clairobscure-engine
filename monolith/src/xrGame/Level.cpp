@@ -998,6 +998,8 @@ void CLevel::OnFrame()
 	}
 #endif
 
+	space_restriction_manager().settle_defaults();
+
 	if (m_bNeed_CrPr)
 		make_NetCorrectionPrediction();
 	if (!g_dedicated_server)

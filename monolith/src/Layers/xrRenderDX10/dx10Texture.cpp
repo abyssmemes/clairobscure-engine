@@ -404,6 +404,12 @@ ID3DBaseTexture* CRender::texture_load(LPCSTR fRName, u32& ret_msize, bool bStag
 
 _DDS:
 	{
+#if RENDER==R_R4
+		string_path low;
+		xr_strcpy(low, fn);
+		xr_strlwr(low);
+		if (ID3DBaseTexture* small_ = bStaging ? nullptr : GammaTextures::ready(low, get_texture_load_lod(low), ret_msize)) return small_;
+#endif
 		// Load and get header
 
 		S = FS.r_open(fn);
@@ -577,10 +583,13 @@ _DDS:
 				       0
 			       ), fn);
 #endif
-			FS.r_close(S);
 			mip_cnt = IMG.MipLevels;
 			// OK
 			ret_msize = calc_texture_size(img_loaded_lod, mip_cnt, img_size);
+#if RENDER==R_R4
+			if (!bStaging) GammaTextures::made(fn, get_texture_load_lod(fn), *S, pTexture2D, ret_msize);
+#endif
+			FS.r_close(S);
 			return pTexture2D;
 		}
 	}
