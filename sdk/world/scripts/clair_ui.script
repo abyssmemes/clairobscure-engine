@@ -18,7 +18,7 @@ local function lay(w, x, y, a, b)
 	return w
 end
 
--- kind: plate shade line sign
+-- kind: plate shade fade edge line sign
 function picture(owner, kind, x, y, a, b, alpha, tone)
 	local w = lay(pieces():InitStatic(kind, owner), x, y, a, b)
 	tone = tone or 255

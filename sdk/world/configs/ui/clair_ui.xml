@@ -3,6 +3,8 @@
 <w>
 	<plate x="0" y="0" width="8" height="8" stretch="1"><texture>ui\clair_white</texture></plate>
 	<shade x="0" y="0" width="8" height="8" stretch="1"><texture>ui\clair_shade</texture></shade>
+	<fade x="0" y="0" width="8" height="8" stretch="1"><texture>ui\clair_fade</texture></fade>
+	<edge x="0" y="0" width="8" height="8" stretch="1"><texture>ui\clair_edge</texture></edge>
 	<line x="0" y="0" width="8" height="8" stretch="1"><texture>ui\clair_line</texture></line>
 	<sign x="0" y="0" width="8" height="8" stretch="1"><texture>ui\clair_sign</texture></sign>
 	<title x="0" y="0" width="8" height="8"><text font="clair_title" r="236" g="236" b="236" vert_align="t"/></title>

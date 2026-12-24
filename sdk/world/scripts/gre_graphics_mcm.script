@@ -82,7 +82,7 @@ local function refresh()
     gauge.rest:SetWndSize(vector2():set(a,gauge.height))
     gauge.textures:SetWndPos(vector2():set(gauge.x+a,gauge.y))
     gauge.textures:SetWndSize(vector2():set(b,gauge.height))
-    gauge.textures:SetTextureColor(all>card and card>0 and GetARGB(255,200,70,50) or GetARGB(255,200,175,75))
+    gauge.textures:SetTextureColor(all>card and card>0 and GetARGB(255,200,70,50) or GetARGB(255,215,215,215))
 end
 
 function make_gauge(box,handlers)
@@ -99,9 +99,9 @@ function make_gauge(box,handlers)
     g.back=strip(GetARGB(255,45,45,45))
     g.back:SetWndPos(vector2():set(g.x,g.y))
     g.back:SetWndSize(vector2():set(g.width,g.height))
-    g.rest=strip(GetARGB(255,120,120,110))
+    g.rest=strip(GetARGB(255,120,120,120))
     g.rest:SetWndPos(vector2():set(g.x,g.y))
-    g.textures=strip(GetARGB(255,200,175,75))
+    g.textures=strip(GetARGB(255,215,215,215))
     gauge=g
     refresh()
 end

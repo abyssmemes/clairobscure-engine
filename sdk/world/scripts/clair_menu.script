@@ -40,6 +40,7 @@ function install()
 	for _, s in ipairs({ui_options, ui_mcm, ui_load_dialog, ui_save_dialog}) do
 		if s then s.GetARGB = grey end
 	end
+	clair_options.install()
 	local M = ui_main_menu.main_menu
 
 	M.InitControls = function(self)
@@ -61,6 +62,7 @@ function install()
 		self.msg_wnd = xml:InitStatic("plate", self)
 		self.msg_wnd:SetTextureColor(GetARGB(235, 0, 0, 0))
 		self.msg_wnd_text = xml:InitTextWnd("text", self.msg_wnd)
+		self.msg_wnd_text:SetWndSize(vector2():set(1024, 30))
 		self.msg_wnd:Show(false)
 		self.shniaga = {SetVisibleMagnifier = function(_, on) self.front:Show(on) end, SetPage = function() end, ShowPage = function() end}
 	end

@@ -1,6 +1,7 @@
 #include "stdafx.h"
 
 #include "UIEditKeyBind.h"
+#include "UITextureMaster.h"
 #include "../xr_level_controller.h"
 #include "object_broker.h"
 #include "../../xrEngine/xr_ioconsole.h"
@@ -67,7 +68,8 @@ void CUIEditKeyBind::InitKeyBind(Fvector2 pos, Fvector2 size)
 	CUIStatic::SetWndPos(pos);
 	CUIStatic::SetWndSize(size);
 	InitTexture("ui_listline2");
-	TextItemControl()->SetFont(UI().Font().pFontLetterica16Russian);
+	TextItemControl()->SetFont(CUITextureMaster::Plain() ? UI().Font().More("clair_text") : UI().Font().pFontLetterica16Russian);
+	if (CUITextureMaster::Plain()) TextItemControl()->SetVTextAlignment(valCenter);
 	SetStretchTexture(true);
 	SetEditMode(false);
 }

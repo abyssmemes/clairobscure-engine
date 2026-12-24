@@ -61,6 +61,7 @@ protected:
 
 protected:
 	bool m_bInited;
+	bool m_up = false; // the list is open upwards, there was no room below
 	int m_iListHeight;
 	int m_itoken_id;
 	E_COMBO_STATE m_eState;
