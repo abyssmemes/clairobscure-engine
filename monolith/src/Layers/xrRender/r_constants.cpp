@@ -52,13 +52,8 @@ ref_constant R_constant_table::get(LPCSTR S)
 ref_constant R_constant_table::get(shared_str& S)
 {
 	// linear search, but only ptr-compare
-	c_table::iterator I = table.begin();
-	c_table::iterator E = table.end();
-	for (; I != E; ++I)
-	{
-		ref_constant C = *I;
+	for (const ref_constant& C : table) // not a copy: counting references costs more than the search
 		if (C->name.equal(S)) return C;
-	}
 	return 0;
 }
 
