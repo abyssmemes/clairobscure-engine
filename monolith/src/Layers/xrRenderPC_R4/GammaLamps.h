@@ -3,7 +3,8 @@ class light;
 
 // Shadows of lamps that stand still. The walls and things at rest around a lamp are drawn once
 // and stay in a shadow map of their own; only what moves is drawn over a copy of it each frame.
-// Lamps that move themselves (torches in hands) are left to the usual way.
+// Lamps that move themselves (torches in hands, flying balls) get a new map every frame near the camera
+// and every few frames further away.
 namespace GammaLamps
 {
 constexpr u32 Pages = 4;

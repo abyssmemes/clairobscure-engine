@@ -24,6 +24,8 @@ constexpr u32 Cell = 256, MaxCells = 32;
 constexpr u32 Steady = 4; // frames a lamp stands still before its map is worth keeping
 constexpr u32 Rest = 20; // the same for things around it
 constexpr u32 Refresh = 90; // frames between redraws: the world is loaded in parts and small things depend on distance
+constexpr float Near = 15.f; // torches closer than this get a new map every frame
+constexpr float Wider = .2f; // radians added to the cone of a torch, so that its map serves several frames
 constexpr float Sway = 60.f; // further away the branches in the shadow of a lamp move by less than a point of its map
 
 struct Thing
@@ -39,6 +41,7 @@ struct Lamp
 	u32 type = 0, seen = 0, since = 0;
 
 	bool placed = false, ready = false, empty = false, sway = false;
+	bool walks = false; // the map belongs to a torch on the move
 	u32 at = 0, x = 0, y = 0, cells = 0; // page and place on it
 	u32 drawn = 0;
 	float range = 0; // the map reaches a little further than the lamp, fire flickers
@@ -53,7 +56,7 @@ std::unordered_map<const void*, Thing> things;
 u32 rows[Pages][MaxCells]; // taken cells
 xr_vector<ISpatial*> around;
 xr_vector<IRenderable*> resting;
-struct { u32 kept, moving, usual, redrawn; } count;
+struct { u32 kept, moving, usual, redrawn, walking; } count;
 
 struct
 {
@@ -291,7 +294,7 @@ void draw(light& L, Lamp& l)
 	R.r_pmask(true, false);
 	l.trees.clear();
 	R.val_trees = l.sway ? &l.trees : nullptr;
-	R.r_dsgraph_render_subspace(L.spatial.sector, l.combine, l.position, FALSE);
+	R.r_dsgraph_render_subspace(L.spatial.sector, l.combine, l.position, l.walks);
 	R.val_trees = nullptr;
 	put(resting);
 	l.empty = !collected();
@@ -306,6 +309,61 @@ void draw(light& L, Lamp& l)
 	}
 	l.drawn = Device.dwFrame;
 	l.ready = true;
+}
+
+// Whether the map of a torch still holds all its light.
+bool holds(const light& L, const Lamp& l)
+{
+	Fmatrix from;
+	from.invert(L.beam_view);
+	const float side = L.range / L.beam_project._11;
+	for (int i = 0; i < 4; ++i)
+	{
+		Fvector p;
+		p.mad(from.c, from.k, L.range);
+		p.mad(from.i, i & 1 ? side : -side);
+		p.mad(from.j, i & 2 ? side : -side);
+		Fvector4 far_;
+		l.combine.transform(far_, p);
+		if (far_.w <= 0 || _abs(far_.x) > far_.w || _abs(far_.y) > far_.w || far_.z > far_.w) return false;
+	}
+	return true;
+}
+
+// A torch in the hands of someone far away or a flying ball of light: its shadows may be a few frames old, the light itself never is.
+bool walk(light& L, Lamp& l)
+{
+	const float away = Device.vCameraPosition.distance_to(L.position);
+	if (away < Near) return false;
+	const u32 want = _min((L.X.S.size + Cell - 1) / Cell, side());
+	if (!l.walks) leave(l);
+	l.walks = true;
+	if ((!l.placed || want > l.cells || want + 2 < l.cells) && !place(l, want)) return false;
+	const u32 lasts = away < 30.f ? 2 : away < 60.f ? 3 : away < 150.f ? 5 : 8;
+	const bool turn = (Device.dwFrame + L.omnipart_num + u32(size_t(&L) >> 5)) % lasts == 0; // not all in one frame
+	if (l.ready && !turn && Device.dwFrame - l.drawn < lasts && holds(L, l))
+	{
+		show(L, l);
+		++count.walking;
+		return true;
+	}
+	const float cone = L.cone, range = L.range;
+	const Fmatrix view = L.beam_view, project = L.beam_project;
+	L.cone = _min(cone + Wider, PI * .9f);
+	l.range = L.range = range * 1.1f;
+	RImplementation.LR.compute_xf_spot(&L);
+	L.cone = cone;
+	L.range = range;
+	L.beam_view = view;
+	L.beam_project = project;
+	l.view = L.X.S.view;
+	l.project = L.X.S.project;
+	l.combine = L.X.S.combine;
+	l.sway = false;
+	show(L, l);
+	resting.clear();
+	draw(L, l);
+	return true;
 }
 
 void forget()
@@ -335,7 +393,7 @@ Way pick(light& L)
 	if (!l.since || !l.position.similar(L.position, .001f) || !l.direction.similar(L.direction, .001f) || !l.right.similar(L.right, .001f) ||
 		l.cone != L.cone || l.nearest != L.virtual_size || l.type != L.flags.type)
 	{
-		leave(l);
+		if (!l.walks) leave(l);
 		l.position = L.position;
 		l.direction = L.direction;
 		l.right = L.right;
@@ -345,12 +403,18 @@ Way pick(light& L)
 		l.since = now;
 	}
 	l.seen = now;
-	if (now - l.since < Steady) return usual();
+	if (now - l.since < Steady) return walk(L, l) ? Kept : usual();
+	if (l.walks)
+	{
+		leave(l);
+		l.walks = false;
+	}
 
 	const u32 want = _min((L.X.S.size + Cell - 1) / Cell, side());
 	if (!l.placed || want > l.cells || want + 2 < l.cells) if (!place(l, want)) return usual();
 	if (!l.ready || L.range > l.range || L.range < l.range * .6f)
 	{
+		const Fmatrix view = L.beam_view, project = L.beam_project;
 		const float range = L.range;
 		const u32 size = L.X.S.size;
 		l.range = L.range = range * 1.1f;
@@ -360,6 +424,8 @@ Way pick(light& L)
 		l.project = L.X.S.project;
 		l.combine = L.X.S.combine;
 		L.X.S.size = size;
+		L.beam_view = view;
+		L.beam_project = project;
 		l.ready = false;
 	}
 	u64 sum = 0;
@@ -433,7 +499,7 @@ void report()
 	if (!GammaFrameLog::period || Device.dwTimeGlobal - told < u32(GammaFrameLog::period) * 1000) return;
 	told = Device.dwTimeGlobal;
 	const float n = float(frames);
-	Msg("GRE lamps: maps a frame: %.1f kept, %.1f with something moving, %.1f usual, %.2f redrawn", count.kept / n, count.moving / n, count.usual / n, count.redrawn / n);
+	Msg("GRE lamps: maps a frame: %.1f kept, %.1f with something moving, %.1f usual, %.1f of torches reused, %.2f redrawn", count.kept / n, count.moving / n, count.usual / n, count.walking / n, count.redrawn / n);
 	ZeroMemory(&count, sizeof(count));
 	frames = 0;
 }

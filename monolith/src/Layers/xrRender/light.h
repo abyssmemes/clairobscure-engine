@@ -74,6 +74,7 @@ public:
 
 	u32				m_xform_frame;
 	Fmatrix			m_xform;
+	Fmatrix			beam_view, beam_project;	// Gamma-Ray: of the light itself, its shadow map may be older and wider
 
 	struct _vis		{
 		u32			frame2test;		// frame the test is sheduled to
