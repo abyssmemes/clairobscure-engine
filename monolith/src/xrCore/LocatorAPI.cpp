@@ -5,9 +5,11 @@
 #include "stdafx.h"
 #pragma hdrstop
 #include "GammaPulse.h"
+#include "GammaSampler.h"
 
 #pragma warning(disable:4995)
 #include <direct.h>
+#include <thread>
 #include <fcntl.h>
 #include <sys\stat.h>
 #define _SILENCE_EXPERIMENTAL_FILESYSTEM_DEPRECATION_WARNING
@@ -1647,6 +1649,39 @@ void CLocatorAPI::file_rename(LPCSTR src, LPCSTR dest, bool bOwerwrite)
 		VerifyPath(dest);
 		rename(src, dest);
 	}
+}
+
+// The first reading of a file waits for the disk, up to 40 ms. Files that will be asked for in the middle of the game
+// are read once by a quiet thread, and the system keeps them in memory.
+void CLocatorAPI::read_ahead(LPCSTR path, LPCSTR folder)
+{
+	string_path from;
+	update_path(from, path, folder);
+	xr_strlwr(from);
+	file desc;
+	desc.name = from;
+	const size_t length = xr_strlen(from);
+	std::vector<std::string> names;
+	for (files_it I = m_files.lower_bound(desc); I != m_files.end() && !strncmp(I->name, from, length); ++I)
+		if (I->vfs == 0xffffffff) names.push_back(I->real ? I->real : I->name);
+	if (names.empty()) return;
+	std::thread([names = std::move(names)]
+	{
+		// not the background mode of the system: what is read in it is the first to be forgotten
+		SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_LOWEST);
+		CTimer spent;
+		spent.Start();
+		std::vector<char> rest(64 * 1024);
+		for (const std::string& name : names)
+		{
+			HANDLE f = CreateFileA(name.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, FILE_FLAG_SEQUENTIAL_SCAN, nullptr);
+			if (f == INVALID_HANDLE_VALUE) continue;
+			DWORD got = 0;
+			while (ReadFile(f, rest.data(), DWORD(rest.size()), &got, nullptr) && got) {}
+			CloseHandle(f);
+		}
+		if (GammaSampler::active()) Msg("GRE settings: %u files read ahead in %.0f ms", u32(names.size()), spent.GetElapsed_sec() * 1000.f);
+	}).detach();
 }
 
 int CLocatorAPI::file_length(LPCSTR src)

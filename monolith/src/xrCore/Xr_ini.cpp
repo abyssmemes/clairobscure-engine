@@ -194,31 +194,38 @@ CInifile::~CInifile()
 		xr_delete(*I);
 }
 
-std::unordered_map<std::string, std::vector<CInifile::Item>> OverrideModifyListData;
+typedef std::unordered_map<std::string, std::vector<CInifile::Item>> ListChanges;
 
-static void insert_item(CInifile::Sect* tgt, const CInifile::Item& I)
+static void insert_item(CInifile::Sect* tgt, CInifile::Item&& I, ListChanges& Changes)
 {
 	// demonized
 	// DLTX: add or remove item from the section parameter if it has a structure of "name = item1, item2, item3, ..."
 	// >name = item will add item to the list
 	// <name = item will remove item from the list
 	if (*I.first && (I.first.c_str()[0] == '<' || I.first.c_str()[0] == '>')) {
-		OverrideModifyListData[std::string(tgt->Name.c_str())].push_back(I);
+		Changes[std::string(tgt->Name.c_str())].push_back(std::move(I));
+		return;
+	}
+
+	// most lists are written in the order of names
+	if (!tgt->Data.empty() && *I.first && *tgt->Data.back().first && xr_strcmp(*tgt->Data.back().first, *I.first) < 0)
+	{
+		tgt->Data.push_back(std::move(I));
 		return;
 	}
 
 	CInifile::SectIt_ sect_it = std::lower_bound(tgt->Data.begin(), tgt->Data.end(), *I.first, item_pred);
 	if (sect_it != tgt->Data.end() && sect_it->first.equal(I.first))
 	{
-		sect_it->second = I.second;
-		sect_it->filename = I.filename;
+		sect_it->second = std::move(I.second);
+		sect_it->filename = std::move(I.filename);
 		//#ifdef DEBUG
 		// sect_it->comment= I.comment;
 		//#endif
 	}
 	else
 	{
-		tgt->Data.insert(sect_it, I);
+		tgt->Data.insert(sect_it, std::move(I));
 	}
 }
 
@@ -240,7 +247,10 @@ void CInifile::Load(IReader* F, LPCSTR path
 {
 	R_ASSERT(F);
 
-	std::string DLTX_DELETE = "DLTX_DELETE";
+	const shared_str DLTX_DELETE = "DLTX_DELETE";
+	// What is written in the sections of the files and what mods change in them, [0] and [1]. The files used to be read
+	// twice, once for each.
+	ListChanges Changes[2];
 
 	std::function<void(std::vector<std::string>*, std::vector<std::string>*, bool)> MergeParentSet = [](std::vector<std::string>* ParentsBase, std::vector<std::string>* ParentsOverride, bool bIncludeRemovers)
 	{
@@ -277,19 +287,18 @@ void CInifile::Load(IReader* F, LPCSTR path
 		LPCSTR,
 		std::unordered_map<std::string, Sect>*,
 		std::unordered_map<std::string, std::vector<std::string>>*,
-		BOOL,
 		BOOL
 		)
 	> LTXLoad = [&]
 		(
 		IReader* F,
 		LPCSTR path,
-		std::unordered_map<std::string, Sect>* OutputData,
-		std::unordered_map<std::string, std::vector<std::string>>* ParentDataMap,
-		BOOL bOverridesOnly,
+		std::unordered_map<std::string, Sect>* Output,
+		std::unordered_map<std::string, std::vector<std::string>>* Parents,
 		BOOL bIsRootFile
 		)
 	{
+		Sect Own;
 		Sect* Current = 0;
 		MezzStringBuffer str;
 		MezzStringBuffer str2;
@@ -302,20 +311,6 @@ void CInifile::Load(IReader* F, LPCSTR path
 
 		BOOL bIsCurrentSectionOverride = FALSE;
 		BOOL bHasLoadedModFiles = FALSE;
-
-		std::function<std::vector<std::string>*(std::string)> GetParentStrings = [&](std::string SectionName)
-		{
-			auto It = ParentDataMap->find(SectionName);
-
-			if (It == ParentDataMap->end())
-			{
-				ParentDataMap->insert(std::pair<std::string, std::vector<std::string>>(SectionName, std::vector<std::string>()));
-
-				It = ParentDataMap->find(SectionName);
-			}
-
-			return &It->second;
-		};
 
 		auto GetParentsSetFromString = [&](const char* ParentString)
 		{
@@ -344,7 +339,7 @@ void CInifile::Load(IReader* F, LPCSTR path
 				xr_strcpy(before, currentFileName);
 				xr_strcpy(currentFileName, name);
 
-				LTXLoad(I, inc_path, OutputData, ParentDataMap, bOverridesOnly, false);
+				LTXLoad(I, inc_path, Output, Parents, false);
 
 				xr_strcpy(currentFileName, before);
 
@@ -354,10 +349,12 @@ void CInifile::Load(IReader* F, LPCSTR path
 
 		auto StashCurrentSection = [&]()
 		{
-			if (Current && bIsCurrentSectionOverride == bOverridesOnly)
+			if (Current)
 			{
 				//store previous section
-				auto SectIt = OutputData->find(std::string(Current->Name.c_str()));
+				auto* OutputData = &Output[bIsCurrentSectionOverride ? 1 : 0];
+				std::string SecName = Current->Name.c_str();
+				auto SectIt = OutputData->find(SecName);
 				if (SectIt != OutputData->end())
 				{
 					if (!bIsCurrentSectionOverride)
@@ -367,21 +364,22 @@ void CInifile::Load(IReader* F, LPCSTR path
 					}
 
 					//Overwrite existing override data
-					for (const Item& CurrentItem : Current->Data)
+					for (Item& CurrentItem : Current->Data)
 					{
-						insert_item(&SectIt->second, CurrentItem);
+						insert_item(&SectIt->second, std::move(CurrentItem), Changes[1]);
 					}
 
 					OverrideToFilename[SectIt->first][currentFileName] = true;
 				}
 				else
 				{
-					OutputData->emplace(std::pair<std::string, Sect>(std::string(Current->Name.c_str()), *Current));
-					OverrideToFilename[std::string(Current->Name.c_str())][currentFileName] = true;
-					SectionToFilename[std::string(Current->Name.c_str())] = currentFileName;
+					if (bIsCurrentSectionOverride) OverrideToFilename[SecName][currentFileName] = true;
+					else SectionToFilename[SecName] = currentFileName;
+					OutputData->emplace(std::move(SecName), std::move(*Current));
 				}
 			}
 
+			Own = Sect();
 			Current = NULL;
 		};
 
@@ -547,11 +545,6 @@ void CInifile::Load(IReader* F, LPCSTR path
 			{
 				StashCurrentSection();
 
-				if (!bOverridesOnly)
-				{
-					continue;
-				}
-
 				u32 SectionNameStartPos = 3;
 				std::string SecName = std::string(str).substr(SectionNameStartPos, strchr(str, ']') - str - SectionNameStartPos).c_str();
 				for (auto i = SecName.begin(); i != SecName.end(); ++i)
@@ -579,11 +572,9 @@ void CInifile::Load(IReader* F, LPCSTR path
 					bIsCurrentSectionOverride = true;
 				} else if (isSafeOverrideSection(str)) { // Create section if it doesnt exist, override if it does
 					bIsCurrentSectionOverride = true;
-					if (bOverridesOnly) {
-						// Msg("using @[, override existing section %s", SecName.c_str());
-					} else {
-						auto SectIt = OutputData->find(SecName);
-						if (SectIt != OutputData->end()) {
+					{
+						auto SectIt = Output[0].find(SecName);
+						if (SectIt != Output[0].end()) {
 							// Msg("using @[, override existing section %s", SecName.c_str());
 						} else {
 							// Msg("using @[, create new section %s", SecName.c_str());
@@ -594,13 +585,12 @@ void CInifile::Load(IReader* F, LPCSTR path
 					bIsCurrentSectionOverride = false;
 				}
 
-				Current = xr_new<Sect>();
+				Current = &Own;
 				Current->Name = SecName.c_str();
 
 				// start new section
 				R_ASSERT3(strchr(str, ']'), "Bad ini section found: ", str);
 
-				if (bIsCurrentSectionOverride == bOverridesOnly)
 				{
 					LPCSTR inherited_names = strstr(str, "]:");
 					if (0 != inherited_names)
@@ -609,7 +599,7 @@ void CInifile::Load(IReader* F, LPCSTR path
 						inherited_names += 2;
 
 						std::vector<std::string> CurrentParents = GetParentsSetFromString(inherited_names);
-						std::vector<std::string>* SectionParents = GetParentStrings(Current->Name.c_str());
+						std::vector<std::string>* SectionParents = &Parents[bIsCurrentSectionOverride ? 1 : 0][SecName];
 
 						MergeParentSet(SectionParents, &CurrentParents, true);
 					}
@@ -619,7 +609,7 @@ void CInifile::Load(IReader* F, LPCSTR path
 			}
 			else // name = value
 			{
-				if (Current && bIsCurrentSectionOverride == bOverridesOnly)
+				if (Current)
 				{
 					bool bIsDelete = str[0] == '!';
 
@@ -666,7 +656,8 @@ void CInifile::Load(IReader* F, LPCSTR path
 
 					Item I;
 					I.first = (name[0] ? name : NULL);
-					I.second = bIsDelete ? DLTX_DELETE.c_str() : (str2[0] ? str2.GetBuffer() : NULL);
+					if (bIsDelete) I.second = DLTX_DELETE;
+					else if (str2[0]) I.second = str2.GetBuffer();
 
 					if (strcmp(knownFile, currentFileName) != 0)
 					{
@@ -683,7 +674,7 @@ void CInifile::Load(IReader* F, LPCSTR path
 
 					if (*I.first || *I.second)
 					{
-						insert_item(Current, I);
+						insert_item(Current, std::move(I), Changes[bIsCurrentSectionOverride ? 1 : 0]);
 					}
 				}
 
@@ -694,27 +685,18 @@ void CInifile::Load(IReader* F, LPCSTR path
 		StashCurrentSection();
 
 		// Create empty sections that were marked with @[ and weren't defined normally
-		if (!bOverridesOnly) {
-			for (auto& SecName : sectionsMarkedForCreate) {
-				auto SectIt = OutputData->find(SecName);
-				if (SectIt == OutputData->end()) {
-					// Msg("section %s does not exist but was marked as @[, creating", SecName.c_str());
-					Current = xr_new<Sect>();
-					Current->Name = SecName.c_str();
-					OutputData->emplace(std::pair<std::string, Sect>(std::string(Current->Name.c_str()), *Current));
-					OverrideToFilename[std::string(Current->Name.c_str())][currentFileName] = true;
-					SectionToFilename[std::string(Current->Name.c_str())] = currentFileName;
-					Current = NULL;
-				}
+		for (auto& SecName : sectionsMarkedForCreate)
+			if (Output[0].find(SecName) == Output[0].end())
+			{
+				Output[0][SecName].Name = SecName.c_str();
+				SectionToFilename[SecName] = currentFileName;
 			}
-		}
 	};
 
-	std::unordered_map<std::string, std::vector<std::string>> BaseParentDataMap;
-	std::unordered_map<std::string, Sect> BaseData;
-
-	std::unordered_map<std::string, std::vector<std::string>> OverrideParentDataMap;
-	std::unordered_map<std::string, Sect> OverrideData;
+	std::unordered_map<std::string, std::vector<std::string>> ParentMaps[2];
+	std::unordered_map<std::string, Sect> SectionMaps[2];
+	auto& BaseData = SectionMaps[0];
+	auto& OverrideData = SectionMaps[1];
 
 	std::unordered_map<std::string, Sect> FinalData;
 
@@ -736,8 +718,8 @@ void CInifile::Load(IReader* F, LPCSTR path
 
 		PreviousEvaluations->insert(PreviousEvaluations->end(), SectionName);
 
-		std::vector<std::string>* BaseParents = &BaseParentDataMap.find(SectionName)->second;
-		std::vector<std::string>* OverrideParents = &OverrideParentDataMap.find(SectionName)->second;
+		std::vector<std::string>* BaseParents = &ParentMaps[0][SectionName];
+		std::vector<std::string>* OverrideParents = &ParentMaps[1][SectionName];
 
 		BOOL bDeleteSectionIfEmpty = FALSE;
 
@@ -749,9 +731,7 @@ void CInifile::Load(IReader* F, LPCSTR path
 
 		auto IsStringDLTXDelete = [&](const shared_str& str)
 		{
-			const char* RawString = str.c_str();
-
-			return RawString && DLTX_DELETE == RawString;
+			return str.equal(DLTX_DELETE);
 		};
 
 		auto InsertItemWithDelete = [&](const Item& CurrentItem, InsertType Type)
@@ -797,7 +777,17 @@ void CInifile::Load(IReader* F, LPCSTR path
 			if (It != Data->end())
 			{
 				Sect* DataSection = &It->second;
-				for (const Item& CurrentItem : DataSection->Data)
+				if (CurrentSect->Data.empty()) // as it is with most of them; every section comes here once
+				{
+					CurrentSect->Data.swap(DataSection->Data);
+					auto Mark = std::remove_if(CurrentSect->Data.begin(), CurrentSect->Data.end(), [&](const Item& I) { return IsStringDLTXDelete(I.first); });
+					if (Mark != CurrentSect->Data.end())
+					{
+						bDeleteSectionIfEmpty = TRUE;
+						CurrentSect->Data.erase(Mark, CurrentSect->Data.end());
+					}
+				}
+				else for (const Item& CurrentItem : DataSection->Data)
 				{
 					InsertItemWithDelete(CurrentItem, bIsBase ? Base : Override);
 				}
@@ -860,18 +850,13 @@ void CInifile::Load(IReader* F, LPCSTR path
 		}
 
 		//Delete entries that are still marked DLTX_DELETE
-		for (auto It = CurrentSect->Data.rbegin(); It != CurrentSect->Data.rend(); ++It)
-		{
-			if (IsStringDLTXDelete(It->second))
-			{
-				CurrentSect->Data.erase(It.base() - 1);
-			}
-		}
+		CurrentSect->Data.erase(std::remove_if(CurrentSect->Data.begin(), CurrentSect->Data.end(),
+			[&](const Item& I) { return IsStringDLTXDelete(I.second); }), CurrentSect->Data.end());
 
 		// If there is data to modify parameters lists
-		if (OverrideModifyListData.find(std::string(CurrentSect->Name.c_str())) != OverrideModifyListData.end()) {
-			for (auto It = OverrideModifyListData[std::string(CurrentSect->Name.c_str())].begin(); It != OverrideModifyListData[std::string(CurrentSect->Name.c_str())].end(); ++It) {
-				CInifile::Item &I = *It;
+		for (int Whose = 1; Whose >= 0; --Whose)
+		if (auto List = Changes[Whose].find(SectionName); List != Changes[Whose].end()) {
+			for (CInifile::Item& I : List->second) {
 
 				// If section exists with item list, split list and perform operation
 				char dltx_listmode = I.first[0];
@@ -968,9 +953,7 @@ void CInifile::Load(IReader* F, LPCSTR path
 	};
 
 	//Read contents of root file
-	LTXLoad(F, path, &OverrideData, &OverrideParentDataMap, true, true);
-	F->seek(0);
-	LTXLoad(F, path, &BaseData, &BaseParentDataMap, false, true);
+	LTXLoad(F, path, SectionMaps, ParentMaps, true);
 
 	//Merge base and override data together
 	std::vector<std::string> PreviousEvaluations = std::vector<std::string>();
@@ -1000,12 +983,9 @@ void CInifile::Load(IReader* F, LPCSTR path
 		Sect* NewSect = xr_new<Sect>();
 		*NewSect = std::move(SectPair.second);
 
-		RootIt I = std::lower_bound(DATA.begin(), DATA.end(), SectPair.first.c_str(), sect_pred);
-		DATA.insert(I, NewSect);
+		DATA.push_back(NewSect);
 	}
-
-	// Clean modifiers of parameters' lists
-	OverrideModifyListData.clear();
+	std::sort(DATA.begin(), DATA.end(), [](const Sect* A, const Sect* B) { return xr_strcmp(*A->Name, *B->Name) < 0; });
 
 	//throw errors if there are overrides that never got used
 	if (OverrideData.size())

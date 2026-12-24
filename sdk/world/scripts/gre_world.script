@@ -552,7 +552,34 @@ local function climbing()
     end
 end
 
+-- Every trader read a list of goods the moment he appeared, 25-40 ms at once. It is read when somebody comes to talk,
+-- behind the opening of the dialog.
+local function goods_when_asked()
+    local mod=trade_manager
+    if not mod or not mod.trade_init then return end
+    local configs,known
+    for i=1,20 do
+        local n,v=debug.getupvalue(mod.trade_init,i)
+        if n=="config_by_name" then configs=v elseif n=="tm" then known=i end
+    end
+    if not configs or not known then return end
+    setmetatable(configs,{__index=function(t,cfg)
+        local ini=cfg and ini_file(cfg)
+        if ini then rawset(t,cfg,ini) end
+        return ini
+    end})
+    local whole=mod.trade_init
+    mod.trade_init=function(npc,cfg)
+        if not db.actor then return end
+        local _,tm=debug.getupvalue(whole,known)
+        local id=npc:id()
+        if tm[id] and tm[id].cfg_ltx==cfg then return end
+        tm[id]={cfg_ltx=cfg}
+    end
+end
+
 function on_game_start()
+    goods_when_asked()
     sounds_around()
     climbing()
     beasts_walk()

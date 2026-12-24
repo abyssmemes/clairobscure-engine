@@ -108,6 +108,8 @@ public:
 		_set(rhs);
 	}
 
+	shared_str(shared_str&& rhs) noexcept : p_(rhs.p_) { rhs.p_ = 0; }
+
 	~shared_str() { _dec(); }
 
 	// assignment & accessors
@@ -121,6 +123,14 @@ public:
 	{
 		_set(rhs);
 		return (shared_str&)*this;
+	}
+
+	shared_str& operator=(shared_str&& rhs) noexcept
+	{
+		str_value* v = rhs.p_;
+		rhs.p_ = p_;
+		p_ = v;
+		return *this;
 	}
 
 	str_c operator*() const { return p_ ? p_->value : 0; }

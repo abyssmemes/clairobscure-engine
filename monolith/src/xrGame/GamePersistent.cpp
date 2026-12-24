@@ -203,6 +203,7 @@ void CGamePersistent::Disconnect()
 void CGamePersistent::OnGameStart()
 {
 	__super::OnGameStart();
+	FS.read_ahead("$game_config$", "items\\trade\\"); // each trader opens a list of goods when first met
 	UpdateGameType();
 }
 
