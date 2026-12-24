@@ -24,31 +24,37 @@
 #ifdef USE_DX11
 SHS* CResourceManager::_CreateHS(LPCSTR Name)
 {
+	xrCriticalSectionGuard in_turn(guard);
 	return CreateShader<SHS>(Name);
 }
 
 void CResourceManager::_DeleteHS(const SHS* HS)
 {
+	xrCriticalSectionGuard in_turn(guard);
 	DestroyShader(HS);
 }
 
 SDS* CResourceManager::_CreateDS(LPCSTR Name)
 {
+	xrCriticalSectionGuard in_turn(guard);
 	return CreateShader<SDS>(Name);
 }
 
 void CResourceManager::_DeleteDS(const SDS* DS)
 {
+	xrCriticalSectionGuard in_turn(guard);
 	DestroyShader(DS);
 }
 
 SCS* CResourceManager::_CreateCS(LPCSTR Name)
 {
+	xrCriticalSectionGuard in_turn(guard);
 	return CreateShader<SCS>(Name);
 }
 
 void CResourceManager::_DeleteCS(const SCS* CS)
 {
+	xrCriticalSectionGuard in_turn(guard);
 	DestroyShader(CS);
 }
 #endif	//	USE_DX10
@@ -72,6 +78,7 @@ BOOL reclaim(xr_vector<T*>& vec, const T* ptr)
 //--------------------------------------------------------------------------------------------------------------
 SState* CResourceManager::_CreateState(SimulatorStates& state_code)
 {
+	xrCriticalSectionGuard in_turn(guard);
 	// Search equal state-code 
 	for (u32 it = 0; it < v_states.size(); it++)
 	{
@@ -94,6 +101,7 @@ SState* CResourceManager::_CreateState(SimulatorStates& state_code)
 
 void CResourceManager::_DeleteState(const SState* state)
 {
+	xrCriticalSectionGuard in_turn(guard);
 	if (0 == (state->dwFlags & xr_resource_flagged::RF_REGISTERED)) return;
 	if (reclaim(v_states, state)) return;
 	Msg("! ERROR: Failed to find compiled stateblock");
@@ -102,6 +110,7 @@ void CResourceManager::_DeleteState(const SState* state)
 //--------------------------------------------------------------------------------------------------------------
 SPass* CResourceManager::_CreatePass(const SPass& proto)
 {
+	xrCriticalSectionGuard in_turn(guard);
 	for (u32 it = 0; it < v_passes.size(); it++)
 		if (v_passes[it]->equal(proto))
 			return v_passes[it];
@@ -130,6 +139,7 @@ SPass* CResourceManager::_CreatePass(const SPass& proto)
 
 void CResourceManager::_DeletePass(const SPass* P)
 {
+	xrCriticalSectionGuard in_turn(guard);
 	if (0 == (P->dwFlags & xr_resource_flagged::RF_REGISTERED)) return;
 	if (reclaim(v_passes, P)) return;
 	Msg("! ERROR: Failed to find compiled pass");
@@ -138,6 +148,7 @@ void CResourceManager::_DeletePass(const SPass* P)
 //--------------------------------------------------------------------------------------------------------------
 SVS* CResourceManager::_CreateVS(LPCSTR _name)
 {
+	xrCriticalSectionGuard in_turn(guard);
 	int skinning = -1;
 	string_path name;
 	xr_strcpy(name, _name);
@@ -226,6 +237,7 @@ SVS* CResourceManager::_CreateVS(LPCSTR _name)
 
 void CResourceManager::_DeleteVS(const SVS* vs)
 {
+	xrCriticalSectionGuard in_turn(guard);
 	if (0 == (vs->dwFlags & xr_resource_flagged::RF_REGISTERED)) return;
 	LPSTR N = LPSTR(*vs->cName);
 	map_VS::iterator I = m_vs.find(N);
@@ -252,6 +264,7 @@ void CResourceManager::_DeleteVS(const SVS* vs)
 //--------------------------------------------------------------------------------------------------------------
 SPS* CResourceManager::_CreatePS(LPCSTR _name)
 {
+	xrCriticalSectionGuard in_turn(guard);
 	string_path name;
 	xr_strcpy(name, _name);
 	if (0 == ::Render->m_MSAASample) xr_strcat(name, "_0");
@@ -354,6 +367,7 @@ SPS* CResourceManager::_CreatePS(LPCSTR _name)
 
 void CResourceManager::_DeletePS(const SPS* ps)
 {
+	xrCriticalSectionGuard in_turn(guard);
 	if (0 == (ps->dwFlags & xr_resource_flagged::RF_REGISTERED)) return;
 	LPSTR N = LPSTR(*ps->cName);
 	map_PS::iterator I = m_ps.find(N);
@@ -368,6 +382,7 @@ void CResourceManager::_DeletePS(const SPS* ps)
 //--------------------------------------------------------------------------------------------------------------
 SGS* CResourceManager::_CreateGS(LPCSTR name)
 {
+	xrCriticalSectionGuard in_turn(guard);
 	LPSTR N = LPSTR(name);
 	map_GS::iterator I = m_gs.find(N);
 	if (I != m_gs.end()) return I->second;
@@ -426,6 +441,7 @@ SGS* CResourceManager::_CreateGS(LPCSTR name)
 
 void CResourceManager::_DeleteGS(const SGS* gs)
 {
+	xrCriticalSectionGuard in_turn(guard);
 	if (0 == (gs->dwFlags & xr_resource_flagged::RF_REGISTERED)) return;
 	LPSTR N = LPSTR(*gs->cName);
 	map_GS::iterator I = m_gs.find(N);
@@ -449,6 +465,7 @@ static BOOL dcl_equal(D3DVERTEXELEMENT9* a, D3DVERTEXELEMENT9* b)
 
 SDeclaration* CResourceManager::_CreateDecl(D3DVERTEXELEMENT9* dcl)
 {
+	xrCriticalSectionGuard in_turn(guard);
 	// Search equal code
 	for (u32 it = 0; it < v_declarations.size(); it++)
 	{
@@ -470,6 +487,7 @@ SDeclaration* CResourceManager::_CreateDecl(D3DVERTEXELEMENT9* dcl)
 
 void CResourceManager::_DeleteDecl(const SDeclaration* dcl)
 {
+	xrCriticalSectionGuard in_turn(guard);
 	if (0 == (dcl->dwFlags & xr_resource_flagged::RF_REGISTERED)) return;
 	if (reclaim(v_declarations, dcl)) return;
 	Msg("! ERROR: Failed to find compiled vertex-declarator");
@@ -478,6 +496,7 @@ void CResourceManager::_DeleteDecl(const SDeclaration* dcl)
 //--------------------------------------------------------------------------------------------------------------
 R_constant_table* CResourceManager::_CreateConstantTable(R_constant_table& C)
 {
+	xrCriticalSectionGuard in_turn(guard);
 	if (C.empty()) return NULL;
 
 	for (u32 it = 0; it < v_constant_tables.size(); it++)
@@ -489,6 +508,7 @@ R_constant_table* CResourceManager::_CreateConstantTable(R_constant_table& C)
 
 void CResourceManager::_DeleteConstantTable(const R_constant_table* C)
 {
+	xrCriticalSectionGuard in_turn(guard);
 	if (0 == (C->dwFlags & xr_resource_flagged::RF_REGISTERED)) return;
 	if (reclaim(v_constant_tables, C)) return;
 	Msg("! ERROR: Failed to find compiled constant-table");
@@ -523,6 +543,7 @@ CRT* CResourceManager::_CreateRT(LPCSTR Name, u32 w, u32 h, D3DFORMAT f, u32 Sam
 
 void CResourceManager::_DeleteRT(const CRT* RT)
 {
+	xrCriticalSectionGuard in_turn(guard);
 	if (0 == (RT->dwFlags & xr_resource_flagged::RF_REGISTERED)) return;
 	LPSTR N = LPSTR(*RT->cName);
 	map_RT::iterator I = m_rtargets.find(N);
@@ -538,6 +559,7 @@ void CResourceManager::_DeleteRT(const CRT* RT)
 //--------------------------------------------------------------------------------------------------------------
 CRTC*	CResourceManager::_CreateRTC		(LPCSTR Name, u32 size,	D3DFORMAT f)
 {
+	xrCriticalSectionGuard in_turn(guard);
 	R_ASSERT(Name && Name[0] && size);
 
 	// ***** first pass - search already created RTC
@@ -555,6 +577,7 @@ CRTC*	CResourceManager::_CreateRTC		(LPCSTR Name, u32 size,	D3DFORMAT f)
 }
 void	CResourceManager::_DeleteRTC		(const CRTC* RT)
 {
+	xrCriticalSectionGuard in_turn(guard);
 	if (0==(RT->dwFlags&xr_resource_flagged::RF_REGISTERED))	return;
 	LPSTR N				= LPSTR		(*RT->cName);
 	map_RTC::iterator I	= m_rtargets_c.find	(N);
@@ -585,6 +608,7 @@ void CResourceManager::DBG_VerifyGeoms()
 
 SGeometry* CResourceManager::CreateGeom(D3DVERTEXELEMENT9* decl, ID3DVertexBuffer* vb, ID3DIndexBuffer* ib)
 {
+	xrCriticalSectionGuard in_turn(guard);
 	R_ASSERT(decl && vb);
 
 	SDeclaration* dcl = _CreateDecl(decl);
@@ -609,6 +633,7 @@ SGeometry* CResourceManager::CreateGeom(D3DVERTEXELEMENT9* decl, ID3DVertexBuffe
 
 SGeometry* CResourceManager::CreateGeom(u32 FVF, ID3DVertexBuffer* vb, ID3DIndexBuffer* ib)
 {
+	xrCriticalSectionGuard in_turn(guard);
 	D3DVERTEXELEMENT9 dcl [MAX_FVF_DECL_SIZE];
 	CHK_DX(D3DXDeclaratorFromFVF(FVF,dcl));
 	SGeometry* g = CreateGeom(dcl, vb, ib);
@@ -617,6 +642,7 @@ SGeometry* CResourceManager::CreateGeom(u32 FVF, ID3DVertexBuffer* vb, ID3DIndex
 
 void CResourceManager::DeleteGeom(const SGeometry* Geom)
 {
+	xrCriticalSectionGuard in_turn(guard);
 	if (0 == (Geom->dwFlags & xr_resource_flagged::RF_REGISTERED)) return;
 	if (reclaim(v_geoms, Geom)) return;
 	Msg("! ERROR: Failed to find compiled geometry-declaration");
@@ -625,6 +651,7 @@ void CResourceManager::DeleteGeom(const SGeometry* Geom)
 //--------------------------------------------------------------------------------------------------------------
 CTexture* CResourceManager::_CreateTexture(LPCSTR _Name)
 {
+	xrCriticalSectionGuard in_turn(guard);
 	// DBG_VerifyTextures	();
 	if (0 == xr_strcmp(_Name, "null")) return 0;
 	//Msg("texture %s", _Name);
@@ -649,6 +676,7 @@ CTexture* CResourceManager::_CreateTexture(LPCSTR _Name)
 
 void CResourceManager::_DeleteTexture(const CTexture* T)
 {
+	xrCriticalSectionGuard in_turn(guard);
 	// DBG_VerifyTextures	();
 
 	if (0 == (T->dwFlags & xr_resource_flagged::RF_REGISTERED)) return;
@@ -680,6 +708,7 @@ void	CResourceManager::DBG_VerifyTextures	()
 //--------------------------------------------------------------------------------------------------------------
 CMatrix* CResourceManager::_CreateMatrix(LPCSTR Name)
 {
+	xrCriticalSectionGuard in_turn(guard);
 	R_ASSERT(Name && Name[0]);
 	if (0 == stricmp(Name, "$null")) return NULL;
 
@@ -698,6 +727,7 @@ CMatrix* CResourceManager::_CreateMatrix(LPCSTR Name)
 
 void CResourceManager::_DeleteMatrix(const CMatrix* M)
 {
+	xrCriticalSectionGuard in_turn(guard);
 	if (0 == (M->dwFlags & xr_resource_flagged::RF_REGISTERED)) return;
 	LPSTR N = LPSTR(*M->cName);
 	map_Matrix::iterator I = m_matrices.find(N);
@@ -718,6 +748,7 @@ void CResourceManager::ED_UpdateMatrix(LPCSTR Name, CMatrix* data)
 //--------------------------------------------------------------------------------------------------------------
 CConstant* CResourceManager::_CreateConstant(LPCSTR Name)
 {
+	xrCriticalSectionGuard in_turn(guard);
 	R_ASSERT(Name && Name[0]);
 	if (0 == stricmp(Name, "$null")) return NULL;
 
@@ -736,6 +767,7 @@ CConstant* CResourceManager::_CreateConstant(LPCSTR Name)
 
 void CResourceManager::_DeleteConstant(const CConstant* C)
 {
+	xrCriticalSectionGuard in_turn(guard);
 	if (0 == (C->dwFlags & xr_resource_flagged::RF_REGISTERED)) return;
 	LPSTR N = LPSTR(*C->cName);
 	map_Constant::iterator I = m_constants.find(N);
@@ -761,6 +793,7 @@ bool cmp_tl(const std::pair<u32, ref_texture>& _1, const std::pair<u32, ref_text
 
 STextureList* CResourceManager::_CreateTextureList(STextureList& L)
 {
+	xrCriticalSectionGuard in_turn(guard);
 	std::sort(L.begin(), L.end(), cmp_tl);
 	for (u32 it = 0; it < lst_textures.size(); it++)
 	{
@@ -775,6 +808,7 @@ STextureList* CResourceManager::_CreateTextureList(STextureList& L)
 
 void CResourceManager::_DeleteTextureList(const STextureList* L)
 {
+	xrCriticalSectionGuard in_turn(guard);
 	if (0 == (L->dwFlags & xr_resource_flagged::RF_REGISTERED)) return;
 	if (reclaim(lst_textures, L)) return;
 	Msg("! ERROR: Failed to find compiled list of textures");
@@ -783,6 +817,7 @@ void CResourceManager::_DeleteTextureList(const STextureList* L)
 //--------------------------------------------------------------------------------------------------------------
 SMatrixList* CResourceManager::_CreateMatrixList(SMatrixList& L)
 {
+	xrCriticalSectionGuard in_turn(guard);
 	BOOL bEmpty = TRUE;
 	for (u32 i = 0; i < L.size(); i++)
 		if (L[i])
@@ -805,6 +840,7 @@ SMatrixList* CResourceManager::_CreateMatrixList(SMatrixList& L)
 
 void CResourceManager::_DeleteMatrixList(const SMatrixList* L)
 {
+	xrCriticalSectionGuard in_turn(guard);
 	if (0 == (L->dwFlags & xr_resource_flagged::RF_REGISTERED)) return;
 	if (reclaim(lst_matrices, L)) return;
 	Msg("! ERROR: Failed to find compiled list of xform-defs");
@@ -813,6 +849,7 @@ void CResourceManager::_DeleteMatrixList(const SMatrixList* L)
 //--------------------------------------------------------------------------------------------------------------
 SConstantList* CResourceManager::_CreateConstantList(SConstantList& L)
 {
+	xrCriticalSectionGuard in_turn(guard);
 	BOOL bEmpty = TRUE;
 	for (u32 i = 0; i < L.size(); i++)
 		if (L[i])
@@ -835,6 +872,7 @@ SConstantList* CResourceManager::_CreateConstantList(SConstantList& L)
 
 void CResourceManager::_DeleteConstantList(const SConstantList* L)
 {
+	xrCriticalSectionGuard in_turn(guard);
 	if (0 == (L->dwFlags & xr_resource_flagged::RF_REGISTERED)) return;
 	if (reclaim(lst_constants, L)) return;
 	Msg("! ERROR: Failed to find compiled list of r1-constant-defs");
@@ -843,6 +881,7 @@ void CResourceManager::_DeleteConstantList(const SConstantList* L)
 //--------------------------------------------------------------------------------------------------------------
 dx10ConstantBuffer* CResourceManager::_CreateConstantBuffer(ID3DShaderReflectionConstantBuffer* pTable)
 {
+	xrCriticalSectionGuard in_turn(guard);
 	VERIFY(pTable);
 	dx10ConstantBuffer* pTempBuffer = xr_new<dx10ConstantBuffer>(pTable);
 
@@ -864,6 +903,7 @@ dx10ConstantBuffer* CResourceManager::_CreateConstantBuffer(ID3DShaderReflection
 //--------------------------------------------------------------------------------------------------------------
 void CResourceManager::_DeleteConstantBuffer(const dx10ConstantBuffer* pBuffer)
 {
+	xrCriticalSectionGuard in_turn(guard);
 	if (0 == (pBuffer->dwFlags & xr_resource_flagged::RF_REGISTERED)) return;
 	if (reclaim(v_constant_buffer, pBuffer)) return;
 	Msg("! ERROR: Failed to find compiled constant buffer");
@@ -872,6 +912,7 @@ void CResourceManager::_DeleteConstantBuffer(const dx10ConstantBuffer* pBuffer)
 //--------------------------------------------------------------------------------------------------------------
 SInputSignature* CResourceManager::_CreateInputSignature(ID3DBlob* pBlob)
 {
+	xrCriticalSectionGuard in_turn(guard);
 	VERIFY(pBlob);
 
 	for (u32 it = 0; it < v_input_signature.size(); it++)
@@ -895,6 +936,7 @@ SInputSignature* CResourceManager::_CreateInputSignature(ID3DBlob* pBlob)
 //--------------------------------------------------------------------------------------------------------------
 void CResourceManager::_DeleteInputSignature(const SInputSignature* pSignature)
 {
+	xrCriticalSectionGuard in_turn(guard);
 	if (0 == (pSignature->dwFlags & xr_resource_flagged::RF_REGISTERED)) return;
 	if (reclaim(v_input_signature, pSignature)) return;
 	Msg("! ERROR: Failed to find compiled constant buffer");

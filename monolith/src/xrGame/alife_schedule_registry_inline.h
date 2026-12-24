@@ -23,6 +23,11 @@ IC void CALifeScheduleRegistry::objects_per_update(const u32& objects_per_update
 	m_objects_per_update = objects_per_update;
 }
 
+IC void CALifeScheduleRegistry::update(u32 count)
+{
+	if (count && !objects().empty()) inherited::update(CUpdatePredicate(count), false);
+}
+
 IC void CALifeScheduleRegistry::update()
 {
 	//	u32							count = 

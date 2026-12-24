@@ -12,30 +12,14 @@ smem_value* smem_container::dock(u32 dwCRC, u32 dwLength, void* ptr)
 	cs.Enter();
 	smem_value* result = 0;
 
-	// search a place to insert
-	u8 storage[4 * sizeof(u32)];
-	smem_value* value = (smem_value*)storage;
-	value->dwReference = 0;
-	value->dwCRC = dwCRC;
-	value->dwLength = dwLength;
-	cdb::iterator it = std::lower_bound(container.begin(), container.end(), value, smem_search);
-	cdb::iterator saved_place = it;
-	if (container.end() != it)
-	{
-		// supposedly found
-		for (;; it++)
+	const u64 key = (u64(dwCRC) << 32) | dwLength;
+	const auto same = container.equal_range(key);
+	for (auto it = same.first; it != same.second; ++it)
+		if (0 == memcmp(it->second->value, ptr, dwLength))
 		{
-			if (it == container.end()) break;
-			if ((*it)->dwCRC != dwCRC) break;
-			if ((*it)->dwLength != dwLength) break;
-			if (0 == memcmp((*it)->value, ptr, dwLength))
-			{
-				// really found
-				result = *it;
-				break;
-			}
+			result = it->second;
+			break;
 		}
-	}
 
 	// if not found - create new entry
 	if (0 == result)
@@ -49,7 +33,7 @@ smem_value* smem_container::dock(u32 dwCRC, u32 dwLength, void* ptr)
 		result->dwCRC = dwCRC;
 		result->dwLength = dwLength;
 		CopyMemory(result->value, ptr, dwLength);
-		container.insert(saved_place, result);
+		container.emplace(key, result);
 	}
 
 	// exit
@@ -60,11 +44,13 @@ smem_value* smem_container::dock(u32 dwCRC, u32 dwLength, void* ptr)
 void smem_container::clean()
 {
 	cs.Enter();
-	cdb::iterator it = container.begin();
-	cdb::iterator end = container.end();
-	for (; it != end; it++) if (0 == (*it)->dwReference) xr_free(*it);
-	container.erase(remove(container.begin(), container.end(), (smem_value*)0), container.end());
-	if (container.empty()) container.clear();
+	for (cdb::iterator it = container.begin(); it != container.end();)
+		if (0 == it->second->dwReference)
+		{
+			xr_free(it->second);
+			it = container.erase(it);
+		}
+		else ++it;
 	cs.Leave();
 }
 
@@ -75,7 +61,7 @@ void smem_container::dump()
 	cdb::iterator end = container.end();
 	FILE* F = fopen("x:\\$smem_dump$.txt", "w");
 	for (; it != end; it++)
-		fprintf(F, "%4u : crc[%6x], %u bytes\n", (*it)->dwReference, (*it)->dwCRC, (*it)->dwLength);
+		fprintf(F, "%4u : crc[%6x], %u bytes\n", it->second->dwReference, it->second->dwCRC, it->second->dwLength);
 	fclose(F);
 	cs.Leave();
 }
@@ -93,7 +79,7 @@ u32 smem_container::stat_economy()
 	{
 		counter -= 16;
 		counter -= node_size;
-		counter += s64((s64((*it)->dwReference) - 1) * s64((*it)->dwLength));
+		counter += s64((s64(it->second->dwReference) - 1) * s64(it->second->dwLength));
 	}
 	cs.Leave();
 

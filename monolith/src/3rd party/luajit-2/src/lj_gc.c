@@ -26,6 +26,9 @@
 #include "lj_trace.h"
 #include "lj_vm.h"
 
+#include <stdlib.h>
+#include <xmmintrin.h>
+
 #define GCSTEPSIZE	1024u
 #define GCSWEEPMAX	40
 #define GCSWEEPCOST	10
@@ -121,33 +124,123 @@ static void gc_mark_mmudata(global_State *g)
   }
 }
 
+/* GAMMA: luabind makes hundreds of thousands of userdata. Following their list
+** from one to the next at the end of the mark phase stopped the game for 40-70 ms.
+** Now the list is written down piece by piece during the mark phase, and in the
+** atomic phase the processor is told in advance what comes next.
+** Userdata only leave the list in the atomic and sweep phases and new ones come
+** in at its head, so what is written down stays true until then.
+*/
+static struct {
+  global_State *g;
+  GCobj **list, *next;
+  size_t n, size;
+  int begun, done;
+} udnotes;
+
+#define UDNOTES_STEP	64
+#define UDNOTES_COST	10
+#define UDNOTES_AHEAD	16
+#define UDNOTES_MEMORY	(16u << 20)
+
+static void gc_forget_udata(global_State *g)
+{
+  if (udnotes.g != g) return;
+  udnotes.n = 0;
+  udnotes.next = NULL;
+  udnotes.begun = udnotes.done = 0;
+}
+
+/* Write down some more userdata. Returns zero if there is nothing left to do. */
+static size_t gc_note_udata(global_State *g)
+{
+  int i;
+  if (g->gc.total < UDNOTES_MEMORY) return 0;  /* A small state, not that of the game. */
+  if (udnotes.g != g) {
+    udnotes.g = g;
+    gc_forget_udata(g);
+  }
+  if (udnotes.done) return 0;
+  if (!udnotes.begun) {
+    udnotes.begun = 1;
+    udnotes.next = gcref(mainthread(g)->nextgc);
+  }
+  if (udnotes.n + UDNOTES_STEP > udnotes.size) {
+    size_t size = udnotes.size ? udnotes.size * 2 : 65536;
+    GCobj **list = (GCobj **)realloc(udnotes.list, size * sizeof(GCobj *));
+    if (!list) { udnotes.done = 1; return 0; }  /* The rest is walked as before. */
+    udnotes.list = list;
+    udnotes.size = size;
+  }
+  for (i = 0; i < UDNOTES_STEP && udnotes.next; i++) {
+    udnotes.list[udnotes.n++] = udnotes.next;
+    udnotes.next = gcnext(udnotes.next);
+  }
+  if (!udnotes.next) udnotes.done = 1;
+  return UDNOTES_STEP*UDNOTES_COST;
+}
+
 /* Separate userdata objects to be finalized to mmudata list. */
+/* One of them. Returns the place of the next. */
+static LJ_AINLINE GCRef *gc_separate_one(global_State *g, GCRef *p, int all,
+					 int mark, size_t *m)
+{
+  GCobj *o = gcref(*p);
+  if (!(iswhite(o) || all) || isfinalized(gco2ud(o)))
+    return &o->gch.nextgc;  /* Nothing to do. */
+  if (!lj_meta_fastg(g, tabref(gco2ud(o)->metatable), MM_gc)) {
+    markfinalized(o);  /* Done, as there's no __gc metamethod. */
+    return &o->gch.nextgc;
+  }
+  /* Otherwise move userdata to be finalized to mmudata list. */
+  *m += sizeudata(gco2ud(o));
+  markfinalized(o);
+  *p = o->gch.nextgc;
+  if (gcref(g->gc.mmudata)) {  /* Link to end of mmudata list. */
+    GCobj *root = gcref(g->gc.mmudata);
+    setgcrefr(o->gch.nextgc, root->gch.nextgc);
+    setgcref(root->gch.nextgc, o);
+    setgcref(g->gc.mmudata, o);
+  } else {  /* Create circular list. */
+    setgcref(o->gch.nextgc, o);
+    setgcref(g->gc.mmudata, o);
+  }
+  if (mark) {
+    makewhite(g, o);
+    gc_mark(g, o);
+  }
+  return p;
+}
+
 size_t lj_gc_separateudata(global_State *g, int all)
 {
   size_t m = 0;
   GCRef *p = &mainthread(g)->nextgc;
-  GCobj *o;
-  while ((o = gcref(*p)) != NULL) {
-    if (!(iswhite(o) || all) || isfinalized(gco2ud(o))) {
-      p = &o->gch.nextgc;  /* Nothing to do. */
-    } else if (!lj_meta_fastg(g, tabref(gco2ud(o)->metatable), MM_gc)) {
-      markfinalized(o);  /* Done, as there's no __gc metamethod. */
-      p = &o->gch.nextgc;
-    } else {  /* Otherwise move userdata to be finalized to mmudata list. */
-      m += sizeudata(gco2ud(o));
-      markfinalized(o);
-      *p = o->gch.nextgc;
-      if (gcref(g->gc.mmudata)) {  /* Link to end of mmudata list. */
-	GCobj *root = gcref(g->gc.mmudata);
-	setgcrefr(o->gch.nextgc, root->gch.nextgc);
-	setgcref(root->gch.nextgc, o);
-	setgcref(g->gc.mmudata, o);
-      } else {  /* Create circular list. */
-	setgcref(o->gch.nextgc, o);
-	setgcref(g->gc.mmudata, o);
-      }
+  while (gcref(*p) != NULL)
+    p = gc_separate_one(g, p, all, 0, &m);
+  return m;
+}
+
+/* The same at the end of the mark phase, together with marking them. */
+static size_t gc_separate_marked(global_State *g)
+{
+  size_t m = 0, i, n = udnotes.g == g ? udnotes.n : 0;
+  GCRef *p = &mainthread(g)->nextgc;
+  int mark = gcref(g->gc.mmudata) == NULL;  /* None left from previous GC. */
+  if (n) {
+    GCobj *first = udnotes.list[0];
+    while (gcref(*p) != NULL && gcref(*p) != first)  /* New ones. */
+      p = gc_separate_one(g, p, 0, mark, &m);
+    for (i = 0; i < n && gcref(*p) != NULL; i++) {
+      if (i + UDNOTES_AHEAD < n)
+	_mm_prefetch((const char *)udnotes.list[i + UDNOTES_AHEAD], _MM_HINT_T0);
+      p = gc_separate_one(g, p, 0, mark, &m);
     }
   }
+  while (gcref(*p) != NULL)
+    p = gc_separate_one(g, p, 0, mark, &m);
+  if (!mark) gc_mark_mmudata(g);
+  gc_forget_udata(g);
   return m;
 }
 
@@ -585,8 +678,7 @@ static void atomic(global_State *g, lua_State *L)
   setgcrefnull(g->gc.grayagain);
   gc_propagate_gray(g);  /* Propagate it. */
 
-  udsize = lj_gc_separateudata(g, 0);  /* Separate userdata to be finalized. */
-  gc_mark_mmudata(g);  /* Mark them. */
+  udsize = gc_separate_marked(g);  /* Separate and mark userdata to be finalized. */
   udsize += gc_propagate_gray(g);  /* And propagate the marks. */
 
   /* All marking done, clear weak tables. */
@@ -605,11 +697,16 @@ static size_t gc_onestep(lua_State *L)
   global_State *g = G(L);
   switch (g->gc.state) {
   case GCSpause:
+    gc_forget_udata(g);
     gc_mark_start(g);  /* Start a new GC cycle by marking all GC roots. */
     return 0;
   case GCSpropagate:
     if (gcref(g->gc.gray) != NULL)
       return propagatemark(g);  /* Propagate one gray object. */
+    {
+      size_t cost = gc_note_udata(g);
+      if (cost) return cost;
+    }
     g->gc.state = GCSatomic;  /* End of mark phase. */
     return 0;
   case GCSatomic:
@@ -732,6 +829,7 @@ void lj_gc_fullgc(lua_State *L)
     setgcrefnull(g->gc.gray);  /* Reset lists from partial propagation. */
     setgcrefnull(g->gc.grayagain);
     setgcrefnull(g->gc.weak);
+    gc_forget_udata(g);
     g->gc.state = GCSsweepstring;  /* Fast forward to the sweep phase. */
     g->gc.sweepstr = 0;
   }

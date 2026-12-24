@@ -1,5 +1,6 @@
 #include "pch_script.h"
 #include "../xrCore/GammaSampler.h"
+#include "../xrCore/GammaWorld.h"
 #include "xrEngine/FDemoRecord.h"
 #include "xrEngine/FDemoPlay.h"
 #include "xrEngine/Environment.h"
@@ -596,17 +597,42 @@ void CLevel::ProcessPrefetchEvents(void* args)
 		g.Enter();
 		for (auto& E : saved_prefetch_events)
 		{
-			spawn_events->insert(E.p); // reinsert the event to spawn_events queue for further processing
+			if (E.spawn) spawn_events->insert(E.p); // reinsert the event to spawn_events queue for further processing
 		}
 
 		if (spawn_antifreeze_debug) Msg("[ProcessPrefetchEvents] finished, spawn_events queue size %d", spawn_events->queue.size());
 	}
 }
 
+// Scripts want models of those who are about to come near. They are read in the background as well.
+void CLevel::read_model_ahead(LPCSTR name)
+{
+	if (!spawn_antifreeze || !g_bootComplete || !prefetch_events)
+	{
+		::Render->models_PrefetchOne(name);
+		return;
+	}
+	string_path model;
+	xr_strcpy(model, name);
+	xr_strlwr(model);
+	if (strext(model)) *strext(model) = 0;
+	if (!model[0]) return;
+	prefetch_event E;
+	E.models.insert(model);
+	E.spawn = false;
+	xrCriticalSectionGuard g(prefetch_cs);
+	prefetch_events->push_back(E);
+}
+
 // demonized: If called manually, be aware of ProcessPrefetchEvents thread, which may modify spawn_events queue at the same time, maybe fix later
 void CLevel::ProcessSpawnEvents()
 {
 	PROF_EVENT("ProcessSpawnEvents");
+	// A camp that wakes up brings dozens of people and their things at once. They come in the same
+	// order, but only as many in one frame as it can bear: the first one always, the rest while there is time.
+	CTimer spent;
+	spent.Start();
+	const bool one_world = GammaWorld::active();
 	for (auto it = spawn_events->queue.begin(); it != spawn_events->queue.end();)
 	{
 		const NET_Event& E = *it;
@@ -645,8 +671,12 @@ void CLevel::ProcessSpawnEvents()
 	spawn:
 		u16 dummy16;
 		P.r_begin(dummy16);
-		cl_Process_Spawn(P);
+		{
+			GammaSampler::Part part(*section);
+			cl_Process_Spawn(P);
+		}
 		it = spawn_events->queue.erase(it);
+		if (one_world && Device.dwPrecacheFrame == 0 && spent.GetElapsed_sec() > .004f) break;
 	}
 }
 #endif
@@ -791,12 +821,16 @@ void CLevel::ProcessGameEvents()
 
 					u16 dummy16;
 					P.r_begin(dummy16);
+					GammaSampler::Part part("spawn at once");
 					cl_Process_Spawn(P);
 					break;
 				}
 			case M_EVENT:
 				{
 					PROF_EVENT("ProcessGameEvents M_EVENT");
+					string64 name = "";
+					if (GammaSampler::active()) xr_sprintf(name, "event %d", int(type));
+					GammaSampler::Part part(name);
 					cl_Process_Event(dest, type, P);
 					break;
 				}
@@ -941,6 +975,7 @@ void CLevel::OnFrame()
 	else
 	{
 		Device.Statistic->netClient1.Begin();
+		GammaSampler::Part part("client receive");
 		ClientReceive();
 		Device.Statistic->netClient1.End();
 	}
@@ -977,9 +1012,15 @@ void CLevel::OnFrame()
 			GameTaskManager().UpdateTasks();
 		}
 	}
-	destroy_orphans();
+	{
+		GammaSampler::Part part("orphans");
+		destroy_orphans();
+	}
 	// Inherited update
-	inherited::OnFrame();
+	{
+		GammaSampler::Part part("objects");
+		inherited::OnFrame();
+	}
 	// Draw client/server stats
 	if (!g_dedicated_server && psDeviceFlags.test(rsStatistic))
 	{
@@ -1140,7 +1181,14 @@ void CLevel::script_gc()
 	const int now = lua_gc(lua, LUA_GCCOUNT, 0);
 	if (now < clean) clean = now;
 	if (clean && now < clean + _max(clean / 2, 24 * 1024)) return;
-	if (lua_gc(lua, LUA_GCSTEP, psLUA_GCSTEP)) clean = lua_gc(lua, LUA_GCCOUNT, 0);
+	// What a step costs depends on what lies in it, from 1 to 200 ms, so the time is watched too.
+	CTimer spent;
+	spent.Start();
+	const float limit = now > clean * 3 ? .012f : .004f;
+	bool over = false;
+	for (int left = psLUA_GCSTEP; left > 0 && !over && spent.GetElapsed_sec() < limit; --left)
+		over = lua_gc(lua, LUA_GCSLICE, 0) != 0;
+	if (over) clean = lua_gc(lua, LUA_GCCOUNT, 0);
 	else clean = _min(clean, now - _max(clean / 2, 24 * 1024)); // go on until the round is over
 }
 

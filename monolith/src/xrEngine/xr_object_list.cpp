@@ -1,4 +1,5 @@
 #include "stdafx.h"
+#include "../xrCore/GammaSampler.h"
 #include "igame_level.h"
 #include "igame_persistent.h"
 
@@ -263,7 +264,10 @@ void CObjectList::Update(bool bForce)
 			}
 
 			for (CObject** i = b; i != e; ++i)
+			{
+				GammaSampler::Part part(*(*i)->cName());
 				SingleUpdate(*i);
+			}
 
 			Device.Statistic->UpdateClient.End();
 		}

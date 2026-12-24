@@ -51,6 +51,9 @@ public:
 
 	DEFINE_MAP_PRED(const char*, SPS*, map_PS, map_PSIt, str_pred);
 	DEFINE_MAP_PRED(const char*, texture_detail, map_TD, map_TDIt, str_pred);
+	// Shaders, textures and buffers are made both by the main thread and by the one that loads models ahead of time.
+	xrCriticalSection guard;
+	const DWORD main_thread = GetCurrentThreadId();
 private:
 	// data
 	map_Blender m_blenders;

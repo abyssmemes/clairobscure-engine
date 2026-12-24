@@ -38,10 +38,83 @@ local function first_updates()
     end
 end
 
+-- The pack of dynamic anomalies goes through all the 65534 numbers an object can have, several times on entering a
+-- location, 150-250 ms in one go. All it looks for is the living and the anomalies. Their numbers are gathered
+-- beforehand, a part every frame, and then its own functions run at once and ask only of these.
+-- Not a coroutine: the engine keeps the thread a script object was made in, and crashed when it was gone.
+local living,anomalies,at_id,ready={},{},nil,{}
+local new_living,new_anomalies
+local function sort_out(o)
+    local class=o:clsid()
+    if IsMonster(nil,class) or IsStalker(nil,class) then new_living[o.id]=true
+    elseif IsAnomaly(nil,class) then new_anomalies[o.id]=true end
+end
+local function gather()
+    local sim=alife()
+    for id=at_id,math.min(at_id+1499,65534) do
+        local o=sim:object(id)
+        if o then sort_out(o) end
+    end
+    at_id=at_id+1500
+    if at_id<=65534 then return false end
+    at_id=nil
+    living,anomalies=new_living,new_anomalies
+    UnregisterScriptCallback("server_entity_on_register",sort_out)
+    local now=ready
+    ready={}
+    for _,f in ipairs(now) do f() end
+    return at_id==nil
+end
+local function when_gathered(f)
+    for _,g in ipairs(ready) do if g==f then return end end
+    ready[#ready+1]=f
+    if at_id then return end
+    new_living,new_anomalies,at_id={},{},1
+    RegisterScriptCallback("server_entity_on_register",sort_out)
+    AddUniqueCall(gather)
+end
+
+-- The two functions of the pack that look for the living only.
+local function only_living(mod,name)
+    local whole,sim=mod[name],mod.alife
+    local simulator=setmetatable({},{__index=function(t,k)
+        local f=function(_,...)
+            if k=="object" and not living[(...)] then return nil end
+            local real=sim()
+            return real[k](real,...)
+        end
+        rawset(t,k,f)
+        return f
+    end})
+    mod[name]=function(...)
+        mod.alife=function() return simulator end
+        local ok,result=pcall(whole,...)
+        mod.alife=sim
+        if not ok then log("! GRE world: "..name..": "..tostring(result)) end
+        return result
+    end
+    return function() mod[name]=whole end
+end
+local function change_anomalies()
+    local mod=drx_da_main
+    local back={only_living(mod,"remove_all_restrictions"),only_living(mod,"get_obj_restrictions")}
+    for i=1,20 do -- it does not work twice in five seconds, but there may be two borders in that time
+        if debug.getupvalue(mod.drx_da_actor_on_update_callback,i)=="tg" then debug.setupvalue(mod.drx_da_actor_on_update_callback,i,0) end
+    end
+    local ok,why=pcall(mod.drx_da_actor_on_update_callback)
+    for _,f in ipairs(back) do f() end
+    if not ok then log("! GRE world: anomalies of the location: "..tostring(why)) end
+end
+
+-- One matter in a frame: nobody should feel the border.
+local todo={}
+local function later(f) todo[#todo+1]=f end
+local function do_one() if todo[1] then table.remove(todo,1)() end end
+
 local here,since,through
 local function entered(old,new)
-    if not first then first_updates() end
-    for _,f in ipairs(first) do f() end
+    if not first then later(first_updates) end
+    later(function() for i=#first,1,-1 do table.insert(todo,1,first[i]) end end)
     -- background sounds: as if the hour had changed
     if sound_ambient then
         for i=1,20 do
@@ -49,7 +122,7 @@ local function entered(old,new)
             if n=="last_hour" then debug.setupvalue(sound_ambient.update_ambient,i,nil) end
         end
     end
-    if game_statistics then game_statistics.on_game_load() end
+    if game_statistics then later(game_statistics.on_game_load) end
     xr_box.ph_item_box_manager=nil -- what lies in boxes depends on the location
     local under=level_weathers.valid_levels[new]==nil
     if under~=level_weathers.bLevelUnderground then
@@ -58,14 +131,15 @@ local function entered(old,new)
         level_weathers.get_weather_manager():reset()
     end
     -- anomalies of the location that change after an emission
-    if drx_da_main then
+    if drx_da_main then later(function()
         drx_da_main.unregister_anomalies_behaviour()
         UnregisterScriptCallback("actor_on_update",drx_da_main.actor_on_update)
         alife_storage_manager.get_state().drx_da_previous_level=old
-        RegisterScriptCallback("actor_on_update",drx_da_main.drx_da_actor_on_update_callback)
-    end
+        when_gathered(change_anomalies)
+    end) end
 end
 local function watch()
+    do_one()
     local now=level.name()
     if now==here then since=nil return end
     if not here then here=now return end
@@ -228,7 +302,7 @@ local function near_anomalies()
         local count=#list
         if count==0 then return end
         local me=db.actor:position()
-        for i=1,math.min(count,120) do
+        for i=1,math.min(count,40) do
             at=at%count+1
             local z=list[at]
             if z.at:distance_to_sqr(me)<REACH then near[z.key]=z else near[z.key]=nil end
@@ -237,8 +311,120 @@ local function near_anomalies()
     end)
 end
 
+-- A squad that looks for a new goal weighs every camp of the world, about 800 of them. For each camp the pack counted
+-- the ranks of the same people and asked for the same names and places again, 20-100 ms in one go. The weights stay
+-- those of the pack: its tables are taken from its own function, only what does not change is asked once.
+function goals_of_squads()
+    local slow=simulation_objects.evaluate_prior
+    local own={}
+    for i=1,60 do local name,value=debug.getupvalue(slow,i) if not name then break end own[name]=value end
+    local ranks_of,shared,places,factions,least=own.rank_to_mult,own.shared_rank,own.prior_t,own.factions_t,own.minimum_chance
+    local people,beasts=own.default_squad_behaviour,own.default_monster_behaviour
+    if not (ranks_of and shared and places and factions and least and people and beasts and own.ALLOW_NPC_LEVEL_TRANSITION) then return end
+    local names={}
+    for name,value in pairs(ranks_of) do names[value]=name end
+    local camp_class,floor=clsid.smart_terrain,math.floor
+    local camps,who={},nil
+    local function rank_of(squad)
+        local kind=squad:get_squad_community()
+        if not (kind and factions[kind]) then return end
+        local count,sum=0,0
+        for npc in squad:squad_members() do
+            count=count+1
+            local o=alife_object(npc.id)
+            if o and IsStalker(nil,o:clsid()) and o:alive() then sum=sum+ranks_of[ranks.get_se_obj_rank_name(o)] end
+        end
+        if count==0 then return end
+        local rank=names[floor(sum/count+.5)]
+        return rank and (shared[rank] or rank)
+    end
+    local function about(squad)
+        local v=game_graph():vertex(squad.m_game_vertex_id)
+        local p=v:game_point()
+        return {id=squad.id,kind=squad.player_id,beast=is_squad_monster[squad.player_id],level=v:level_id(),x=p.x,y=p.y,z=p.z,rank=rank_of(squad)}
+    end
+    local function fast(camp,squad)
+        local id=camp.id
+        local c=camps[id]
+        if not c or c.vertex~=camp.m_game_vertex_id then
+            if camp:clsid()~=camp_class then return slow(camp,squad) end
+            local v=game_graph():vertex(camp.m_game_vertex_id)
+            local p=v:game_point()
+            c={vertex=camp.m_game_vertex_id,level=v:level_id(),x=p.x,y=p.y,z=p.z}
+            c.name=alife():level_name(c.level)
+            camps[id]=c
+        end
+        if camp.disabled then return 0 end
+        local board=SIMBOARD.smarts[id]
+        if not board or board.population>=camp.max_population or board.squads==nil then return 0 end
+        local w=who and who.id==squad.id and who or about(squad)
+        if w.beast and w.level~=c.level then return 0 end
+        local props=camp.props
+        local prior=5+(props[w.kind] or 0)
+        for k,v in pairs(w.beast and beasts or people) do prior=prior+v*(props[k] or 0) end
+        local away=((c.x-w.x)^2+(c.y-w.y)^2+(c.z-w.z)^2)^.5
+        prior=prior*(1+1/(away<1 and 1 or away))
+        if not w.rank then return prior end
+        local part=places[c.name] and places[c.name][w.rank] or 100
+        return prior*(part<least and least or part)/100
+    end
+    simulation_objects.evaluate_prior=fast
+    local choose=sim_board.simulation_board.get_squad_target
+    sim_board.simulation_board.get_squad_target=function(self,squad)
+        who=about(squad)
+        local goal=choose(self,squad)
+        who=nil
+        return goal
+    end
+    return slow,fast
+end
+
+-- The same for the detectors: the pack asked of every number whether it is an anomaly.
+local function anomalies_for_detectors()
+    local mod=drx_da_main
+    if not mod or not mod.build_anomalies_pos_tree or not mod.get_anomaly_obj then return end
+    local build,ask=mod.build_anomalies_pos_tree,mod.get_anomaly_obj
+    local function of_those()
+        mod.get_anomaly_obj=function(id,name) if anomalies[id] then return ask(id,name) end end
+        local ok,why=pcall(build)
+        mod.get_anomaly_obj=ask
+        if not ok then log("! GRE world: anomalies for detectors: "..tostring(why)) end
+    end
+    mod.build_anomalies_pos_tree=function() when_gathered(of_those) end
+end
+
+-- Whether a campfire is near was asked several times a second of all the campfires of the world.
+-- Once a second those around are gathered, and only they are asked.
+local function near_campfires()
+    local mod=bind_campfire
+    if not mod or not mod.campfires_all or not mod.get_nearby_campfire then return end
+    local ask=mod.get_nearby_campfire
+    local near,next_time={},0
+    mod.get_nearby_campfire=function(dist,what)
+        if dist+4>400 then return ask(dist,what) end
+        local me,all=db.actor:position(),mod.campfires_all
+        if time_global()>=next_time then
+            next_time=time_global()+1000
+            near={}
+            for id,b in pairs(all) do
+                if b and b.campfire and b.object:position():distance_to_sqr(me)<1600 then near[id]=b end
+            end
+        end
+        for id,b in pairs(near) do
+            if all[id]==b and me:distance_to_sqr(b.object:position())<=dist+4 then
+                if what==true then return b.campfire elseif what==false then return b.object end
+                return true
+            end
+        end
+        return false
+    end
+end
+
 function on_game_start()
+    anomalies_for_detectors()
+    near_campfires()
     near_anomalies()
+    goals_of_squads()
     -- jobs and covers of camps, paths, flights of helicopters
     for _,mod in ipairs({smart_terrain,cover_manager,se_smart_cover,move_mgr,heli_alife,heli_alife_warfare,se_legs,swm_legs}) do whole_world(mod) end
     safe_places()

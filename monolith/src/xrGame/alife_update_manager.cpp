@@ -164,8 +164,16 @@ void CALifeUpdateManager::update_scheduled(bool init_ef)
 void CALifeUpdateManager::update()
 {
 	update_switch();
-	static u32 turn = 0;
-	if (GammaWorld::active() && ++turn % 8) return; // squads keep their old pace
+	if (GammaWorld::active())
+	{
+		// Squads keep their old pace, but a few come every time instead of all twenty at every eighth.
+		static u32 owed = 0;
+		owed += scheduled().objects_per_update();
+		GammaSampler::Part part("life: squads and places");
+		scheduled().update(owed / 8);
+		owed %= 8;
+		return;
+	}
 	update_scheduled(false);
 }
 

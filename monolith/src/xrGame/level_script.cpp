@@ -1953,7 +1953,7 @@ void prefetch_texture(LPCSTR name)
 
 void prefetch_model(LPCSTR name)
 {
-	::Render->models_PrefetchOne(name);
+	Level().read_model_ahead(name);
 }
 #endif
 //-Alundaio

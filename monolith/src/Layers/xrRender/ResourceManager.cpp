@@ -143,6 +143,7 @@ void CResourceManager::_ParseList(sh_list& dest, LPCSTR names)
 
 ShaderElement* CResourceManager::_CreateElement(ShaderElement& S)
 {
+	xrCriticalSectionGuard in_turn(guard);
 	if (S.passes.empty()) return 0;
 
 	// Search equal in shaders array
@@ -158,6 +159,7 @@ ShaderElement* CResourceManager::_CreateElement(ShaderElement& S)
 
 void CResourceManager::_DeleteElement(const ShaderElement* S)
 {
+	xrCriticalSectionGuard in_turn(guard);
 	if (0 == (S->dwFlags & xr_resource_flagged::RF_REGISTERED)) return;
 	if (reclaim(v_elements, S)) return;
 	Msg("! ERROR: Failed to find compiled 'shader-element'");
@@ -166,8 +168,12 @@ void CResourceManager::_DeleteElement(const ShaderElement* S)
 Shader* CResourceManager::_cpp_Create(IBlender* B, LPCSTR s_shader, LPCSTR s_textures, LPCSTR s_constants,
                                       LPCSTR s_matrices)
 {
+	xrCriticalSectionGuard in_turn(guard);
 	CBlender_Compile C;
 	Shader S;
+
+	// Set while the main thread loads what the player holds. What loads in the background is not in the hands.
+	const bool hud = ::Render->hud_loading && GetCurrentThreadId() == main_thread;
 
 	//.
 	// if (strstr(s_shader,"transparent"))	__asm int 3;
@@ -192,7 +198,7 @@ Shader* CResourceManager::_cpp_Create(IBlender* B, LPCSTR s_shader, LPCSTR s_tex
 	_ParseList(C.L_matrices, s_matrices);
 
 #if defined(USE_DX11)
-	if (::Render->hud_loading && RImplementation.o.ssfx_core)
+	if (hud && RImplementation.o.ssfx_core)
 	{
 		C.HudElement = true;
 	}
@@ -255,7 +261,7 @@ Shader* CResourceManager::_cpp_Create(IBlender* B, LPCSTR s_shader, LPCSTR s_tex
 	}
 
 	// Hacky way to remove from the HUD mask transparent stuff. ( Let's try something better later... )
-	if (::Render->hud_loading)
+	if (hud)
 	{
 		if (strstr(s_shader, "lens"))
 			S.E[0]->passes[0]->ps->hud_disabled = TRUE;
@@ -274,6 +280,7 @@ Shader* CResourceManager::_cpp_Create(IBlender* B, LPCSTR s_shader, LPCSTR s_tex
 
 Shader* CResourceManager::_cpp_Create(LPCSTR s_shader, LPCSTR s_textures, LPCSTR s_constants, LPCSTR s_matrices)
 {
+	xrCriticalSectionGuard in_turn(guard);
 	//#ifndef DEDICATED_SERVER
 #ifndef _EDITOR
 	if (!g_dedicated_server)
@@ -300,6 +307,7 @@ Shader* CResourceManager::_cpp_Create(LPCSTR s_shader, LPCSTR s_textures, LPCSTR
 
 Shader* CResourceManager::Create(IBlender* B, LPCSTR s_shader, LPCSTR s_textures, LPCSTR s_constants, LPCSTR s_matrices)
 {
+	xrCriticalSectionGuard in_turn(guard);
 	//#ifndef DEDICATED_SERVER
 #ifndef _EDITOR
 	if (!g_dedicated_server)
@@ -319,6 +327,7 @@ Shader* CResourceManager::Create(IBlender* B, LPCSTR s_shader, LPCSTR s_textures
 
 Shader* CResourceManager::Create(LPCSTR s_shader, LPCSTR s_textures, LPCSTR s_constants, LPCSTR s_matrices)
 {
+	xrCriticalSectionGuard in_turn(guard);
 	//#ifndef DEDICATED_SERVER
 #ifndef _EDITOR
 	if (!g_dedicated_server)
@@ -365,6 +374,7 @@ Shader* CResourceManager::Create(LPCSTR s_shader, LPCSTR s_textures, LPCSTR s_co
 
 void CResourceManager::Delete(const Shader* S)
 {
+	xrCriticalSectionGuard in_turn(guard);
 	if (0 == (S->dwFlags & xr_resource_flagged::RF_REGISTERED)) return;
 	if (reclaim(v_shaders, S)) return;
 	Msg("! ERROR: Failed to find complete shader");
