@@ -16,7 +16,7 @@ cbuffer Air : register(b0)
 	int4 options;
 	float4 lampPos[8], lampDir[8], lampColor[8];
 	float4 where[5], where2[5]; // open, water, grass, crown; indoors, dry, lamps, red leaves
-	float4 moths; // how many, lamps that hang still
+	float4 moths; // how many, lamps that hang still, soft light around lamps, which of them are seen lamps (bits)
 }
 Texture2D<float4> coverA : register(t0); // floor, ceiling, crown from, crown to
 Texture2D<float4> coverB : register(t1); // open sky, damp, grass, dry soil
@@ -172,7 +172,7 @@ void moth(uint id, inout Speck s)
 	if (n >= uint(moths.y)) return;
 	float3 lamp = lampPos[n].xyz;
 	// The first of them is the soft light around the lamp itself, by day as well.
-	if (i == 0) { s.p = lamp; s.a = lampColor[n].w * moths.z * (1 - smoothstep(20, 28, distance(lamp, eye.xyz))); return; }
+	if (i == 0) { s.p = lamp; s.a = (uint(moths.w) >> n & 1) * lampColor[n].w * moths.z * (1 - smoothstep(20, 28, distance(lamp, eye.xyz))); return; }
 	uint h = place(int2(floor((lamp.xz + world.xy) * 2))) + i * 131;
 	if (pick(h, 1) * lerp(.6, 1.4, pick(place(int2(floor(lamp.xz + world.xy))), 2)) >= moths.x) return;
 	bool moth = i >= 48;

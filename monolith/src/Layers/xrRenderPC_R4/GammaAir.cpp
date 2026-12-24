@@ -358,7 +358,7 @@ void lamps(const Fvector& eye)
 	for (u32 i = 0; i < count; ++i)
 		still_[i] = close[i]->position.distance_to(eye) > .6f && close[i]->range > 3 ? rests(close[i]) : 0.f;
 	before.swap(seen);
-	u32 still = 0;
+	u32 still = 0, bulbs = 0;
 	// The lamps that hang somewhere come first: insects gather around them, not around the torch of the player.
 	for (int pass = 0; pass < 2; ++pass)
 		for (u32 i = 0, n = pass ? still : 0; i < count; ++i)
@@ -370,12 +370,13 @@ void lamps(const Fvector& eye)
 			const bool spot = l.flags.type == IRender_Light::SPOT;
 			c.lampDir[n].set(l.direction.x, l.direction.y, l.direction.z, spot ? _cos(l.cone * .5f) : -2.f);
 			c.lampColor[n].set(l.color.r, l.color.g, l.color.b, still_[i]);
+			if (l.bulb && n < 6) bulbs |= 1 << n;
 			++n;
 			if (!pass) ++still;
 		}
 	c.world[2] = count;
 	c.world[3] = 0; // these have insects of their own
-	c.moths.set(0, float(_min(still, 6u)), halo, 0);
+	c.moths.set(0, float(_min(still, 6u)), halo, float(bulbs));
 }
 
 void send()
