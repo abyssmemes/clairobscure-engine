@@ -57,6 +57,7 @@ struct prefetch_event
     NET_Packet p;  
 	models_set models;
 	bool spawn = true; // else only the models are wanted
+	bool hands = false; // for the hands of the player
 };
 using prefetch_event_queue = xr_vector<prefetch_event>;
 
@@ -248,7 +249,7 @@ public:
 	models_set* prefetched_models = nullptr;
     bool PostponedSpawn(u16 id);
 	void ProcessSpawnEvents();
-	void read_model_ahead(LPCSTR name);
+	void read_model_ahead(LPCSTR name, bool hands = false);
 	static void ProcessPrefetchEvents(void* args);
 	void SortSpawnEventsQueue();
 private:

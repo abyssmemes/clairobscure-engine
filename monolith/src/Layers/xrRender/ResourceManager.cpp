@@ -173,7 +173,8 @@ Shader* CResourceManager::_cpp_Create(IBlender* B, LPCSTR s_shader, LPCSTR s_tex
 	Shader S;
 
 	// Set while the main thread loads what the player holds. What loads in the background is not in the hands.
-	const bool hud = ::Render->hud_loading && GetCurrentThreadId() == main_thread;
+	const u32 thread = GetCurrentThreadId();
+	const bool hud = (::Render->hud_loading && thread == main_thread) || ::Render->hud_loading_ahead == thread;
 
 	//.
 	// if (strstr(s_shader,"transparent"))	__asm int 3;

@@ -590,7 +590,9 @@ void CLevel::ProcessPrefetchEvents(void* args)
 				if (prefetched_models->find(model) == prefetched_models->end())
 				{
 					if (spawn_antifreeze_debug) Msg("[ProcessPrefetchEvents] Prefetching model '%s' for spawn event", model.c_str());
+					::Render->hud_loading_ahead = E.hands ? GetCurrentThreadId() : 0;
 					::Render->models_PrefetchOne(model.c_str(), false);
+					::Render->hud_loading_ahead = 0;
 					prefetched_models->insert(model); // add model to prefetched models set to avoid double prefetching
 				}
 			}
@@ -607,9 +609,10 @@ void CLevel::ProcessPrefetchEvents(void* args)
 }
 
 // Scripts want models of those who are about to come near. They are read in the background as well.
-void CLevel::read_model_ahead(LPCSTR name)
+void CLevel::read_model_ahead(LPCSTR name, bool hands)
 {
-	if (!spawn_antifreeze || !g_bootComplete || !prefetch_events)
+	if (hands && (!spawn_antifreeze || !prefetch_events)) return; // it is read when taken in the hands
+	if (!hands && (!spawn_antifreeze || !g_bootComplete || !prefetch_events))
 	{
 		::Render->models_PrefetchOne(name);
 		return;
@@ -622,6 +625,7 @@ void CLevel::read_model_ahead(LPCSTR name)
 	prefetch_event E;
 	E.models.insert(model);
 	E.spawn = false;
+	E.hands = hands;
 	xrCriticalSectionGuard g(prefetch_cs);
 	prefetch_events->push_back(E);
 }

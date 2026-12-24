@@ -21,6 +21,7 @@
 #include "clsid_game.h"
 #include "weaponpistol.h"
 #include "HUDManager.h"
+#include "../xrCore/GammaSampler.h"
 
 ENGINE_API extern float psHUD_FOV_def;
 int g_nearwall = NW_FOV;
@@ -593,6 +594,9 @@ void CHudItem::OnMotionMark(u32 state, const motion_marks& M)
 
 void CHudItem::OnH_A_Chield()
 {
+	// Drawing a weapon for the first time must not wait for its model.
+	if (g_player_hud && !m_attachable && hud_sect.size() && ParentIsActor() && pSettings->line_exist(hud_sect, "item_visual"))
+		Level().read_model_ahead(pSettings->r_string(hud_sect, "item_visual"), true);
 }
 
 void CHudItem::OnH_B_Chield()
@@ -940,10 +944,13 @@ attachable_hud_item* CHudItem::HudItemData()
 
 	if (!m_attachable)
 	{
+		GammaSampler::Part part("model for the hands");
 		current_player_hud_sect = hud_sect;
 		m_attachable = xr_new<attachable_hud_item>(g_player_hud);
 		m_attachable->m_parent_hud_item = this;
 		m_attachable->load(hud_sect);
+		m_attachable->m_measures.m_inertion_params.m_tendto_speed += m_hud_inertion_added[0];
+		m_attachable->m_measures.m_inertion_params.m_tendto_speed_aim += m_hud_inertion_added[1];
 	}
 
 	return m_attachable;
