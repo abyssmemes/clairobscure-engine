@@ -272,6 +272,19 @@ function on_game_start()
     end
     ph_door.try_to_open_door=function(npc,doors) clean(db.level_doors); return open(npc,doors) end
     ph_door.try_to_close_door=function(npc,doors) clean(doors); return close(npc,doors) end
+    -- A squad may be gone and its number given to something else: the game fell on such a person.
+    local release=alife_release
+    _G.alife_release=function(se,msg)
+        local o=se and type(se.id)=="function" and alife_object(se:id()) or se
+        local g=o and type(o.id)=="number" and (IsStalker(nil,o:clsid()) or IsMonster(nil,o:clsid())) and o.group_id
+        local squad=g and g~=65535 and alife_object(g)
+        if squad and not squad.remove_npc then
+            log(string.format("! GRE world: %s was in squad %d, now it is %s",o:name(),g,squad:name()))
+            alife_record(o,false); alife():release(o,true)
+            return true
+        end
+        return release(se,msg)
+    end
     -- An object may be gone by the time the game is saved.
     local state=alife_storage_manager.get_game_object_state
     alife_storage_manager.get_game_object_state=function(obj,create) if obj then return state(obj,create) end end

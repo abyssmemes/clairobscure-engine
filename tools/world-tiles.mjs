@@ -64,6 +64,36 @@ for(let pj=0;pj<T/PATCH;pj++)for(let pi=0;pi<T/PATCH;pi++){
     const ib=Buffer.alloc(t.length*6);t.forEach((e,k)=>e.forEach((c,q)=>ib.writeUInt16LE(c,k*6+q*2)));
     roots.push(put(0,ground,box,chunk(21,u32(0,gv.count,v.length,0,gi.count,t.length*3))));gv.parts.push(b);gv.count+=v.length;gi.parts.push(ib);gi.count+=t.length*3;
 }
+// --- earth under the edges: the ground of a location ends in the air over the land, and the sky was seen under it
+{
+    const rims=fs.existsSync(`${TMP}/rims.bin`)?read('rims.bin',Float32Array):new Float32Array(0),groups=new Map(),hang=(p,q)=>{const x=(p[0]+q[0])/2-OX,z=(p[2]+q[2])/2-OZ;if(x<0||z<0||x>=SIZE||z>=SIZE)return;const k=(z/112|0)*100+(x/112|0);if(!groups.has(k))groups.set(k,[]);groups.get(k).push([p,q]);};
+    for(let k=0;k<rims.length;k+=6){const e=rims.subarray(k,k+6),x=(e[0]+e[3])/2,z=(e[2]+e[5])/2,i=Math.floor((x-X0)/CELL),j=Math.floor((z-Z0)/CELL);if(i<I0||j<J0||i>=I0+T||j>=J0+T)continue;
+        let near=false;for(let b=-1;b<=1&&!near;b++)for(let a=-1;a<=1;a++)if(square(i+a,j+b)){near=true;break;}
+        // down to the land that lies deeper under the location
+        const low=y=>y-1.1,a=low(height(e[0],e[2])),b=low(height(e[3],e[5]));if(near&&(e[1]>a+.35||e[4]>b+.35))hang([e[0],e[1],e[2],Math.min(a,e[1]-.05)],[e[3],e[4],e[5],Math.min(b,e[4]-.05)]);}
+    for(const list of groups.values())for(let s=0;s<list.length;s+=8000){const l=list.slice(s,s+8000),b=Buffer.alloc(l.length*128),ib=Buffer.alloc(l.length*24),box=[1e9,1e9,1e9,-1e9,-1e9,-1e9];
+        l.forEach(([p,q],k)=>{const c0=cv.length;[[p[0],p[1],p[2]],[q[0],q[1],q[2]],[p[0],p[3],p[2]],[q[0],q[3],q[2]]].forEach((c,e)=>{const o=(k*4+e)*32,x=c[0]-OX,z=c[2]-OZ,y=c[1];[x,y,z].forEach((w,a)=>{b.writeFloatLE(w,o+a*4);box[a]=Math.min(box[a],w);box[a+3]=Math.max(box[a+3],w);});cv.push([x,y,z]);
+                // the light of the ground around, so that the edge does not catch the eye
+                const u=clamp(x/SIZE,0,1),w=clamp(1-z/SIZE,0,1),U=Math.min(1023.99,u*1024),V=Math.min(1023.99,w*1024);pack(b,o+12,[0,1,0],e<2?215:150);pack(b,o+16,[1,0,0],Math.floor((U-Math.floor(U))*255));pack(b,o+20,[0,0,1].map(a=>-a),Math.floor((V-Math.floor(V))*255));b.writeInt16LE(Math.floor(U),o+24);b.writeInt16LE(Math.floor(V),o+26);b.writeInt16LE(Math.min(32767,Math.round(u*32768)),o+28);b.writeInt16LE(Math.min(32767,Math.round(w*32768)),o+30);});
+            [0,2,1,1,2,3,0,1,2,1,3,2].forEach((e,a)=>ib.writeUInt16LE(k*4+e,(k*12+a)*2));const m=M[3];ct.push([c0,c0+2,c0+1,m],[c0+1,c0+2,c0+3,m],[c0,c0+1,c0+2,m],[c0+1,c0+3,c0+2,m]);});
+        roots.push(put(0,ground,box,chunk(21,u32(0,gv.count,l.length*4,0,gi.count,l.length*12))));gv.parts.push(b);gv.count+=l.length*4;gi.parts.push(ib);gi.count+=l.length*12;}
+}
+// --- ground of the locations that was hidden together with the hills behind it: only the triangles over an empty floor
+if(fs.existsSync(`${TMP}/patches.json`)){
+    const by=new Map();for(const e of JSON.parse(fs.readFileSync(`${TMP}/patches.json`,'utf8'))){if(!by.has(e.n))by.set(e.n,[]);by.get(e.n).push(e);}
+    const STEP=[4,8,12,16,4,4,4,8,4,4,8,4,4];
+    for(const [n,list] of by){const o=W[n].offset,w=W[n].walk;if(o[0]+w[0]-600>OX+SIZE||o[0]+w[2]+600<OX||o[2]+w[1]-600>OZ+SIZE||o[2]+w[3]+600<OZ)continue;
+        const dir=`${SRC}/${n}/gamedata/levels/${n}`,d=fs.readFileSync(`${dir}/level`),g=fs.readFileSync(`${dir}/level.geom`),top=chunks(d),t3=top.find(c=>c.id===3),V=chunks(d,t3.s,t3.e),sh=[],vb=[],ib=[],mine=new Map();
+        {const s=top.find(c=>c.id===2);let p=s.s+4;for(let i=0,k=d.readUInt32LE(s.s);i<k;i++){const e=d.indexOf(0,p);sh.push(d.toString('latin1',p,e));p=e+1;}}
+        for(const c of chunks(g)){let q=c.s;if(c.id===9)for(let k=g.readUInt32LE(q),i=(q+=4,0);i<k;i++){let e=q,s=0;while(g.readUInt16LE(e)!==255){s=Math.max(s,g.readUInt16LE(e+2)+STEP[g[e+4]]);e+=8;}e+=8;const v=g.readUInt32LE(e);vb.push({decl:g.subarray(q,e),p:e+4,s});q=e+4+v*s;}
+            if(c.id===10)for(let k=g.readUInt32LE(q),i=(q+=4,0);i<k;i++){ib.push(q+4);q+=4+g.readUInt32LE(q)*2;}}
+        for(const {i,tris} of list){const c=chunks(d,V[i].s,V[i].e),h=c.find(e=>e.id===1).s,m=c.find(e=>e.id===21),[B,vs,,I,is]=[0,4,8,12,16].map(e=>d.readUInt32LE(m.s+e)),b=vb[B],sw=c.find(e=>e.id===6),P=ib[I]+(is+(sw?d.readUInt32LE(sw.s+20):0))*2;
+            const ids=new Map(),rows=[],idx=[],box=[1e9,1e9,1e9,-1e9,-1e9,-1e9],place=v=>{const p=b.p+(vs+v)*b.s;return [0,1,2].map(e=>g.readFloatLE(p+e*4)+o[e]);};
+            for(const k of tris){const T=[0,1,2].map(e=>g.readUInt16LE(P+(k*3+e)*2)),A=T.map(place),x=(A[0][0]+A[1][0]+A[2][0])/3-OX,z=(A[0][2]+A[1][2]+A[2][2])/3-OZ;if(x<0||z<0||x>=SIZE||z>=SIZE)continue;
+                T.forEach((v,e)=>{let r=ids.get(v);if(r===undefined){ids.set(v,r=rows.length);const p=b.p+(vs+v)*b.s,row=Buffer.from(g.subarray(p,p+b.s)),a=[A[e][0]-OX,A[e][1],A[e][2]-OZ];a.forEach((w,q)=>{row.writeFloatLE(w,q*4);box[q]=Math.min(box[q],w);box[q+3]=Math.max(box[q+3],w);});rows.push(row);}idx.push(r);});}
+            if(!idx.length)continue;let to=mine.get(B);if(!to){to={decl:Buffer.from(b.decl),stride:b.s,parts:[],count:0};mine.set(B,to);vbs.push(to);}
+            const q=Buffer.alloc(idx.length*2);idx.forEach((v,k)=>q.writeUInt16LE(v,k*2));roots.push(put(0,shader(sh[d.readUInt16LE(h+2)]),box,chunk(21,u32(vbs.indexOf(to),to.count,rows.length,0,gi.count,idx.length))));to.parts.push(...rows);to.count+=rows.length;gi.parts.push(q);gi.count+=idx.length;}}
+}
 // --- trees: taken whole from the locations that have such a forest
 // who gives how much to this piece, the few main ones: every one of them brings its own sorts of trees
 const DONORS=[];{const sum=new Map();for(let z=28;z<SIZE;z+=56)for(let x=28;x<SIZE;x+=56){const q=Q(I0+(x>>2),J0+(z>>2));if(known[q])continue;for(const [k,w] of B.shares(OX+x,OZ+z))sum.set(k,(sum.get(k)||0)+w);}

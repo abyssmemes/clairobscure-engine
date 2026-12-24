@@ -134,9 +134,11 @@ IC u32 IReaderBase<T>::find_chunk(u32 ID, BOOL* bCompressed)
 	if (!success)
 	{
 		rewind();
+		int thm = -1; // a texture file starts with such a chunk; a list of 2079 pictures of a level does not
 		while (!eof())
 		{
 			dwType = r_u32();
+			if (thm < 0) thm = (dwType & 0x7ffffff0) == 0x810;
 			dwSize = r_u32();
 			if ((dwType & (~CFS_CompressMark)) == ID)
 			{
@@ -145,7 +147,7 @@ IC u32 IReaderBase<T>::find_chunk(u32 ID, BOOL* bCompressed)
 			}
 			else
 			{
-				if ((ID & 0x7ffffff0) == 0x810) // is it a thm chunk ID?
+				if (thm && (ID & 0x7ffffff0) == 0x810) // is it a thm chunk ID?
 				{
 					const u32 pos = (u32)impl().tell();
 					const u32 size = (u32)impl().length();
