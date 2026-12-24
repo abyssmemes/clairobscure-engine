@@ -42,6 +42,21 @@ for(let q=0;q<out.length;q++)if(!known[q]&&old[q]>=4&&(out[q]&7)<4)open++;
 // A wooden or concrete floor is no ground, and the land stuck out of it like a tent. Such corners belong to the house.
 let floors=0;for(let turn=0;turn<6;turn++){const add=[];for(let j=1;j<NZ-1;j++)for(let i=1;i<NX-1;i++){const q=j*NX+i;if(known[q]||[q,q-1,q-NX,q-NX-1].some(r=>(out[r]&7)<4))continue;const near=[1,-1,NX,-NX,NX+1,NX-1,1-NX,-1-NX].map(e=>q+e).filter(r=>known[r]);if(near.length>=5)add.push([q,Math.min(...near.map(r=>H[r]))]);}
     for(const [q,y] of add){known[q]=1;H[q]=Math.min(H[q],y);floors++;}if(!add.length)break;}
+// The height of a house is that of its roof, and the land climbed to it through the rooms. Where such a corner has a floor of
+// the location under all of it, the floor is the ground: small islands inside of a location and corners at the foot of a wall.
+// A cliff where two locations meet keeps its slope. The two halves of the power plant are one yard.
+let rooms=0,level=0;{const names=Object.keys(W),own=fs.readFileSync(`${TMP}/own.bin`).map(o=>names[o]==='l12_stancia_2'?names.indexOf('l12_stancia'):o),inside=q=>{let o=-1;for(let b=-3;b<=3;b++)for(let a=-3;a<=3;a++){const r=q+b*NX+a;if(!known[r])continue;if(o<0)o=own[r];else if(o!==own[r])return false;}return o>=0;};const flat=new Uint8Array(out.length);const walls=r=>{const p=((r/NX|0)*FX+r%NX)*2;return [p,p+1,p+FX,p+FX+1].every(e=>roof[e]||drawn[e]>-1e8);};const floors1=r=>{const p=((r/NX|0)*FX+r%NX)*2;return [p,p+1,p+FX,p+FX+1].filter(e=>firm[e]>-1e8).length>1;};const deep=new Uint8Array(out.length),floor=new Float32Array(out.length);for(let j=0;j<FZ;j++)for(let i=0;i<FX;i++){const q=j*FX+i,r=(j>>1)*NX+(i>>1);if(drawn[q]>-1e8&&side[q]===up&&Math.abs(drawn[q]-firm[q])<2){deep[r]++;floor[r]+=drawn[q];}}
+    const ring=[1,-1,NX,-NX,NX+1,NX-1,1-NX,-1-NX],steps=[1,-1,NX,-NX],take=(q,y)=>{known[q]=1;H[q]=y;rooms++;};
+    for(let turn=0;turn<4;turn++){const mark=new Uint8Array(out.length);for(let j=3;j<NZ-3;j++)for(let i=3;i<NX-3;i++){const q=j*NX+i;if(known[q]||mark[q])continue;const g=[q];mark[q]=1;for(let k=0;k<g.length;k++)for(const e of ring){const r=g[k]+e;if(r>0&&r<out.length&&!known[r]&&!mark[r]){mark[r]=1;g.push(r);}}
+        const steep=r=>steps.some(e=>known[r+e]&&Math.abs(H[r+e]-H[r])>2.5);if(g.length<=60&&g.every(inside)&&g.filter(r=>out[r]>=48&&floors1(r)).length>g.length*.7&&g.some(steep)){for(const r of g)if(out[r]>=48&&floors1(r))take(r,Math.min(H[r],...ring.map(e=>r+e).filter(e=>known[e]).map(e=>H[e])));continue;}
+        for(const r of g.filter(r=>deep[r]>=3&&(out[r]&7)<4&&inside(r)&&floor[r]/deep[r]<H[r]-2.5&&steep(r)))take(r,floor[r]/deep[r]);
+}}
+    // Between the roof of a solid block and the yard at its foot the land stays, flat like the yard, and goes one square under the block.
+    for(let turn=0;turn<4;turn++){const add=[];for(let j=3;j<NZ-3;j++)for(let i=3;i<NX-3;i++){const q=j*NX+i;if(known[q]||flat[q]||!walls(q)||!inside(q))continue;const y=steps.map(e=>q+e).filter(e=>known[e]||flat[e]).map(e=>H[e]);
+            if(y.length>1&&Math.max(...y)>H[q]+2.5&&Math.min(...y)<H[q]-2.5)add.push([q,Math.min(...y)]);}
+        for(const [q,y] of add){H[q]=y;flat[q]=1;level++;}if(!add.length)break;}
+    {const under=[];for(let q=NX;q<out.length-NX;q++)if(flat[q])for(const e of ring){const r=q+e;if(known[r]&&H[r]>H[q]+2.5&&walls(r))under.push([r,H[q]]);}for(const [r,y] of under)H[r]=Math.min(H[r],y);}
+}console.log('corners inside of houses',rooms,'laid flat at walls',level);
 // Inside of a location the land takes its height from the picture. The next run then sees it lying right.
 let laid=0;{const add=[];for(let j=3;j<NZ-3;j++)for(let i=3;i<NX-3;i++){const q=j*NX+i;if(known[q])continue;const p=[0,1,FX,FX+1].map(e=>(j*2-1)*FX+i*2-1+e);if(!p.every(e=>side[e]===up))continue;const y=p.reduce((s,e)=>s+drawn[e]/4,0),d=Math.abs(y-H[q]);if(d<.4||d>4)continue;let n=0;for(let b=-2;b<=2;b++)for(let a=-2;a<=2;a++)n+=known[q+b*NX+a]?1:0;if(n>=10)add.push([q,y]);}
     for(const [q,y] of add)H[q]=y;laid=add.length;}console.log('corners laid on the picture',laid);
