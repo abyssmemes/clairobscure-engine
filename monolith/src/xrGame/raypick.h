@@ -3,6 +3,7 @@
 #include "script_game_object.h"
 #include "../xrcdb/xr_collide_defs.h"
 #include "material_manager.h"
+#include "../Include/xrRender/Kinematics.h"
 
 struct script_rq_result
 {
@@ -72,11 +73,19 @@ struct script_rq_result
 		element = R.element;
 
 		// demonized: set material params of ray pick result
-		//Msg("no object, check material");
-		auto pTri = Level().ObjectSpace.GetStaticTris() + R.element;
-		auto pMaterial = GMLib.GetMaterialByIdx(pTri->material);
+		// For an object the element is its bone, not a triangle of the level: its material is that of the bone.
+		if (R.element < 0) return;
+		u16 material;
+		if (R.O)
+		{
+			IKinematics* K = PKinematics(R.O->Visual());
+			if (!K || R.element >= K->LL_BoneCount()) return;
+			material = K->LL_GetData(u16(R.element)).game_mtl_idx;
+		}
+		else material = (Level().ObjectSpace.GetStaticTris() + R.element)->material;
+		if (material >= GMLib.CountMaterial()) return;
+		auto pMaterial = GMLib.GetMaterialByIdx(material);
 		auto pMaterialFlagsRQ = pMaterial->Flags;
-		//pTri = pTri;
 		//pMaterial = pMaterial;
 		pMaterialFlags = pMaterialFlagsRQ.flags;
 		pMaterialName = pMaterial->m_Name.c_str();
