@@ -15,6 +15,7 @@
 #include "../../xrEngine/igame_level.h"
 #include "../../xrEngine/igame_persistent.h"
 #include "../../xrCDB/xr_area.h"
+#include "../../xrCore/GammaWorld.h"
 #include <d3dcompiler.h>
 #include <string>
 #include <unordered_map>
@@ -604,6 +605,14 @@ void step()
 	c.sunColor.mul(ps_r2_sun_lumscale);
 	c.skyColor.set(now.hemi_color.x + now.ambient.x, now.hemi_color.y + now.ambient.y, now.hemi_color.z + now.ambient.z, 0);
 	c.skyColor.mul(ps_r2_sun_lumscale_hemi);
+	// No daylight in a laboratory: only lamps show the dust there.
+	for (const auto& l : GammaWorld::locations)
+		if (l.room && l.distance(eye) < 100.f)
+		{
+			c.sunColor.set(0, 0, 0, 0);
+			c.skyColor.set(0, 0, 0, 0);
+			break;
+		}
 	c.skyColor.w = 2.f / (Device.mProject._22 * Device.dwHeight);
 
 	c.world[0] = iFloor(anchor.x + .5f);

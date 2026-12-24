@@ -8,6 +8,7 @@
 
 #include "pch_script.h"
 #include "script_game_object.h"
+#include "GammaPlace.h"
 #include "script_game_object_impl.h"
 #include "ai_space.h"
 #include "script_engine.h"
@@ -361,6 +362,7 @@ void CScriptGameObject::SetActorPosition(Fvector pos, bool bskip_collision_corre
 	CActor* actor = smart_cast<CActor*>(&object());
 	if (actor)
 	{
+		if (actor->Position().distance_to(pos) > 200.f) GammaPlace::floor(pos);
 		if (bskip_collision_correct)
 		{
 			Fmatrix F = actor->XFORM();

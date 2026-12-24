@@ -10,6 +10,8 @@
 #include "game_graph.h"
 #include "ai_space.h"
 #include "GammaPlace.h"
+#include "Actor.h"
+#include "ai_object_location.h"
 
 using namespace luabind;
 
@@ -57,6 +59,18 @@ u32 GammaPlace::location(u32 game_vertex)
 	const u32 level = ai().game_graph().vertex(game_vertex)->level_id();
 	const int own = GammaWorld::owner(*ai().game_graph().header().level(GameGraph::_LEVEL_ID(level)).name(), game_vertex);
 	return own < 0 ? level : u32(own);
+}
+
+u32 GammaPlace::here(u32 game_vertex)
+{
+	if (const CActor* actor = Actor())
+	{
+		const u32 now = actor->ai_location().game_vertex_id();
+		if (ai().game_graph().valid_vertex_id(now) &&
+			ai().game_graph().vertex(now)->level_id() == ai().game_graph().vertex(game_vertex)->level_id())
+			return location(now);
+	}
+	return location(game_vertex);
 }
 
 u32 CVertex__level_id(const CGameGraph::CVertex* vertex)

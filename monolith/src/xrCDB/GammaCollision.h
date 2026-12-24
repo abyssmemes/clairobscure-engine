@@ -7,5 +7,6 @@ namespace GammaCollision
 XRCDB_API extern u32 changed;
 void open(CDB::MODEL& model, CDB::build_callback callback);
 void update(const Fvector& eye);
+void arrive(const Fvector& there); // waits for the floor of a far place, the camera may follow a little later
 void close();
 }

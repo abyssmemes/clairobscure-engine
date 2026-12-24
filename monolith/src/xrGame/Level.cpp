@@ -70,6 +70,7 @@
 #endif
 #include "GammaSwarm.h"
 #include "GammaBreath.h"
+#include "GammaPlace.h"
 #ifdef DEBUG
 #endif
 extern ENGINE_API bool g_dedicated_server;
@@ -919,6 +920,7 @@ void CLevel::OnFrame()
 	BulletManager().CommitEvents();
 	GammaSwarmLife::frame();
 	GammaBreath::frame();
+	GammaPlace::pass();
 	Device.Statistic->TEST0.End();
 	// Client receive
 	if (net_isDisconnected())

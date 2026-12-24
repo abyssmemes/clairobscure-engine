@@ -153,7 +153,7 @@ u32 get_level_id(CALifeSimulator* self)
 	const u32 level = self->graph().level().level_id();
 	const CSE_ALifeCreatureActor* actor = self->graph().actor();
 	if (actor && ai().game_graph().vertex(actor->m_tGraphID)->level_id() == level)
-		return GammaPlace::location(actor->m_tGraphID);
+		return GammaPlace::here(actor->m_tGraphID);
 	return level;
 }
 

@@ -12,6 +12,9 @@ struct Location
 	u32 vertices, triangles, sectors, outdoor;
 	u32 firstVertex, firstTriangle, firstSector;
 	bool land; // a piece of the land between locations
+	bool room = false; // a laboratory far from the rest, entered through a door
+	shared_str above; // the location with the door of the room
+	Fvector2 door = {0, 0}; // from the place in the room to the place near its door above
 	xr_vector<u8> hidden; // a bit for each visual and each triangle that is not part of the world
 	u32 visuals = 0;
 
@@ -46,6 +49,7 @@ XRCORE_API void open(); // call once the level folder is known
 XRCORE_API void close();
 XRCORE_API const xr_vector<Location>& places(LPCSTR level); // of a level that may not be loaded: only names and places
 XRCORE_API int owner(LPCSTR level, u32 game_vertex); // number of the old location of a game vertex, -1 if the level is not a joined one
+XRCORE_API Fvector2 onMap(const Fvector2& place); // a room is shown where its door is
 inline bool active() { return !locations.empty(); }
 
 XRCORE_API IReader* read(const Location& location, LPCSTR file); // null without such a file

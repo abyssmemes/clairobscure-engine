@@ -38,7 +38,7 @@ local function first_updates()
     end
 end
 
-local here,since
+local here,since,through
 local function entered(old,new)
     if not first then first_updates() end
     for _,f in ipairs(first) do f() end
@@ -69,13 +69,34 @@ local function watch()
     local now=level.name()
     if now==here then since=nil return end
     if not here then here=now return end
-    -- walking along the border is not entering every time
+    -- walking along the border is not entering every time, a door is
     since=since or time_global()
-    if time_global()-since<3000 then return end
+    if time_global()-since<3000 and not through then return end
     local old=here
-    here,since=now,nil
+    here,since,through=now,nil,nil
     log("* GRE world: the player is in "..now)
     entered(old,now)
+end
+
+-- The engine carried the player through a door of a laboratory. Friends come along.
+function passed(from,to)
+    through=true
+    level.remove_pp_effector(1313)
+    CreateTimeEvent("gre_world","friends",1,function()
+        local cell,game,place=db.actor:level_vertex_id(),db.actor:game_vertex_id(),db.actor:position()
+        for id,friends in pairs(axr_companions and axr_companions.companion_squads or {}) do
+            local squad=alife():object(id)
+            if friends and squad and squad.commander_id then
+                local near=true
+                for k in squad:squad_members() do
+                    local npc=db.storage[k.id] and db.storage[k.id].object
+                    if not npc or npc:has_info("npcx_beh_wait") or k.object.position:distance_to(from)>150 then near=false end
+                end
+                if near then TeleportSquad(squad,place,cell,game) end
+            end
+        end
+        return true
+    end)
 end
 
 -- These places are written in the numbers of the old locations.

@@ -35,7 +35,14 @@ void open()
 		l.vertices = list.r_u32(s, "vertices");
 		l.triangles = list.r_u32(s, "triangles");
 		l.sectors = list.r_u32(s, "sectors");
-		l.outdoor = list.r_u32(s, "outdoor");
+		// Rooms below the ground stand apart, none of their sectors is the open air.
+		l.room = !!list.line_exist(s, "above");
+		l.outdoor = l.room ? u32(-1) : list.r_u32(s, "outdoor");
+		if (l.room)
+		{
+			l.above = list.r_string(s, "above");
+			l.door = list.r_fvector2(s, "door");
+		}
 		l.firstVertex = vertices;
 		l.firstTriangle = triangles;
 		l.firstSector = sectors;
@@ -51,7 +58,7 @@ void open()
 		}
 		vertices += l.vertices;
 		triangles += l.triangles;
-		sectors += l.sectors - 1;
+		sectors += l.sectors - (l.room ? 0 : 1);
 		locations.push_back(l);
 	}
 	Msg("* GRE world: %u locations, %u triangles, %u sectors", u32(locations.size()), triangles, sectors);
@@ -102,6 +109,14 @@ int owner(LPCSTR level, u32 game_vertex)
 		}
 	}
 	return game_vertex < list.size() ? list[game_vertex] : -1;
+}
+
+Fvector2 onMap(const Fvector2& place)
+{
+	for (const auto& l : locations)
+		if (l.room && place.x > l.bounds.min.x && place.x < l.bounds.max.x && place.y > l.bounds.min.z && place.y < l.bounds.max.z)
+			return Fvector2().add(place, l.door);
+	return place;
 }
 
 void close()

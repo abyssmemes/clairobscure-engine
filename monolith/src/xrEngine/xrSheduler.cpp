@@ -507,7 +507,13 @@ void CSheduler::Update()
 	static Fvector eye = {0, 0, 0};
 	if (GammaWorld::active() && eye.distance_to_sqr(Device.vCameraPosition) > 100.f * 100.f)
 	{
-		for (Item& item : Items) item.dwTimeForExecute = _min(item.dwTimeForExecute, dwTime + ::Random.randI(1000));
+		// Only those around, and the far ones step back: thousands of them would keep the near waiting for seconds.
+		for (Item& item : Items)
+		{
+			if (!item.Object) continue;
+			if (item.Object->shedule_Scale() < 2.25f) item.dwTimeForExecute = _min(item.dwTimeForExecute, dwTime + ::Random.randI(300));
+			else item.dwTimeForExecute = _max(item.dwTimeForExecute, dwTime + 4000 + ::Random.randI(15000));
+		}
 		std::make_heap(Items.begin(), Items.end());
 	}
 	eye = Device.vCameraPosition;

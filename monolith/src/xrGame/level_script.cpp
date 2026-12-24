@@ -442,7 +442,7 @@ LPCSTR get_name()
 	// In the joined world: the location where the player is.
 	if (GammaWorld::active() && ai().get_alife() && ai().alife().graph().actor())
 	{
-		const u32 place = GammaPlace::location(ai().alife().graph().actor()->m_tGraphID);
+		const u32 place = GammaPlace::here(ai().alife().graph().actor()->m_tGraphID);
 		const auto& levels = ai().game_graph().header().levels();
 		const auto found = levels.find(GameGraph::_LEVEL_ID(place));
 		if (found != levels.end()) return *found->second.name();

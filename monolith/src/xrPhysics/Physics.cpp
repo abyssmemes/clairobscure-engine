@@ -23,6 +23,7 @@ extern CPHWorld* ph_world;
 ///////////////////////////////////////////////////////////////////
 
 #include "ExtendedGeom.h"
+#include "../xrCDB/GammaCollision.h"
 //union dInfBytes dInfinityValue = {{0,0,0x80,0x7f}};
 //PhysicsStepTimeCallback		*physics_step_time_callback				= 0;
 
@@ -96,6 +97,12 @@ IC void add_contact_body_effector(dBodyID body, const dContact& c, SGameMtl* mat
 }
 
 
+// The land under a thing may have left the memory since the thing touched it, then its triangles are gone.
+static void forgetTriangles(dxGeomUserData* data)
+{
+	if (data && data->cashed_changed != GammaCollision::changed) data->pushing_neg = data->pushing_b_neg = false;
+}
+
 IC static int CollideIntoGroup(dGeomID o1, dGeomID o2, dJointGroupID jointGroup, CPHIsland* world,
                                const int& MAX_CONTACTS)
 {
@@ -138,6 +145,8 @@ IC static int CollideIntoGroup(dGeomID o1, dGeomID o2, dJointGroupID jointGroup,
 		surface.bounce_vel = 1.5f; //0.005f;
 		usr_data_1 = retrieveGeomUserData(g1);
 		usr_data_2 = retrieveGeomUserData(g2);
+		forgetTriangles(usr_data_1);
+		forgetTriangles(usr_data_2);
 		///////////////////////////////////////////////////////////////////////////////////////////////////
 		if (usr_data_2) material_idx_2 = usr_data_2->material;
 		if (usr_data_1) material_idx_1 = usr_data_1->material;

@@ -1,7 +1,7 @@
 // Moves the objects, roads and paths of every location of the world into the one level.
 //   node tools/world-spawn-all.mjs <unpacked all.spawn> <world.json> <world.ai> <tables folder> <output folder> [report of world-check-objects.mjs]
 import fs from 'node:fs';
-const [IN,WORLD,AI,TABLES,OUT,REPORT]=process.argv.slice(2),W=JSON.parse(fs.readFileSync(WORLD,'utf8')).locations,names=Object.keys(W),HOME='l01_escape',NONE=4294967295;
+const [IN,WORLD,AI,TABLES,OUT,REPORT]=process.argv.slice(2),J=JSON.parse(fs.readFileSync(WORLD,'utf8')),ROOMS=J.below??{},W={...J.locations,...ROOMS},names=Object.keys(W),HOME='l01_escape',NONE=4294967295;
 const read=n=>fs.readFileSync(`${IN}/${n}`,'latin1').replaceAll('\r\n','\n');
 fs.rmSync(OUT,{recursive:true,force:true});fs.mkdirSync(OUT,{recursive:true});
 const write=(n,list)=>{const f=fs.openSync(`${OUT}/${n}`,'w');for(let i=0;i<list.length;i+=20000)fs.writeSync(f,(list.slice(i,i+20000).join('\n\n')+(i+20000<list.length?'\n\n':'\n')).replaceAll('\n','\r\n'),null,'latin1');fs.closeSync(f);};
@@ -47,7 +47,7 @@ fs.writeFileSync(`${OUT}/vertices.bin`,Uint8Array.from(verts.map(b=>+get(b,'leve
 }
 
 // --- objects
-// Zones that carry the player to places that stay separate levels keep their script.
+// Zones at the doors of laboratories keep their script: it carries the player into the passage behind.
 const BELOW=/_to_(x16|jupiter_ug|jup_ug|labx8|labx18|bunker|agr_ug_\d|sarcofag|warlab|secret_lab)/;
 const arts=blocks(read('artefact_spawns.ltx')),artDone=new Set();const lost=new Map((REPORT&&fs.existsSync(REPORT)?JSON.parse(fs.readFileSync(REPORT)):[]).filter(t=>t.before<1.5&&!/restrict/.test(t.kind)).map(t=>[t.name,t]));let settled=0;
 let moved=0,closed=0,silenced=0,redirected=0;
@@ -57,7 +57,7 @@ const objects=blocks(read('alife_spawns.ltx')).map(b=>{
         b=set(set(set(b,'level_changer.dest_level_vertex_id',cell(d,get(b,'level_changer.dest_level_vertex_id'))),'level_changer.dest_position',shift(d,get(b,'level_changer.dest_position'))),'level_changer.dest_level_name',HOME);redirected++;
         // One simply walks between the two. The engine reads neither the enabled flag of a silent
         // passage nor allows a gap in the list, so the passage shrinks and sinks below the ground.
-        if(s>=0){b=set(b,'level_changer.enabled',0).replace(/^(shape\.\d+\.[abc] = ).*$/gm,(_,k)=>k+(k.includes('.a')?'0.1,0,0':k.includes('.b')?'0,0.1,0':'0,0,0.1'));sunk=true;closed++;}
+        if(s>=0&&!ROOMS[to]&&!ROOMS[names[s]]){b=set(b,'level_changer.enabled',0).replace(/^(shape\.\d+\.[abc] = ).*$/gm,(_,k)=>k+(k.includes('.a')?'0.1,0,0':k.includes('.b')?'0,0.1,0':'0,0,0.1'));sunk=true;closed++;}
     }
     if(s<0)return b;
     const name=get(b,'name')||'';
@@ -77,6 +77,21 @@ write('alife_spawns.ltx',objects);write('artefact_spawns.ltx',arts);
 console.log('objects moved',moved,'given a new floor',settled,'passages closed',closed,'scripted zones closed',silenced,'redirected',redirected,'artefact places',artDone.size);
 
 // --- patrol paths
-let points=0;write('patrol_points.ltx',blocks(read('patrol_points.ltx')).map(b=>{const s=side[+get(b,'game_vertex_id')]??-1;if(s<0)return b;points++;return set(set(b,'position',shift(s,get(b,'position'))),'level_vertex_id',cell(s,get(b,'level_vertex_id')));}));
+// A point off the navigation has garbage for its game vertex. Its place is told by the paths with the most
+// similar name, among the locations where the point fits.
+const routes=blocks(read('patrol_points.ltx')),pathOf=b=>b.match(/^\[(.*)\.\d+\]/)[1],lostPoint=b=>+get(b,'level_vertex_id')===NONE,stems=new Map(),stem=(n,f)=>{for(let k=n;k;k=k.slice(0,Math.max(0,k.lastIndexOf('_'))))if(f(k))return;};
+for(const b of routes){const s=side[+get(b,'game_vertex_id')]??-1;if(!lostPoint(b)&&s>=0)stem(pathOf(b),k=>{const c=stems.get(k)??new Map();c.set(s,(c.get(s)??0)+1);stems.set(k,c);});}
+// Best of all is a thing the path is named after: its door, its camp.
+const things=new Map();for(const b of blocks(read('alife_spawns.ltx'))){const s=side[+get(b,'abstract.game_vertex_id')]??-1,n=get(b,'name');if(s>=0&&n)things.set(n,things.has(n)&&things.get(n)!==s?-1:s);}
+const homes=new Map();let guessed=0,unknown=[];
+for(const b of routes){const n=pathOf(b);if(!lostPoint(b)||homes.has(n))continue;const p=get(b,'position').split(',').map(Number),fits=s=>{const w=W[names[s]].walk;return p[0]>w[0]-150&&p[0]<w[2]+150&&p[2]>w[1]-150&&p[2]<w[3]+150;};let s=-1;
+    stem(n,k=>{const o=things.get(k)??-1;if(o>=0&&k.includes('_'))s=o;return s>=0;});
+    // Helicopters fly far outside, for them the name alone decides.
+    for(const test of [fits,()=>true])if(s<0)stem(n,k=>{const c=[...stems.get(k)??[]].filter(e=>test(e[0])).sort((a,b)=>b[1]-a[1])[0];if(c)s=c[0];return c;});
+    if(s<0)s=names.findIndex(m=>n.startsWith(m));homes.set(n,s);if(s<0)unknown.push(n);else guessed++;}
+console.log('paths off the navigation given a location',guessed,'unknown',unknown.length,unknown.join(' '));
+const nearest=(s,p)=>{let v=0,d=1e18;pos.forEach((q,i)=>{if(side[i]!==s)return;const e=(q[0]-p[0])**2+(q[1]-p[1])**2+(q[2]-p[2])**2;if(e<d){d=e;v=i;}});return v;};
+let points=0;write('patrol_points.ltx',routes.map(b=>{if(lostPoint(b)){const s=homes.get(pathOf(b));if(s<0)return b;points++;const p=shift(s,get(b,'position'));return set(set(b,'position',p),'game_vertex_id',nearest(s,p.split(',').map(Number)));}
+    const s=side[+get(b,'game_vertex_id')]??-1;if(s<0)return b;points++;return set(set(b,'position',shift(s,get(b,'position'))),'level_vertex_id',cell(s,get(b,'level_vertex_id')));}));
 for(const n of ['patrols.ltx','patrol_links.ltx'])fs.copyFileSync(`${IN}/${n}`,`${OUT}/${n}`);
 console.log('patrol points',points);

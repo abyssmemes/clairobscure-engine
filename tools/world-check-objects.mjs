@@ -26,4 +26,6 @@ const bad=[];for(const t of things){
 const kind=t=>t.zone?'zone':/restrictor/.test(t.section)?'restrictor':t.section.split('_')[0];
 const table={};for(const t of things){const k=kind(t);(table[k]??=[0,0,0])[0]++;if(t.above>1.5)table[k][1]++;if(t.above>1.5&&t.before<=1.5)table[k][2]++;}
 console.log('kind: all, more than 1.5 m above ground, of them ground was cut away');console.table(Object.fromEntries(Object.entries(table).filter(e=>e[1][1]).sort((a,b)=>b[1][1]-a[1][1]).slice(0,40)));
-if(OUT)fs.writeFileSync(OUT,JSON.stringify(bad.map(({hits,...t})=>({...t,kind:kind(t),near:hits.sort((a,b)=>Math.abs(a[0]-t.p[1])-Math.abs(b[0]-t.p[1])).slice(0,3)}))));
+// What was given a new floor stands well now: it stays in the report, or the next spawn would lift it again.
+const listed=new Set(bad.map(t=>t.name)),settled=(OUT&&fs.existsSync(OUT)?JSON.parse(fs.readFileSync(OUT)):[]).filter(t=>t.before<1.5&&!listed.has(t.name));
+if(OUT)fs.writeFileSync(OUT,JSON.stringify([...settled,...bad.map(({hits,...t})=>({...t,kind:kind(t),near:hits.sort((a,b)=>Math.abs(a[0]-t.p[1])-Math.abs(b[0]-t.p[1])).slice(0,3)}))]));

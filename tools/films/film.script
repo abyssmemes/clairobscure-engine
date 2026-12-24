@@ -49,7 +49,7 @@ end
 local events=1
 local function tick()
     local now=time_global()
-    if device().precache_frame>0 then return end
+    if device().precache_frame>0 or gre_film_free then return end -- a test may take the player for itself
     if not wait then wait=now+15000; db.actor:invulnerable(true); cmd('gre_patient 1'); cmd('g_god on'); calm(); for _,c in ipairs(plan.setup) do cmd(c) end; return end
     quiet()
     if plan.stills then
