@@ -6,10 +6,12 @@
 #include "GammaThumbnail.h"
 #include "GammaPlace.h"
 #include "GammaThings.h"
+#include "GammaProperties.h"
 
 namespace GammaSDK {
 inline std::function<void(const std::string& model)> openModel;
 inline std::function<void()> importFile;
+inline std::function<void()> showProperties;
 
 class Catalog {
     enum Kind { Thing, Model, Sound, Particle, Texture, Script };
@@ -287,7 +289,11 @@ class Catalog {
         else if (e.kind==Sound) { sound.create(e.name.c_str(),st_Effect,sg_Undefined); sound.play(nullptr,sm_2D); }
         else put(e,.5f,.5f);
     }
+    static void properties(const Entry& e) {
+        if (e.kind==Thing && Properties::get().show(e.name,e.title,e.picture) && showProperties) showProperties();
+    }
     void menu(const Entry& e) {
+        if (e.kind==Thing && ImGui::MenuItem("Properties")) properties(e);
         if (e.kind==Script && ImGui::MenuItem("Open the text")) open(e);
         if (e.puts() && ImGui::MenuItem(verb(e.kind),nullptr,false,GameView::live())) put(e,.5f,.5f);
         if (e.kind==Thing && ImGui::MenuItem("Give to the player",nullptr,false,GameView::live() && e.carried)) {
@@ -321,6 +327,7 @@ class Catalog {
                 ImGui::InvisibleButton("##tile",ImVec2(tile,tile+text+4));
                 const bool over=ImGui::IsItemHovered();
                 if (ImGui::IsItemClicked(0) || ImGui::IsItemClicked(1)) chosen=index;
+                if (over && ImGui::IsMouseReleased(0) && chosen==index && dragged<0) properties(e);
                 if (over && ImGui::IsMouseDoubleClicked(0)) open(e);
                 auto* draw=ImGui::GetWindowDrawList();
                 draw->AddRectFilled(p,q,ImGui::GetColorU32(index==chosen?ImGuiCol_HeaderActive:over?ImGuiCol_HeaderHovered:ImGuiCol_FrameBg),4);
@@ -401,6 +408,14 @@ public:
     void close() { sound.destroy(); Thumbnails::get().stop(); }
     size_t size() const { return all.size(); }
     void say(const std::string& text) { note=text; }
+    void renew() { if (ready) gather(); }
+    void image(const std::string& picture,ImVec2 at,float side) { Entry e; e.kind=Thing; e.picture=picture; this->picture(e,at,side); }
+    // The properties of a kind of things, with the name and the picture that it has here
+    void inspect(const std::string& section) {
+        prepareAll();
+        for (auto& e:all) if (e.kind==Thing && e.name==section) return properties(e);
+        if (Properties::get().show(section) && showProperties) showProperties();
+    }
     // A model that has just come into the project
     void show(const std::string& ref) {
         Thumbnails::get().forget("m:"+ref);

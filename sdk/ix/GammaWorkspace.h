@@ -42,7 +42,7 @@ class Workspace {
     Asset* releaseAfterFrame=nullptr;
     bool promptShown=false;
     bool choosingVisual=false;
-    enum class Page { None, Selection, World, Weather };
+    enum class Page { None, Selection, Thing, World, Weather };
     Page requestedPage=Page::None;
     Page currentPage=Page::None;
     Asset* inspected=nullptr;
@@ -355,6 +355,7 @@ public:
             view->tick();
             if (doc.asset!=active) view->hide();
         }
+        Properties::get().tick();
         sceneSync.tick(Catalog::get().carrying());
         if (!Catalog::get().carrying() && !Scene->locked() && !LTools->IsCompilerRunning()) Importer::get().tick();
         if (!ImGui::IsAnyItemActive()) history.endDrag();
@@ -396,6 +397,7 @@ public:
     }
     void showWeather() { requestedPage=Page::Weather; }
     void showWorld() { requestedPage=Page::World; }
+    void showThing() { requestedPage=Page::Thing; }
     void inspector(UILPropertiesForm& form) {
         if (requestedPage!=Page::None) {
             form.Open();
@@ -439,6 +441,9 @@ public:
             if (ImGui::MenuItem(("For every "+section).c_str())) wanted=Blueprint::attach(name,section,true);
             ImGui::EndPopup();
         }
+        ImGui::SameLine();
+        if (ImGui::Button("Properties of its kind")) Catalog::get().inspect(section);
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s: they are the same for all of them",section.c_str());
         ImGui::Separator();
         if (!wanted.empty()) { nextBound=0; open(xr_path(wanted.string().c_str())); }
     }
@@ -462,6 +467,10 @@ public:
                 blueprints();
                 LTools->GetProperties()->Draw();
             }
+            ImGui::EndTabItem();
+        }
+        if (Properties::get().shown() && tab("Thing",Page::Thing)) {
+            Properties::get().draw();
             ImGui::EndTabItem();
         }
         if (tab("World",Page::World)) {
@@ -807,6 +816,7 @@ public:
                 showWeather();
                 return true;
             }
+            if (s.kind==History::Kind::Property) { showThing(); return true; }
             auto* target=static_cast<Asset*>(s.owner);
             if (target && std::none_of(documents.begin(),documents.end(),
                 [target](const auto& doc){return doc.asset==target;})) return false;
@@ -833,6 +843,7 @@ public:
         history.command=nullptr;
         reimport.stop();
         shutdownGame();
+        Properties::get().finish();
         Catalog::get().close();
         IXSetDocumentTabs(nullptr);
         while (!documents.empty()) remove(documents.back().asset);
@@ -897,6 +908,9 @@ public:
         if (!UI->IsPlayInEditor()) commandDialog();
         openModel=[this](const std::string& name) { openVisual(name.c_str()); };
         sceneShown=[this] { return !active; };
+        showProperties=[this] { showThing(); };
+        Properties::get().renewed=[] { Catalog::get().renew(); };
+        Properties::get().painter([](const std::string& name,ImVec2 at,float side) { Catalog::get().image(name,at,side); });
         importFile=[] {
             wchar_t name[MAX_PATH]{};
             OPENFILENAMEW ask{sizeof(ask)};
