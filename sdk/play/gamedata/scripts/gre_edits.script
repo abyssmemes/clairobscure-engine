@@ -1,0 +1,105 @@
+-- Changes that the author of the world made in the running scene and asked to keep: what is put, moved and taken away.
+-- They live in configs\gre_edits.ltx and come into every new game.
+local FILE = "gre_edits.ltx"
+local graph
+
+-- The knot of the big map nearest to a place, so that things live there also when the player is far
+function knot(p)
+	if not graph then
+		graph = {}
+		local g, here, i = game_graph(), level.name(), 0
+		while g:valid_vertex_id(i) do
+			local v = g:vertex(i)
+			if alife():level_name(v:level_id()) == here then graph[#graph + 1] = {i, v:level_point()} end
+			i = i + 1
+		end
+	end
+	local best, far
+	for _, v in ipairs(graph) do
+		local d = v[2]:distance_to_sqr(p)
+		if not far or d < far then best, far = v[1], d end
+	end
+	return best or db.actor:game_vertex_id()
+end
+
+function put(section, p)
+	local lv = level.vertex_id(p)
+	if not lv or lv >= 4294967295 then lv = db.actor:level_vertex_id() end
+	return alife_create(section, p, lv, knot(p))
+end
+
+-- path: the file in the project of the editor, without it the changes stay with this copy of the game
+function write(list, path)
+	path = path or getFS():update_path("$game_config$", FILE)
+	local f = io.open(path, "w")
+	if not f then return false end
+	f:write("; Written by the editor, one line for one change of the scene\n[edits]\n")
+	for i, e in ipairs(list) do
+		local w = e.from or {0, 0, 0}
+		f:write(string.format("%05d = %s, %s, %.3f, %.3f, %.3f, %s, %.3f, %.3f, %.3f\n", i, e.what, e.name, e.x or 0, e.y or 0, e.z or 0,
+			e.section or e.name, w[1], w[2], w[3]))
+	end
+	f:close()
+	return true
+end
+
+function read()
+	local list = {}
+	if not getFS():exist("$game_config$", FILE) then return list end
+	local ini = ini_file(FILE)
+	if not ini:section_exist("edits") then return list end
+	for i = 0, ini:line_count("edits") - 1 do
+		local _, _, line = ini:r_line("edits", i, "", "")
+		local v = str_explode(line, ",")
+		if v[5] then list[#list + 1] = {what = v[1], name = v[2], x = tonumber(v[3]), y = tonumber(v[4]), z = tonumber(v[5]),
+			section = v[6], from = v[9] and {tonumber(v[7]), tonumber(v[8]), tonumber(v[9])}} end
+	end
+	return list
+end
+
+local function apply()
+	UnregisterScriptCallback("actor_on_first_update", apply)
+	local memory = alife_storage_manager.get_state()
+	if memory.gre_edits then return end
+	local list = read()
+	memory.gre_edits = true
+	if #list == 0 then return end
+	local wanted, done = {}, 0
+	-- What a script puts into a new game has its number in the name and gets another one every time: it is known by
+	-- its kind and place
+	local places = {}
+	for _, e in ipairs(list) do
+		if e.what ~= "put" then
+			if e.section and e.name:find("^" .. e.section:gsub("%p", "%%%0") .. "%d+$") then
+				places[e.section] = places[e.section] or {}
+				table.insert(places[e.section], e)
+			else wanted[e.name] = true end
+		end
+	end
+	local known, near = {}, {}
+	for id = 1, 65534 do
+		local se = alife():object(id)
+		if se then
+			if wanted[se:name()] then known[se:name()] = se end
+			for _, e in ipairs(se.parent_id == 65535 and places[se:section_name()] or {}) do
+				local far = se.position:distance_to(vector():set(e.from[1], e.from[2], e.from[3]))
+				if far < (near[e] or 1.5) then near[e] = far known[e.name] = se end
+			end
+		end
+	end
+	for _, e in ipairs(list) do
+		local p, se = vector():set(e.x, e.y, e.z), known[e.name]
+		if e.what == "put" and ini_sys:section_exist(e.name) then done = done + (put(e.name, p) and 1 or 0)
+		elseif se and e.what == "move" then
+			local o = level.object_by_id(se.id)
+			if o and not (IsStalker(o) or IsMonster(o)) then o:force_set_position(p, true)
+			else TeleportObject(se.id, p, level.vertex_id(p), knot(p)) end
+			done = done + 1
+		elseif se and e.what == "take" then alife_release(se) done = done + 1 end
+	end
+	printf("GRE edits: %s of %s changes of the author are in the world", done, #list)
+end
+
+function on_game_start()
+	if level.name() ~= "fake_start" then RegisterScriptCallback("actor_on_first_update", apply) end
+end

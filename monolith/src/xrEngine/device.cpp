@@ -1,4 +1,6 @@
 #include "stdafx.h"
+#include "GammaHost.h"
+#include "CameraManager.h"
 #include "GammaThanks.h"
 #include "../xrCDB/frustum.h"
 #include "xr_ioconsole.h"
@@ -459,7 +461,7 @@ void CRenderDevice::on_idle()
 	Statistic->RenderTOTAL_Real.FrameStart();
 	Statistic->RenderTOTAL_Real.Begin();
 
-	if (b_is_Active && Begin())
+	if (b_is_Active && !GammaHost::hidden() && Begin())
 	{
 		START_PROFILE("Process seqRender");
 		seqRender.Process(rp_Render);
@@ -783,9 +785,10 @@ void CRenderDevice::OnWM_Activate(WPARAM wParam, LPARAM lParam)
 	BOOL fMinimized = (BOOL)HIWORD(wParam);
 	BOOL bActive = ((fActive != WA_INACTIVE) && (!fMinimized)) ? TRUE : FALSE;
 
-	if (psDeviceFlags2.test(rsAlwaysActive) && g_screenmode != 2)
+	if (GammaHost::owner() || psDeviceFlags2.test(rsAlwaysActive) && g_screenmode != 2)
 	{
 		Device.b_is_Active = TRUE;
+		if (gamma_eye.on) return; // the pointer is free, there is nothing to take or give back
 
 		if (Device.b_hide_cursor != bActive)
 		{
@@ -799,7 +802,7 @@ void CRenderDevice::OnWM_Activate(WPARAM wParam, LPARAM lParam)
 					RECT winRect;
 					GetClientRect(m_hWnd, &winRect);
 					MapWindowPoints(m_hWnd, nullptr, reinterpret_cast<LPPOINT>(&winRect), 2);
-					ClipCursor(&winRect);
+					GammaHost::clip(winRect);
 				}
 				pInput->OnAppActivate();
 			}
@@ -833,7 +836,7 @@ void CRenderDevice::OnWM_Activate(WPARAM wParam, LPARAM lParam)
 				RECT winRect;
 				GetClientRect(m_hWnd, &winRect);
 				MapWindowPoints(m_hWnd, nullptr, reinterpret_cast<LPPOINT>(&winRect), 2);
-				ClipCursor(&winRect);
+				GammaHost::clip(winRect);
 			}
 #endif // #ifndef DEDICATED_SERVER
 		}

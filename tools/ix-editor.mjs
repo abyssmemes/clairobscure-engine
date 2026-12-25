@@ -289,7 +289,11 @@ hook('UI/UIMainMenuForm.cpp', [
   [/bool selected = !MainForm->GetWorldPropertiesFrom\(\)->IsClosed\(\);[\s\S]*?MainForm->GetWorldPropertiesFrom\(\)->Close\(\);\s*\}/,
    'if (ImGui::MenuItemI("World Properties", ICON_FA_EARTH_EUROPE)) GammaSDK::Workspace::get().showWorld();'],
   null,
-  ['GammaSDK::Workspace::get().createText();','$&\n\t\t\tif (ImGui::MenuItem("New Blueprint...")) GammaSDK::Workspace::get().createText(2);']
+  ['GammaSDK::Workspace::get().createText();','$&\n\t\t\tif (ImGui::MenuItem("New Blueprint...")) GammaSDK::Workspace::get().createText(2);'],
+  null,
+  ['if (ImGui::MenuItem("Gamma Ray Weather"))','if (ImGui::MenuItem("Game")) GammaSDK::Workspace::get().openGame();\n\t\t\t$&'],
+  null,
+  ['"Gamma Ray Weather"','"Weather"']
 ]);
 source('src/Editors/xrECore/Editor/EditObjectProps.cpp',[[/^\s*PHelper\(\).CreateCaption\(items, PrepareKey\(pref, "Face Count"\)[^\n]*/m,'']]);
 hook('Nodes/UIMacroView.cpp', [
@@ -411,7 +415,8 @@ source('src/Editors/LevelEditor/LevelEditor.rc',[
 ],'utf16le');
 source('src/Editors/xrECore/xrECore.rc',[
   [/IDB_LE\s+PNG\s+"[^"]+"/,'IDB_LE PNG "'+art+'/splash.png"\n112 PNG "'+art+'/gamma-ray.png"'],null,
-  ['/splash.png"','/Clair-Obscure-Engine-Icon.png"'],['/gamma-ray.png"','/Clair-Obscure-Engine-Icon.png"']
+  ['/splash.png"','/Clair-Obscure-Engine-Icon.png"'],['/gamma-ray.png"','/Clair-Obscure-Engine-Icon.png"'],null,
+  [/(IDB_LE PNG "[^"]*)Clair-Obscure-Engine-Icon\.png"/,'$1Clair-Obscure-Engine-Splash.png"']
 ],'utf16le');
 hook('Editor/Scene/scene.cpp',[['IX-Ray Level Editor','Gamma Ray Editor'],null,['Gamma Ray Editor','Clair Obscure SDK']]);
 core('device.cpp',[
@@ -518,7 +523,9 @@ source('src/xrPlay/Splash.cpp',[
   ['WINDOW_HEIGHT = surface->h;', '$&\n#ifdef _EDITOR\n\t\tWINDOW_WIDTH = (std::min)(720, surface->w);\n\t\tWINDOW_HEIGHT = WINDOW_WIDTH * surface->h / surface->w;\n\t\tconst char* title = "Gamma Ray Editor";\n#else\n\t\tconst char* title = "IX-Ray Engine";\n#endif'],
   ['SDL_CreateWindowAndRenderer("IX-Ray Engine",','SDL_CreateWindowAndRenderer(title,'],
   ['UpdatepProgressBar(progress_percent, SPLASH_STATUS);','#ifdef _EDITOR\n\t\t\tUpdatepProgressBar(progress_percent);\n#else\n\t\t\t$&\n#endif'],null,
-  ['Gamma Ray Editor','Clair Obscure SDK']
+  ['Gamma Ray Editor','Clair Obscure SDK'],null,
+  ['SDL_SetRenderDrawColor(renderer, 58, 134, 255, 255);','SDL_SetRenderDrawColor(renderer, 200, 200, 200, 255);'],
+  ['SDL_RenderTexture(renderer, LD_atlas, &src, &dst);','#ifndef _EDITOR\n\t\t\t\t$&\n#endif']
 ]);
 core('ELog.cpp',[['UILogForm::SetActive();','// Errors stay in the log until the user opens it.'],null,
   ['CLog ELog;','$&\n// A remote request must not stop on a modal box. Log it and answer Cancel.\nstatic bool quietDialogs=false;\nECORE_API void IXQuietDialogs(bool quiet) { quietDialogs=quiet; }'],

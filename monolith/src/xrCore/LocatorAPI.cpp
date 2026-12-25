@@ -3,6 +3,7 @@
 //////////////////////////////////////////////////////////////////////
 
 #include "stdafx.h"
+#include <shared_mutex>
 #pragma hdrstop
 #include "GammaPulse.h"
 #include "GammaSampler.h"
@@ -224,10 +225,29 @@ CLocatorAPI::~CLocatorAPI()
 	_dump_open_files(1);
 }
 
+// Textures and models load on threads of their own while a save, a screenshot or the editor changes the list of files.
+// A thread that already reads goes on without a second lock.
+static std::shared_mutex filesLock;
+static thread_local int filesReading = 0, filesWriting = 0;
+struct FilesRead
+{
+	const bool mine;
+	FilesRead() : mine(!filesWriting) { if (mine && !filesReading++) filesLock.lock_shared(); }
+	~FilesRead() { if (mine && !--filesReading) filesLock.unlock_shared(); }
+};
+struct FilesWrite
+{
+	const bool mine;
+	FilesWrite() : mine(!filesReading) { if (mine && !filesWriting++) filesLock.lock(); }
+	~FilesWrite() { if (mine && !--filesWriting) filesLock.unlock(); }
+};
+
 static xr_string gammaLayer, gammaTarget;
+static xr_vector<xr_string> gammaLayers; // from the lowest to the highest
 
 void CLocatorAPI::Register(LPCSTR name, u32 vfs, u32 crc, u32 ptr, u32 size_real, u32 size_compressed, u32 modif)
 {
+	FilesWrite guard;
 	LPCSTR real = nullptr;
 	string_path mapped;
 	if (gammaLayer.size() && 0 == strncmp(name, gammaLayer.c_str(), gammaLayer.size()))
@@ -855,6 +875,7 @@ void CLocatorAPI::_initialize(u32 flags, LPCSTR target_folder, LPCSTR fs_name)
 				gammaLayer = P->m_Path;
 				gammaTarget = pathes.find("$fs_root$")->second->m_Path;
 				gammaTarget += "gamedata\\";
+				gammaLayers.push_back(P->m_Path);
 				const bool found = Recurse(P->m_Path);
 				gammaLayer.clear();
 				R_ASSERT2(found, root);
@@ -931,6 +952,7 @@ void CLocatorAPI::_destroy()
 
 const CLocatorAPI::file* CLocatorAPI::exist(const char* fn)
 {
+	FilesRead guard;
 	files_it it = file_find_it(fn);
 	return (it != m_files.end()) ? &(*it) : 0;
 }
@@ -966,6 +988,7 @@ xr_vector<char*>* CLocatorAPI::file_list_open(const char* initial, const char* f
 
 xr_vector<char*>* CLocatorAPI::file_list_open(const char* _path, u32 flags)
 {
+	FilesRead guard;
 	R_ASSERT(_path);
 	VERIFY(flags);
 	// проверить нужно ли пересканировать пути
@@ -1069,6 +1092,7 @@ int CLocatorAPI::file_list(FS_FileSet& dest, LPCSTR path, u32 flags, LPCSTR mask
 
 int CLocatorAPI::search_files(FS_FileSet& dest, LPCSTR path, u32 flags, LPCSTR mask)
 {
+	FilesRead guard;
 	R_ASSERT(path);
 	VERIFY(flags);
 	// проверить нужно ли пересканировать пути
@@ -1417,6 +1441,7 @@ bool CLocatorAPI::check_for_file(LPCSTR path, LPCSTR _fname, string_path& fname,
 template <typename T>
 T* CLocatorAPI::r_open_impl(LPCSTR path, LPCSTR _fname)
 {
+	FilesRead guard;
 	T* R = 0;
 	string_path fname;
 	const file* desc = 0;
@@ -1544,6 +1569,7 @@ CLocatorAPI::files_it CLocatorAPI::file_find_it(LPCSTR fname)
 
 BOOL CLocatorAPI::dir_delete(LPCSTR path, LPCSTR nm, BOOL remove_files)
 {
+	FilesWrite guard;
 	string_path fpath;
 	if (path && path[0]) update_path(fpath, path, nm);
 	else xr_strcpy(fpath, sizeof(fpath), nm);
@@ -1592,6 +1618,7 @@ BOOL CLocatorAPI::dir_delete(LPCSTR path, LPCSTR nm, BOOL remove_files)
 
 void CLocatorAPI::file_delete(LPCSTR path, LPCSTR nm)
 {
+	FilesWrite guard;
 	string_path fname;
 	if (path && path[0]) update_path(fname, path, nm);
 	else xr_strcpy(fname, sizeof(fname), nm);
@@ -1627,6 +1654,7 @@ void CLocatorAPI::file_copy(LPCSTR src, LPCSTR dest)
 
 void CLocatorAPI::file_rename(LPCSTR src, LPCSTR dest, bool bOwerwrite)
 {
+	FilesWrite guard;
 	files_it S = file_find_it(src);
 	if (S != m_files.end())
 	{
@@ -1660,6 +1688,7 @@ void CLocatorAPI::file_rename(LPCSTR src, LPCSTR dest, bool bOwerwrite)
 // are read once by a quiet thread, and the system keeps them in memory.
 void CLocatorAPI::read_ahead(LPCSTR path, LPCSTR folder)
 {
+	FilesRead guard;
 	string_path from;
 	update_path(from, path, folder);
 	xr_strlwr(from);
@@ -1691,6 +1720,7 @@ void CLocatorAPI::read_ahead(LPCSTR path, LPCSTR folder)
 
 int CLocatorAPI::file_length(LPCSTR src)
 {
+	FilesRead guard;
 	files_it I = file_find_it(src);
 	return (I != m_files.end()) ? I->size_real : -1;
 }
@@ -1732,6 +1762,7 @@ return get_path(initial)->_update(dest,src);
 
 u32 CLocatorAPI::get_file_age(LPCSTR nm)
 {
+	FilesRead guard;
 	// проверить нужно ли пересканировать пути
 	check_pathes();
 
@@ -1767,6 +1798,7 @@ void CLocatorAPI::set_file_age(LPCSTR nm, u32 age)
 
 void CLocatorAPI::rescan_path(LPCSTR full_path, BOOL bRecurse)
 {
+	FilesWrite guard;
 	file desc;
 	desc.name = full_path;
 	files_it I = m_files.lower_bound(desc);
@@ -1791,6 +1823,55 @@ void CLocatorAPI::rescan_path(LPCSTR full_path, BOOL bRecurse)
 	}
 	bNoRecurse = !bRecurse;
 	Recurse(full_path);
+}
+
+// The author changes files of the project while the game runs. The project and what it stands on are the last layers,
+// the hundreds of mods below do not change.
+void CLocatorAPI::rescan_layers()
+{
+	FilesWrite guard;
+	forget_lists();
+	const size_t first = gammaLayers.size() > 3 ? gammaLayers.size() - 3 : 0;
+	xr_vector<xr_string> gone;
+	for (const file& entry : m_files)
+	{
+		if (!entry.real || entry.vfs != 0xffffffff) continue;
+		for (size_t i = first; i < gammaLayers.size(); ++i)
+		{
+			if (strncmp(entry.real, gammaLayers[i].c_str(), gammaLayers[i].size())) continue;
+			if (GetFileAttributes(entry.real) == INVALID_FILE_ATTRIBUTES) gone.push_back(entry.name);
+			break;
+		}
+	}
+	for (const xr_string& name : gone)
+	{
+		file desc;
+		desc.name = name.c_str();
+		files_it I = m_files.find(desc);
+		if (I == m_files.end()) continue;
+		char* str = LPSTR(I->name);
+		m_files.erase(I);
+		xr_free(str);
+		// The file of a lower layer comes back
+		for (size_t i = gammaLayers.size(); i--;)
+		{
+			const xr_string real = gammaLayers[i] + (name.c_str() + gammaTarget.size());
+			WIN32_FILE_ATTRIBUTE_DATA info;
+			if (!GetFileAttributesEx(real.c_str(), GetFileExInfoStandard, &info) ||
+				info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) continue;
+			gammaLayer = gammaLayers[i];
+			Register(real.c_str(), 0xffffffff, 0, 0, info.nFileSizeLow, info.nFileSizeLow, 0);
+			gammaLayer.clear();
+			break;
+		}
+	}
+	for (size_t i = first; i < gammaLayers.size(); ++i)
+	{
+		gammaLayer = gammaLayers[i];
+		bNoRecurse = false;
+		Recurse(gammaLayer.c_str());
+		gammaLayer.clear();
+	}
 }
 
 void CLocatorAPI::rescan_pathes()

@@ -2,6 +2,7 @@
 //////////////////////////////////////////////////////////////////////
 
 #include "stdafx.h"
+#include "../../xrEngine/GammaHost.h"
 #pragma hdrstop
 
 #pragma warning(disable:4995)
@@ -845,6 +846,14 @@ extern void GetMonitorResolution(u32& horizontal, u32& vertical);
 void CHW::selectResolution(u32& dwWidth, u32& dwHeight, BOOL bWindowed)
 {
     fill_vid_mode_list(this);
+	if (GammaHost::owner())
+	{
+		RECT r;
+		GetClientRect(RDEVICE.m_hWnd, &r);
+		dwWidth = _max(u32(r.right), 320u);
+		dwHeight = _max(u32(r.bottom), 200u);
+		return;
+	}
 
     if (psCurrentVidMode[0] == 0 || psCurrentVidMode[1] == 0)
         GetMonitorResolution(psCurrentVidMode[0], psCurrentVidMode[1]);
@@ -1079,6 +1088,7 @@ BOOL CHW::support(D3DFORMAT fmt, DWORD type, DWORD usage)
 
 void CHW::updateWindowProps(HWND m_hWnd)
 {
+	if (GammaHost::owner()) return; // the editor keeps the window
 	//	BOOL	bWindowed				= strstr(Core.Params,"-dedicated") ? TRUE : !psDeviceFlags.is	(rsFullscreen);
     BOOL bWindowed = (g_screenmode != 2);
 
@@ -1141,7 +1151,7 @@ void CHW::updateWindowProps(HWND m_hWnd)
     RECT winRect;
     GetClientRect(m_hWnd, &winRect);
     MapWindowPoints(m_hWnd, nullptr, reinterpret_cast<LPPOINT>(&winRect), 2);
-    ClipCursor(&winRect);
+    GammaHost::clip(winRect);
 }
 
 

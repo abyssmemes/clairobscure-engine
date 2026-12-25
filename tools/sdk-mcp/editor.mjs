@@ -155,4 +155,8 @@ export function registerEditor(server, root) {
   }, args => request('compile',args));
   tool('editor_play','Start or stop the game from the editor.',{stop:z.boolean().optional()},
     ({stop}) => request(stop?'stop':'play'));
+  tool('editor_world','Start the whole seamless world inside the Game page of the editor. Loading takes about half a minute.',{},
+    () => request('world'));
+  tool('editor_live','Run a piece of Lua in the running scene. The module gre_live has near, about, choose, move, spawn, remove, undo, keep, set, reload, look_at, fly, state.',
+    {code:z.string().max(100000)}, args => request('live',args));
 }

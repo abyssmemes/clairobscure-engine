@@ -1331,6 +1331,15 @@ void CAI_Stalker::net_Relcase(CObject* O)
 	sight().remove_links(O);
 	movement().remove_links(O);
 
+	// The weapon chosen for the next fight can leave the world before the next choice
+	if (const CInventoryItem* item = smart_cast<CInventoryItem*>(O))
+	{
+		if (m_best_item_to_kill == item) m_best_item_to_kill = 0, m_item_actuality = false;
+		if (m_best_ammo == item) m_best_ammo = 0, m_item_actuality = false;
+		if (m_best_found_item_to_kill == item) m_best_found_item_to_kill = 0, m_item_actuality = false;
+		if (m_best_found_ammo == item) m_best_found_ammo = 0, m_item_actuality = false;
+	}
+
 	if (!g_Alive())
 		return;
 

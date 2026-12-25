@@ -63,6 +63,7 @@
 #include "alife_graph_registry.h"
 
 #include "GammaStageScript.h"
+#include "GammaLive.h"
 using namespace luabind;
 
 extern ENGINE_API float ps_r2_sun_shafts_min;
@@ -2207,6 +2208,7 @@ void CLevel::script_register(lua_State* L)
 {
 	GammaSwarmLife::register_script(L);
 	GammaStageScript::register_script(L);
+	GammaLive::register_script(L);
 	module(L)
 		[
 			class_<CEnvDescriptor>("CEnvDescriptor")

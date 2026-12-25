@@ -1,4 +1,5 @@
 #include "stdafx.h"
+#include "CameraManager.h"
 #pragma hdrstop
 
 #include "xr_input.h"
@@ -189,6 +190,8 @@ BOOL b_altF4 = FALSE;
 
 void CInput::KeyUpdate()
 {
+	if (gamma_eye.on) return; // the free camera of the editor takes the keys itself
+
 	if (b_altF4) return;
 
 	HRESULT hr;
@@ -370,6 +373,8 @@ BOOL CInput::iGetAsyncBtnState(int btn)
 
 void CInput::MouseUpdate()
 {
+	if (gamma_eye.on) return; // the free camera of the editor takes the keys itself
+
 	HRESULT hr;
 	DWORD dwElements = MOUSEBUFFERSIZE;
 	static const auto od = std::make_unique<DIDEVICEOBJECTDATA[]>(MOUSEBUFFERSIZE);

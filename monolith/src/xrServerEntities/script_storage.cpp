@@ -473,7 +473,7 @@ void CScriptStorage::reinit()
     luajit::open_lib(lua(), LUA_DBLIBNAME, luaopen_debug);
 #else //!DEBUG
 
-    if (strstr(Core.Params, "-dbg"))
+    if (strstr(Core.Params, "-dbg") || strstr(Core.Params, "-gre_live"))
         luajit::open_lib(lua(), LUA_DBLIBNAME, luaopen_debug);
 #endif //-DEBUG
 

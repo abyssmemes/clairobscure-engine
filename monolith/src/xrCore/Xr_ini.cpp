@@ -1138,6 +1138,42 @@ bool CInifile::save_as(LPCSTR new_fname)
 	return (true);
 }
 
+u32 CInifile::refresh(CInifile& from)
+{
+	// Somebody may still hold the text of an old line
+	static xr_vector<shared_str> old;
+	u32 changed = 0;
+	Root fresh;
+	for (Sect*& s : from.DATA)
+	{
+		RootIt I = std::lower_bound(DATA.begin(), DATA.end(), *s->Name, sect_pred);
+		if (I == DATA.end() || xr_strcmp(*(*I)->Name, *s->Name))
+		{
+			changed += _max(u32(s->Data.size()), 1u);
+			fresh.push_back(s);
+			s = nullptr;
+			continue;
+		}
+		Items &a = (*I)->Data, &b = s->Data;
+		bool same = a.size() == b.size();
+		u32 differ = 0;
+		for (u32 i = 0; i < b.size(); ++i)
+			if (i >= a.size() || a[i].first != b[i].first || a[i].second != b[i].second) same = false, ++differ;
+		if (same) continue;
+		changed += _max(differ, 1u);
+		for (Item& i : a) old.push_back(i.first), old.push_back(i.second);
+		a.swap(b);
+	}
+	from.DATA.erase(std::remove(from.DATA.begin(), from.DATA.end(), nullptr), from.DATA.end());
+	if (!fresh.empty())
+	{
+		DATA.insert(DATA.end(), fresh.begin(), fresh.end());
+		std::sort(DATA.begin(), DATA.end(), [](const Sect* a, const Sect* b) { return xr_strcmp(*a->Name, *b->Name) < 0; });
+	}
+	if (changed) m_cache.clear();
+	return changed;
+}
+
 BOOL CInifile::section_exist(LPCSTR S) const
 {
 	if (S && m_cache.find(S) != m_cache.end()) {

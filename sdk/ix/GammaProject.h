@@ -11,6 +11,7 @@ class Project {
     std::string id, name, start;
     std::vector<std::string> regions;
     std::string requested;
+    bool wide=false; // the project stands on the whole seamless world and changes its scripts, settings and things
     static bool identifier(const std::string& s) {
         return !s.empty() && s.size()<=63 &&
             s.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789_-")==std::string::npos;
@@ -70,6 +71,7 @@ private:
         if (libs["objects"]!="rawdata/objects" || libs["levels"]!="rawdata/levels" || libs["game"]!="gamedata" ||
             !mounted("$objects$","rawdata/objects") || !mounted("$maps$","rawdata/levels") ||
             !mounted("$game_data$","gamedata")) return false;
+        wide=doc.contains("world") && doc["world"].is_boolean() && doc["world"].get<bool>();
         std::set<std::string> seen;
         regions.clear();
         for (const auto& entry:doc["regions"]) {
@@ -81,7 +83,7 @@ private:
             if (!FS.exist(filename)) return false;
             regions.push_back(region);
         }
-        if (!seen.count(start)) return false;
+        if (!seen.count(start) && !(wide && start.empty())) return false;
         Msg("GRE project: id=%s regions=%u start=%s",id.c_str(),unsigned(regions.size()),start.c_str());
         return true;
     }
@@ -93,6 +95,7 @@ public:
         }
         ImGui::EndMenu();
     }
+    bool world() const { return wide; }
     const char* currentRegion() const {
         if (LTools->m_LastFileName.empty()) return nullptr;
         std::error_code ec;

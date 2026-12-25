@@ -588,6 +588,25 @@ class Bridge {
             else reply={{"playing",true}};
             return error.empty();
         });
+        // The running game: opens its page, starts the whole world, runs a piece of Lua in the scene
+        if (op=="world") return once([](Json& reply,std::string& error) {
+            if (playing()) { error="The game is already running"; return; }
+            if (!worldFolder()) { error="The whole world is not prepared"; return; }
+            Workspace::get().openGame()->start("");
+            reply={{"starting",true}};
+        });
+        if (op=="live") {
+            auto answer=std::make_shared<std::pair<int,std::string>>(0,"");
+            if (!stage.link.open()) return once([](Json&,std::string& error){ error="The game is not running or still loads"; });
+            stage.link.run(text(args,"code"),[answer](bool ok,const std::string& t){ *answer={ok?1:2,t}; });
+            return [answer,until=GetTickCount64()+15000](Json& reply,std::string& error) {
+                if (!answer->first && GetTickCount64()<until) return false;
+                if (!answer->first) { error="The game does not answer"; return true; }
+                if (answer->first==2) error=answer->second;
+                else { auto json=Json::parse(answer->second,nullptr,false); reply={{"answer",json.is_discarded()?Json(answer->second):json}}; }
+                return true;
+            };
+        }
         if (op=="stop") return once([](Json& reply,std::string&){ stopGame(); reply={{"playing",playing()}}; });
         return {};
     }

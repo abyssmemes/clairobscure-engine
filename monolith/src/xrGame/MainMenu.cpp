@@ -1,4 +1,5 @@
 #include "stdafx.h"
+#include "../xrEngine/GammaHost.h"
 #include "MainMenu.h"
 #include "UI/UIDialogWnd.h"
 #include "ui/UIMessageBoxEx.h"
@@ -547,7 +548,7 @@ void CMainMenu::OnDeviceCreate()
 	RECT winRect;
 	GetClientRect(Device.m_hWnd, &winRect);
 	MapWindowPoints(Device.m_hWnd, nullptr, reinterpret_cast<LPPOINT>(&winRect), 2);
-	ClipCursor(&winRect);
+	GammaHost::clip(winRect);
 }
 
 

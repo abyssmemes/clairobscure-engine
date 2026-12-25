@@ -2,12 +2,18 @@
 [CmdletBinding()]
 param([string]$Project="$PSScriptRoot/../.build/gre-gamma",
       [string]$GammaProfile="F:/Anomaly Gamma",
+      [switch]$World,
       [ValidatePattern('^[a-z0-9_-]{1,63}$')][string]$Initialize,
       [ValidatePattern('^[a-z][a-z0-9_-]{0,62}$')][string]$Import,
       [switch]$Open,[switch]$LoadStart,[switch]$VerifyActor,[switch]$VerifyBuild,[switch]$VerifySave,[switch]$VerifyHierarchy,[switch]$VerifyText,[switch]$VerifyGraph,[switch]$InvalidGraph,[switch]$VerifyCommands,[switch]$VerifyInspector,
       [ValidateSet('create','update','reopen')][string]$VerifyPrefab,
       [ValidatePattern('^[\w.-]+(?:[\\/][\w.-]+)*\.object$')][string]$VerifyTabs, [switch]$Capture)
 $ErrorActionPreference='Stop'
+# A world project has no level of its own: it changes the big seamless world.
+if ($World) {
+    if ($Initialize -or $Import) {throw '-World has no start level'}
+    foreach($folder in 'rawdata/objects','rawdata/levels','gamedata/scripts','gamedata/configs') {$null=New-Item -ItemType Directory -Force -Path "$Project/$folder"}
+}
 if ($Import) {
     if ($Initialize -or $VerifyTabs) {throw '-Import initializes a new project and cannot verify an existing one'}
     if (!(Test-Path -LiteralPath $Project)) { $null=New-Item -ItemType Directory -Path $Project }
@@ -70,6 +76,18 @@ if ($Initialize) {
         start=$Initialize
     }
 }
+if ($World -and !(Test-Path -LiteralPath $marker)) {
+    $metadata=[ordered]@{
+        version=2
+        id="p_$([Guid]::NewGuid().ToString('N'))"
+        name=(Split-Path $projectDir -Leaf)
+        tags=@()
+        libraries=[ordered]@{objects='rawdata/objects';levels='rawdata/levels';game='gamedata'}
+        regions=@()
+        start=''
+        world=$true
+    }
+}
 $game=Join-Path $projectDir 'gamedata'
 $engine=[IO.Path]::GetFullPath("$PSScriptRoot/../monolith/_build/_game/bin_dbg")
 foreach($required in "$ix/gamedata/configs/system.ltx","$ix/gamedata/shaders/editor","$ix/gamedata/textures/ed","$projectDir/rawdata/objects","$projectDir/rawdata/levels",$game){
@@ -130,6 +148,8 @@ $lines=foreach($line in Get-Content -LiteralPath "$ix/fs.ltx"){
             '$gre_forge$ = false| false| '+$forge+'\|'
             '$gre_runtime$ = false| false| '+$runtime+'\'
             if([IO.Directory]::Exists($engine)){'$gre_engine$ = false| false| '+$engine+'\'}
+            $wholeWorld=[IO.Path]::GetFullPath("$PSScriptRoot/../.build/gre-one/play")
+            if([IO.Directory]::Exists($wholeWorld)){'$gre_world$ = false| false| '+$wholeWorld+'\'}
             '$gre_libraries$ = false| false| '+$profileData.Root+'\Anomaly\bin\'
             '$gre_editor_textures$ = true| false| '+$ix+'\gamedata\textures\'
             if(Test-Path -LiteralPath "$projectDir/source/gamedata/textures" -PathType Container){
@@ -142,7 +162,7 @@ $lines=foreach($line in Get-Content -LiteralPath "$ix/fs.ltx"){
         "$($Matches[1]) $path\|$($Matches[5])"
     }else{$line}
 }
-if ($Initialize) {
+if ($metadata) {
     $json=$metadata | ConvertTo-Json -Depth 5
     $output=[IO.File]::Open($marker,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write)
     try {
@@ -157,7 +177,22 @@ Get-GreGammaMounts $profileData | Set-Content -LiteralPath $mountFile -Encoding 
 # Play reads GAMMA, our start script and the compiled project, in this order.
 $play=[IO.Directory]::CreateDirectory("$projectDir/play/appdata").Parent.FullName
 $starter=[IO.Path]::GetFullPath("$PSScriptRoot/../sdk/play/gamedata")
-Get-GreMonolithFileSystem $profileData "$starter\","$game\" | Set-Content -LiteralPath "$play/fsgame.ltx" -Encoding ascii
+# Our menu, loading screen, settings, texts and weather data. The rest of the world files is only for the seamless world.
+$whole=[IO.Path]::GetFullPath("$PSScriptRoot/../.build/gre-one/gamedata")
+$look=[IO.Path]::GetFullPath("$PSScriptRoot/../.build/coe-look/gamedata")
+$above=@("$starter\")
+if([IO.Directory]::Exists("$whole\textures\ui")){
+    if([IO.Directory]::Exists($look)){[IO.Directory]::Delete($look,$true)}
+    $files=@(Get-Item -Path "$whole\scripts\clair_*.script","$whole\scripts\gre_graphics_mcm.script","$whole\configs\mod_system_*clair*.ltx")+
+        @(Get-ChildItem -LiteralPath "$whole\configs\clair","$whole\configs\gamma_ray","$whole\configs\environment","$whole\configs\text","$whole\configs\ui","$whole\textures\ui","$whole\textures\clair" -File -Recurse)
+    foreach($file in $files){
+        $to=$look+$file.FullName.Substring($whole.Length)
+        $null=[IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($to))
+        $null=New-Item -ItemType HardLink -Path $to -Target $file.FullName
+    }
+    $above+="$look\"
+}
+Get-GreMonolithFileSystem $profileData ($above+"$game\") | Set-Content -LiteralPath "$play/fsgame.ltx" -Encoding ascii
 # Settings that the user changes in the game are kept.
 if(!(Test-Path -LiteralPath "$play/appdata/user.ltx")){
     @(Get-GreGammaUserSettings $profileData)+@('rs_screenmode windowed','vid_mode 1600x900','rs_v_sync off','keypress_on_start 0','r3_msaa st_opt_off') |
@@ -172,7 +207,7 @@ Copy-Item -LiteralPath "$GammaProfile/Anomaly/bin/soft_oal.dll","$GammaProfile/A
 if(!$Open -and !$VerifyTabs){return Get-Item -LiteralPath $dest}
 $exe=Get-Item -LiteralPath "$PSScriptRoot/../.build/ix-out/bin/RelWithDebInfo/GammaRayEditor.exe"
 if($Open){
-    $started=Start-Process -FilePath $exe.FullName -WorkingDirectory $projectDir -ArgumentList '-fsltx gre.generated.ltx -gamma-load-start' -PassThru
+    $started=Start-Process -FilePath $exe.FullName -WorkingDirectory $projectDir -ArgumentList "-fsltx gre.generated.ltx$(if(!$World){' -gamma-load-start'})" -PassThru
     Write-Host "GRE process $($started.Id)"
     return $started
 }

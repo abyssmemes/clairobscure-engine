@@ -182,6 +182,14 @@ public:
 	virtual ~CCameraManager();
 };
 
+// The free camera of the editor. When on, the world is seen from here and not from the eyes of the player.
+struct GammaEye
+{
+	bool on = false;
+	Fvector place = {0, 0, 0}, look = {0, 0, 1};
+};
+ENGINE_API extern GammaEye gamma_eye;
+
 ENGINE_API extern SPPInfo pp_identity;
 ENGINE_API extern SPPInfo pp_zero;
 

@@ -1,4 +1,5 @@
 #include "stdafx.h"
+#include "../xrEngine/CameraManager.h"
 #include "HUDManager.h"
 #include "hudtarget.h"
 #include "actor.h"
@@ -291,7 +292,7 @@ extern ENGINE_API BOOL bShowPauseString;
 void CHUDManager::RenderUI()
 {
 	static const bool cleanFrame = strstr(GetCommandLineA(), "--gre-clean-frame") != nullptr;
-	if (cleanFrame) return;
+	if (cleanFrame || gamma_eye.on) return; // the free camera sees the world without the signs of the player
 	if (!psHUD_Flags.is(HUD_DRAW_RT2))
 		return;
 

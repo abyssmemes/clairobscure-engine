@@ -30,6 +30,7 @@
 //Alundaio
 #include "pch_script.h"
 #include "../../xrServerEntities/script_engine.h"
+#include "GammaLive.h"
 
 //-Alundaio
 
@@ -52,6 +53,7 @@ extern float g_fTimeFactor;
 
 void CLevel::IR_OnMouseWheel(int direction)
 {
+	if (GammaLive::flying()) return;
 	if (g_bDisableAllInput) return;
 
 	/* avo: script callback */
@@ -105,6 +107,7 @@ void CLevel::IR_OnMouseHold(int btn)
 
 void CLevel::IR_OnMouseMove(int dx, int dy)
 {
+	if (GammaLive::flying()) return;
     ::luabind::functor<bool> funct;
     if (ai().script_engine().functor("level_input.on_mouse_move", funct))
     {
@@ -159,6 +162,7 @@ extern string_path g_last_saved_game;
 
 void CLevel::IR_OnKeyboardPress(int key)
 {
+	if (GammaLive::flying()) return;
 	if (Device.dwPrecacheFrame)
 		return;
 
@@ -607,6 +611,7 @@ void CLevel::IR_OnKeyboardRelease(int key)
 
 void CLevel::IR_OnKeyboardHold(int key)
 {
+	if (GammaLive::flying()) return;
     ::luabind::functor<bool> funct;
     if (ai().script_engine().functor("level_input.on_key_hold", funct))
     {

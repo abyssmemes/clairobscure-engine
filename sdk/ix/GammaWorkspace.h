@@ -13,15 +13,13 @@
 #include "GammaGameMaterials.h"
 #include "GammaShaders.h"
 #include "GammaActor.h"
+#include "GammaGame.h"
 #include "GammaParticles.h"
 #include "Viewports/ViewportParticle.h"
 #include "../xrECore/Editor/imgui_EditorEx.h"
 
 namespace GammaSDK {
-bool playing();
-bool startGame(const char* level);
 void shutdownGame();
-void stopGame();
 // One host, one selected document. IX owns the camera and rendering resources
 // for each viewport. Only the selected form is drawn into the central dock.
 class Workspace {
@@ -259,9 +257,25 @@ public:
     bool play() {
         if (!ready()) return false;
         const auto* region=Project::get().playRegion();
-        return region && startGame(region);
+        if (!region) return false;
+        openGame()->start(region);
+        return true;
+    }
+    // The page of the running game, one for the whole editor
+    GameView* openGame() {
+        for (auto& doc:documents) if (doc.key=="game") { pending=doc.asset; return static_cast<GameView*>(doc.asset); }
+        auto* view=new GameView;
+        view->level_(Project::get().currentRegion());
+        documents.push_back({"game","Game###gre-game-view",nullptr,view});
+        pending=view;
+        return view;
     }
     void finishFrame() {
+        for (auto& doc:documents) if (doc.key=="game") {
+            auto* view=static_cast<GameView*>(doc.asset);
+            view->tick();
+            if (doc.asset!=active) view->hide();
+        }
         if (!ImGui::IsAnyItemActive()) history.endDrag();
         // ImGui draw commands retain the viewport texture until Present.
         if (!changedShaders.empty()) {
@@ -390,7 +404,10 @@ public:
     bool saveActive() {
         auto* asset=active;
         if (!asset) return false;
-        if (asset->save()) return true;
+        if (asset->save()) {
+            for (auto& doc:documents) if (doc.asset==asset) GameView::saved(std::filesystem::path(doc.key.c_str()));
+            return true;
+        }
         Msg("! GRE: could not save asset");
         return false;
     }

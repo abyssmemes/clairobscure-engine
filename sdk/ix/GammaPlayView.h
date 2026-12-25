@@ -1,5 +1,5 @@
 #pragma once
-// Play starts the Monolith engine as its own window. The editor stays usable.
+// Play starts the Monolith engine as its own process, its window stands in the Game page (GammaGame.h).
 // The game reads the compiled project above the installed GAMMA. Everything it
 // writes goes to <project>/play. The launcher prepares that folder.
 #include <filesystem>
@@ -13,6 +13,7 @@ class PlayView {
             if (*handle) CloseHandle(*handle);
             *handle=nullptr;
         }
+        stage.reset();
     }
     bool fail(const char* source) {
         Msg("! GRE Play: %s, error=%u",source,unsigned(GetLastError()));
@@ -24,9 +25,10 @@ public:
     void stop() { if (child) TerminateJobObject(job,0); }
     bool start(const char* level) {
         if (running()) return false;
+        stage.fell=false;
         namespace fs=std::filesystem;
         std::error_code error;
-        const auto root=fs::current_path()/"play";
+        const auto root=level?fs::current_path()/"play":fs::path(worldFolder());
         string_path engine,libraries;
         FS.update_path(engine,"$gre_engine$","AnomalyDX11.exe");
         FS.update_path(libraries,"$gre_libraries$","");
@@ -36,6 +38,7 @@ public:
         fs::create_directories(configs,error);
         if (!fs::copy_file(root/"axr_options.ltx",configs/"axr_options.ltx",fs::copy_options::overwrite_existing,error))
             return fail("prepare the project with tools/editor-project.ps1");
+        if (level) {
         // Start on the ground below the editor camera.
         auto position=UI->CurrentView().m_Camera.GetPosition();
         SRayPickInfo hit;
@@ -47,6 +50,7 @@ public:
             <<"\nyaw = "<<-look.getH()<<'\n';
         start.close();
         if (!start) return fail("start position");
+        }
         JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits{};
         limits.BasicLimitInformation.LimitFlags=JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
         job=CreateJobObjectW(nullptr,nullptr);
@@ -55,8 +59,28 @@ public:
         std::wstring path(32768,0);
         path.resize(GetEnvironmentVariableW(L"PATH",path.data(),DWORD(path.size())));
         SetEnvironmentVariableW(L"PATH",(fs::path(libraries).wstring()+L";"+path).c_str());
+        std::wstring place;
+        // The files of a world project lie on top of the world
+        fs::create_directories(fs::current_path()/"gamedata"/"configs",error);
+        if (!level && Project::get().world()) {
+            std::ifstream from(root/"fsgame.ltx");
+            std::ofstream to(root/"fsgame_project.ltx",std::ios::trunc);
+            std::string line;
+            while (std::getline(from,line)) {
+                if (line.rfind("$game_data$",0)==0) to<<"$gre_layer_900$ = true|false|"<<(fs::current_path()/"gamedata").string()<<"\\|\n";
+                to<<line<<'\n';
+            }
+            to.close();
+            if (!to) return fail("file system of the project");
+            place=L" -fsltx fsgame_project.ltx";
+        }
+        if (stage.host) {
+            const auto& r=stage.rect;
+            place+=L" -gre_host "+std::to_wstring(reinterpret_cast<unsigned long long>(stage.host))+L" -gre_place "+
+                std::to_wstring(r.left)+L","+std::to_wstring(r.top)+L","+std::to_wstring(r.right-r.left)+L","+std::to_wstring(r.bottom-r.top);
+        }
         auto command=L"\""+fs::path(engine).wstring()+
-            L"\" -nosplash -nointro -start server(all/single/alife/new) client(localhost)";
+            L"\" -nosplash -nointro -gre_live"+place+L" -start server(all/single/alife/new) client(localhost)";
         STARTUPINFOW si{};
         si.cb=sizeof(si);
         PROCESS_INFORMATION pi{};
@@ -72,19 +96,32 @@ public:
         if (!launched) { TerminateProcess(child,ERROR_PROCESS_ABORTED); return fail("attach"); }
         // Leave the memory to the game. The editor takes back what it needs.
         SetProcessWorkingSetSize(GetCurrentProcess(),SIZE_T(-1),SIZE_T(-1));
-        Msg("GRE Play started: pid=%u level=%s",unsigned(pi.dwProcessId),level);
+        stage.process=pi.dwProcessId;
+        Msg("GRE Play started: pid=%u level=%s",unsigned(pi.dwProcessId),level?level:"world");
         return true;
     }
     void pump() {
         if (!child || WaitForSingleObject(child,0)!=WAIT_OBJECT_0) return;
         DWORD code=0;
         GetExitCodeProcess(child,&code);
+        stage.fell=code!=0;
         Msg(code?"! GRE Play stopped: exit=%u. See play/appdata/logs":"GRE Play stopped: exit=%u",unsigned(code));
         cleanup();
     }
     void shutdown() { stop(); cleanup(); }
 };
 static PlayView game;
+// The whole seamless world, when the launcher found it
+const char* worldFolder() {
+    static const std::string folder=[] {
+        string_path path;
+        if (!FS.path_exist("$gre_world$")) return std::string();
+        FS.update_path(path,"$gre_world$","");
+        std::error_code error;
+        return std::filesystem::exists(std::filesystem::path(path)/"axr_options.ltx",error)?std::string(path):std::string();
+    }();
+    return folder.empty()?nullptr:folder.c_str();
+}
 bool playing() { return game.running(); }
 bool startGame(const char* level) { return game.start(level); }
 void shutdownGame() { game.shutdown(); }

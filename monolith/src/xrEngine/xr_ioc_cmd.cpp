@@ -1,4 +1,5 @@
 #include "stdafx.h"
+#include "GammaHost.h"
 #include "igame_level.h"
 
 //#include "xr_effgamma.h"
@@ -535,6 +536,11 @@ public:
 
 	virtual void Execute(LPCSTR args)
 	{
+		if (GammaHost::owner())
+		{
+			g_screenmode = 1; // the editor keeps the window
+			return;
+		}
 		u32 prev_mode = g_screenmode;
 		CCC_Token::Execute(args);
 
@@ -585,7 +591,7 @@ public:
 		RECT winRect;
 		GetClientRect(Device.m_hWnd, &winRect);
 		MapWindowPoints(Device.m_hWnd, nullptr, reinterpret_cast<LPPOINT>(&winRect), 2);
-		ClipCursor(&winRect);
+		GammaHost::clip(winRect);
 	}
 };
 //-----------------------------------------------------------------------

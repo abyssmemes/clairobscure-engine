@@ -1,4 +1,5 @@
 #include "stdafx.h"
+#include "GammaHost.h"
 #include "resource.h"
 #include "dedicated_server_only.h"
 
@@ -69,8 +70,14 @@ PROTECT_API void CRenderDevice::Initialize()
 		SetRect(&rc, 0, 0, 640, 480);
 		AdjustWindowRect(&rc, m_dwWindowStyle, FALSE);
 
+		if (const HWND owner = GammaHost::owner())
+		{
+			const RECT r = GammaHost::place();
+			m_hWnd = CreateWindowEx(WS_EX_TOOLWINDOW, wndclass, "Clair Obscure Engine", m_dwWindowStyle = WS_POPUP,
+				r.left, r.top, r.right - r.left, r.bottom - r.top, owner, 0, hInstance, 0L);
+		}
 		// Create the render window
-		m_hWnd = CreateWindowEx(WS_EX_TOPMOST,
+		else m_hWnd = CreateWindowEx(WS_EX_TOPMOST,
 		                        wndclass, "Clair Obscure Engine", m_dwWindowStyle,
 		                        /*rc.left, rc.top, */CW_USEDEFAULT, CW_USEDEFAULT,
 		                        (rc.right - rc.left), (rc.bottom - rc.top), 0L,

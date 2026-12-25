@@ -1,4 +1,5 @@
 #include "stdafx.h"
+#include "GammaHost.h"
 
 //#include "resourcemanager.h"
 #include "../Include/xrRender/DrawUtils.h"
@@ -202,7 +203,7 @@ PROTECT_API void CRenderDevice::Create()
 		true
 	);
 
-	if (g_screenmode == 1)
+	if (g_screenmode == 1 && !GammaHost::owner())
 	{
 		u32 w, h;
 		GetMonitorResolution(w, h);
@@ -215,8 +216,8 @@ PROTECT_API void CRenderDevice::Create()
 	RECT winRect;
 	GetClientRect(m_hWnd, &winRect);
 	MapWindowPoints(m_hWnd, nullptr, reinterpret_cast<LPPOINT>(&winRect), 2);
-	ClipCursor(&winRect);
-	SetActiveWindow(m_hWnd);
+	GammaHost::clip(winRect);
+	if (!GammaHost::owner()) SetActiveWindow(m_hWnd);
 
 	string_path fname;
 	FS.update_path(fname, "$game_data$", "shaders.xr");

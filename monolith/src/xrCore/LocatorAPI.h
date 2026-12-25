@@ -190,6 +190,7 @@ public:
 	void auth_runtime(void*);
 
 	void rescan_path(LPCSTR full_path, BOOL bRecurse);
+	void rescan_layers();
 	// editor functions
 	void rescan_pathes();
 	void lock_rescan();
