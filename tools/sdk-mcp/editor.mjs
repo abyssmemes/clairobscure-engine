@@ -114,6 +114,10 @@ export function registerEditor(server, root) {
   tool('editor_library','List what can be placed: library models, spawn sections or group templates.',{
     type:kind, text:z.string().max(200).optional(), ...page
   }, args => request('library',args), read);
+  tool('editor_assets','The library of everything in the game: things, people, beasts, models, sounds, particles, textures. Finds by words inside a folder, or puts one entry into the open level. The game started from it gets the thing at once.',{
+    search:z.string().max(100).optional(), folder:z.string().max(200).optional().describe('For example Weapons/Rifles, * for favorites'),
+    put:z.string().max(300).optional().describe('A key from the found list'), x:z.number().min(0).max(1).optional().describe('Point of the picture, 0..1'), y:z.number().min(0).max(1).optional(), ...page
+  }, args => request('assets',args));
   const place = {position:vector.optional(), rotation:vector.optional().describe('Degrees'), scale:vector.optional(),
     ground:z.boolean().optional().describe('Drop onto the first surface below')};
   tool('editor_edit','Edit the open level. All operations form one undo step. If one fails, nothing is changed. Pass the revision you read to refuse an edit over newer changes. The level is not saved.',{

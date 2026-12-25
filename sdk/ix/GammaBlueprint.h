@@ -76,6 +76,7 @@ class Blueprint final: public Asset {
     static std::string title(const BP::Node& n) {
         return n.op->group=="Variables"?n.op->title+" "+n.value("name"):n.op->title;
     }
+public:
     // Letters typed with the Russian layout by mistake, as the same keys of the English one
     static std::string typed(const char* s) {
         static const char* keys="f,dult;pbqrkvyjghcnea[wxio]sm'.z";    // from the first letter of the alphabet to the last
@@ -89,6 +90,7 @@ class Blueprint final: public Asset {
         }
         return out;
     }
+private:
     static bool matches(const std::string& name,const char* part) {
         const auto size=strlen(part);
         for (auto* s=name.c_str();*s;++s) if (!_strnicmp(s,part,size)) return true;
@@ -113,6 +115,11 @@ class Blueprint final: public Asset {
             char text[512];
             strncpy_s(text,now.c_str(),_TRUNCATE);
             if (ImGui::InputText("##v",text,sizeof(text),p.type=="number"?ImGuiInputTextFlags_CharsScientific:0)) { now=text; done=true; }
+            // A name out of the library
+            if (ImGui::BeginDragDropTarget()) {
+                if (auto* got=ImGui::AcceptDragDropPayload("GRE_NAME")) { now=static_cast<const char*>(got->Data); done=true; }
+                ImGui::EndDragDropTarget();
+            }
         }
         if (done) {
             const auto before=graph;

@@ -195,17 +195,63 @@ function move_to(id, x, y)
 	return p and move(id, xyz(p)) or "false"
 end
 
-function spawn(section, p)
+function spawn(section, p, visual)
 	if not ini_sys:section_exist(section) then return json({error = "No such section"}) end
 	p = point(p)
-	local se = gre_edits.put(section, p)
-	if se then changes[#changes + 1] = {what = "put", id = se.id, name = section, to = xyz(p)} end
-	return se and json({id = se.id, section = section}) or json({error = "Not created"})
+	local se, why = gre_edits.put(section, p, visual)
+	if se then
+		changes[#changes + 1] = {what = "put", id = se.id, name = section, section = visual or section, to = xyz(p)}
+		expected = se.id
+	end
+	return se and json({id = se.id, section = section}) or json({error = why or "Not created"})
 end
 
 function spawn_at(section, x, y)
 	local _, p = hit(x, y)
 	return p and spawn(section, xyz(p)) or json({error = "Nothing under the point"})
+end
+
+-- The library ----------------------------------------------------------------------------------------------------
+-- A frame where a thing that is dragged out of the library will stand
+local SPOT = 64991
+function aim(x, y)
+	if not debug_render then return "false" end
+	local p
+	if x then _, p = hit(x, y) end
+	if not p then debug_render.remove_object(SPOT) return "false" end
+	local ok, box = pcall(function() return debug_render.add_object(SPOT, DBG_ScriptObject.box):cast_dbg_box() end)
+	if not ok then return "false" end
+	local m = matrix():identity()
+	m.c = vector():set(p.x, p.y + .25, p.z)
+	box.matrix, box.size, box.color, box.visible, box.hud = m, vector():set(.25, .25, .25), fcolor():set(1, .75, .25, 1), true, false
+	return "true"
+end
+
+local shows = {}
+function place(what, name, x, y)
+	local _, p = hit(x, y)
+	if not p then return json({error = "Nothing under the point"}) end
+	if what == "thing" then return spawn(name, xyz(p)) end
+	if what == "model" then return spawn("physic_object", xyz(vector():set(p.x, p.y + .3, p.z)), name) end
+	local ok, o = pcall(what == "sound" and sound_object or particles_object, name)
+	if not ok or not o then return json({error = name .. " does not load"}) end
+	if what == "sound" then o:play_at_pos(db.actor, p) else o:play_at_pos(p) end
+	shows[#shows + 1] = {o, time_global() + 12000}
+	return "true"
+end
+local function shown()
+	for i = #shows, 1, -1 do
+		local o, till = shows[i][1], shows[i][2]
+		if time_global() > till or not o:playing() then
+			if o:playing() then o:stop() end
+			table.remove(shows, i)
+		end
+	end
+end
+
+function give(section)
+	if not ini_sys:section_exist(section) then return json({error = "No such section"}) end
+	return alife_create_item(section, db.actor) and "true" or json({error = "Not created"})
 end
 
 function remove(id)
@@ -235,7 +281,7 @@ function keep(path)
 	local list, seen = gre_edits.read(), {}
 	for _, c in ipairs(changes) do
 		if c.what == "put" then
-			seen[c.id] = {what = "put", name = c.name, x = c.to[1], y = c.to[2], z = c.to[3]}
+			seen[c.id] = {what = "put", name = c.name, section = c.section, x = c.to[1], y = c.to[2], z = c.to[3]}
 			list[#list + 1] = seen[c.id]
 		elseif c.what == "move" then
 			local e = seen[c.id]
@@ -385,6 +431,8 @@ end
 
 -- The frame goes after the one who walks
 local function follow()
+	shown()
+	if expected and level.object_by_id(expected) then choose(expected) expected = nil end
 	if chosen and time_global() % 2 == 0 then mark(level.object_by_id(chosen)) end
 end
 function on_game_start()

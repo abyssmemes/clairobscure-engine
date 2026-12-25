@@ -119,7 +119,7 @@ public:
         // An imported level can run before its first build.
         string_path shipped;
         if (!fs::exists(output/"level",ec) && FS.exist(shipped,"$game_levels$",(start+"\\level").c_str())) {
-            Msg("! GRE Play: %s is not built yet. The game shows the original without your edits",start.c_str());
+            Msg("! GRE Play: %s is not built yet. The game shows the original walls and light",start.c_str());
             return start.c_str();
         }
         auto stamp=fs::last_write_time(scene,ec);
@@ -132,11 +132,12 @@ public:
         if (ec) return nullptr;
         for (auto file:{"level","level.geom","level.cform","level.ai","level.ltx"}) {
             const auto path=output/file;
-            if (!fs::is_regular_file(path,ec) || !fs::file_size(path,ec) || ec ||
-                fs::last_write_time(path,ec)<stamp || ec) {
-                Msg("! GRE Play: missing or stale %s",file);
+            if (!fs::is_regular_file(path,ec) || !fs::file_size(path,ec) || ec) {
+                Msg("! GRE Play: missing %s",file);
                 return nullptr;
             }
+            // Things come from the scene by themselves (GammaSceneSync.h), only walls and light wait for a build
+            if (fs::last_write_time(path,ec)<stamp) Msg("! GRE Play: %s is older than the scene, new walls and light need a build",file);
         }
         return start.c_str();
     }

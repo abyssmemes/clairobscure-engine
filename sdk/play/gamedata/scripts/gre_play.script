@@ -29,18 +29,20 @@ function on_game_start()
             return get(group,name)
         end
     end
-    if level.name()=="fake_start" then
+    -- The name of the level is not known yet here
+    do
         local change=_G.ChangeLevel
         _G.ChangeLevel=function(point,lvid,gvid,...)
+            if level.name()~="fake_start" then return change(point,lvid,gvid,...) end
             local vertex=nearest()
             if vertex then
                 point,lvid,gvid=target.point,game_graph():vertex(vertex):level_vertex_id(),vertex
             else printf("! GRE Play: %s is not in the game graph",target.level) end
             return change(point,lvid,gvid,...)
         end
-        return
     end
     local function place()
+        if level.name()=="fake_start" then return end
         UnregisterScriptCallback("actor_on_first_update",place)
         local state=alife_storage_manager.get_state()
         if state.gre_play or level.name()~=target.level then return end

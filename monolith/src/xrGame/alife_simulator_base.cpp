@@ -22,6 +22,7 @@
 #include "level_graph.h"
 #include "inventory_upgrade_manager.h"
 #include "level.h"
+#include "GammaLive.h"
 
 #pragma warning(push)
 #pragma warning(disable:4995)
@@ -123,7 +124,12 @@ CSE_Abstract* CALifeSimulatorBase::spawn_item(LPCSTR section, const Fvector& pos
 	abstract->set_name_replace(s_name_replace);
 
 	CSE_ALifeDynamicObject* dynamic_object = smart_cast<CSE_ALifeDynamicObject*>(abstract);
-	VERIFY(dynamic_object);
+	if (!dynamic_object)
+	{
+		Msg("! [%s] is a part of other things and does not live in the world by itself", section);
+		F_entity_Destroy(abstract);
+		return nullptr;
+	}
 
 	//оружие спавним с полным магазинои
 	CSE_ALifeItemWeapon* weapon = smart_cast<CSE_ALifeItemWeapon*>(dynamic_object);
@@ -137,8 +143,11 @@ CSE_Abstract* CALifeSimulatorBase::spawn_item(LPCSTR section, const Fvector& pos
 	if (registration)
 		register_object(dynamic_object, true);
 
-	dynamic_object->spawn_supplies();
-	dynamic_object->on_spawn();
+	if (!GammaLive::safely([](void* p) { auto o = (CSE_ALifeDynamicObject*)p; o->spawn_supplies(); o->on_spawn(); }, dynamic_object, section))
+	{
+		if (registration) release(dynamic_object, true);
+		return nullptr;
+	}
 
 	//	Msg							("LSS : SPAWN : [%s],[%s], level %s",*dynamic_object->s_name,dynamic_object->name_replace(),*ai().game_graph().header().level(ai().game_graph().vertex(dynamic_object->m_tGraphID)->level_id()).name());
 	return (dynamic_object);

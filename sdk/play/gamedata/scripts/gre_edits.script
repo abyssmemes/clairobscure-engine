@@ -22,17 +22,47 @@ function knot(p)
 	return best or db.actor:game_vertex_id()
 end
 
-function put(section, p)
+-- visual: a thing of the physics that looks like this model
+-- Why this section can not live in the scene, nil when it can
+function broken(section)
+	if not ini_sys:section_exist(section) then return "There is no " .. section end
+	local class = ini_sys:r_string_ex(section, "class") or ""
+	if not (class:find("^AI_STL") or class:find("^AI_TRD")) then return end
+	local profile = ini_sys:r_string_ex(section, "character_profile")
+	if not profile then return section .. " has no character_profile" end
+	if live and not live.has_profile(profile) then return section .. " needs the character " .. profile .. ", there is no such one" end
+end
+
+function put(section, p, visual, turn)
+	local why = broken(section)
+	if why then return nil, why end
 	local lv = level.vertex_id(p)
 	if not lv or lv >= 4294967295 then lv = db.actor:level_vertex_id() end
-	local se = alife_create(section, p, lv, knot(p))
+	if live then live.refused() end
+	local done, se = pcall(alife_create, section, p, lv, knot(p))
+	if not done then se = nil end
+	-- Something fatal has been met on the way: half a thing must not stay
+	why = live and live.refused() or ""
+	if why ~= "" then
+		if se then alife_release(se) end
+		return nil, why
+	end
 	-- An anomaly has no size of its own and never works without it
-	if se and (ini_sys:r_string_ex(section, "class") or ""):find("^ZS_") then
+	local class = ini_sys:r_string_ex(section, "class") or ""
+	if se and class:find("^ZS?_") then
 		local data = utils_stpk.get_object_data(se)
 		if data then
 			data.object_flags, data.restrictor_type = 31, 0
-			data.shapes = {{shtype = 0, offset = vector():set(0, 0, 0), center = vector():set(0, 0, 0), radius = 3}}
+			data.shapes = {{shtype = 0, offset = vector():set(0, 0, 0), center = vector():set(0, 0, 0), radius = class == "Z_CFIRE" and 0.8 or 3}}
 			utils_stpk.set_object_data(data, se)
+		end
+	end
+	if se and turn then se.angle = turn end
+	if se and visual and class:find("^O_PHYS") then
+		local data = utils_stpk.get_object_data(se)
+		if data then
+			data.visual_name = visual
+			utils_stpk.set_physic_data(data, se) -- set_object_data does not know this class
 		end
 	end
 	return se
@@ -68,6 +98,7 @@ function read()
 end
 
 local function apply()
+	if level.name() == "fake_start" then return end
 	UnregisterScriptCallback("actor_on_first_update", apply)
 	local memory = alife_storage_manager.get_state()
 	if memory.gre_edits then return end
@@ -99,7 +130,7 @@ local function apply()
 	end
 	for _, e in ipairs(list) do
 		local p, se = vector():set(e.x, e.y, e.z), known[e.name]
-		if e.what == "put" and ini_sys:section_exist(e.name) then done = done + (put(e.name, p) and 1 or 0)
+		if e.what == "put" and ini_sys:section_exist(e.name) then done = done + (put(e.name, p, e.section ~= e.name and e.section or nil) and 1 or 0)
 		elseif se and e.what == "move" then
 			local o = level.object_by_id(se.id)
 			if o and not (IsStalker(o) or IsMonster(o)) then o:force_set_position(p, true)
@@ -110,6 +141,61 @@ local function apply()
 	printf("GRE edits: %s of %s changes of the author are in the world", done, #list)
 end
 
+-- One change of the scene that is open in the editor. Things that it put are known by their names in the scene
+local index
+function scene(what, name, section, visual, x, y, z, a, b, c)
+	local memory = alife_storage_manager.get_state()
+	memory.gre_placed = memory.gre_placed or {}
+	local placed, p = memory.gre_placed, vector():set(x, y, z)
+	local se = placed[name] and alife():object(placed[name])
+	if se and se:section_name() ~= section then se = nil end
+	if not se and what ~= "put" then
+		if not index then
+			index = {}
+			for id = 1, 65534 do
+				local o = alife():object(id)
+				if o then index[o:name()] = id end
+			end
+		end
+		se = index[name] and alife():object(index[name])
+		if se and se:name() ~= name then se = nil end
+	end
+	if what == "put" then
+		if se then alife_release(se) end
+		local new, why = put(section, p, visual ~= "" and visual or nil, vector():set(a, b, c))
+		if not new then printf("! GRE scene: %s: %s", name, why or "refused") return false end
+		placed[name] = new.id
+	elseif not se then return false
+	elseif what == "take" then
+		placed[name] = nil
+		alife_release(se)
+	elseif placed[name] then return scene("put", name, section, visual, x, y, z, a, b, c) -- the same thing, turned as in the scene
+	else
+		local o = level.object_by_id(se.id)
+		if o and not (IsStalker(o) or IsMonster(o)) then o:force_set_position(p, true)
+		else TeleportObject(se.id, p, level.vertex_id(p), knot(p)) end
+	end
+	return true
+end
+
+local function from_scene()
+	if level.name() == "fake_start" then return end -- the service level, the name is not known earlier
+	UnregisterScriptCallback("actor_on_first_update", from_scene)
+	local memory = alife_storage_manager.get_state()
+	if memory.gre_scene or not getFS():exist("$game_config$", "gre_scene.ltx") then return end
+	memory.gre_scene = true
+	local ini, done = ini_file("gre_scene.ltx"), 0
+	local count = ini:line_count("scene")
+	for i = 0, count - 1 do
+		local _, _, line = ini:r_line("scene", i, "", "")
+		local v = str_explode(line, ",")
+		if v[10] and scene(v[1], v[2], v[3], v[4] ~= "-" and v[4] or "", tonumber(v[5]), tonumber(v[6]), tonumber(v[7]),
+			tonumber(v[8]), tonumber(v[9]), tonumber(v[10])) then done = done + 1 end
+	end
+	printf("GRE scene: %s of %s changes of the scene are in the game", done, count)
+end
+
 function on_game_start()
-	if level.name() ~= "fake_start" then RegisterScriptCallback("actor_on_first_update", apply) end
+	RegisterScriptCallback("actor_on_first_update", apply)
+	RegisterScriptCallback("actor_on_first_update", from_scene)
 end

@@ -25,6 +25,7 @@ public:
     void stop() { if (child) TerminateJobObject(job,0); }
     bool start(const char* level) {
         if (running()) return false;
+        stage.level=level?LTools->m_LastFileName.c_str():"";
         stage.fell=false;
         namespace fs=std::filesystem;
         std::error_code error;
@@ -50,6 +51,7 @@ public:
             <<"\nyaw = "<<-look.getH()<<'\n';
         start.close();
         if (!start) return fail("start position");
+        if (!sceneSync.begin(configs/"gre_scene.ltx")) return fail("changes of the scene");
         }
         JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits{};
         limits.BasicLimitInformation.LimitFlags=JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;

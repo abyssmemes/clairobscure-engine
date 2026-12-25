@@ -553,6 +553,16 @@ void CObjectList::Destroy(CObject* O)
 	g_pGamePersistent->ObjectPool.destroy(O);
 }
 
+void CObjectList::forget(CObject* gone)
+{
+	for (Objects* list : {&objects_active, &objects_sleeping})
+		for (size_t i = 0; i < list->size(); ++i)
+			if ((*list)[i] != gone) (*list)[i]->net_Relcase(gone);
+	Sound->object_relcase(gone);
+	for (SRelcasePair& pair : m_relcase_callbacks) pair.m_Callback(gone);
+	g_hud->net_Relcase(gone);
+}
+
 void CObjectList::relcase_register(RELCASE_CALLBACK cb, int* ID)
 {
 #ifdef DEBUG

@@ -553,6 +553,7 @@ class Bridge {
         if (op=="status") return once([](Json& reply,std::string&){ reply=summary(); });
         if (op=="find") return once([args](Json& reply,std::string& error){ find(args,reply,error); });
         if (op=="library") return once([args](Json& reply,std::string& error){ library(args,reply,error); });
+        if (op=="assets") return once([args](Json& reply,std::string& error){ Catalog::get().serve(args,reply,error); });
         if (op=="inspect") return scene([args](Json& reply,std::string& error){ return inspect(args,reply,error); });
         if (op=="edit") return scene([args](Json& reply,std::string& error){ return edit(args,reply,error); });
         if (op=="select") return scene([args](Json& reply,std::string& error){ return select(args,reply,error); });
@@ -583,7 +584,6 @@ class Bridge {
         });
         if (op=="play") return scene([](Json& reply,std::string& error) {
             if (playing()) error="The game is already running";
-            else if (Scene->IsUnsaved()) error="Save the level first";
             else if (!Workspace::get().play()) error="Play did not start";
             else reply={{"playing",true}};
             return error.empty();

@@ -607,6 +607,10 @@ hook('Editor/Scene/SceneUndo.cpp', [
   [/\s*if\( !m_UndoStack\.empty\(\) \)\{\s*Unload\(true\);\s*Load\( m_UndoStack\.back\(\)\.m_FileName, true \);\s*\}/,''],
   [/Unload\(true\);\s*Load\(m_RedoStack.back\(\).m_FileName, true\);/,
    'if (!FS.TryLoad(m_RedoStack.back().m_FileName)) return false;\n        Unload(true);\n        if (!Load(m_RedoStack.back().m_FileName,true)) {\n            Unload(true);\n            if (!m_UndoStack.empty()) Load(m_UndoStack.back().m_FileName,true);\n            return false;\n        }'] ,
+  null,
+  // The view stays where it is, only the things of the scene go back.
+  ['bool EScene::Undo()\n{','struct GammaKeepView\n{\n\tFvector angles = UI->CurrentView().m_Camera.GetHPB(), place = UI->CurrentView().m_Camera.GetPosition();\n\t~GammaKeepView() { UI->CurrentView().m_Camera.Set(angles, place); }\n};\n\n$&\n\tGammaKeepView view;'],
+  ['bool EScene::Redo()\n{','$&\n\tGammaKeepView view;'],
 ]);
 source('src/3rd-party/imgui/plugins/TextEditor.h',[
   ['bool CanUndo() const;', '$&\n    int UndoPosition() const { return mUndoIndex; }'],
@@ -814,6 +818,10 @@ source('src/xrCore/LocatorAPI.cpp',[
   // The optional fourth column is the folder below gamedata.
   ['gammaLayer = P->m_Path;','gammaLayer = root;'],
   ['xr_strlwr(gammaTarget);\n\t\t\t\tconst bool found = Recurse(P->m_Path);','if (lp_add) gammaTarget += lp_add;\n\t\t\t\txr_strlwr(gammaTarget);\n\t\t\t\tconst bool found = Recurse(root);'],
+]);
+// Covers of GAMMA may lack a direction or be unknown to the editor. Such a loophole is not drawn, the scene stays.
+source('src/xrServerEntities/xrServer_Objects_Alife_Smartcovers.cpp',[
+  ['\t\tm_draw_data.resize\t\t(m_draw_data.size()+1);','\t\tbool complete = true;\n\t\tfor (const char* key : {"id", "fov_position", "fov_direction", "enter_direction", "fov", "range"})\n\t\t\tif (luabind::object field = table[key]; luabind::get_type(field) == LUA_TNIL) complete = false;\n\t\tif (!complete)\n\t\t\tcontinue;\n$&'],
 ]);
 for(const name of git('diff','HEAD','--name-only','-z').split('\0')){
   if(name && !hooks.has(name)) throw Error('Unexpected IX-Ray source changes: '+name);

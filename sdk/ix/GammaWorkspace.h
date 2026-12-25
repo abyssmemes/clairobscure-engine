@@ -14,6 +14,8 @@
 #include "GammaShaders.h"
 #include "GammaActor.h"
 #include "GammaGame.h"
+#include "GammaCatalog.h"
+#include "GammaSceneSync.h"
 #include "GammaParticles.h"
 #include "Viewports/ViewportParticle.h"
 #include "../xrECore/Editor/imgui_EditorEx.h"
@@ -296,10 +298,10 @@ public:
             {"active",doc.asset==active},{"unsaved",doc.asset->dirty()}});
         return list;
     }
-    bool ready() const {
+    bool ready(bool saved=true) const {
         if (playing() || UI->IsPlayInEditor() || Scene->locked() || active || closing ||
             LTools->IsCompilerRunning() || LTools->IsGameRunning()) return false;
-        if (Scene->IsUnsaved()) { Msg("! GRE Play: unsaved level"); return false; }
+        if (saved && Scene->IsUnsaved()) { Msg("! GRE Play: unsaved level"); return false; }
         for (const auto& doc:documents) if (doc.asset->dirty()) {
             Msg("! GRE Play: unsaved asset %s",doc.title.c_str());
             return false;
@@ -319,8 +321,9 @@ public:
         ImGui::EndDisabled();
         ImGui::Separator();
     }
+    // The game gets the scene as it is now, saved or not
     bool play() {
-        if (!ready()) return false;
+        if (!ready(false)) return false;
         const auto* region=Project::get().playRegion();
         if (!region) return false;
         openGame()->start(region);
@@ -346,6 +349,7 @@ public:
             view->tick();
             if (doc.asset!=active) view->hide();
         }
+        sceneSync.tick(Catalog::get().carrying());
         if (!ImGui::IsAnyItemActive()) history.endDrag();
         // ImGui draw commands retain the viewport texture until Present.
         if (!changedShaders.empty()) {
@@ -782,6 +786,7 @@ public:
         history.command=nullptr;
         reimport.stop();
         shutdownGame();
+        Catalog::get().close();
         IXSetDocumentTabs(nullptr);
         while (!documents.empty()) remove(documents.back().asset);
     }
@@ -843,6 +848,9 @@ public:
     }
     void draw(UIRenderForm& scene) {
         if (!UI->IsPlayInEditor()) commandDialog();
+        openModel=[this](const std::string& name) { openVisual(name.c_str()); };
+        sceneShown=[this] { return !active; };
+        Catalog::get().draw();
         textDialog();
         if (choosingVisual) {
             bool ok=false;

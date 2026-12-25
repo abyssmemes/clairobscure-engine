@@ -18,6 +18,7 @@ struct Stage {
     DWORD process=0;
     RECT rect{};
     Link link;
+    std::string level; // the scene that the game was started from, nothing for the big world
     bool fell=false; // the last run ended with an error
     void reset() { link.close(); window=nullptr; process=0; }
 };
@@ -342,6 +343,19 @@ class GameView: public Asset {
         else ImGui::TextDisabled("Shift+F1 frees the mouse, a click returns it");
     }
 public:
+    // For the library: whether the scene runs, what lies under the pointer and the way to say something to the game
+    static bool live() { return self && stage.link.open() && self->ready(); }
+    static void tell(const std::string& code) { if (self && stage.link.open()) self->ask(code); }
+    static bool under(float& x,float& y) {
+        if (!live() || !self->shown || self->progress.on) return false;
+        POINT p;
+        GetCursorPos(&p);
+        const auto& r=stage.rect;
+        if (!PtInRect(&r,p)) return false;
+        x=float(p.x-r.left)/(r.right-r.left);
+        y=float(p.y-r.top)/(r.bottom-r.top);
+        return true;
+    }
     GameView() { self=this; }
     ~GameView() override { if (self==this) self=nullptr; if (stage.process) stopGame(); }
     void level_(const char* name) { region=name?name:""; }

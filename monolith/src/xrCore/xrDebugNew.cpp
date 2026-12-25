@@ -243,11 +243,22 @@ void xrDebug::do_exit(const std::string& message)
 	TerminateProcess(GetCurrentProcess(), 1);
 }
 
+XRCORE_API void (*gamma_rescue)(const char* reason) = nullptr;
+static void try_rescue(const char* expression, const char* description, const char* argument0, const char* argument1)
+{
+	if (!gamma_rescue) return;
+	string1024 text;
+	xr_sprintf(text, "%s %s %s", argument0 ? argument0 : description ? description : "", argument1 ? argument1 : "",
+		argument0 || !expression ? "" : expression);
+	gamma_rescue(text); // returns only when the error is of another thread
+}
+
 #ifdef NO_BUG_TRAP
 //AVO: simplified function
 void xrDebug::backend(const char* expression, const char* description, const char* argument0, const char* argument1,
                       const char* file, int line, const char* function, bool& ignore_always)
 {
+    try_rescue(expression, description, argument0, argument1);
     // we save first
     crash_saving::save();
     

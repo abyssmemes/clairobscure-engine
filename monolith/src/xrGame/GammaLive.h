@@ -13,5 +13,8 @@ namespace GammaLive
 	// Keeps an error of a script with the way to it and the values around, the message is on the top of the stack if
 	// there is no text. True when such an error is met for the first time.
 	bool caught(lua_State* L, const char* text = nullptr);
+	// A broken thing must not take the whole scene down: a fatal error inside of the work is told and the work is left.
+	// Without the editor nothing changes.
+	bool safely(void (*work)(void*), void* data, const char* about);
 	void register_script(lua_State* L);
 }

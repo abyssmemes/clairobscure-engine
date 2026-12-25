@@ -8,11 +8,14 @@
 #include "../xrEngine/xr_input.h"
 #include "../xrEngine/GammaHost.h"
 #include "Actor_Flags.h"
+#include "character_info.h"
+#include <set>
 #include <string>
 #include <vector>
 
 extern ENGINE_API BOOL bShowPauseString;
 
+void LogStackTrace(LPCSTR header, bool printStack); // of xrDebugNew.cpp
 namespace GammaLive
 {
 namespace
@@ -50,6 +53,18 @@ void drop()
 	output.clear();
 }
 
+std::string refused; // what the last fatal error said
+lua_State* caller = nullptr;
+DWORD thread = 0;
+bool talking = false; // a command of the editor runs, its errors go back as the answer
+void rescue(const char* reason)
+{
+	if (!caller || GetCurrentThreadId() != thread) return;
+	Msg("! GRE live: %s", reason);
+	refused = reason;
+	luaL_error(caller, "%s", reason);
+}
+
 // Answers are "+text" or "-error"
 std::string run(const std::string& code)
 {
@@ -63,7 +78,16 @@ std::string run(const std::string& code)
 		lua_settop(L, top);
 		bad = luaL_loadbuffer(L, code.c_str(), code.size(), "@live");
 	}
-	if (!bad) bad = lua_pcall(L, 0, 1, 0);
+	if (!bad)
+	{
+		caller = L;
+		thread = GetCurrentThreadId();
+		gamma_rescue = rescue;
+		talking = true;
+		bad = lua_pcall(L, 0, 1, 0);
+		talking = false;
+		gamma_rescue = nullptr;
+	}
 	std::string answer = bad ? "-" : "+";
 	size_t size = 0;
 	if (lua_isboolean(L, -1)) answer += lua_toboolean(L, -1) ? "true" : "false";
@@ -348,6 +372,38 @@ LPCSTR errors_text(int known)
 }
 void forget() { met.clear(); ++revision; }
 void stop_on(bool on) { stop_on_error = on; ++revision; }
+// A person without a description in character_desc is a fatal error of the engine, so it is asked beforehand
+bool has_profile(LPCSTR id)
+{
+	struct Peek : CCharacterInfo { using CCharacterInfo::data; };
+	struct Person : CSpecificCharacter { using CSpecificCharacter::data; };
+	static std::set<std::string> all, persons, kinds;
+	if (all.empty())
+	{
+		for (int i = 0; i <= CCharacterInfo::GetMaxIndex(); ++i) all.insert(CCharacterInfo::IndexToId(i).c_str());
+		for (int i = 0; i <= CSpecificCharacter::GetMaxIndex(); ++i)
+		{
+			const shared_str name = CSpecificCharacter::IndexToId(i);
+			persons.insert(name.c_str());
+			Person p;
+			p.Load(name);
+			if (!p.data()->m_bNoRandom)
+				for (const auto& kind : p.data()->m_Classes) kinds.insert(kind.c_str());
+		}
+	}
+	if (!all.count(id)) return false;
+	Peek info;
+	info.Load(id);
+	if (info.data()->m_CharacterId.size()) return persons.count(info.data()->m_CharacterId.c_str()) != 0;
+	return !info.data()->m_Class.size() || kinds.count(info.data()->m_Class.c_str());
+}
+LPCSTR take_refused()
+{
+	static std::string last;
+	last.swap(refused);
+	refused.clear();
+	return last.c_str();
+}
 void immortal(bool on) { psActorFlags.set(AF_GODMODE, on); }
 bool is_immortal() { return !!psActorFlags.test(AF_GODMODE); }
 void rescan()
@@ -365,8 +421,53 @@ bool on()
 
 bool flying() { return gamma_eye.on; }
 
+constexpr DWORD Fallen = 0xE0C1A17B;
+static DWORD worker = 0;
+static void leave(const char* reason)
+{
+	if (GetCurrentThreadId() != worker) return;
+	refused = reason;
+	RaiseException(Fallen, 0, 0, nullptr);
+}
+static int ours(DWORD code)
+{
+	if (code == EXCEPTION_ACCESS_VIOLATION)
+	{
+		refused = "broken data";
+		static int told = 0; // the way is long, a few are enough for the log
+		LogStackTrace("! GRE live: broken data", ++told <= 5);
+	}
+	return code == Fallen || code == EXCEPTION_ACCESS_VIOLATION ? EXCEPTION_EXECUTE_HANDLER : EXCEPTION_CONTINUE_SEARCH;
+}
+static bool attempt(void (*work)(void*), void* data)
+{
+	__try { work(data); return true; }
+	__except (ours(GetExceptionCode())) { return false; }
+}
+bool safely(void (*work)(void*), void* data, const char* about)
+{
+	if (!on())
+	{
+		work(data);
+		return true;
+	}
+	const auto before = gamma_rescue;
+	worker = GetCurrentThreadId();
+	gamma_rescue = leave;
+	refused.clear();
+	// A script on the way may have swallowed the error, the text tells it all the same
+	const bool well = attempt(work, data) && refused.empty();
+	gamma_rescue = before;
+	if (well) return true;
+	const std::string text = std::string(about) + " does not get into the scene: " + refused;
+	Msg("! GRE live: %s", text.c_str());
+	caught(ai().script_engine().lua(), text.c_str());
+	return false;
+}
+
 bool caught(lua_State* L, const char* given)
 {
+	if (talking) return false;
 	std::string text = given ? given : lua_isstring(L, -1) ? lua_tostring(L, -1) : "an error without a text";
 	for (auto& e : met)
 		if (e.text == text)
@@ -412,7 +513,8 @@ bool caught(lua_State* L, const char* given)
 	}
 	met.push_back(e);
 	++revision;
-	if (stop_on_error && g_pGameLevel && Level().bReady) stopping = true;
+	// The service level only leads to the scene, a stop there would never let it come
+	if (stop_on_error && g_pGameLevel && Level().bReady && xr_strcmp(Level().name(), "fake_start")) stopping = true;
 	return true;
 }
 
@@ -480,7 +582,9 @@ void register_script(lua_State* L)
 		def("stop_on_error", stop_on),
 		def("let_go", GammaHost::let_go),
 		def("immortal", immortal),
-		def("is_immortal", is_immortal)
+		def("is_immortal", is_immortal),
+		def("has_profile", has_profile),
+		def("refused", take_refused)
 	];
 	// Blueprints catch errors of their nodes themselves and tell about them here, the stack is still whole
 	lua_getglobal(L, "live");
