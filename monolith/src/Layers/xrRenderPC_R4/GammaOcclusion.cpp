@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #pragma hdrstop
+#include "GammaCompile.h"
 #include "GammaOcclusion.h"
 #include "GammaFrameLog.h"
 #include <d3dcompiler.h>
@@ -79,7 +80,7 @@ bool create(u32 w, u32 h)
 {
 	auto* d = HW.pDevice;
 	ID3DBlob *code = nullptr, *errors = nullptr;
-	if (FAILED(D3DCompile(Shader, sizeof(Shader) - 1, "GammaOcclusion", nullptr, nullptr, "main", "cs_5_0",
+	if (FAILED(GammaCompile(Shader, sizeof(Shader) - 1, "GammaOcclusion", nullptr, nullptr, "main", "cs_5_0",
 		D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &code, &errors)))
 	{
 		Msg("! GRE occlusion: %s", errors ? (LPCSTR)errors->GetBufferPointer() : "no shader");

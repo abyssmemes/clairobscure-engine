@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #pragma hdrstop
+#include "GammaCompile.h"
 #include "GammaCold.h"
 #include "GammaColdShader.h"
 #include "GammaAir.h"
@@ -120,7 +121,7 @@ void load()
 ID3DBlob* compile(const std::string& text, const char* entry, const char* target)
 {
 	ID3DBlob *code = nullptr, *errors = nullptr;
-	if (FAILED(D3DCompile(text.c_str(), text.size(), "GammaCold", nullptr, nullptr, entry, target, D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &code, &errors)))
+	if (FAILED(GammaCompile(text.c_str(), text.size(), "GammaCold", nullptr, nullptr, entry, target, D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &code, &errors)))
 		Msg("! GRE cold: %s: %s", entry, errors ? (LPCSTR)errors->GetBufferPointer() : "not compiled");
 	_RELEASE(errors);
 	return code;

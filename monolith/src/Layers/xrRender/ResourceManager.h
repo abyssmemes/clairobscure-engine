@@ -232,7 +232,7 @@ public:
 	SGeometry* CreateGeom(D3DVERTEXELEMENT9* decl, ID3DVertexBuffer* vb, ID3DIndexBuffer* ib);
 	SGeometry* CreateGeom(u32 FVF, ID3DVertexBuffer* vb, ID3DIndexBuffer* ib);
 	void DeleteGeom(const SGeometry* VS);
-	void DeferredLoad(BOOL E) { bDeferredLoad = E; }
+	void DeferredLoad(BOOL E) { xrCriticalSectionGuard in_turn(guard); bDeferredLoad = E; }
 	void DeferredUpload();
 	void DeferredUnload();
 	void Evict();

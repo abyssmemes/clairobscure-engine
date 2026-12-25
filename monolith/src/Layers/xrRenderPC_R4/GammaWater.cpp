@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #pragma hdrstop
+#include "GammaCompile.h"
 #include "GammaWater.h"
 #include "GammaWaterShader.h"
 #include "GammaClouds.h"
@@ -76,7 +77,7 @@ bool createWet()
 	auto build = [](const char* entry, const char* target)
 	{
 		ID3DBlob *code = nullptr, *errors = nullptr;
-		if (FAILED(D3DCompile(GammaWetDraw, sizeof(GammaWetDraw) - 1, "GammaWet", nullptr, nullptr, entry, target, D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &code, &errors)))
+		if (FAILED(GammaCompile(GammaWetDraw, sizeof(GammaWetDraw) - 1, "GammaWet", nullptr, nullptr, entry, target, D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &code, &errors)))
 			Msg("! GRE wet: %s", errors ? (LPCSTR)errors->GetBufferPointer() : "not compiled");
 		_RELEASE(errors);
 		return code;
@@ -121,7 +122,7 @@ bool create()
 	tried = true;
 	auto* d = HW.pDevice;
 	ID3DBlob *code = nullptr, *errors = nullptr;
-	if (FAILED(D3DCompile(GammaWaterRings, sizeof(GammaWaterRings) - 1, "GammaWater", nullptr, nullptr, "ringCS", "cs_5_0", D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &code, &errors)))
+	if (FAILED(GammaCompile(GammaWaterRings, sizeof(GammaWaterRings) - 1, "GammaWater", nullptr, nullptr, "ringCS", "cs_5_0", D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &code, &errors)))
 		Msg("! GRE water: %s", errors ? (LPCSTR)errors->GetBufferPointer() : "not compiled");
 	bool ok = code && SUCCEEDED(d->CreateComputeShader(code->GetBufferPointer(), code->GetBufferSize(), nullptr, &shader));
 	_RELEASE(code);

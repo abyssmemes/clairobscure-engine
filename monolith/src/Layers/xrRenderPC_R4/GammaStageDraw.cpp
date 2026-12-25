@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #pragma hdrstop
+#include "GammaCompile.h"
 #include "GammaStageDraw.h"
 #include "GammaStageShader.h"
 #include "GammaTextures.h"
@@ -73,7 +74,7 @@ ID3DBlob* compile(const char* entry, const char* target, bool cut = false, bool 
 {
 	const D3D_SHADER_MACRO macros[] = {{cut ? "CUT" : "WHOLE", "1"}, {sway ? "SWAY" : "STILL", "1"}, {nullptr, nullptr}};
 	ID3DBlob *code = nullptr, *errors = nullptr;
-	if (FAILED(D3DCompile(GammaStageShader, xr_strlen(GammaStageShader), "GammaStage", macros, nullptr, entry, target, D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &code, &errors)))
+	if (FAILED(GammaCompile(GammaStageShader, xr_strlen(GammaStageShader), "GammaStage", macros, nullptr, entry, target, D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &code, &errors)))
 	{
 		Msg("! GRE stage: %s: %s", entry, errors ? (LPCSTR)errors->GetBufferPointer() : "not compiled");
 		_RELEASE(code);

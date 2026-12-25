@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #pragma hdrstop
+#include "GammaCompile.h"
 #include "GammaLamps.h"
 #include "GammaFrameLog.h"
 #include "GammaKeepState.h"
@@ -84,7 +85,7 @@ bool create()
 	auto build = [](const char* entry, const char* target)
 	{
 		ID3DBlob *code = nullptr, *errors = nullptr;
-		if (FAILED(D3DCompile(Source, sizeof(Source) - 1, "GammaLamps", nullptr, nullptr, entry, target, D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &code, &errors)))
+		if (FAILED(GammaCompile(Source, sizeof(Source) - 1, "GammaLamps", nullptr, nullptr, entry, target, D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &code, &errors)))
 			Msg("! GRE lamps: %s", errors ? (LPCSTR)errors->GetBufferPointer() : "not compiled");
 		_RELEASE(errors);
 		return code;

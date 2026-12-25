@@ -249,6 +249,7 @@ public:
 	models_set* prefetched_models = nullptr;
     bool PostponedSpawn(u16 id);
 	void ProcessSpawnEvents();
+	void read_near_ahead();
 	void read_model_ahead(LPCSTR name, bool hands = false);
 	static void ProcessPrefetchEvents(void* args);
 	void SortSpawnEventsQueue();

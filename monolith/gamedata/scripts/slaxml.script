@@ -103,24 +103,14 @@ function SLAXML()
 	end
 
 	parse_includes = function(s, rootFile)
-		local res = ""
-		if rootFile then
-			for line in s:gmatch('[^\r\n]+') do
-				res = res .. parse_include_line(line) .. "\n"
-			end
-		else
-			local lua_s = ""
-			while not s:r_eof() do
-				lua_s = lua_s .. string.char(s:r_u8())
-			end
-			-- getFS():r_close(s)
-			for line in lua_s:gmatch('[^\r\n]+') do
-				res = res .. parse_include_line(line) .. "\n"
-			end
+		local res = {}
+		for line in (rootFile and s or s:r_text()):gmatch('[^\r\n]+') do
+			res[#res + 1] = parse_include_line(line)
 		end
+		res[#res + 1] = ""
 		-- res = sanitize(res)
 		-- printf_me("%s", res)
-		return res
+		return table.concat(res, "\n")
 	end
 
 	function SLAXML:parse(xml, options)

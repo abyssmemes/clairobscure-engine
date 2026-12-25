@@ -47,6 +47,20 @@ struct Crew
 };
 }
 
+void readAhead(const void* from, size_t size)
+{
+	struct Range { PVOID address; SIZE_T size; };
+	using Prefetch = BOOL(WINAPI*)(HANDLE, ULONG_PTR, Range*, ULONG);
+	static const auto prefetch = (Prefetch)GetProcAddress(GetModuleHandleA("kernel32.dll"), "PrefetchVirtualMemory");
+	if (!prefetch || !size) return;
+	// If the file is closed meanwhile, the call only fails
+	std::thread([=]
+	{
+		Range range = {(PVOID)from, size};
+		prefetch(GetCurrentProcess(), 1, &range, 0);
+	}).detach();
+}
+
 void parallel(u32 count, const std::function<void(u32)>& piece)
 {
 	static Crew& crew = *new Crew; // the threads outlive everything

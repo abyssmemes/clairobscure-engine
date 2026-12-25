@@ -1430,9 +1430,14 @@ T* CLocatorAPI::r_open_impl(LPCSTR path, LPCSTR _fname)
 	}
 
 	// OK, analyse
+	static FILE* opens = getenv("GRE_OPENS") ? fopen(getenv("GRE_OPENS"), "w") : nullptr;
+	const u64 opened = CPU::QPC();
 	if (desc->real) xr_strcpy(fname, desc->real);
 	if (0xffffffff == desc->vfs)
+	{
 		file_from_cache(R, fname, sizeof(fname), *desc, source_name);
+		if (opens) fprintf(opens, "%.3f\t%u\t%u\t%s\n", float(CPU::QPC() - opened) * 1000.f / float(CPU::qpc_freq), desc->size_real, GetCurrentThreadId(), desc->name), fflush(opens);
+	}
 	else
 		file_from_archive(R, fname, *desc);
 

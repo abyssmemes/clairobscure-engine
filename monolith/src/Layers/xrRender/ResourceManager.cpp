@@ -390,7 +390,14 @@ void CResourceManager::DeferredUpload()
 	CTimer timer;
 	timer.Start();
 
-	tbb::parallel_for_each(m_textures, [&](auto m_tex) { m_tex.second->Load(); });
+	// Models of those around are being read at the same time. A texture made from now on is loaded by who makes it.
+	xr_vector<CTexture*> list;
+	{
+		xrCriticalSectionGuard in_turn(guard);
+		list.reserve(m_textures.size());
+		for (const auto& it : m_textures) list.push_back(it.second);
+	}
+	tbb::parallel_for_each(list, [](CTexture* texture) { texture->Load(); });
 
 	Msg("texture loading time: %d", timer.GetElapsed_ms());
 }

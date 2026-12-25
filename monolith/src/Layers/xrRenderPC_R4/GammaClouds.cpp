@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #pragma hdrstop
+#include "GammaCompile.h"
 #include "GammaClouds.h"
 #include "GammaCloudsShader.h"
 #include "GammaHaze.h"
@@ -58,7 +59,7 @@ ID3DBlob* compile(const char* body, const char* entry, const char* target)
 {
 	const std::string text = std::string(GammaCloudsCommon) + body;
 	ID3DBlob *code = nullptr, *errors = nullptr;
-	if (FAILED(D3DCompile(text.c_str(), text.size(), "GammaClouds", nullptr, nullptr, entry, target, D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &code, &errors)))
+	if (FAILED(GammaCompile(text.c_str(), text.size(), "GammaClouds", nullptr, nullptr, entry, target, D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &code, &errors)))
 	{
 		Msg("! GRE clouds: %s: %s", entry, errors ? (LPCSTR)errors->GetBufferPointer() : "not compiled");
 		_RELEASE(code);

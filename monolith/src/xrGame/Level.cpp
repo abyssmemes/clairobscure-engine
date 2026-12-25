@@ -74,6 +74,7 @@
 #include "GammaDive.h"
 #include "GammaAmbience.h"
 #include "GammaPlace.h"
+#include "alife_graph_registry.h"
 #ifdef DEBUG
 #endif
 extern ENGINE_API bool g_dedicated_server;
@@ -89,6 +90,7 @@ BOOL spawn_antifreeze = TRUE;
 BOOL spawn_antifreeze_debug = FALSE;
 static xrCriticalSection prefetch_cs;
 static HANDLE prefetch_thread_signal;
+static volatile bool prefetch_thread_works = false;
 
 static void unpausePrefetchThreadSignal()
 {
@@ -266,6 +268,7 @@ CLevel::CLevel() :
 	prefetched_models = xr_new<models_set>();
 	auto events = new spawn_and_prefetch_events({ spawn_events, prefetch_events, prefetched_models, &closeSignal });
 	createPrefetchThreadSignal();
+	prefetch_thread_works = true;
 	thread_spawn(ProcessPrefetchEvents, "Pre-Spawn Prefetcher Thread", 0, events);
 	Msg("CLevel::CLevel() Spawn Antifreeze initialized");
 #endif
@@ -324,11 +327,12 @@ CLevel::~CLevel()
 	xr_delete(game_events);
 
 #ifdef SPAWN_ANTIFREEZE
+	closeSignal = true; // signal ProcessPrefetchEvents thread to exit
+	unpausePrefetchThreadSignal();
+	while (prefetch_thread_works) Sleep(1); // it still looks into these lists
 	xr_delete(spawn_events);
 	xr_delete(prefetch_events);
 	xr_delete(prefetched_models);
-	closeSignal = true; // signal ProcessPrefetchEvents thread to exit
-	unpausePrefetchThreadSignal();
 #endif
 
 	xr_delete(m_pBulletManager);
@@ -562,6 +566,7 @@ void CLevel::ProcessPrefetchEvents(void* args)
 			if (spawn_antifreeze_debug) Msg("[ProcessPrefetchEvents] closeSignal received, destroying thread");
 			closePrefetchThreadSignal();
 			delete events;
+			prefetch_thread_works = false;
 			return;
 		}
 
@@ -569,6 +574,7 @@ void CLevel::ProcessPrefetchEvents(void* args)
 		{
 			if (spawn_antifreeze_debug) Msg("[ProcessPrefetchEvents] called, but prefetch_events queue is empty");
 			pausePrefetchThreadSignal();
+			if (*closeSignal) unpausePrefetchThreadSignal();
 			continue;
 		}
 
@@ -580,13 +586,14 @@ void CLevel::ProcessPrefetchEvents(void* args)
 
 		xrCriticalSectionGuard g(prefetch_cs);
 		saved_prefetch_events = std::move(*prefetch_events); // move the events to temp queue, so we can continue processing prefetch_events in the main thread
-		pausePrefetchThreadSignal();
+		if (!*closeSignal) pausePrefetchThreadSignal();
 		g.Leave();
 
 		for (const auto& E : saved_prefetch_events)
 		{
 			for (const auto& model : E.models)
 			{
+				if (*closeSignal) break;
 				if (prefetched_models->find(model) == prefetched_models->end())
 				{
 					if (spawn_antifreeze_debug) Msg("[ProcessPrefetchEvents] Prefetching model '%s' for spawn event", model.c_str());
@@ -606,6 +613,60 @@ void CLevel::ProcessPrefetchEvents(void* args)
 
 		if (spawn_antifreeze_debug) Msg("[ProcessPrefetchEvents] finished, spawn_events queue size %d", spawn_events->queue.size());
 	}
+}
+
+// Everybody around the player comes in the first frames of a new level, and their models took most of the time there.
+// The second thread reads them while the main one is busy with the level itself.
+void CLevel::read_near_ahead()
+{
+	if (!spawn_antifreeze || !prefetch_events) return;
+	auto& life = ai().alife();
+	xr_vector<std::pair<float, shared_str>> list;
+	const auto add = [&](CSE_ALifeDynamicObject* object, float away)
+	{
+		// A thing is made with the model of its section and changes to its own after that.
+		const LPCSTR own = object->visual() ? object->visual()->get_visual() : nullptr;
+		const LPCSTR common = pSettings->line_exist(object->s_name, "visual") ? pSettings->r_string(object->s_name, "visual") : nullptr;
+		for (const LPCSTR visual : {common, own})
+		{
+			if (!visual || !visual[0]) continue;
+			string_path model;
+			xr_strcpy(model, visual);
+			xr_strlwr(model);
+			if (strext(model)) *strext(model) = 0;
+			if (model[0]) list.emplace_back(away, model);
+		}
+	};
+	const Fvector here = life.graph().actor()->o_Position;
+	const float reach = life.online_distance();
+	for (const auto& it : life.graph().level().objects())
+	{
+		CSE_ALifeDynamicObject* object = it.second;
+		const float away = object->o_Position.distance_to(here);
+		if (away > reach) continue;
+		add(object, away);
+		for (const auto child : object->children)
+			if (CSE_ALifeDynamicObject* thing = life.objects().object(child, true)) add(thing, away);
+	}
+	std::sort(list.begin(), list.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+	models_set known;
+	xr_vector<models_set> parts;
+	for (const auto& it : list)
+	{
+		if (!known.insert(it.second.c_str()).second) continue;
+		if (parts.empty() || parts.back().size() >= 16) parts.emplace_back();
+		parts.back().insert(it.second.c_str());
+	}
+	Msg("* GRE life: %u models of %u things around are read ahead", u32(known.size()), u32(list.size()));
+	xrCriticalSectionGuard g(prefetch_cs);
+	for (auto& models : parts)
+	{
+		prefetch_event E;
+		E.models = std::move(models);
+		E.spawn = false;
+		prefetch_events->push_back(E);
+	}
+	if (!parts.empty()) unpausePrefetchThreadSignal();
 }
 
 // Scripts want models of those who are about to come near. They are read in the background as well.

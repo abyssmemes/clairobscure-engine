@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #pragma hdrstop
+#include "GammaCompile.h"
 #include "GammaSmoke.h"
 #include "GammaSmokeShader.h"
 #include "GammaAir.h"
@@ -105,7 +106,7 @@ bool create()
 	gpu.tried = true;
 	auto* d = HW.pDevice;
 	ID3DBlob *code = nullptr, *errors = nullptr;
-	bool ok = SUCCEEDED(D3DCompile(GammaSmokeCells, sizeof(GammaSmokeCells) - 1, "GammaSmoke", nullptr, nullptr, "smokeCS", "cs_5_0",
+	bool ok = SUCCEEDED(GammaCompile(GammaSmokeCells, sizeof(GammaSmokeCells) - 1, "GammaSmoke", nullptr, nullptr, "smokeCS", "cs_5_0",
 		D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &code, &errors));
 	if (!ok) Msg("! GRE smoke: %s", errors ? (LPCSTR)errors->GetBufferPointer() : "not compiled");
 	ok = ok && SUCCEEDED(d->CreateComputeShader(code->GetBufferPointer(), code->GetBufferSize(), nullptr, &gpu.shader));

@@ -4,4 +4,6 @@
 namespace GammaWork
 {
 XRCORE_API void parallel(u32 count, const std::function<void(u32)>& piece);
+// A part of a mapped file is brought into memory by another thread, instead of page by page when somebody looks there.
+XRCORE_API void readAhead(const void* from, size_t size);
 }

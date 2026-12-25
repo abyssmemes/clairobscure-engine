@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #pragma hdrstop
+#include "GammaCompile.h"
 #include "GammaBounce.h"
 #include "GammaBounceShader.h"
 #include "GammaFrameLog.h"
@@ -281,7 +282,7 @@ bool create()
 	auto build = [](const char* entry, const char* target)
 	{
 		ID3DBlob *code = nullptr, *errors = nullptr;
-		if (FAILED(D3DCompile(GammaBounceDraw, sizeof(GammaBounceDraw) - 1, "GammaBounce", nullptr, nullptr, entry, target, D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &code, &errors)))
+		if (FAILED(GammaCompile(GammaBounceDraw, sizeof(GammaBounceDraw) - 1, "GammaBounce", nullptr, nullptr, entry, target, D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &code, &errors)))
 			Msg("! GRE bounce: %s", errors ? (LPCSTR)errors->GetBufferPointer() : "not compiled");
 		_RELEASE(errors);
 		return code;

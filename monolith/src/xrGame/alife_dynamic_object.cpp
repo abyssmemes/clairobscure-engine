@@ -133,7 +133,10 @@ bool CSE_ALifeDynamicObject::synchronize_location()
 // so such objects live only around the player. Zones stay: they cost little, reach far, and many scripts rely on them.
 static bool far_away(CSE_ALifeDynamicObject* object, float farther)
 {
-	if (!GammaWorld::active() || smart_cast<CSE_ALifeSpaceRestrictor*>(object)) return false;
+	// The first look at the world comes before its geometry is there. Everything of all locations used to appear then.
+	if (!GammaWorld::active() &&
+		GammaWorld::places(*ai().game_graph().header().level(object->alife().graph().level().level_id()).name()).empty()) return false;
+	if (smart_cast<CSE_ALifeSpaceRestrictor*>(object)) return false;
 	return object->alife().graph().actor()->o_Position.distance_to(object->o_Position) > 250.f * farther;
 }
 
