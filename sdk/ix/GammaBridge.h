@@ -16,8 +16,11 @@ ECORE_API void IXQuietDialogs(bool quiet);
 namespace GammaSDK {
 class Bridge {
     using Json=nlohmann::json;
+public:
     // Release code has no unwinding, so report failures by value.
     using Task=std::function<bool(Json& reply,std::string& error)>;
+    static inline std::function<Task(const Json&)> extensions;
+private:
     HANDLE pipe=INVALID_HANDLE_VALUE;
     bool connected=false,awake=false;
     std::string input,output;
@@ -28,6 +31,7 @@ class Bridge {
     static inline std::mutex logLock;
     static inline std::vector<std::string> problems;
 
+public:
     static std::string utf8(const char* text) {
         if (!text) return {};
         const int size=int(strlen(text));
@@ -39,6 +43,7 @@ class Bridge {
         WideCharToMultiByte(CP_UTF8,0,wide.data(),int(wide.size()),out.data(),int(out.size()),nullptr,nullptr);
         return out;
     }
+private:
     static std::string native(const std::string& text) {
         return Platform::UTF8_to_CP1251(xr_string(text.c_str())).c_str();
     }
@@ -550,7 +555,26 @@ class Bridge {
             return true;
         };
     }
+    // A value of a wrong kind would close the editor: its JSON has no exceptions
+    static std::string wrong(const std::string& op,const Json& args) {
+        static const std::map<std::string,std::pair<const char*,const char*>> rules={ // flags and numbers
+            {"timeline",{" play stop rest "," length track time "}},{"mixer",{" show mute solo "," volume lows highs reverb room echo delay duck_by "}},
+            {"interface",{" delete blueprint save ",""}},{"theme",{" light ",""}},{"material",{""," surface "}},{"assets",{""," x y offset limit "}}};
+        const auto rule=rules.find(op);
+        if (rule==rules.end()) return {};
+        for (auto& [key,value]:args.items()) {
+            const auto name=" "+key+" ";
+            if (strstr(rule->second.first,name.c_str()) && !value.is_boolean()) return key+" is true or false";
+            if (strstr(rule->second.second,name.c_str()) && !value.is_number()) return key+" is a number";
+        }
+        if (op=="material") for (auto* key:{"texture","shader"}) if (args.contains(key) && !args[key].is_string()) return std::string(key)+" is a text";
+        if (op=="timeline" && args.contains("value") && (!args["value"].is_array() || std::any_of(args["value"].begin(),args["value"].end(),[](auto& v){ return !v.is_number(); }))) return "value is a list of numbers";
+        return {};
+    }
+public:
     static Task start(const std::string& op,const Json& args) {
+        if (auto why=wrong(op,args);!why.empty()) return once([why](Json&,std::string& error){ error=why; });
+        if (op=="extensions") return extensions?extensions(args):once([](Json&,std::string& error){ error="The extensions are not ready"; });
         if (op=="status") return once([](Json& reply,std::string&){ reply=summary(); });
         if (op=="find") return once([args](Json& reply,std::string& error){ find(args,reply,error); });
         if (op=="library") return once([args](Json& reply,std::string& error){ library(args,reply,error); });
@@ -640,6 +664,7 @@ class Bridge {
         return {};
     }
 
+private:
     void drop() {
         DisconnectNamedPipe(pipe);
         connected=false;

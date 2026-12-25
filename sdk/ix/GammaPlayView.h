@@ -67,12 +67,24 @@ public:
         std::wstring place;
         // The files of a world project lie on top of the world
         fs::create_directories(fs::current_path()/"gamedata"/"configs",error);
-        if (!level && Project::get().world()) {
+        const auto layers=extensionLayers?extensionLayers():std::vector<fs::path>();
+        const bool above=!level && Project::get().world();
+        if (above || !layers.empty()) {
+            // The files of extensions lie under the files of the project
+            const auto own=(fs::current_path()/"gamedata").string()+"\\|";
+            auto extensions=[&,done=false](std::ostream& out) mutable {
+                if (done) return;
+                done=true;
+                int i=800;
+                for (auto& l:layers) out<<"$gre_layer_"<<i++<<"$ = true|false|"<<l.string()<<"\\|\n";
+            };
             std::ifstream from(root/"fsgame.ltx");
             std::ofstream to(root/"fsgame_project.ltx",std::ios::trunc);
             std::string line;
             while (std::getline(from,line)) {
-                if (line.rfind("$game_data$",0)==0) to<<"$gre_layer_900$ = true|false|"<<(fs::current_path()/"gamedata").string()<<"\\|\n";
+                if (line.size()>own.size() && !_stricmp(line.c_str()+line.size()-own.size(),own.c_str())) extensions(to);
+                if (line.rfind("$game_data$",0)==0) extensions(to);
+                if (above && line.rfind("$game_data$",0)==0) to<<"$gre_layer_900$ = true|false|"<<(fs::current_path()/"gamedata").string()<<"\\|\n";
                 to<<line<<'\n';
             }
             to.close();

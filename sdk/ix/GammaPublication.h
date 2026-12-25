@@ -1,7 +1,10 @@
 #pragma once
 #include <filesystem>
 #include <functional>
+#include <vector>
 namespace GammaSDK {
+inline std::function<void()> drawExtensions,extensionMenu; // GammaExtensions.h stands above everything it asks
+inline std::function<std::vector<std::filesystem::path>()> extensionLayers; // files for the game of the extensions that are on
 inline std::function<void()> drawInScene; // marks of the panels over the scene, such as the lights of a timeline
 inline std::function<void()> beforeSceneSave; // a scene goes to the disk as the author left it, without the look of a timeline
 namespace fs=std::filesystem;

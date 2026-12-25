@@ -942,6 +942,7 @@ public:
         ImGui::GetIO().MouseDoubleClickTime=GetDoubleClickTime()/1000.f;
         Timeline::get().draw();
         Mixer::get().draw();
+        if (drawExtensions) drawExtensions();
         textDialog();
         if (choosingVisual) {
             bool ok=false;

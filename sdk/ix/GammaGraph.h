@@ -120,6 +120,7 @@ class Catalog {
     }
 public:
     static Catalog& get() { static Catalog c; return c; }
+    void more(const fs::path& file) { read(file); } // nodes of an extension
     const Op* find(const std::string& id) const { const auto it=byId.find(id); return it==byId.end()?nullptr:it->second; }
     const std::vector<std::unique_ptr<Op>>& ops() const { return all; }
 };

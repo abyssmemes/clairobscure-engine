@@ -163,4 +163,31 @@ export function registerEditor(server, root) {
     () => request('world'));
   tool('editor_live','Run a piece of Lua in the running scene. The module gre_live has near, about, choose, move, spawn, remove, undo, keep, set, reload, look_at, fly, state.',
     {code:z.string().max(100000)}, args => request('live',args));
+  const word=z.string().max(300), number=z.number(), flag=z.boolean();
+  tool('editor_properties','Properties of a thing, a weapon, a person or a beast by its section. Reads them, changes one key, returns one to its original value or makes a new section from this one. The running game gets the change at once.',{
+    section:word, find:word.optional().describe('Only keys with this text'), key:word.optional(), value:z.string().max(4000).optional(),
+    back:word.optional().describe('Key to return'), new:word.optional().describe('Name of a new section made from section')
+  }, args => request('properties',args));
+  tool('editor_interface','A window of the game made of parts. new or open names the window, part chooses one, add puts a new one into it, set changes its attributes.',{
+    new:word.optional(), open:word.optional(), part:word.optional(), name:word.optional(), add:word.optional().describe('Kind of a new part'),
+    set:z.record(z.string(),z.union([z.string(),z.number()])).optional(), delete:flag.optional(), blueprint:flag.optional(), save:flag.optional()
+  }, args => request('interface',args));
+  tool('editor_timeline','The line of time of cutscenes. add makes a track: camera, object, animation, sound, text, light, dark, event. key puts a key at time on the chosen track, with words when the track has them, value gives its numbers. light: x y z heading pitch red green blue power range beam. camera: x y z heading pitch bank angle.',{
+    new:word.optional(), open:word.optional(), length:number.positive().optional(), add:word.optional(), track:number.int().min(0).optional(),
+    time:number.min(0).optional(), key:word.optional(), value:z.array(number).max(16).optional(), play:flag.optional(), stop:flag.optional(), rest:flag.optional()
+  }, args => request('timeline',args));
+  tool('editor_mixer','The sound mixer: buses, their volume and effects, and moods. bus chooses one, the numbers change it in the current mood. Without arguments tells the state and what sounds now.',{
+    show:flag.optional(), add:word.optional(), remove:word.optional(), new_mood:word.optional(), mood:word.optional(), bus:word.optional(), give:word.optional().describe('Sound or folder that goes to the bus'),
+    volume:number.optional().describe('dB, -60..6'), lows:number.optional(), highs:number.optional(), reverb:number.optional(), room:number.optional(), echo:number.optional(), delay:number.optional(),
+    mute:flag.optional(), solo:flag.optional(), duck:word.optional(), duck_by:number.optional(), into:word.optional()
+  }, args => request('mixer',args));
+  tool('editor_material','Surfaces of the opened model. Without arguments tells them, with surface changes one.',{
+    surface:number.int().min(0).optional(), texture:word.optional(), shader:word.optional(), relief:number.optional(), shine:number.optional(),
+    kind:number.int().optional(), bump:word.optional(), detail:word.optional(), repeat:number.optional()
+  }, args => request('material',args));
+  tool('editor_import','Import a model of Blender, .glb or .blend, with its textures and animations.',{file:z.string().max(1000)}, args => request('import',args));
+  tool('editor_extensions','Extensions of the editor. Lists them with their tools, switches one on or off, makes a new one, reads them anew or calls a tool of an extension with args.',{
+    on:word.optional(), off:word.optional(), new:word.optional(), reload:flag.optional(), panel:word.optional().describe('Panel to open'),
+    call:word.optional().describe('Name of a tool'), args:z.record(z.string(),z.any()).optional()
+  }, args => request('extensions',args));
 }

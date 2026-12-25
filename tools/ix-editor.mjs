@@ -252,7 +252,13 @@ hook('LevelEditor.cpp', [
   ['if (GammaSDK::game.event(Event)) continue;\n\t\t\t',''],
   ['if (!NeedExit && !GammaSDK::playing()) GammaSDK::Project','if (!NeedExit) GammaSDK::Project'],
   null,
-  [/(\t+)case SDL_EVENT_KEY_DOWN:/,'$1case SDL_EVENT_DROP_FILE:\n$1\tif (Event.drop.data) GammaSDK::Importer::get().drop(std::filesystem::path(reinterpret_cast<const char8_t*>(Event.drop.data)));\n$1\tbreak;\n$&']
+  [/(\t+)case SDL_EVENT_KEY_DOWN:/,'$1case SDL_EVENT_DROP_FILE:\n$1\tif (Event.drop.data) GammaSDK::Importer::get().drop(std::filesystem::path(reinterpret_cast<const char8_t*>(Event.drop.data)));\n$1\tbreak;\n$&'],
+  null,
+  // Plugins of the editor, see sdk/extensions/README.md.
+  ['sdk/ix/GammaBridge.h"','$&\n#include "../../../../../sdk/ix/GammaExtensions.h"'],
+  ['GammaSDK::bridge.open();','{ $& GammaSDK::Extensions::get().start(); }'],
+  ['GammaSDK::bridge.pump();','{ $& GammaSDK::Extensions::get().pump(); }'],
+  ['GammaSDK::bridge.close();','GammaSDK::Extensions::get().close();\n\t$&'],
 ]);
 hook('UI/UIMainMenuForm.cpp', [
   ['#include "IconsFontAwesome6.h"','$&\n'+include],
@@ -302,7 +308,9 @@ hook('UI/UIMainMenuForm.cpp', [
   null,
   ['ImGui::GetWindowWidth() - 405','ImGui::GetWindowWidth() - 460'],
   [/if \(ImGui::Checkbox\("All helpers"/,'ImGui::PushStyleColor(ImGuiCol_Border, XRay::ImGui::GetEditorColor(XRay::ImGui::EEditorColors::ButtonBorderTint).Value);\n\t\t\tImGui::SetCursorPosY((UI->GetMenuBarButtonHeight() - ImGui::GetFontSize()) / 2.f - ImGui::GetStyle().FramePadding.y);\n\t\t\t$&'],
-  [/(UIObjectList::Show\(\);\s*\}\s*\})/,'$1\n\t\t\tImGui::PopStyleColor();']
+  [/(UIObjectList::Show\(\);\s*\}\s*\})/,'$1\n\t\t\tImGui::PopStyleColor();'],
+  null,
+  ['CPluginsManagers& PlugMngr = CPluginsManagers::Instance();','if (GammaSDK::extensionMenu) GammaSDK::extensionMenu();\n\t\t\t$&'],
 ]);
 source('src/Editors/xrECore/Editor/EditObjectProps.cpp',[[/^\s*PHelper\(\).CreateCaption\(items, PrepareKey\(pref, "Face Count"\)[^\n]*/m,'']]);
 hook('Nodes/UIMacroView.cpp', [

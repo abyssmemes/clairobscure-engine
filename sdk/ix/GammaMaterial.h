@@ -524,7 +524,7 @@ public:
         learn(s.texture);
         auto& m=now.matters[s.texture];
         auto all=write(m);
-        for (auto& [key,value]:j.items()) if (all.contains(key)) all[key]=value;
+        for (auto& [key,value]:j.items()) if (all.contains(key) && (all[key].is_number()?value.is_number():value.type()==all[key].type())) all[key]=value;
         m=matter(all);
         record(before,surface*16,false);
         return true;
