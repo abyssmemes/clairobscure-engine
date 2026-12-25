@@ -13,14 +13,14 @@ namespace GammaSDK {
 class Thumbnails {
 public:
     static constexpr int Side=128;
-private:
     using Bytes=std::vector<u8>;
     struct Mesh {
         std::vector<float> points; // place, normal, u, v
         std::vector<u16> faces;
-        std::string texture;
+        std::string texture,shader;
         bool holes=false;
     };
+private:
     struct Job {
         std::string key;
         std::filesystem::path file; // where the picture lies or will lie
@@ -44,6 +44,12 @@ private:
     bool leave=false;
     u32 frame=0;
 
+public:
+    static bool there(const char* root,const std::string& name) {
+        string_path file;
+        FS.update_path(file,root,name.c_str());
+        return !!FS.exist(file);
+    }
     static bool read(const char* root,const std::string& name,Bytes& out) {
         string_path file;
         FS.update_path(file,root,name.c_str());
@@ -55,6 +61,7 @@ private:
         FS.r_close(in);
         return !out.empty();
     }
+private:
     static void collect(IReader& in,std::vector<Mesh>& out,int depth=0) {
         if (auto* children=in.open_chunk(9)) {
             for (u32 i=0;depth<4;++i) {
@@ -72,7 +79,7 @@ private:
         in.r_stringZ(text,sizeof(text));
         mesh.texture=text;
         in.r_stringZ(text,sizeof(text));
-        const std::string shader=text;
+        const std::string shader=mesh.shader=text;
         for (const char* s:{"aref","trans","hair","glass","window","lod"}) mesh.holes|=shader.find(s)!=std::string::npos;
         const u32 room=in.find_chunk(3);
         if (room<8) return;
@@ -111,15 +118,16 @@ private:
     }
 
     // Worker ------------------------------------------------------------------------------------------------------------
+public:
     struct Image { int w=0,h=0; Bytes rgba; };
-    static Image decode(const Bytes& bytes) {
+    static Image decode(const Bytes& bytes,size_t most=256) {
         using namespace DirectX;
         Image out;
         TexMetadata info;
         ScratchImage all,plain;
         if (FAILED(LoadFromDDSMemory(bytes.data(),bytes.size(),DDS_FLAGS_NONE,&info,all))) return out;
         size_t mip=0;
-        while (mip+1<info.mipLevels && (info.width>>mip)>256) ++mip;
+        while (mip+1<info.mipLevels && (info.width>>mip)>most) ++mip;
         const auto* from=all.GetImage(mip,0,0);
         if (!from) return out;
         if (IsCompressed(from->format)) {
@@ -134,6 +142,7 @@ private:
         for (int y=0;y<out.h;++y) memcpy(&out.rgba[size_t(y)*out.w*4],from->pixels+y*from->rowPitch,size_t(out.w)*4);
         return out;
     }
+private:
     static Bytes shrink(const std::vector<float>& big,int from) { // premultiplied floats to plain bytes
         Bytes out(Side*Side*4);
         const int k=from/Side;

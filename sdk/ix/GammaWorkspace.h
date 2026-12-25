@@ -885,6 +885,7 @@ public:
         UIChooseForm::SelectItem(smVisual,1);
         choosingVisual=true;
     }
+    Material* material() { auto* one=dynamic_cast<ActorPreview*>(active); return one?&one->look():nullptr; }
     void openVisual(const char* name) {
         if (!name || !*name || UI->IsPlayInEditor()) return;
         xr_string key=xr_string(name)+".ogf";
@@ -900,7 +901,7 @@ public:
             UI->CurrentView().m_Camera.BuildCamera();
             return;
         }
-        auto* asset=new ActorPreview(*view);
+        auto* asset=new ActorPreview(*view,xr_path(key).replace_extension().string().c_str());
         view->frame();
         auto& form=view->form();
         xr_strcpy(form.ViewportName,MainForm->GetRenderForm()->ViewportName);
@@ -910,6 +911,11 @@ public:
     }
     void draw(UIRenderForm& scene) {
         if (!UI->IsPlayInEditor()) commandDialog();
+        tellGame=[](const std::string& material) {
+            std::string text;
+            for (char c:"gre_material "+material) { if (!c) continue; if (c=='\\' || c=='"') text+='\\'; text+=c; }
+            GameView::tell("exec_console_cmd(\""+text+"\")");
+        };
         openModel=[this](const std::string& name) { openVisual(name.c_str()); };
         sceneShown=[this] { return !active; };
         openWindow=[this](const std::string& name) { open(xr_path((Interface::sources()/(name+".xml")).string().c_str())); };

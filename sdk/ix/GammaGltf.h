@@ -270,6 +270,7 @@ class Gltf {
         return u8(clampr((linear<=.0031308f?linear*12.92f:1.055f*powf(linear,1/2.4f)-.055f)*255.f+.5f,0.f,255.f));
     }
     static Path folder(const char* alias) { string_path p; FS.update_path(p,alias,""); return p; }
+public:
     static void describe(const std::string& name,STextureParams& params) {
         CMemoryWriter out;
         out.open_chunk(0x0810); out.w_u16(0x0012); out.close_chunk();
@@ -277,6 +278,7 @@ class Gltf {
         params.Save(out);
         out.save_to((folder("$game_textures$")/(name+".thm")).string().c_str());
     }
+private:
     static int textureOf(const Json& from,const char* key) { const auto it=from.find(key); return it==from.end()?-1:index(*it,"index"); }
     void paint(const Json& m,Look& look) {
         const Json none=Json::object();

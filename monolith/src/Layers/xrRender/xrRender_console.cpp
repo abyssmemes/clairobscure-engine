@@ -736,6 +736,38 @@ public:
 };
 #endif
 
+#ifdef USE_DX11
+extern void gre_other_file(LPCSTR texture, LPCSTR file);
+// <picture>|<its relief when the game began>|<the file of the relief now>|<matter>: a material changed in the editor
+class CCC_GreMaterial : public IConsole_Command
+{
+public:
+	CCC_GreMaterial(LPCSTR N) : IConsole_Command(N) {}
+
+	virtual void Execute(LPCSTR args)
+	{
+		string_path part[4] = {};
+		for (int i = 0; i < 4; ++i) _GetItem(args, i, part[i], '|');
+		if (!part[0][0]) return;
+		FS.rescan_layers();
+		CTexture* picture = DEV->_CreateTexture(part[0]);
+		picture->m_material = float(atof(part[3]));
+		if (picture->m_bumpmap.size()) xr_strcpy(part[1], *picture->m_bumpmap);
+		if (!part[1][0] || !part[2][0]) return;
+		for (LPCSTR end : {"", "#"})
+		{
+			string_path name, file;
+			strconcat(sizeof(name), name, part[1], end);
+			strconcat(sizeof(file), file, part[2], end);
+			gre_other_file(name, file);
+			CTexture* t = DEV->_CreateTexture(name);
+			t->Unload();
+			t->Load();
+		}
+	}
+};
+#endif
+
 class CCC_Screenshot : public IConsole_Command
 {
 public:
@@ -1354,6 +1386,7 @@ void xrRender_initconsole()
 		virtual void Execute(LPCSTR) {}
 		virtual void Save(IWriter*) {}
 	};
+	CMD1(CCC_GreMaterial, "gre_material");
 	CMD1(CCC_GreFilm, "gre_film"); // <file.mp4> [frames a second] [megabits], or stop, or shot <file.jpg>
 	CMD4(CCC_Integer, "gre_patient", &GammaFilm::patient, 0, 1); // every picture waits for all its models and textures
 	CMD4(CCC_Float, "gre_near", &Device.ViewportNear, .05f, 5.f); // metres to the nearest thing that is drawn, more of them make far things steadier

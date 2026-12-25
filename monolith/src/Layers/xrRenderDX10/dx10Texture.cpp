@@ -310,6 +310,15 @@ IC u32 it_height_rev_base(u32 d, u32 s)	{	return	color_rgba	(
 #include "../xrRenderPC_R4/GammaTextures.h"
 #endif
 
+// The author changes the relief of a picture while the game runs: the texture keeps its name and takes another file
+static xrCriticalSection otherGuard;
+static xr_map<xr_string, xr_string> otherFiles;
+void gre_other_file(LPCSTR texture, LPCSTR file)
+{
+	xrCriticalSectionGuard lock(otherGuard);
+	if (xr_strcmp(texture, file)) otherFiles[texture] = file; else otherFiles.erase(texture);
+}
+
 ID3DBaseTexture* CRender::texture_load(LPCSTR fRName, u32& ret_msize, bool bStaging)
 {
 	//	Moved here just to avoid warning
@@ -340,6 +349,10 @@ ID3DBaseTexture* CRender::texture_load(LPCSTR fRName, u32& ret_msize, bool bStag
 	string_path fname;
 	xr_strcpy(fname, fRName); //. andy if (strext(fname)) *strext(fname)=0;
 	fix_texture_name(fname);
+	{
+		xrCriticalSectionGuard lock(otherGuard);
+		if (!otherFiles.empty()) if (const auto it = otherFiles.find(fname); it != otherFiles.end()) xr_strcpy(fname, it->second.c_str());
+	}
 	// levels\one world\location\build_details_bump lies in levels\location\ of the pack.
 	if (GammaWorld::active() && !strncmp(fname, "levels\\", 7) && strstr(fname, "build_details_bump") && !FS.exist(fn, "$game_textures$", fname, ".dds"))
 		if (LPCSTR own = strchr(fname + 7, '\\'))
