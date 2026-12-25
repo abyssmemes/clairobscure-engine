@@ -14,6 +14,7 @@ class Projects {
     struct Template { const char *id,*title,*about; };
     static constexpr Template templates[]={
         {"empty","An empty game","A game of your own: flat ground and a player, nothing of GAMMA but its library of models, pictures and sounds"},
+        {"collect","A small game","An example to look into: find all the boxes. Two blueprints do everything"},
         {"world","The whole world","Changes the big seamless world: things, people, settings, blueprints"},
         {"level","A location","One location with everything that stands in it, walls can be moved and built anew"},
         {"copy","Copy of this project","The open project with all its files under a new name"}};
@@ -278,7 +279,7 @@ class Projects {
             if (location.size()<1 || !isalpha((unsigned char)location[0])) { note="This location can not be taken"; return false; }
             return run(place+L" -Import "+std::wstring(location.begin(),location.end()),"Taking "+location+" apart, this takes some minutes");
         }
-        if (type=="empty") return run(place+L" -Empty","Making "+name);
+        if (type=="empty" || type=="collect") return run(place+L" -Empty"+(type=="empty"?L"":L" -Example collect"),"Making "+name);
         if (type=="world") {
             if (!fs::create_directories(where,ec) || ec) { note="The folder can not be made"; return false; }
             return run(place+L" -World","Making "+name);

@@ -9,6 +9,8 @@ end
 log1 = printf
 callstack = function() printf("%s", debug.traceback()) end
 
+math.randomseed(os.time()) -- chance is new every time
+
 -- Things of the game that is on now
 db = {storage = {}, actor = nil}
 
@@ -51,7 +53,29 @@ function load_var(o, name, default)
 	if m and m[name] ~= nil then return m[name] end
 	return default
 end
-alife_storage_manager = {get_state = function() memory.state = memory.state or {} return memory.state end}
+local function state() memory.state = memory.state or {} return memory.state end
+-- The engine calls these: the memory lies in a file beside the saved game.
+-- "save_state" and "load_state" come with a table where other scripts keep their own
+local function beside(path) return (path:gsub("%.[^%.\\/]*$", "") .. ".scoc") end
+alife_storage_manager = {
+	get_state = state,
+	CALifeStorageManager_before_save = function(name)
+		SendScriptCallback("save_state", state())
+		local file = io.open(beside(getFS():update_path("$game_saves$", name)), "wb")
+		if not file then printf("! the memory of the game is not saved: %s", name) return end
+		file:write(marshal.encode(memory))
+		file:close()
+	end,
+	CALifeStorageManager_load = function(path)
+		local file = io.open(beside(path), "rb")
+		if not file then return end
+		local ok, kept = pcall(marshal.decode, file:read("*all"))
+		file:close()
+		if not ok or type(kept) ~= "table" then printf("! the memory of the game is broken: %s", path) return end
+		memory = kept
+		SendScriptCallback("load_state", state())
+	end,
+}
 
 function level_id_by_name(name) return level.name() == name end
 function vec(x, y, z) return vector():set(x, y, z) end

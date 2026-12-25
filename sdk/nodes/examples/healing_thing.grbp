@@ -1,0 +1,139 @@
+{
+	"about": "For a thing: heals the player who stands near it",
+	"edges": [
+		[
+			1,
+			">",
+			6,
+			">"
+		],
+		[
+			2,
+			"who",
+			4,
+			"a"
+		],
+		[
+			3,
+			"who",
+			4,
+			"b"
+		],
+		[
+			4,
+			"metres",
+			5,
+			"a"
+		],
+		[
+			5,
+			"yes",
+			6,
+			"condition"
+		],
+		[
+			6,
+			">True",
+			9,
+			">"
+		],
+		[
+			3,
+			"who",
+			7,
+			"who"
+		],
+		[
+			7,
+			"health",
+			8,
+			"a"
+		],
+		[
+			8,
+			"result",
+			9,
+			"health"
+		],
+		[
+			3,
+			"who",
+			9,
+			"who"
+		]
+	],
+	"format": 2,
+	"id": "5e5f6384-8c97-4606-ae60-0a9273e7b39b",
+	"nodes": [
+		{
+			"id": 1,
+			"op": "every",
+			"x": 60,
+			"y": 80,
+			"values": {
+				"seconds": "2"
+			}
+		},
+		{
+			"id": 2,
+			"op": "self",
+			"x": 60,
+			"y": 220
+		},
+		{
+			"id": 3,
+			"op": "player",
+			"x": 60,
+			"y": 320
+		},
+		{
+			"id": 4,
+			"op": "distance",
+			"x": 260,
+			"y": 240
+		},
+		{
+			"id": 5,
+			"op": "compare",
+			"x": 460,
+			"y": 240,
+			"values": {
+				"how": "<=",
+				"b": "4"
+			}
+		},
+		{
+			"id": 6,
+			"op": "if",
+			"x": 720,
+			"y": 80
+		},
+		{
+			"id": 7,
+			"op": "health",
+			"x": 460,
+			"y": 400
+		},
+		{
+			"id": 8,
+			"op": "add",
+			"x": 720,
+			"y": 400,
+			"values": {
+				"b": "0.05"
+			}
+		},
+		{
+			"id": 9,
+			"op": "set_health",
+			"x": 940,
+			"y": 80
+		}
+	],
+	"of": {
+		"kind": "section",
+		"name": "physic_object"
+	},
+	"serial": 9,
+	"vars": []
+}

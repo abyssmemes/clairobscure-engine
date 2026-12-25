@@ -75,7 +75,7 @@ class Workspace {
         }
     }
     bool newText=false;
-    int textKind=0;
+    int textKind=0,textExample=-1;
     char textName[64]{};
     void textDialog() {
         if (newText) {
@@ -85,12 +85,26 @@ class Workspace {
         }
         if (!ImGui::BeginPopupModal("New source",nullptr,ImGuiWindowFlags_AlwaysAutoResize)) return;
         ImGui::Combo("Type",&textKind,"Lua script (.script)\0Configuration (.ltx)\0Gameplay Blueprint (.grbp)\0Interface (.xml)\0");
+        if (textKind==2) {
+            // A graph may begin with a ready one
+            const auto& ready=Blueprint::examples();
+            if (textExample>=int(ready.size())) textExample=-1;
+            if (ImGui::BeginCombo("Example",textExample<0?"Empty":ready[textExample].first.c_str(),ImGuiComboFlags_HeightLarge)) {
+                if (ImGui::Selectable("Empty",textExample<0)) textExample=-1;
+                for (int i=0;i<int(ready.size());++i) {
+                    if (ImGui::Selectable(ready[i].first.c_str(),i==textExample)) textExample=i;
+                    if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s",ready[i].second.c_str());
+                }
+                ImGui::EndCombo();
+            }
+            if (textExample>=0) ImGui::TextDisabled("%s",ready[textExample].second.c_str());
+        }
         if (ImGui::IsWindowAppearing()) ImGui::SetKeyboardFocusHere();
         const bool enter=ImGui::InputTextWithHint("Name","lowercase_name",textName,sizeof(textName),ImGuiInputTextFlags_EnterReturnsTrue);
         const bool ok=!(textKind==3?Interface::destination(textName):textKind==2?Blueprint::destination(textName):TextDocument::destination(textName,textKind==0)).empty();
         ImGui::BeginDisabled(!ok);
         if ((ImGui::Button("Create") || enter) && ok) {
-            const auto path=textKind==3?Interface::create(textName):textKind==2?Blueprint::create(textName):TextDocument::create(textName,textKind==0);
+            const auto path=textKind==3?Interface::create(textName):textKind==2?Blueprint::create(textName,textExample<0?"":Blueprint::examples()[textExample].first):TextDocument::create(textName,textKind==0);
             if (!path.empty()) {
                 open(path.string().c_str());
                 ImGui::CloseCurrentPopup();

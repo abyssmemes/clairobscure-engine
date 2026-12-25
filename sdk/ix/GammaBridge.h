@@ -508,7 +508,17 @@ private:
         return !relative.empty() && *relative.begin()!=".." && !relative.is_absolute();
     }
     static Task open(const Json& args) {
-        const auto level=text(args,"level"),file=text(args,"file"),model=text(args,"model");
+        const auto level=text(args,"level"),model=text(args,"model");
+        auto file=text(args,"file");
+        // A new blueprint, empty or from a ready one
+        if (const auto fresh=text(args,"blueprint");!fresh.empty()) {
+            const auto path=Blueprint::create(fresh.c_str(),text(args,"example"));
+            if (path.empty()) return once([](Json&,std::string& error) {
+                error="A new blueprint needs a free name of small Latin letters, an example is one of:";
+                for (auto& e:Blueprint::examples()) error+=" "+e.first;
+            });
+            file="rawdata/blueprints/"+path.filename().string();
+        }
         if (!level.empty()) return [level,requested=false](Json& reply,std::string& error) mutable {
             if (!requested) {
                 if (auto reason=Workspace::get().busy();!reason.empty()) { error=reason; return true; }

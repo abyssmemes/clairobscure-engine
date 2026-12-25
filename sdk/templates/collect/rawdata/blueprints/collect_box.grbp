@@ -1,0 +1,126 @@
+{
+	"about": "A box is taken when the player comes near",
+	"edges": [
+		[
+			2,
+			"who",
+			1,
+			"who"
+		],
+		[
+			3,
+			"who",
+			4,
+			"who"
+		],
+		[
+			4,
+			"place",
+			1,
+			"place"
+		],
+		[
+			1,
+			">",
+			5,
+			">"
+		],
+		[
+			5,
+			">",
+			6,
+			">"
+		],
+		[
+			4,
+			"place",
+			6,
+			"place"
+		],
+		[
+			6,
+			">",
+			7,
+			">"
+		],
+		[
+			7,
+			">",
+			8,
+			">"
+		],
+		[
+			3,
+			"who",
+			8,
+			"who"
+		]
+	],
+	"format": 2,
+	"id": "b2eb092b-20fd-4f20-af96-bd626178fb29",
+	"nodes": [
+		{
+			"id": 1,
+			"op": "enter",
+			"x": 60,
+			"y": 80,
+			"values": {
+				"radius": "2"
+			}
+		},
+		{
+			"id": 2,
+			"op": "player",
+			"x": -160,
+			"y": 60
+		},
+		{
+			"id": 3,
+			"op": "self",
+			"x": -160,
+			"y": 160
+		},
+		{
+			"id": 4,
+			"op": "where",
+			"x": -20,
+			"y": 240
+		},
+		{
+			"id": 5,
+			"op": "once",
+			"x": 300,
+			"y": 80
+		},
+		{
+			"id": 6,
+			"op": "sound",
+			"x": 500,
+			"y": 80,
+			"values": {
+				"sound": "interface\\inv_open"
+			}
+		},
+		{
+			"id": 7,
+			"op": "tell",
+			"x": 720,
+			"y": 80,
+			"values": {
+				"name": "box_taken"
+			}
+		},
+		{
+			"id": 8,
+			"op": "remove",
+			"x": 940,
+			"y": 80
+		}
+	],
+	"of": {
+		"kind": "section",
+		"name": "collect_box"
+	},
+	"serial": 8,
+	"vars": []
+}

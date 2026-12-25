@@ -477,12 +477,36 @@ public:
         const auto path=BP::sources()/(std::string(name)+".grbp");
         return !inside(path) || fs::exists(path,ec) || ec?fs::path():path;
     }
-    static fs::path create(const char* name) {
+    // Ready graphs to begin with: file and what it does
+    static const std::vector<std::pair<std::string,std::string>>& examples() {
+        static const auto all=[] {
+            std::vector<std::pair<std::string,std::string>> found;
+            std::error_code ec;
+            for (fs::directory_iterator it(shelf(),ec),end;!ec && it!=end;it.increment(ec)) {
+                if (it->path().extension()!=".grbp") continue;
+                const auto j=Json::parse(BP::contents(it->path()),nullptr,false);
+                found.emplace_back(it->path().stem().string(),j.is_object() && j.contains("about") && j["about"].is_string()?j["about"].get<std::string>():"");
+            }
+            std::sort(found.begin(),found.end());
+            return found;
+        }();
+        return all;
+    }
+    static fs::path shelf() { string_path root; FS.update_path(root,"$gre_nodes$",""); return fs::path(root)/"examples"; }
+    static fs::path create(const char* name,const std::string& example="") {
         const auto path=destination(name);
         if (path.empty()) return {};
+        auto fresh=BP::Graph::create();
+        if (!example.empty()) {
+            const auto known=std::find_if(examples().begin(),examples().end(),[&](auto& e) { return e.first==example; });
+            BP::Graph ready;
+            if (known==examples().end() || !BP::Graph::read(shelf()/(example+".grbp"),ready)) return {};
+            ready.guid=fresh.guid;
+            fresh=std::move(ready);
+        }
         std::error_code ec;
         fs::create_directories(path.parent_path(),ec);
-        const auto text=BP::Graph::create().encode();
+        const auto text=fresh.encode();
         return !ec && publish(path,text.data(),text.size(),nullptr)?path:fs::path();
     }
     // A graph that lives on one thing of the scene or on all of its section, and begins with the event that suits it

@@ -4,6 +4,7 @@ param([string]$Project="$PSScriptRoot/../.build/gre-gamma",
       [string]$GammaProfile="F:/Anomaly Gamma",
       [switch]$World,
       [switch]$Empty,
+      [ValidateSet('collect')][string]$Example,
       [ValidatePattern('^[a-z0-9_-]{1,63}$')][string]$Initialize,
       [ValidatePattern('^[a-z][a-z0-9_-]{0,62}$')][string]$Import,
       [switch]$Open,[switch]$LoadStart,[switch]$VerifyActor,[switch]$VerifyBuild,[switch]$VerifySave,[switch]$VerifyHierarchy,[switch]$VerifyText,[switch]$VerifyCommands,[switch]$VerifyInspector,
@@ -21,6 +22,8 @@ if ($Empty) {
     if ((Test-Path -LiteralPath $Project) -and (Get-ChildItem -LiteralPath $Project -Force | Select-Object -First 1)) {throw 'An empty project requires an empty directory'}
     $null=New-Item -ItemType Directory -Force -Path $Project
     Copy-Item -Path "$PSScriptRoot/../sdk/templates/empty/*" -Destination $Project -Recurse
+    # An example is an empty game with something over it
+    if ($Example) {Copy-Item -Path "$PSScriptRoot/../sdk/templates/$Example/*" -Destination $Project -Recurse -Force}
     $Initialize='main'
     # The game is called as its folder until the author names it
     $words="$Project/gamedata/configs/text/eng/game.xml"; $latin=[Text.Encoding]::GetEncoding(1251)

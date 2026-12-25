@@ -71,6 +71,12 @@ void CALifeStorageManager::save(LPCSTR save_name_no_check, bool update_name)
 
 	//Alundaio: To get the savegame fname to make our own custom save states
 #ifdef ENGINE_LUA_ALIFE_STORAGE_MANAGER_CALLBACKS
+	{
+		// The first save of a game: scripts write their file beside it before the engine makes the folder
+		string_path folder;
+		FS.update_path(folder, "$game_saves$", m_save_name);
+		VerifyPath(folder);
+	}
 	::luabind::functor<void> funct1;
 	if (ai().script_engine().functor("alife_storage_manager.CALifeStorageManager_before_save", funct1))
 		funct1((LPCSTR)m_save_name);

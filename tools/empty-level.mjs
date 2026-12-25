@@ -49,7 +49,7 @@ for(let i=0;i<w;i++)for(let j=0;j<w;j++){
 // The direction straight up as the engine packs it: signs, then x and y of a unit sum
 function UP(){return 126;}
 fs.writeFileSync(`${scene}/ai_map.part`,Buffer.concat([chunk(0x7000,(()=>{const b=Buffer.alloc(16);b.writeBigUInt64LE(BigInt(ID[0]));b.writeBigUInt64LE(BigInt(ID[1]),8);return b;})()),
-    chunk(0x800d,chunk(1,u16(2)),chunk(2,u32(0)),chunk(3,f32(-edge,-1,-edge,edge,1,edge)),chunk(4,f32(CELL,1,1.5,4)),chunk(6,u32(cells.length),...cells),chunk(8,f32(30),u32(1)),chunk(9,f32(.5)),chunk(7,u32(0)))]));
+    chunk(0x800d,chunk(1,u16(2)),chunk(2,u32(0)),chunk(3,f32(-edge,0,-edge,edge,1,edge)),chunk(4,f32(CELL,1,1.5,4)),chunk(6,u32(cells.length),...cells),chunk(8,f32(30),u32(1)),chunk(9,f32(.5)),chunk(7,u32(0)))]));
 
 // --- the level itself
 const forge=(...a)=>execFileSync(FORGE,a,{stdio:['ignore','pipe','pipe']}).toString();

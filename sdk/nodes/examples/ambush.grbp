@@ -1,0 +1,114 @@
+{
+	"about": "The player comes to a place, and people appear around it",
+	"edges": [
+		[
+			2,
+			"who",
+			3,
+			"who"
+		],
+		[
+			1,
+			"place",
+			3,
+			"place"
+		],
+		[
+			3,
+			">",
+			4,
+			">"
+		],
+		[
+			4,
+			">",
+			5,
+			">"
+		],
+		[
+			5,
+			">Body",
+			6,
+			">"
+		],
+		[
+			1,
+			"place",
+			6,
+			"place"
+		],
+		[
+			5,
+			">Done",
+			7,
+			">"
+		]
+	],
+	"format": 2,
+	"id": "e1afed9a-c34e-429e-a862-6b138d197500",
+	"nodes": [
+		{
+			"id": 1,
+			"op": "place",
+			"x": -160,
+			"y": 200
+		},
+		{
+			"id": 2,
+			"op": "player",
+			"x": -160,
+			"y": 80
+		},
+		{
+			"id": 3,
+			"op": "enter",
+			"x": 60,
+			"y": 80,
+			"values": {
+				"radius": "15"
+			}
+		},
+		{
+			"id": 4,
+			"op": "once",
+			"x": 280,
+			"y": 80
+		},
+		{
+			"id": 5,
+			"op": "loop",
+			"x": 460,
+			"y": 80,
+			"values": {
+				"from": "1",
+				"to": "3"
+			}
+		},
+		{
+			"id": 6,
+			"op": "create",
+			"x": 700,
+			"y": 80,
+			"values": {
+				"section": "sim_default_bandit_0",
+				"around": "20"
+			}
+		},
+		{
+			"id": 7,
+			"op": "news",
+			"x": 700,
+			"y": 300,
+			"values": {
+				"from": "Zone",
+				"text": "Somebody has waited for you here"
+			}
+		}
+	],
+	"of": {
+		"kind": "world",
+		"name": ""
+	},
+	"serial": 7,
+	"vars": []
+}

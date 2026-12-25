@@ -1,0 +1,51 @@
+{
+	"about": "A key puts a box where the player looks",
+	"edges": [
+		[
+			1,
+			">",
+			3,
+			">"
+		],
+		[
+			2,
+			"place",
+			3,
+			"place"
+		]
+	],
+	"format": 2,
+	"id": "4fb7d062-1139-40d6-af21-30726f2a70eb",
+	"nodes": [
+		{
+			"id": 1,
+			"op": "key",
+			"x": 60,
+			"y": 80,
+			"values": {
+				"key": "K"
+			}
+		},
+		{
+			"id": 2,
+			"op": "looks",
+			"x": 60,
+			"y": 220
+		},
+		{
+			"id": 3,
+			"op": "create",
+			"x": 300,
+			"y": 80,
+			"values": {
+				"section": "physic_object"
+			}
+		}
+	],
+	"of": {
+		"kind": "world",
+		"name": ""
+	},
+	"serial": 3,
+	"vars": []
+}

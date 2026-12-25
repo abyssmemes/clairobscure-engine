@@ -87,7 +87,7 @@ end
 function health(who) local o = object(who) return o and o.health or 0 end
 function set_health(who, v)
 	local o = object(who)
-	if o and alive(who) then o.health = clamp(v, 0, 1) - o.health end
+	if o and alive(who) then o.health = clamp(v, 0, 1) end
 end
 function damage(who, power, by)
 	local o = object(who)
@@ -105,12 +105,16 @@ end
 function create(section, p, around)
 	if not (p and ini_sys:section_exist(section)) then error("there is no section " .. tostring(section), 0) end
 	if around and around > 0 then p = near_place(p, around) end
-	local se = gre_edits.put(section, vec(p))
+	-- A plain thing of GAMMA has no model of its own
+	local bare = (ini_sys:r_string_ex(section, "class") or ""):find("^O_PHYS") and not ini_sys:line_exist(section, "visual")
+	local se = gre_edits.put(section, vec(p), bare and [[dynamics\box\box_wood_01]] or nil)
 	return se and se.id
 end
 function remove(who)
 	local se = who and who ~= 0 and alife_object(who)
-	if se then safe_release_manager.release(se) end
+	if not se then return end
+	-- A game of its own may have no such script
+	if safe_release_manager then safe_release_manager.release(se) else alife_release(se) end
 end
 function put(who, p)
 	local o = object(who)
@@ -142,7 +146,8 @@ function compare(a, how, b)
 end
 function look_place()
 	local ray = level.get_target_dist and level.get_target_dist() or 5
-	return spot(vector():set(device().cam_pos):add(vector():set(device().cam_dir):mul(math.min(ray, 200))))
+	if ray > 200 then ray = 5 end -- into the sky: a place before the player
+	return spot(vector():set(device().cam_pos):add(vector():set(device().cam_dir):mul(ray)))
 end
 function around(p, radius, what)
 	local out = {}

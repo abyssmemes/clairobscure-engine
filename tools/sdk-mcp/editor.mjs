@@ -146,9 +146,10 @@ export function registerEditor(server, root) {
   }, read);
   tool('editor_open','Open a project level by name, a project file (model, text, Blueprint) in a tab, or a game model by its visual name.',{
     level:z.string().max(64).optional(), file:z.string().max(250).optional().describe('Path from the project folder'),
-    model:z.string().max(200).optional()
+    model:z.string().max(200).optional(), blueprint:z.string().max(64).optional().describe('Name of a new blueprint'),
+    example:z.string().max(64).optional().describe('With blueprint: a ready graph to begin with, a wrong name lists them')
   }, args => {
-    if (Object.keys(args).length!==1) throw Error('Give exactly one of level, file, model');
+    if (Object.keys(args).filter(k => k!=='example').length!==1 || (args.example && !args.blueprint)) throw Error('Give exactly one of level, file, model, blueprint; example goes with blueprint');
     return request('open',args);
   });
   tool('editor_undo','Undo or redo the last editor step, including steps made by the user.',{redo:z.boolean().optional()},
@@ -188,7 +189,7 @@ export function registerEditor(server, root) {
   tool('editor_import','Import a model of Blender, .glb or .blend, with its textures and animations.',{file:z.string().max(1000)}, args => request('import',args));
   tool('editor_projects','Projects of the author. Lists them, opens another one (this editor closes and the other starts), makes a new one from a template or packs the open one as a mod for Mod Organizer.',{
     open:z.union([word,flag]).optional().describe('Folder of a project; with create: true opens the new one'), create:word.optional().describe('Name of a new project'),
-    template:z.enum(['empty','world','level','copy']).optional(), location:word.optional().describe('Location of the game for the template level'), folder:word.optional(),
+    template:z.enum(['empty','collect','world','level','copy']).optional(), location:word.optional().describe('Location of the game for the template level'), folder:word.optional(),
     locations:flag.optional().describe('Also list the locations'), mod:flag.optional(),
     game:flag.optional().describe('Make a finished game; folder says where finished games go'), check:flag.optional().describe('Look for files that the project names and that do not exist')
   }, args => request('projects',args,1800000));
