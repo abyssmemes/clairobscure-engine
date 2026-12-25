@@ -1,0 +1,187 @@
+-- Timelines drawn in the editor: tl_<name>.script, built from rawdata/timelines, gives the tracks and this file runs them.
+-- The camera, things, animations, sounds, words, darkness and moments that blueprints hear stand on one line of time.
+local defs, going = {}, {}
+local screen
+
+class "gre_time_screen" (CUIScriptWnd)
+function gre_time_screen:__init() super()
+	self:SetWndRect(Frect():set(0, 0, 1024, 768))
+	self:SetAutoDelete(true)
+	self.dark = CUIStatic()
+	self.dark:SetAutoDelete(true)
+	self:AttachChild(self.dark)
+	self.dark:SetWndRect(Frect():set(0, 0, 1024, 768))
+	self.dark:InitTexture("ui_inGame2_white_rect")
+	self.dark:SetStretchTexture(true)
+	self.dark:Show(false)
+	self.words = CUITextWnd()
+	self.words:SetAutoDelete(true)
+	self:AttachChild(self.words)
+	self.words:SetWndRect(Frect():set(162, 660, 700, 80))
+	self.words:SetFont(GetFontLetterica18Russian())
+	self.words:SetTextAlignment(CGameFont.alCenter)
+	self.words:SetTextComplexMode(true)
+	self.words:SetTextColor(GetARGB(255, 230, 230, 230))
+end
+function gre_time_screen:set(dark, words)
+	self.dark:Show(dark > 0)
+	if dark > 0 then self.dark:SetTextureColor(GetARGB(math.floor(math.min(1, dark) * 255), 0, 0, 0)) end
+	if words ~= self.said then self.said = words self.words:SetText(game.translate_string(words)) end
+end
+
+local function vec(v, i) return vector():set(v[i], v[i + 1], v[i + 2]) end
+-- The value of a track at a time: smooth through its keys, a key with a cut stays until the next one
+function sample(keys, t)
+	local n = #keys
+	if n == 0 then return end
+	local i = 1
+	while i < n and keys[i + 1].t <= t do i = i + 1 end
+	local a, b = keys[i], keys[i + 1]
+	if not b or a.cut or t <= a.t then return a.v end
+	local before, after = keys[i - 1], keys[i + 2]
+	if before and before.cut then before = nil end
+	if b.cut then after = nil end
+	local long = b.t - a.t
+	local u = (t - a.t) / long
+	local u2, u3, out = u * u, u * u * u, {}
+	for k = 1, #a.v do
+		local m0 = before and (b.v[k] - before.v[k]) / (b.t - before.t) * long or 0
+		local m1 = after and (after.v[k] - a.v[k]) / (after.t - a.t) * long or 0
+		if not before and not after then m0 = b.v[k] - a.v[k] m1 = m0 end -- two keys alone go evenly
+		out[k] = (2 * u3 - 3 * u2 + 1) * a.v[k] + (u3 - 2 * u2 + u) * m0 + (3 * u2 - 2 * u3) * b.v[k] + (u3 - u2) * m1
+	end
+	return out
+end
+
+-- People in a scene do what the timeline says, their own affairs wait until its end
+local actors, own = {}, nil
+local function act(o, state)
+	if not state_lib.states[state] then error("there is no pose " .. state, 0) end
+	if not own then
+		own = state_mgr.set_state
+		state_mgr.set_state = function(npc, ...) if not actors[npc:id()] then return own(npc, ...) end end
+	end
+	actors[o:id()] = state
+	own(o, state, nil, nil, nil, {fast_set = true})
+end
+local function thing(name)
+	local id = gre_edits.number(name)
+	return id and level.object_by_id(id)
+end
+local function pose(track, t)
+	local o = thing(track.target)
+	local v = o and sample(track.keys, t)
+	if not v or IsStalker(o) or IsMonster(o) then return end
+	o:force_set_position(vec(v, 1), false)
+	o:force_set_angle(vector():set(v[5], v[4], v[6]), false)
+end
+local function fire(g, track, key)
+	if track.kind == "sound" then gre_bp.sound(key.s)
+	elseif track.kind == "event" then SendScriptCallback("gre_time_moment", g.d.name, key.s)
+	else
+		local o = thing(track.target)
+		if not o then return end
+		if track.kind == "animation" then
+			if IsStalker(o) then act(o, key.s) else o:play_cycle(key.s) end
+		elseif track.kind == "object" and (IsStalker(o) or IsMonster(o)) then
+			-- The living walk by themselves, a key puts them to its place
+			o:set_npc_position(vec(key.v, 1))
+		end
+	end
+end
+local INSTANT = {sound = true, event = true, animation = true, object = true}
+
+local function show(g, t, from)
+	local dark, words, lens = 0, "", nil
+	for _, track in ipairs(g.d.tracks) do
+		local kind = track.kind
+		if kind == "camera" then
+			local v = sample(track.keys, t)
+			if v then
+				level.set_cam_custom_position_direction(vec(v, 1), vec(v, 4), 1, false, false)
+				g.cam, lens = true, v[7]
+			end
+		elseif kind == "object" then pose(track, t)
+		elseif kind == "dark" then local v = sample(track.keys, t) if v then dark = math.max(dark, v[1]) end
+		elseif kind == "text" then
+			for _, k in ipairs(track.keys) do if t >= k.t and t < k.t + k.v[1] then words = k.s end end
+		end
+		if from and INSTANT[kind] then
+			for _, k in ipairs(track.keys) do if k.t > from and k.t <= t then fire(g, track, k) end end
+		end
+	end
+	if lens and lens > 0 then
+		g.fov = g.fov or get_console():get_float("fov")
+		exec_console_cmd(string.format("fov %.3f", lens))
+	end
+	if dark > 0 or words ~= "" or screen then
+		if not screen then screen = gre_time_screen() get_hud():AddDialogToRender(screen) end
+		screen:set(dark, words)
+	end
+end
+
+local function leave(name, quiet)
+	local g = going[name]
+	if not g then return end
+	going[name] = nil
+	if not next(going) then actors = {} end
+	if g.cam then level.remove_cam_custom_position_direction() end
+	if g.fov then exec_console_cmd(string.format("fov %.3f", g.fov)) end
+	if g.held then level.enable_input() show_indicators(true) show_captions(true) get_hud():show_messages() end
+	if screen and not next(going) then get_hud():RemoveDialogToRender(screen) screen = nil end
+	if not quiet then SendScriptCallback("gre_time_end", name) end
+end
+
+function add(d)
+	defs[d.name] = d
+	if going[d.name] then
+		going[d.name].d = d
+		if going[d.name].still then show(going[d.name], going[d.name].t) end
+	end
+end
+local function enter(name)
+	local d = defs[name]
+	if not d then error("there is no timeline " .. tostring(name), 0) end
+	if live and live.flying() then gre_live.fly(false) end
+	local g = going[name] or {d = d, t = 0}
+	going[name] = g
+	return g
+end
+function play(name, from)
+	local g = enter(name)
+	g.t, g.still, g.last = from or 0, false, time_global()
+	if g.d.hold and not g.held then g.held = true level.disable_input() show_indicators(false) show_captions(false) get_hud():hide_messages() end
+	show(g, g.t, g.t - 0.0001)
+end
+function seek(name, t)
+	local g = enter(name)
+	g.t, g.still = t, true
+	show(g, t)
+end
+function stop(name) leave(name) end
+function is_playing(name) return going[name] ~= nil and not going[name].still end
+function where(name) return going[name] and going[name].t or -1 end
+
+local function update()
+	if not next(going) then return end
+	local now, over = time_global(), {}
+	for name, g in pairs(going) do
+		if g.still then
+			show(g, g.t)
+		else
+			local from = g.t
+			g.t = from + (now - g.last) / 1000
+			g.last = now
+			if g.t >= g.d.length then
+				show(g, g.d.length, from)
+				if g.d.loop then g.t = 0 show(g, 0, -0.0001) else over[#over + 1] = name end
+			else show(g, g.t, from) end
+		end
+	end
+	for _, name in ipairs(over) do leave(name) end
+end
+local function finish() show_captions(true) going, screen, actors = {}, nil, {} end
+function on_game_start()
+	RegisterScriptCallback("actor_on_update", update)
+	RegisterScriptCallback("actor_on_net_destroy", finish)
+end

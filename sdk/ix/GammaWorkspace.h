@@ -5,6 +5,7 @@
 #include "GammaText.h"
 #include "GammaBlueprint.h"
 #include "GammaInterface.h"
+#include "GammaTimeline.h"
 #include "GammaGraphCompiler.h"
 #include "GammaCommands.h"
 #include "GammaWeatherFields.h"
@@ -818,7 +819,7 @@ public:
                 showWeather();
                 return true;
             }
-            if (s.kind==History::Kind::Property) { showThing(); return true; }
+            if (s.kind==History::Kind::Property) { if (s.owner!=&Timeline::get()) showThing(); return true; }
             auto* target=static_cast<Asset*>(s.owner);
             if (target && std::none_of(documents.begin(),documents.end(),
                 [target](const auto& doc){return doc.asset==target;})) return false;
@@ -846,6 +847,7 @@ public:
         reimport.stop();
         shutdownGame();
         Properties::get().finish();
+        Timeline::get().close();
         Catalog::get().close();
         IXSetDocumentTabs(nullptr);
         while (!documents.empty()) remove(documents.back().asset);
@@ -929,6 +931,9 @@ public:
             if (GetOpenFileNameW(&ask)) Importer::get().drop(name);
         };
         Catalog::get().draw();
+        // As the user has it in Windows: in a heavy scene the short time of ImGui loses double clicks
+        ImGui::GetIO().MouseDoubleClickTime=GetDoubleClickTime()/1000.f;
+        Timeline::get().draw();
         textDialog();
         if (choosingVisual) {
             bool ok=false;

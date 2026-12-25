@@ -82,10 +82,13 @@ void CUIGameCustom::OnFrame()
 	m_pMessagesWnd->Update();
 }
 
+bool g_show_captions = true; // pictures and words that scripts put over the screen, a cut-scene goes without them
+
 void CUIGameCustom::Render()
 {
-	for (StaticDrawableWrapper* item : CustomStatics)
-		item->Draw();
+	if (g_show_captions)
+		for (StaticDrawableWrapper* item : CustomStatics)
+			item->Draw();
 	Window->Draw();
 	CEntity* pEntity = smart_cast<CEntity*>(Level().CurrentEntity());
 	if (pEntity)

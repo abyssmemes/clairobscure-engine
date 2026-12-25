@@ -548,3 +548,31 @@ is: gre_ui.is_on($interface, $part)
 in: !interface:text
 out: open:flag
 is: gre_ui.is_shown($interface)
+
+[time_moment] Events / Moment of a timeline | cutscene event track
+about: A timeline has come to a moment with this name
+in: !timeline:text, !moment:text
+out: >
+on: gre_time_moment(line, name)
+take: if line ~= $timeline or name ~= $moment then return false end
+
+[time_end] Events / Timeline is over | cutscene finished
+in: !timeline:text
+out: >
+on: gre_time_end(line)
+take: if line ~= $timeline then return false end
+
+[time_play] Timeline / Play a timeline | start cutscene animation
+in: >, !timeline:text, from:number=0
+out: >
+run: gre_time.play($timeline, $from)
+
+[time_stop] Timeline / Stop a timeline | cutscene animation
+in: >, !timeline:text
+out: >
+run: gre_time.stop($timeline)
+
+[time_on] Timeline / Does it play | cutscene
+in: !timeline:text
+out: on:flag
+is: gre_time.is_playing($timeline)

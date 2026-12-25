@@ -11,6 +11,8 @@ CUIGameCustom* get_hud()
 }
 
 #pragma optimize("s",on)
+extern bool g_show_captions;
+static void show_captions(bool on) { g_show_captions = on; }
 void CUIGameCustom::script_register(lua_State* L)
 {
 	module(L)
@@ -36,6 +38,7 @@ void CUIGameCustom::script_register(lua_State* L)
 		.def("GetCustomStatic", &CUIGameCustom::GetCustomStatic)
 		.def("update_fake_indicators", &CUIGameCustom::update_fake_indicators)
 		.def("enable_fake_indicators", &CUIGameCustom::enable_fake_indicators),
-		def("get_hud", &get_hud)
+		def("get_hud", &get_hud),
+		def("show_captions", &show_captions)
 	];
 }

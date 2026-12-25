@@ -77,6 +77,9 @@ hook('Editor/Scene/SceneIO.cpp', [
   null,
   ['#include "stdafx.h"', '$&\n#include "../../../../../../../sdk/ix/GammaObjectCatalog.h"'],
   [/void EScene::SaveLTX\([^{]*\{/, '$&\n    if (!bForUndo) GammaSDK::Models::invalidate();'],
+  null,
+  // What a timeline shows is not what the author has put into the scene.
+  ['if (!bForUndo) GammaSDK::Models::invalidate();','$&\n    if (GammaSDK::beforeSceneSave) GammaSDK::beforeSceneSave();'],
 ]);
 hook('Editor/Entry/Group/GroupObject.cpp', [
   ['#include "stdafx.h"','$&\n#include "../../../../../../../../sdk/ix/GammaIdentity.h"'],

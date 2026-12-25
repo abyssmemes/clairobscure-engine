@@ -145,6 +145,20 @@ end
 
 -- One change of the scene that is open in the editor. Things that it put are known by their names in the scene
 local index
+-- The number of a thing by its name in the scene
+function number(name)
+	local placed = alife_storage_manager.get_state().gre_placed
+	if placed and placed[name] then return placed[name] end
+	if not index then
+		index = {}
+		for id = 1, 65534 do
+			local o = alife():object(id)
+			if o then index[o:name()] = id end
+		end
+	end
+	local se = index[name] and alife():object(index[name])
+	return se and se:name() == name and index[name] or nil
+end
 function scene(what, name, section, visual, x, y, z, a, b, c)
 	local memory = alife_storage_manager.get_state()
 	memory.gre_placed = memory.gre_placed or {}
@@ -152,15 +166,8 @@ function scene(what, name, section, visual, x, y, z, a, b, c)
 	local se = placed[name] and alife():object(placed[name])
 	if se and se:section_name() ~= section then se = nil end
 	if not se and what ~= "put" then
-		if not index then
-			index = {}
-			for id = 1, 65534 do
-				local o = alife():object(id)
-				if o then index[o:name()] = id end
-			end
-		end
-		se = index[name] and alife():object(index[name])
-		if se and se:name() ~= name then se = nil end
+		local id = number(name)
+		se = id and alife():object(id)
 	end
 	if what == "put" then
 		if se then alife_release(se) end

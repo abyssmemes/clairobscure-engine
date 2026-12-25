@@ -13,6 +13,8 @@ local stepping = false
 local stops = {}
 AddScriptCallback("gre_ui_pressed")
 AddScriptCallback("gre_ui_closed")
+AddScriptCallback("gre_time_moment")
+AddScriptCallback("gre_time_end")
 
 -- What nodes use -------------------------------------------------------------------------------------------------
 function object(id) return id and level.object_by_id(id) or nil end

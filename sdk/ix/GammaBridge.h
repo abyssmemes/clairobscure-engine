@@ -613,6 +613,7 @@ class Bridge {
             auto* page=dynamic_cast<Interface*>(Workspace::get().current());
             if (page) page->serve(args,reply,error); else error="Open an interface first";
         });
+        if (op=="timeline") return once([args](Json& reply,std::string& error){ Timeline::get().serve(args,reply,error); });
         if (op=="properties") return once([args](Json& reply,std::string& error){ GammaSDK::Properties::get().serve(args,reply,error); if (error.empty()) Workspace::get().showThing(); });
         if (op=="import") return once([args](Json& reply,std::string& error) {
             const std::filesystem::path file(reinterpret_cast<const char8_t*>(text(args,"file").c_str()));

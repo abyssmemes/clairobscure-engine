@@ -105,11 +105,21 @@ public:
         Msg("GRE Play started: pid=%u level=%s",unsigned(pi.dwProcessId),level?level:"world");
         return true;
     }
+    // The game keeps the pointer inside its picture. When the editor is in front, nobody may hold it, even a game that has gone
+    static void free() {
+        DWORD owner=0;
+        GetWindowThreadProcessId(GetForegroundWindow(),&owner);
+        if (owner!=GetCurrentProcessId()) return;
+        RECT r;
+        if (GetClipCursor(&r) && (r.right-r.left<GetSystemMetrics(SM_CXVIRTUALSCREEN) || r.bottom-r.top<GetSystemMetrics(SM_CYVIRTUALSCREEN))) ClipCursor(nullptr);
+    }
     void pump() {
+        if (child) free();
         if (!child || WaitForSingleObject(child,0)!=WAIT_OBJECT_0) return;
         DWORD code=0;
         GetExitCodeProcess(child,&code);
         stage.fell=code!=0;
+        free();
         Msg(code?"! GRE Play stopped: exit=%u. See play/appdata/logs":"GRE Play stopped: exit=%u",unsigned(code));
         cleanup();
     }

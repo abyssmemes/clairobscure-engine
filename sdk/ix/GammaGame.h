@@ -345,6 +345,14 @@ class GameView: public Asset {
 public:
     // For the library: whether the scene runs, what lies under the pointer and the way to say something to the game
     static bool live() { return self && stage.link.open() && self->ready(); }
+    static bool camera(Fvector& p,Fvector& d) { // the eyes of the running game
+        if (!live() || !self->state.contains("place") || !self->state.contains("look")) return false;
+        const auto &a=self->state["place"],&b=self->state["look"];
+        if (a.size()!=3 || b.size()!=3) return false;
+        p.set(a[0].get<float>(),a[1].get<float>(),a[2].get<float>());
+        d.set(b[0].get<float>(),b[1].get<float>(),b[2].get<float>());
+        return true;
+    }
     static void tell(const std::string& code) { if (self && stage.link.open()) self->ask(code); }
     static bool under(float& x,float& y) {
         if (!live() || !self->shown || self->progress.on) return false;

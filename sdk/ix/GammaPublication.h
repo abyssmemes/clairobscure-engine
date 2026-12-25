@@ -1,6 +1,8 @@
 #pragma once
 #include <filesystem>
+#include <functional>
 namespace GammaSDK {
+inline std::function<void()> beforeSceneSave; // a scene goes to the disk as the author left it, without the look of a timeline
 namespace fs=std::filesystem;
 // Publish only a complete native resource. An absent target is create-only.
 inline bool publish(const fs::path& file, const void* bytes, size_t length, const fs::file_time_type* expected) {
