@@ -51,6 +51,7 @@ bool g_b_ClearGameCaptions = false;
 CUIGameCustom::~CUIGameCustom()
 {
 	delete_data(CustomStatics);
+	delete_data(left_windows);
 	g_b_ClearGameCaptions = false;
 }
 
@@ -268,7 +269,9 @@ void CUIGameCustom::UnLoad()
 	xr_delete(ActorMenu);
 	xr_delete(PdaMenu);
 	xr_delete(Window);
-	xr_delete(UIMainIngameWnd);
+	// Scripts keep this window (ActorMenu.get_maingame) and read it after a new size of the screen: it lives to the end
+	if (UIMainIngameWnd) left_windows.push_back(UIMainIngameWnd);
+	UIMainIngameWnd = nullptr;
 	xr_delete(m_pMessagesWnd);
 }
 

@@ -235,8 +235,11 @@ class Workspace {
                 std::string bytes;
                 std::ifstream input(path,std::ios::binary);
                 if (!path.empty() && input) bytes.assign(std::istreambuf_iterator<char>(input),{});
-                else if (FS.exist("$game_scripts$",name.c_str())) {
-                    if (auto* r=FS.r_open("$game_scripts$",name.c_str())) {
+                else {
+                    string_path place; // the game reads its own set, the editor another
+                    FS.update_path(place,"$game_data$",("scripts\\"+name).c_str());
+                    if (!FS.exist(place)) FS.update_path(place,"$game_scripts$",name.c_str());
+                    if (auto* r=FS.exist(place)?FS.r_open(place):nullptr) {
                         bytes.assign(static_cast<const char*>(r->pointer()),r->elapsed());
                         FS.r_close(r);
                     }
@@ -323,6 +326,8 @@ public:
     }
     // The game gets the scene as it is now, saved or not
     bool play() {
+        // The game runs what is drawn and written now, as in Godot
+        for (auto& doc:documents) if (doc.asset->dirty() && !viewFor(doc.asset)) doc.asset->save();
         if (!ready(false)) return false;
         const auto* region=Project::get().playRegion();
         if (!region) return false;
@@ -398,6 +403,43 @@ public:
         currentPage=Page::None;
         form.Draw();
     }
+    // Graphs of the thing that is chosen in the scene, as components of Unreal and scripts of Godot
+    struct Bound { std::string kind,name; std::filesystem::path file; };
+    std::vector<Bound> bound;
+    ULONGLONG nextBound=0;
+    void blueprints() {
+        CSpawnPoint* point=nullptr;
+        for (auto* object:Scene->ListObj(OBJCLASS_SPAWNPOINT)) if (object->Selected()) {
+            if (point) return;
+            point=smart_cast<CSpawnPoint*>(object);
+        }
+        if (!point || !point->m_SpawnData.Valid()) return;
+        const std::string name=point->GetName(),section=point->m_SpawnData.m_Data->name();
+        if (GetTickCount64()>nextBound) {
+            nextBound=GetTickCount64()+2000;
+            bound.clear();
+            std::error_code error;
+            for (std::filesystem::directory_iterator it(BP::sources(),error),end;!error && it!=end;it.increment(error)) {
+                BP::Graph graph;
+                if (it->path().extension()==".grbp" && BP::Graph::read(it->path(),graph)) bound.push_back({graph.kind,graph.name,it->path()});
+            }
+        }
+        std::filesystem::path wanted;
+        ImGui::SeparatorText("Blueprints");
+        for (auto& b:bound) if (b.kind=="name" && b.name==name || b.kind=="section" && b.name==section) {
+            if (ImGui::Button(b.file.stem().string().c_str())) wanted=b.file;
+            ImGui::SameLine();
+            ImGui::TextDisabled(b.kind=="name"?"this one":"every %s",section.c_str());
+        }
+        if (ImGui::Button("Add blueprint")) ImGui::OpenPopup("##attach");
+        if (ImGui::BeginPopup("##attach")) {
+            if (ImGui::MenuItem("For this one")) wanted=Blueprint::attach(name,section,false);
+            if (ImGui::MenuItem(("For every "+section).c_str())) wanted=Blueprint::attach(name,section,true);
+            ImGui::EndPopup();
+        }
+        ImGui::Separator();
+        if (!wanted.empty()) { nextBound=0; open(xr_path(wanted.string().c_str())); }
+    }
     void inspect(bool ready) {
         if (!ImGui::BeginTabBar("##gre-inspector")) return;
         auto tab=[this](const char* name,Page page) {
@@ -414,7 +456,10 @@ public:
                 ImGui::PushID(active);
                 active->inspect();
                 ImGui::PopID();
-            } else if (ready) LTools->GetProperties()->Draw();
+            } else if (ready) {
+                blueprints();
+                LTools->GetProperties()->Draw();
+            }
             ImGui::EndTabItem();
         }
         if (tab("World",Page::World)) {

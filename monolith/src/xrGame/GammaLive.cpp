@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "pch_script.h"
 #include "GammaLive.h"
+#include "GammaProps.h"
 #include "ai_space.h"
 #include "script_engine.h"
 #include "Level.h"
@@ -544,6 +545,7 @@ void frame()
 		steps = left + 1;
 	}
 	fly();
+	GammaProps::frame();
 	GammaHost::frame();
 	// F8 leaves the player and comes back, as in Unreal
 	static bool held = false;
@@ -584,6 +586,7 @@ void register_script(lua_State* L)
 		def("immortal", immortal),
 		def("is_immortal", is_immortal),
 		def("has_profile", has_profile),
+		def("scene", GammaProps::put),
 		def("refused", take_refused)
 	];
 	// Blueprints catch errors of their nodes themselves and tell about them here, the stack is still whole

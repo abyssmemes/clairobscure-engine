@@ -117,7 +117,9 @@ private:
             if (ImGui::InputText("##v",text,sizeof(text),p.type=="number"?ImGuiInputTextFlags_CharsScientific:0)) { now=text; done=true; }
             // A name out of the library
             if (ImGui::BeginDragDropTarget()) {
-                if (auto* got=ImGui::AcceptDragDropPayload("GRE_NAME")) { now=static_cast<const char*>(got->Data); done=true; }
+                auto* got=ImGui::AcceptDragDropPayload("GRE_NAME");
+                if (!got && p.name=="function") got=ImGui::AcceptDragDropPayload("GRE_CALL");
+                if (got) { now=static_cast<const char*>(got->Data); done=true; }
                 ImGui::EndDragDropTarget();
             }
         }
@@ -259,11 +261,11 @@ private:
         }
         return -1;
     }
-    void insert(const BP::Op& op,const std::string& variable={}) {
+    void insert(const BP::Op& op,const std::string& variable={},const char* where="name") {
         const auto before=graph;
         const int id=graph.add(op.id,int(spot.x),int(spot.y));
         if (!id) return;
-        if (!variable.empty()) graph.nodes.at(id).values["name"]=variable;
+        if (!variable.empty()) graph.nodes.at(id).values[where]=variable;
         const int pin=wireFrom?partner(op):-1;
         if (pin>=0) graph.connect(wireFrom,graph.nodes.at(id).pin(pin));
         fresh={id};
@@ -486,6 +488,26 @@ public:
         const auto text=BP::Graph::create().encode();
         return !ec && publish(path,text.data(),text.size(),nullptr)?path:fs::path();
     }
+    // A graph that lives on one thing of the scene or on all of its section, and begins with the event that suits it
+    static fs::path attach(const std::string& object,const std::string& section,bool every) {
+        std::string base=every?section:object;
+        for (auto& c:base) c=isalnum(u8(c))?char(tolower(u8(c))):'_';
+        if (isdigit(u8(base[0]))) base="_"+base;
+        base.resize(std::min<size_t>(base.size(),56));
+        fs::path path=destination(base.c_str());
+        for (int i=2;path.empty() && i<100;++i) path=destination((base+"_"+std::to_string(i)).c_str());
+        if (path.empty()) return {};
+        std::string kind=pSettings->section_exist(section.c_str()) && pSettings->line_exist(section.c_str(),"class")?pSettings->r_string(section.c_str(),"class"):"";
+        auto graph=BP::Graph::create();
+        graph.kind=every?"section":"name";
+        graph.name=every?section:object;
+        graph.add(kind.compare(0,3,"SM_")==0?"beast_hurt":kind.compare(0,6,"AI_STL")==0 || kind=="NW_STALKR"?"person_used":
+            kind.compare(0,2,"Z_")==0 || kind.compare(0,3,"ZS_")==0?"anomaly_works":"thing_used",80,240);
+        std::error_code ec;
+        fs::create_directories(path.parent_path(),ec);
+        const auto text=graph.encode();
+        return !ec && publish(path,text.data(),text.size(),nullptr)?path:fs::path();
+    }
     bool load(const fs::path& p) {
         std::error_code ec;
         file=fs::absolute(p,ec).lexically_normal();
@@ -589,6 +611,7 @@ public:
         ImNodes::MiniMap(.16f,ImNodesMiniMapLocation_BottomRight);
         const bool over=ImNodes::IsEditorHovered();
         ImNodes::EndNodeEditor();
+        const ImRect sheet(ImGui::GetItemRectMin(),ImGui::GetItemRectMax());
         if (focus && graph.nodes.count(focus)) {
             const auto& n=graph.nodes.at(focus);
             const auto at=ImNodes::EditorContextGetPanning(),room=ImGui::GetItemRectSize();
@@ -606,6 +629,15 @@ public:
         }
         const auto pan=ImNodes::EditorContextGetPanning();
         auto under=[&](){ return ImVec2(io.MousePos.x-origin.x-pan.x,io.MousePos.y-origin.y-pan.y); };
+        // A function of a script becomes a node where it is dropped
+        if (ImGui::BeginDragDropTargetCustom(sheet,ImGui::GetID("##calls"))) {
+            if (auto* got=ImGui::AcceptDragDropPayload("GRE_CALL")) {
+                spot=under();
+                wireFrom=0;
+                if (auto* op=BP::Catalog::get().find("call_script")) insert(*op,static_cast<const char*>(got->Data),"function");
+            }
+            ImGui::EndDragDropTarget();
+        }
         int a=0,b=0,node=0;
         if (ImNodes::IsLinkCreated(&a,&b)) {
             const auto before=graph;

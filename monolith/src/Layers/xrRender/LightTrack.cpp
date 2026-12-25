@@ -194,6 +194,8 @@ void CROS_impl::update(IRenderable* O)
 	Fvector position;
 	O->renderable.xform.transform_tiny(position, vis.sphere.P);
 	position.y += .3f * vis.sphere.R;
+	// A still model of the editor stands in its own walls: the sky is seen from above of it
+	if (!_object) position.y = O->renderable.xform.c.y + _max(vis.box.max.y, vis.sphere.P.y + vis.sphere.R * .3f) + .3f;
 	Fvector direction;
 	direction.random_dir();
 	//.			position.mad(direction,0.25f*radius);

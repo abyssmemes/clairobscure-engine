@@ -540,6 +540,9 @@ source('src/Layers/xrRenderDX9/dx9Texture.cpp',[
   ,null,
   ['if (FS.exist(fn, editorTextures, fname, ".dds")) goto _DDS;',
    'if (FS.path_exist("$gre_source_textures$") && FS.exist(fn, "$gre_source_textures$", fname, ".dds")) goto _DDS;\n\t$&']
+  ,null,
+  ['if (FS.path_exist("$gre_source_textures$") &&',
+   'if (FS.path_exist("$gre_level_textures$") && FS.exist(fn, "$gre_level_textures$", fname, ".dds")) goto _DDS;\n\t$&']
 ]);
 core('UI_MainCommand.cpp',[
   [/(CommandQuit\(CCommandVar p1, CCommandVar p2\)\s*\{[\s\S]*?)UI->Quit\s*\(\);/,'$1SDL_Event close{};\n\tclose.type = SDL_EVENT_WINDOW_CLOSE_REQUESTED;\n\tclose.window.windowID = SDL_GetWindowID(g_AppInfo.Window);\n\tSDL_PushEvent(&close);']

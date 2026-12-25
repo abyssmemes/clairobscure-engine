@@ -3077,6 +3077,7 @@
     <ClCompile Include="GammaSquad.cpp" />
     <ClCompile Include="GammaBeasts.cpp" />
     <ClCompile Include="GammaLive.cpp" />
+    <ClCompile Include="GammaProps.cpp" />
     <ClCompile Include="GammaTune.cpp">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
       <ForcedIncludeFiles />

@@ -165,6 +165,11 @@ public:
         FS.update_path(filename,"$maps$",(requested+".level").c_str());
         requested.clear();
         if (!FS.exist(filename)) { Msg("! GRE: missing project level %s",filename); return; }
+        // The ground of a level keeps its picture in the folder of the level
+        string_path folder;
+        FS.update_path(folder,_game_levels_,(std::filesystem::path(filename).stem().string()+"\\").c_str());
+        if (FS.path_exist("$gre_level_textures$")) FS.get_path("$gre_level_textures$")->_set_root(folder);
+        else FS.append_path("$gre_level_textures$",folder,nullptr,false);
         ExecCommand(COMMAND_LOAD,xr_string(filename));
     }
 };

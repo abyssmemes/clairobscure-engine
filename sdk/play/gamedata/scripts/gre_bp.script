@@ -41,6 +41,29 @@ function text(v)
 	if v == nil then return "" end
 	return tostring(v)
 end
+-- A function of any script by its name. Conditions, effects and dialogs of the game have their own order of arguments
+function call(name, who, ...)
+	local file, fn = name:match("^([%w_]+)%.([%w_]+)$")
+	local f
+	if file then f = _G[file] and _G[file][fn] else f = _G[name] end
+	if type(f) ~= "function" then error("there is no function " .. name, 0) end
+	local list, count = {}, 0
+	for i = 1, select("#", ...) do
+		local v = select(i, ...)
+		if v ~= "" then
+			count = i
+			if v == "true" then v = true elseif v == "false" then v = false elseif v == "nil" then v = nil else v = tonumber(v) or v end
+			list[i] = v
+		end
+	end
+	local o = who and object(who)
+	local got
+	if file == "xr_conditions" or file == "xr_effects" then got = f(db.actor, o, list)
+	elseif file and file:find("^dialog") then got = f(db.actor, o, unpack(list, 1, count))
+	elseif who then got = f(o, unpack(list, 1, count))
+	else got = f(unpack(list, 1, count)) end
+	return got
+end
 function called(who)
 	local o = object(who)
 	if not o then local se = who and alife_object(who) return se and se:name() or "nobody" end
@@ -285,7 +308,11 @@ local function fits(g, who)
 	if not o then return false end
 	local of = g.of
 	if of.kind == "section" then return o:section() == of.name end
-	if of.kind == "name" then return o:name() == of.name end
+	if of.kind == "name" then
+		if o:name() == of.name then return true end
+		local placed = alife_storage_manager.get_state().gre_placed -- put by the scene, the game names it anew
+		return placed and placed[of.name] == o:id() or false
+	end
 	return kind(who) == of.kind and (IsStalker(o) or IsMonster(o)) and alive(who)
 end
 

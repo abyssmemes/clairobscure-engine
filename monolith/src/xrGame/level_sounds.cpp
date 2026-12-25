@@ -231,6 +231,13 @@ void CLevelSoundManager::Unload()
 	m_PlayedMusicIndices.clear();
 }
 
+bool CLevelSoundManager::silence(const Fvector& p)
+{
+	for (auto it = m_StaticSounds.begin(); it != m_StaticSounds.end(); ++it)
+		if (it->m_Position.similar(p, .02f)) { it->m_Source.destroy(); m_StaticSounds.erase(it); return true; }
+	return false;
+}
+
 void CLevelSoundManager::Update()
 {
 	if (Device.Paused()) return;

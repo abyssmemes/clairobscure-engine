@@ -181,10 +181,22 @@ end
 local function from_scene()
 	if level.name() == "fake_start" then return end -- the service level, the name is not known earlier
 	UnregisterScriptCallback("actor_on_first_update", from_scene)
-	local memory = alife_storage_manager.get_state()
-	if memory.gre_scene or not getFS():exist("$game_config$", "gre_scene.ltx") then return end
-	memory.gre_scene = true
+	if not getFS():exist("$game_config$", "gre_scene.ltx") then return end
 	local ini, done = ini_file("gre_scene.ltx"), 0
+	-- Sounds, particles and still models are not in a save, they come with every load of their level
+	if live and ini:section_exist("extras") and ini_file("gre_play.ltx"):r_string("start", "level") == level.name() then
+		local all = ini:line_count("extras")
+		for i = 0, all - 1 do
+			local _, _, line = ini:r_line("extras", i, "", "")
+			local v = str_explode(line, ",")
+			if live.scene(v[1], v[2], v[3] or "") then done = done + 1 end
+		end
+		printf("GRE scene: %s of %s sounds, particles and models are in the game", done, all)
+		done = 0
+	end
+	local memory = alife_storage_manager.get_state()
+	if memory.gre_scene then return end
+	memory.gre_scene = true
 	local count = ini:line_count("scene")
 	for i = 0, count - 1 do
 		local _, _, line = ini:r_line("scene", i, "", "")

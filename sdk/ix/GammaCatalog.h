@@ -11,13 +11,15 @@ namespace GammaSDK {
 inline std::function<void(const std::string& model)> openModel;
 
 class Catalog {
-    enum Kind { Thing, Model, Sound, Particle, Texture };
+    enum Kind { Thing, Model, Sound, Particle, Texture, Script };
     struct Entry {
         Kind kind;
         std::string group,name,title,words; // words: what the search looks in, in small letters
         std::string picture;
         bool carried=false; // lies in a pocket
-        std::string key() const { return std::string(1,"imspt"[kind])+":"+name; }
+        int line=0; // of a script
+        std::string key() const { return std::string(1,"imsptc"[kind])+":"+name; }
+        bool puts() const { return kind!=Texture && kind!=Script; }
     };
     struct Folder { std::string name,path; std::map<std::string,Folder> inside; int count=0; };
 
@@ -83,10 +85,63 @@ class Catalog {
             add(std::move(e));
         });
     }
+    // Functions that the old scripts of the game give to others, by the script they are in
+    void scripts() {
+        string_path root;
+        FS.update_path(root,"$game_data$","scripts\\");
+        FS_FileSet found;
+        FS.file_list(found,root,FS_ListFiles,"*.script");
+        auto bunch=[](const std::string& s)->std::string {
+            auto starts=[&](const char* w) { return !s.compare(0,strlen(w),w); };
+            if (s=="xr_conditions") return "Conditions";
+            if (s=="xr_effects") return "Effects";
+            if (starts("dialog")) return "Dialogs/"+s;
+            if (starts("ui_")) return "Interface/"+s;
+            if (starts("task") || starts("tasks")) return "Tasks/"+s;
+            if (starts("sim_") || starts("smart_") || starts("alife")) return "A-Life/"+s;
+            if (starts("xr_") || starts("sr_") || starts("mob_") || starts("ph_") || starts("state_mgr")) return "Schemes/"+s;
+            if (starts("bind_")) return "Objects/"+s;
+            return "Other/"+std::string(1,s[0])+"/"+s;
+        };
+        for (auto& f:found) {
+            std::string file=f.name.c_str();
+            if (file.find('\\')!=std::string::npos) continue;
+            const auto stem=low(file.substr(0,file.find_last_of('.')));
+            if (stem.empty()) continue;
+            auto* in=FS.r_open((std::string(root)+file).c_str());
+            if (!in) continue;
+            const char* p=static_cast<const char*>(in->pointer());
+            const char* end=p+in->length();
+            const auto group="Scripts/"+bunch(stem);
+            for (int line=1;p<end;++line) {
+                const char* next=static_cast<const char*>(memchr(p,'\n',end-p));
+                if (!next) next=end;
+                if (next-p>10 && !memcmp(p,"function ",9)) {
+                    const char* a=p+9;
+                    while (a<next && *a==' ') ++a;
+                    const char* b=a;
+                    while (b<next && (isalnum(u8(*b)) || *b=='_')) ++b;
+                    const char* c=b;
+                    while (c<next && *c==' ') ++c;
+                    if (b>a && c<next && *c=='(') if (const char* d=static_cast<const char*>(memchr(c,')',next-c))) {
+                        Entry e;
+                        e.kind=Script; e.group=group; e.line=line;
+                        const std::string own(a,b);
+                        e.name=stem=="_g"?own:stem+"."+own;
+                        e.title=own+std::string(c,d+1);
+                        add(std::move(e));
+                    }
+                }
+                p=next+1;
+            }
+            FS.r_close(in);
+        }
+    }
     void gather() {
         const auto from=GetTickCount64();
         all.clear();
         things();
+        scripts();
         files(_game_meshes_,"*.ogf",Model,"Models");
         files(_game_sounds_,"*.ogg",Sound,"Sounds");
         files(_game_textures_,"*.dds",Texture,"Textures");
@@ -193,7 +248,7 @@ class Catalog {
         }
     }
     static ImU32 tint(Kind kind) {
-        static const ImU32 colors[]={IM_COL32(79,140,201,255),IM_COL32(86,160,110,255),IM_COL32(196,150,64,255),IM_COL32(170,96,180,255),IM_COL32(170,80,72,255)};
+        static const ImU32 colors[]={IM_COL32(79,140,201,255),IM_COL32(86,160,110,255),IM_COL32(196,150,64,255),IM_COL32(170,96,180,255),IM_COL32(170,80,72,255),IM_COL32(72,160,160,255)};
         return colors[kind];
     }
     void picture(const Entry& e,ImVec2 at,float side) {
@@ -202,7 +257,7 @@ class Catalog {
             draw->AddImage(view,at,ImVec2(at.x+side,at.y+side));
             return;
         }
-        const char* sign=e.kind==Sound?"~":e.kind==Particle?"*":e.picture.empty()?e.title.c_str():"";
+        const char* sign=e.kind==Script?"f":e.kind==Sound?"~":e.kind==Particle?"*":e.picture.empty()?e.title.c_str():"";
         char letter[5]{};
         for (int i=0;i<4 && sign[i] && (!i || (sign[i]&0xC0)==0x80);++i) letter[i]=sign[i];
         const float size=side*.42f;
@@ -212,7 +267,7 @@ class Catalog {
     static const char* verb(Kind kind) { return kind==Sound?"Play in the scene":kind==Particle?"Show in the scene":"Put into the scene"; }
     Placer placer;
     void put(const Entry& e,float x,float y) {
-        if (e.kind==Texture) return;
+        if (!e.puts()) return;
         if (Placer::shown()) {
             note.clear();
             if (placer.put(e.kind,e.name,x,y,note)) used(e);
@@ -226,12 +281,14 @@ class Catalog {
         used(e);
     }
     void open(const Entry& e) {
-        if (e.kind==Model && openModel) openModel(e.name);
+        if (e.kind==Script && openScript) { const auto dot=e.name.find('.'); openScript((dot==std::string::npos?std::string("_g"):e.name.substr(0,dot))+".script","",e.line,""); used(e); }
+        else if (e.kind==Model && openModel) openModel(e.name);
         else if (e.kind==Sound) { sound.create(e.name.c_str(),st_Effect,sg_Undefined); sound.play(nullptr,sm_2D); }
         else put(e,.5f,.5f);
     }
     void menu(const Entry& e) {
-        if (e.kind!=Texture && ImGui::MenuItem(verb(e.kind),nullptr,false,GameView::live())) put(e,.5f,.5f);
+        if (e.kind==Script && ImGui::MenuItem("Open the text")) open(e);
+        if (e.puts() && ImGui::MenuItem(verb(e.kind),nullptr,false,GameView::live())) put(e,.5f,.5f);
         if (e.kind==Thing && ImGui::MenuItem("Give to the player",nullptr,false,GameView::live() && e.carried)) {
             GameView::tell("gre_live.give("+quote(e.name)+")");
             used(e);
@@ -274,7 +331,7 @@ class Catalog {
                 draw->PopClipRect();
                 if (!dropped && ImGui::BeginDragDropSource()) {
                     dragged=index;
-                    ImGui::SetDragDropPayload("GRE_NAME",e.name.c_str(),e.name.size()+1);
+                    ImGui::SetDragDropPayload(e.kind==Script?"GRE_CALL":"GRE_NAME",e.name.c_str(),e.name.size()+1);
                     const auto from=ImGui::GetCursorScreenPos();
                     ImGui::Dummy(ImVec2(64,64));
                     picture(e,from,64);
@@ -304,7 +361,7 @@ class Catalog {
         const bool cancel=ImGui::IsKeyPressed(ImGuiKey_Escape);
         if (cancel) dropped=true; // the button is still down, the same tile must not start again
         Ivector2 at;
-        if (e.kind!=Texture && Placer::shown()) {
+        if (e.puts() && Placer::shown()) {
             const bool inside=!refused && Placer::under(at);
             if (cancel || !ImGui::IsMouseDown(0)) {
                 if (!cancel && placer.carrying() && inside) { placer.drop(); used(e); }
@@ -318,7 +375,7 @@ class Catalog {
             } else placer.cancel();
             return;
         }
-        const bool over=!cancel && e.kind!=Texture && GameView::under(x,y);
+        const bool over=!cancel && e.puts() && GameView::under(x,y);
         if (cancel || !ImGui::IsMouseDown(0)) {
             if (aimed) GameView::tell("gre_live.aim()");
             aimed=false;

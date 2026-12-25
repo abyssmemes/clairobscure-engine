@@ -2,6 +2,7 @@
 // From the library into the scene of the editor. While an entry is dragged, the real object already stands under the
 // mouse, as in Unreal. Letting go keeps it in the level as one step of undo, Escape takes it back.
 #include "GammaGame.h"
+#include "GammaStillSource.h"
 #include "GammaThumbnail.h"
 #include "../xrServerEntities/xrServer_Objects_Abstract.h"
 
@@ -55,7 +56,7 @@ class Placer {
                 spawn->m_SpawnData.m_Visual->OnChangeVisual();
                 return object;
             }
-            if (!FS.exist(file)) { error=ref+" has no body for physics and no source object"; return nullptr; }
+            if (!FS.exist(file) && !StillSource::write(ref,file)) { error=ref+" can not be read as a still model"; return nullptr; }
             Scene->GenObjectName(OBJCLASS_SCENEOBJECT,name,prefix.c_str());
             auto* object=new CSceneObject(nullptr,name);
             object->SetReference(ref.c_str());

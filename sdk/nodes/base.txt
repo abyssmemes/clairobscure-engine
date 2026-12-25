@@ -483,3 +483,9 @@ is: c.vars[$name]
 in: >, !name:variable, value:place
 out: >
 run: c.vars[$name] = $value
+
+[call_script] Scripts / Call a function | lua script old code condition effect
+about: Runs a function of any script of the game. Drag it out of Scripts in the library. Who goes first when it is given
+in: >, !function:text, who:object, first:text, second:text, third:text
+out: >, yes:flag, number:number, text:text, object:object
+run: local got = B.call($function, $who, $first, $second, $third) $out.yes = got and true or false $out.number = tonumber(got) or 0 $out.text = type(got) ~= "userdata" and B.text(got) or "" $out.object = type(got) == "userdata" and got.id and type(got.id) == "function" and got:id() or nil

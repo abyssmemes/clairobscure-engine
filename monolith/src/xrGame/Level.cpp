@@ -7,6 +7,7 @@
 #include "xrEngine/IGame_Persistent.h"
 #include "ParticlesObject.h"
 #include "Level.h"
+#include "GammaProps.h"
 #include "HUDManager.h"
 #include "xrServer.h"
 #include "NET_Queue.h"
@@ -300,10 +301,12 @@ CLevel::~CLevel()
 		destroy_physics_world();
 		xr_delete(m_ph_commander_physics_worldstep);
 	}
+	GammaProps::clear();
 	// destroy PSs
 	for (POIt p_it = m_StaticParticles.begin(); m_StaticParticles.end() != p_it; ++p_it)
 		CParticlesObject::Destroy(*p_it);
 	m_StaticParticles.clear();
+	static_places.clear();
 	// Unload sounds
 	// unload prefetched sounds
 	sound_registry.clear();
@@ -1887,4 +1890,18 @@ CZoneList::~CZoneList()
 {
 	clear();
 	destroy();
+}
+
+bool CLevel::silence(bool sound, const Fvector& p)
+{
+	if (sound) return m_level_sound_manager->silence(p);
+	for (u32 i = 0; i < static_places.size(); ++i)
+	{
+		if (!static_places[i].similar(p, .03f)) continue;
+		CParticlesObject::Destroy(m_StaticParticles[i]);
+		m_StaticParticles.erase(m_StaticParticles.begin() + i);
+		static_places.erase(static_places.begin() + i);
+		return true;
+	}
+	return false;
 }

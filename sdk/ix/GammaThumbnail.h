@@ -419,6 +419,22 @@ public:
         return view?view->GetRawSRV():nullptr;
     }
     // A model with a body can lie in the world as a thing of its own
+    // The picture of a model by its pieces, and the material of its first bone
+    static std::vector<Mesh> parts(const std::string& name,std::string& material) {
+        Bytes bytes;
+        std::vector<Mesh> out;
+        if (!read(_game_meshes_,name+".ogf",bytes)) return out;
+        IReader in(bytes.data(),u32(bytes.size()));
+        collect(in,out);
+        if (auto* bones=in.open_chunk(16)) {
+            string256 text;
+            bones->r_u32();
+            bones->r_stringZ(text,sizeof(text));
+            if (text[0]) material=text;
+            bones->close();
+        }
+        return out;
+    }
     static bool solid(const std::string& name) {
         Bytes bytes;
         if (!read(_game_meshes_,name+".ogf",bytes)) return false;
