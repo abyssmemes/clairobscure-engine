@@ -59,7 +59,7 @@ class Blueprint final: public Asset {
         check();
     }
     static ImU32 color(const std::string& type) {
-        if (type=="flow") return ink(IM_COL32(230,230,230,255));
+        if (type=="flow") return ink(IM_COL32(200,206,214,255));
         if (type=="number") return ink(IM_COL32(125,205,150,255));
         if (type=="flag") return ink(IM_COL32(205,95,90,255));
         if (type=="text") return ink(IM_COL32(215,130,195,255));
@@ -582,13 +582,13 @@ public:
         const auto origin=ImGui::GetCursorScreenPos();
         {
             auto& c=ImNodes::GetStyle().Colors;
-            c[ImNodesCol_GridBackground]=tone(IM_COL32(1,4,9,255),IM_COL32(246,248,250,255));
-            c[ImNodesCol_GridLine]=tone(IM_COL32(21,27,35,255),IM_COL32(228,233,238,255));
-            c[ImNodesCol_NodeBackground]=c[ImNodesCol_NodeBackgroundHovered]=tone(IM_COL32(21,27,35,250),IM_COL32(255,255,255,250));
-            c[ImNodesCol_MiniMapBackground]=c[ImNodesCol_MiniMapBackgroundHovered]=tone(IM_COL32(25,25,25,150),IM_COL32(234,238,242,220));
-            c[ImNodesCol_MiniMapNodeBackground]=tone(IM_COL32(200,200,200,100),IM_COL32(129,139,152,110));
-            c[ImNodesCol_MiniMapOutline]=tone(IM_COL32(150,150,150,100),IM_COL32(209,217,224,255));
-            c[ImNodesCol_NodeBackgroundSelected]=tone(IM_COL32(33,40,48,250),IM_COL32(221,244,255,250));
+            c[ImNodesCol_GridBackground]=tone(IM_COL32(30,31,34,255),IM_COL32(211,213,219,255));
+            c[ImNodesCol_GridLine]=tone(IM_COL32(50,52,56,255),IM_COL32(199,202,209,255));
+            c[ImNodesCol_NodeBackground]=c[ImNodesCol_NodeBackgroundHovered]=tone(IM_COL32(50,52,56,250),IM_COL32(223,225,229,250));
+            c[ImNodesCol_MiniMapBackground]=c[ImNodesCol_MiniMapBackgroundHovered]=tone(IM_COL32(25,25,25,150),IM_COL32(211,213,219,220));
+            c[ImNodesCol_MiniMapNodeBackground]=tone(IM_COL32(200,200,200,100),IM_COL32(129,133,148,110));
+            c[ImNodesCol_MiniMapOutline]=tone(IM_COL32(150,150,150,100),IM_COL32(185,189,199,255));
+            c[ImNodesCol_NodeBackgroundSelected]=tone(IM_COL32(58,60,65,250),IM_COL32(194,214,252,250));
         }
         ImNodes::BeginNodeEditor();
         if (place) {

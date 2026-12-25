@@ -390,7 +390,7 @@ class Timeline {
         }
         if (over && ImGui::IsMouseDragging(2,0)) left=std::max(0.f,left-ImGui::GetIO().MouseDelta.x/scale);
         auto place=[&](float t) { return x0+(t-left)*scale; };
-        draw->AddRectFilled(ImVec2(x0,from.y),ImVec2(x0+wide,from.y+ruler),tone(IM_COL32(21,27,35,255),IM_COL32(246,248,250,255)));
+        draw->AddRectFilled(ImVec2(x0,from.y),ImVec2(x0+wide,from.y+ruler),tone(IM_COL32(50,52,56,255),IM_COL32(211,213,219,255)));
         draw->PushClipRect(ImVec2(x0,from.y),ImVec2(x0+wide,from.y+std::max(room.y,tall)),true);
         draw->AddRectFilled(ImVec2(place(0),from.y+ruler),ImVec2(place(length),from.y+tall),ink(IM_COL32(255,255,255,9)));
         float step=.1f;

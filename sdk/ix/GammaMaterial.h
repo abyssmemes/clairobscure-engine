@@ -426,7 +426,7 @@ private:
         const auto at=ImGui::GetCursorScreenPos();
         ImGui::InvisibleButton("##model",ImVec2(float(side),float(side)),ImGuiButtonFlags_MouseButtonLeft|ImGuiButtonFlags_MouseButtonRight);
         auto* draw=ImGui::GetWindowDrawList();
-        draw->AddRectFilled(at,ImVec2(at.x+side,at.y+side),tone(IM_COL32(21,27,35,255),IM_COL32(234,238,242,255)),4);
+        draw->AddRectFilled(at,ImVec2(at.x+side,at.y+side),tone(IM_COL32(50,52,56,255),IM_COL32(211,213,219,255)),4);
         auto* picture=shown?shown->GetShaderResourceView():nullptr;
         if (picture) draw->AddImage(picture->GetRawSRV(),at,ImVec2(at.x+side,at.y+side));
         const auto& io=ImGui::GetIO();
