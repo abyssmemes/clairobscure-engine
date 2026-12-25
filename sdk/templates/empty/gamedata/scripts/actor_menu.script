@@ -1,0 +1,4 @@
+-- The engine tells here which window of things is open: 0 none, 1 things, 2 trade, 3 repair, 4 body or box
+function actor_menu_mode(mode) SendScriptCallback("menu_mode", mode) end
+-- A short message on the screen
+function set_msg(kind, text, seconds) local a = db.actor if a then a:give_game_news("", text, "ui_inGame2_Radiopomehi", 0, (seconds or 4) * 1000) end end

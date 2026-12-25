@@ -298,6 +298,25 @@ bool CALifeUpdateManager::change_level(NET_Packet& net_packet)
 	if (m_changing_level)
 		return (false);
 
+	// A game of a few locations has ways to those that were left out
+	{
+		const u32 start = net_packet.r_tell();
+		GameGraph::_GRAPH_ID game;
+		net_packet.r(&game, sizeof(game));
+		net_packet.r_seek(start);
+		if (ai().game_graph().valid_vertex_id(game))
+		{
+			const auto& level = ai().game_graph().header().level(ai().game_graph().vertex(game)->level_id());
+			string_path name, file;
+			strconcat(sizeof(name), name, *level.name(), "\\level");
+			if (!FS.exist(file, "$game_levels$", name))
+			{
+				Msg("! GRE: the level %s is not in this game", *level.name());
+				return false;
+			}
+		}
+	}
+
 	if (GammaWorld::active() && graph().actor()->m_holderID == 0xffff)
 	{
 		const u32 start = net_packet.r_tell();

@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="windows-1251"?>
+<w>
+	<back x="0" y="0" width="1024" height="768" stretch="1">
+		<texture r="16" g="17" b="20">ui\ui_mainmenu_back</texture>
+	</back>
+	<title x="90" y="220" width="800" height="60">
+		<text font="graffiti50" align="l" r="235" g="235" b="235">game_title</text>
+	</title>
+	<start>
+		<new x="90" y="340" width="300" height="34">
+			<text font="graffiti22" align="l" r="200" g="200" b="200">New game</text>
+			<text_color><e r="200" g="200" b="200"/><h r="255" g="255" b="255"/><t r="255" g="255" b="255"/><d r="90" g="90" b="90"/></text_color>
+		</new>
+		<load x="90" y="384" width="300" height="34">
+			<text font="graffiti22" align="l" r="200" g="200" b="200">Load</text>
+			<text_color><e r="200" g="200" b="200"/><h r="255" g="255" b="255"/><t r="255" g="255" b="255"/><d r="90" g="90" b="90"/></text_color>
+		</load>
+		<quit x="90" y="428" width="300" height="34">
+			<text font="graffiti22" align="l" r="200" g="200" b="200">Quit</text>
+			<text_color><e r="200" g="200" b="200"/><h r="255" g="255" b="255"/><t r="255" g="255" b="255"/><d r="90" g="90" b="90"/></text_color>
+		</quit>
+	</start>
+	<game>
+		<continue x="90" y="340" width="300" height="34">
+			<text font="graffiti22" align="l" r="200" g="200" b="200">Continue</text>
+			<text_color><e r="200" g="200" b="200"/><h r="255" g="255" b="255"/><t r="255" g="255" b="255"/><d r="90" g="90" b="90"/></text_color>
+		</continue>
+		<save x="90" y="384" width="300" height="34">
+			<text font="graffiti22" align="l" r="200" g="200" b="200">Save</text>
+			<text_color><e r="200" g="200" b="200"/><h r="255" g="255" b="255"/><t r="255" g="255" b="255"/><d r="90" g="90" b="90"/></text_color>
+		</save>
+		<load x="90" y="428" width="300" height="34">
+			<text font="graffiti22" align="l" r="200" g="200" b="200">Load</text>
+			<text_color><e r="200" g="200" b="200"/><h r="255" g="255" b="255"/><t r="255" g="255" b="255"/><d r="90" g="90" b="90"/></text_color>
+		</load>
+		<leave x="90" y="472" width="300" height="34">
+			<text font="graffiti22" align="l" r="200" g="200" b="200">Main menu</text>
+			<text_color><e r="200" g="200" b="200"/><h r="255" g="255" b="255"/><t r="255" g="255" b="255"/><d r="90" g="90" b="90"/></text_color>
+		</leave>
+		<quit x="90" y="516" width="300" height="34">
+			<text font="graffiti22" align="l" r="200" g="200" b="200">Quit</text>
+			<text_color><e r="200" g="200" b="200"/><h r="255" g="255" b="255"/><t r="255" g="255" b="255"/><d r="90" g="90" b="90"/></text_color>
+		</quit>
+	</game>
+</w>

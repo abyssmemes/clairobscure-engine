@@ -1,0 +1,31 @@
+[guid]
+        guid_g0                          = 4872391640027351
+        guid_g1                          = 9120037465518264
+
+[main]
+        flags                            = 0
+        objects_count                    = 1
+        version                          = 0
+
+[modif]
+        name                             = 
+        time                             = 0
+
+[AppendRandom]
+        AppendRandomMaxRotation          = 0.000000, 0.000000, 0.000000
+        AppendRandomMaxScale             = 1.000000, 1.000000, 1.000000
+        AppendRandomMinRotation          = 0.000000, 0.000000, 0.000000
+        AppendRandomMinScale             = 1.000000, 1.000000, 1.000000
+        AppendRandomObjects_size         = 0
+
+[object_0]
+        clsid                            = 2
+        co_flags                         = 0
+        flags                            = 0
+        name                             = ground
+        position                         = 0.000000, 0.000000, 0.000000
+        rotation                         = 0.000000, 0.000000, 0.000000
+        scale                            = 1.000000, 1.000000, 1.000000
+        reference_name                   = levels\main\ground
+        version                          = 18
+

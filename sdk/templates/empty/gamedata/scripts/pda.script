@@ -1,0 +1,2 @@
+-- The engine tells here that the map and notes are opened or closed
+function actor_menu_mode(mode) SendScriptCallback("pda_mode", mode) end

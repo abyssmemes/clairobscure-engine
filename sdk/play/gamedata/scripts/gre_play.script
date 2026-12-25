@@ -4,6 +4,7 @@ local target
 if getFS():exist("$game_config$","gre_play.ltx") then
     local ini=ini_file("gre_play.ltx")
     target={level=ini:r_string("start","level"),yaw=ini:r_float("start","yaw"),
+        air=ini:line_exist("start","ground") and not ini:r_bool("start","ground"),
         point=vector():set(ini:r_float("start","x"),ini:r_float("start","y"),ini:r_float("start","z"))}
 end
 local function nearest()
@@ -36,6 +37,8 @@ function on_game_start()
             if level.name()~="fake_start" then return change(point,lvid,gvid,...) end
             local vertex=nearest()
             if vertex then
+                -- No ground under the camera of the editor: the nearest place where one can walk
+                if target.air then target.point=vector():set(game_graph():vertex(vertex):level_point()):add(vector():set(0,.1,0)) end
                 point,lvid,gvid=target.point,game_graph():vertex(vertex):level_vertex_id(),vertex
             else printf("! GRE Play: %s is not in the game graph",target.level) end
             return change(point,lvid,gvid,...)

@@ -73,6 +73,9 @@ void CUITextureMaster::ParseShTexInfo(LPCSTR xml_file)
 
 bool CUITextureMaster::Plain()
 {
+	// The look of our mod: a game without its letters keeps its own
+	static const bool have = !!pSettings->section_exist("ui_font_clair_title");
+	if (!have) return false;
 	return MainMenu() && MainMenu()->IsActive();
 }
 

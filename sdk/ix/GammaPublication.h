@@ -3,7 +3,8 @@
 #include <functional>
 #include <vector>
 namespace GammaSDK {
-inline std::function<void()> drawExtensions,extensionMenu; // GammaExtensions.h stands above everything it asks
+inline std::vector<std::function<void()>> drawPanels; // windows of the files that stand above the workspace
+inline std::function<void()> extensionMenu,fileMenu;
 inline std::function<std::vector<std::filesystem::path>()> extensionLayers; // files for the game of the extensions that are on
 inline std::function<void()> drawInScene; // marks of the panels over the scene, such as the lights of a timeline
 inline std::function<void()> beforeSceneSave; // a scene goes to the disk as the author left it, without the look of a timeline

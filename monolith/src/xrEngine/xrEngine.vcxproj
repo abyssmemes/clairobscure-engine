@@ -824,6 +824,7 @@
     <ClCompile Include="CustomHUD.cpp" />
     <ClCompile Include="defines.cpp" />
     <ClCompile Include="GammaHost.cpp" />
+    <ClCompile Include="GammaPack.cpp"><PrecompiledHeader>NotUsing</PrecompiledHeader><LanguageStandard>stdcpp17</LanguageStandard></ClCompile>
     <ClCompile Include="GammaThanks.cpp"><PrecompiledHeader>NotUsing</PrecompiledHeader></ClCompile>
     <ClCompile Include="device.cpp" />
     <ClCompile Include="Device_create.cpp" />

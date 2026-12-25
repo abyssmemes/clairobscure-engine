@@ -22,6 +22,7 @@
 #include "GameFont.h"
 #include "resource.h"
 #include "GammaThanks.h"
+#include "GammaPack.h"
 #include "LightAnimLibrary.h"
 #include "../xrcdb/ispatial.h"
 #include "Text_Console.h"
@@ -930,8 +931,11 @@ int APIENTRY WinMain_impl(HINSTANCE hInstance,
 #define STALKER_PRESENCE_MUTEX "Local\\STALKER-COP"
 
 	HANDLE hCheckPresenceMutex = INVALID_HANDLE_VALUE;
+	// Making a finished game does not disturb the one that runs
+	if (!getenv("GRE_PACK"))
 	hCheckPresenceMutex = OpenMutex(READ_CONTROL, FALSE, STALKER_PRESENCE_MUTEX);
-	if (hCheckPresenceMutex == NULL)
+	if (getenv("GRE_PACK")) hCheckPresenceMutex = INVALID_HANDLE_VALUE;
+	else if (hCheckPresenceMutex == NULL)
 	{
 		// New mutex
 		hCheckPresenceMutex = CreateMutex(NULL, FALSE, STALKER_PRESENCE_MUTEX);
@@ -973,6 +977,7 @@ int APIENTRY WinMain_impl(HINSTANCE hInstance,
 
 	compute_build_id();
 	Core._initialize("xray", NULL, TRUE, fsgame[0] ? fsgame : NULL);
+	if (GammaPack::run()) ExitProcess(0);
 
 	InitSettings();
 	GammaThanks::names();
@@ -1595,6 +1600,7 @@ void CApplication::Level_Set(u32 L)
 			int num = ::Random.randI(count);
 			gen_logo_name(path, Levels[L].folder, num);
 		}
+		else path[0] = 0; // a level without a picture
 	}
 
 	if (path[0])
@@ -1620,6 +1626,7 @@ int CApplication::Level_ID(LPCSTR name, LPCSTR ver, bool bSet)
 		CLocatorAPI::archive& A = *it;
 		if (A.hSrcFile == NULL)
 		{
+			if (!A.header || !A.header->line_exist("header", "level_name")) continue; // not a pack of one level
 			LPCSTR ln = A.header->r_string("header", "level_name");
 			LPCSTR lv = A.header->r_string("header", "level_ver");
 			if (0 == stricmp(ln, name) && 0 == stricmp(lv, ver))
@@ -1666,6 +1673,7 @@ CInifile* CApplication::GetArchiveHeader(LPCSTR name, LPCSTR ver)
 	{
 		CLocatorAPI::archive& A = *it;
 
+		if (!A.header || !A.header->line_exist("header", "level_name")) continue; // not a pack of one level
 		LPCSTR ln = A.header->r_string("header", "level_name");
 		LPCSTR lv = A.header->r_string("header", "level_ver");
 		if (0 == stricmp(ln, name) && 0 == stricmp(lv, ver))

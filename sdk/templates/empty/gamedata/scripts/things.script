@@ -1,0 +1,19 @@
+-- A thing with a body: tells when it is used, hit or appears
+class "thing_binder" (object_binder)
+function thing_binder:__init(object) super(object) end
+function thing_binder:net_spawn(server)
+	if not object_binder.net_spawn(self, server) then return false end
+	db.storage[self.object:id()] = {object = self.object}
+	SendScriptCallback("physic_object_on_net_spawn", self.object)
+	return true
+end
+function thing_binder:net_destroy()
+	db.storage[self.object:id()] = nil
+	object_binder.net_destroy(self)
+end
+function thing_binder:reinit()
+	object_binder.reinit(self)
+	self.object:set_callback(callback.use_object, function(o, who) SendScriptCallback("physic_object_on_use_callback", o, who) end)
+	self.object:set_callback(callback.hit, function(o, amount, direction, who, bone) SendScriptCallback("physic_object_on_hit_callback", o, amount, direction, who, bone) end)
+end
+function bind(object) object:bind_object(thing_binder(object)) end

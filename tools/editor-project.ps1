@@ -3,6 +3,7 @@
 param([string]$Project="$PSScriptRoot/../.build/gre-gamma",
       [string]$GammaProfile="F:/Anomaly Gamma",
       [switch]$World,
+      [switch]$Empty,
       [ValidatePattern('^[a-z0-9_-]{1,63}$')][string]$Initialize,
       [ValidatePattern('^[a-z][a-z0-9_-]{0,62}$')][string]$Import,
       [switch]$Open,[switch]$LoadStart,[switch]$VerifyActor,[switch]$VerifyBuild,[switch]$VerifySave,[switch]$VerifyHierarchy,[switch]$VerifyText,[switch]$VerifyCommands,[switch]$VerifyInspector,
@@ -13,6 +14,18 @@ $ErrorActionPreference='Stop'
 if ($World) {
     if ($Initialize -or $Import) {throw '-World has no start level'}
     foreach($folder in 'rawdata/objects','rawdata/levels','gamedata/scripts','gamedata/configs') {$null=New-Item -ItemType Directory -Force -Path "$Project/$folder"}
+}
+# An empty project is a game of its own: flat ground, a player and nothing of GAMMA but its library.
+if ($Empty) {
+    if ($World -or $Initialize -or $Import) {throw '-Empty stands alone'}
+    if ((Test-Path -LiteralPath $Project) -and (Get-ChildItem -LiteralPath $Project -Force | Select-Object -First 1)) {throw 'An empty project requires an empty directory'}
+    $null=New-Item -ItemType Directory -Force -Path $Project
+    Copy-Item -Path "$PSScriptRoot/../sdk/templates/empty/*" -Destination $Project -Recurse
+    $Initialize='main'
+    # The game is called as its folder until the author names it
+    $words="$Project/gamedata/configs/text/eng/game.xml"; $latin=[Text.Encoding]::GetEncoding(1251)
+    $title=[Security.SecurityElement]::Escape((Split-Path -Leaf ([IO.Path]::GetFullPath($Project))))
+    [IO.File]::WriteAllText($words,[IO.File]::ReadAllText($words,$latin).Replace('>New game<','>'+$title+'<'),$latin)
 }
 if ($Import) {
     if ($Initialize -or $VerifyTabs) {throw '-Import initializes a new project and cannot verify an existing one'}
@@ -73,6 +86,7 @@ if ($Initialize) {
         regions=$regions
         start=$Initialize
     }
+    if ($Empty) {$metadata.own=$true}
 }
 if ($World -and !(Test-Path -LiteralPath $marker)) {
     $metadata=[ordered]@{
@@ -87,14 +101,17 @@ if ($World -and !(Test-Path -LiteralPath $marker)) {
     }
 }
 $game=Join-Path $projectDir 'gamedata'
+# A game of its own: our files of the game, no settings and scripts of GAMMA
+$about=if($metadata){$metadata}else{Get-Content -LiteralPath $marker -Raw | ConvertFrom-Json}
+$own=[bool]$about.own
 $engine=[IO.Path]::GetFullPath("$PSScriptRoot/../monolith/_build/_game/bin_dbg")
 foreach($required in "$ix/gamedata/configs/system.ltx","$ix/gamedata/shaders/editor","$ix/gamedata/textures/ed","$projectDir/rawdata/objects","$projectDir/rawdata/levels",$game){
     if(!(Test-Path -LiteralPath $required)){throw "Missing editor input $required"}
 }
 # Two settings of the editor program itself. Everything else comes from GAMMA.
-$own=[IO.Directory]::CreateDirectory("$ix/../ix-out/configs").FullName
-Copy-Item -Path "$PSScriptRoot/../sdk/editor/configs/*" -Destination $own
-Copy-Item -LiteralPath "$ix/gamedata/configs/engine_external.ltx","$ix/gamedata/configs/script.ltx","$ix/gamedata/configs/ixray_settings" -Destination $own -Recurse -Force
+$editorOwn=[IO.Directory]::CreateDirectory("$ix/../ix-out/configs").FullName
+Copy-Item -Path "$PSScriptRoot/../sdk/editor/configs/*" -Destination $editorOwn
+Copy-Item -LiteralPath "$ix/gamedata/configs/engine_external.ltx","$ix/gamedata/configs/script.ltx","$ix/gamedata/configs/ixray_settings" -Destination $editorOwn -Recurse -Force
 # Interface layouts that only the editor has. GAMMA files replace the rest.
 $base=[IO.Path]::GetFullPath("$ix/../ix-out/configs-base")
 if(!(Test-Path -LiteralPath $base)){
@@ -154,9 +171,11 @@ $lines=foreach($line in Get-Content -LiteralPath "$ix/fs.ltx"){
             if(Test-Path -LiteralPath "$projectDir/source/gamedata/textures" -PathType Container){
                 '$gre_source_textures$ = true| false| '+$projectDir+'\source\gamedata\textures\'
             }
-            '$gre_layer_base$ = true| false| '+$base+'\| configs\'
-            Get-GreGammaMounts $profileData
-            '$gre_layer_editor$ = true| false| '+$own+'\| configs\'
+            if($own){'$gre_layer_base$ = true| false| '+$base+'\ui\| configs\ui\'}
+            else{'$gre_layer_base$ = true| false| '+$base+'\| configs\'}
+            Get-GreGammaMounts $profileData -Library:$own
+            if($own){'$gre_library_end$ = false|false|off|'}
+            '$gre_layer_editor$ = true| false| '+$editorOwn+'\| configs\'
         }
         "$($Matches[1]) $path\|$($Matches[5])"
     }else{$line}
@@ -180,7 +199,7 @@ $starter=[IO.Path]::GetFullPath("$PSScriptRoot/../sdk/play/gamedata")
 $whole=[IO.Path]::GetFullPath("$PSScriptRoot/../.build/gre-one/gamedata")
 $look=[IO.Path]::GetFullPath("$PSScriptRoot/../.build/coe-look/gamedata")
 $above=@("$starter\")
-if([IO.Directory]::Exists("$whole\textures\ui")){
+if(!$own -and [IO.Directory]::Exists("$whole\textures\ui")){
     if([IO.Directory]::Exists($look)){[IO.Directory]::Delete($look,$true)}
     $files=@(Get-Item -Path "$whole\scripts\clair_*.script","$whole\scripts\gre_graphics_mcm.script","$whole\configs\mod_system_*clair*.ltx")+
         @(Get-ChildItem -LiteralPath "$whole\configs\clair","$whole\configs\gamma_ray","$whole\configs\environment","$whole\configs\text","$whole\configs\ui","$whole\textures\ui","$whole\textures\clair" -File -Recurse)
@@ -191,16 +210,17 @@ if([IO.Directory]::Exists("$whole\textures\ui")){
     }
     $above+="$look\"
 }
-Get-GreMonolithFileSystem $profileData ($above+"$game\") | Set-Content -LiteralPath "$play/fsgame.ltx" -Encoding ascii
+Get-GreMonolithFileSystem $profileData ($above+"$game\") -Library:$own | Set-Content -LiteralPath "$play/fsgame.ltx" -Encoding ascii
 # Settings that the user changes in the game are kept.
 if(!(Test-Path -LiteralPath "$play/appdata/user.ltx")){
     @(Get-GreGammaUserSettings $profileData)+@('rs_screenmode windowed','vid_mode 1600x900','rs_v_sync off','keypress_on_start 0','r3_msaa st_opt_off') |
         Set-Content -LiteralPath "$play/appdata/user.ltx" -Encoding ascii
 }
-Set-GreGammaCharacter $profileData $play ([ordered]@{
+if($own){Set-Content -LiteralPath "$play/axr_options.ltx" -Value '[options]' -Encoding ascii}
+else{Set-GreGammaCharacter $profileData $play ([ordered]@{
     new_game_difficulty=1;new_game_economy=1;new_game_economy_treasure=1;new_game_story_mode='true'
     new_game_faction='stalker';new_game_map='rookie_village';new_game_loadout='device_pda_1,bolt,wpn_toz34';new_game_money=1000})
-Move-Item -LiteralPath "$play/gamedata/configs/axr_options.ltx" -Destination "$play/axr_options.ltx" -Force
+Move-Item -LiteralPath "$play/gamedata/configs/axr_options.ltx" -Destination "$play/axr_options.ltx" -Force}
 # OpenAL looks for its driver only beside the game and in its working folder.
 Copy-Item -LiteralPath "$GammaProfile/Anomaly/bin/soft_oal.dll","$GammaProfile/Anomaly/bin/alsoft.ini" -Destination "$play" -Force
 if(!$Open -and !$VerifyTabs){return Get-Item -LiteralPath $dest}

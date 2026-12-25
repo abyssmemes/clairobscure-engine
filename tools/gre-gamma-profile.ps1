@@ -105,20 +105,24 @@ function Set-GreGammaCharacter($Profile,[string]$Workspace,[Collections.IDiction
 
 # Read-only mounts for the editor, the level importer and the engine. $Above adds
 # folders over GAMMA, the last one wins.
-function Get-GreGammaMounts($Profile,[string[]]$Above=@()){
+# With -Library a game of its own takes only pictures, models, sounds and shaders from GAMMA, $Above stands whole.
+function Get-GreGammaMounts($Profile,[string[]]$Above=@(),[switch]$Library){
     $i=0
+    if($Library){'$gre_library$ = true|false|on|'}
     foreach($path in $Profile.Archives){'$gre_pack_'+($i++)+'$ = false|false|'+$path+'|'}
+    $loose=@($Profile.Loose).Count
     foreach($path in @($Profile.Loose)+$Above){
+        if($Library -and $i -eq $loose+@($Profile.Archives).Count){'$gre_library_end$ = false|false|off|'}
         if($path -match '[^\x20-\x7e]|[;=|]'){throw "Unsupported mount path $path"}
         '$gre_layer_'+($i++)+'$ = true|false|'+$path+'|'
     }
 }
 
 # fsgame.ltx for our Monolith engine. It writes to its working folder only.
-function Get-GreMonolithFileSystem($Profile,[string[]]$Above=@()){
+function Get-GreMonolithFileSystem($Profile,[string[]]$Above=@(),[switch]$Library){
     foreach($line in $Profile.Descriptor){
         if($line -match '^\s*\$app_data_root\$'){'$app_data_root$ = true|false|$fs_root$|appdata\';continue}
-        if($line -match '^\s*\$game_data\$\s*='){Get-GreGammaMounts $Profile $Above}
+        if($line -match '^\s*\$game_data\$\s*='){Get-GreGammaMounts $Profile $Above -Library:$Library}
         if($line -match '^\s*\$' -and $line -notmatch '^\s*\$arch_dir'){$line}
     }
 }

@@ -244,6 +244,20 @@ struct FilesWrite
 
 static xr_string gammaLayer, gammaTarget;
 static xr_vector<xr_string> gammaLayers; // from the lowest to the highest
+static bool gammaLibrary = false; // a game of its own takes only pictures, models, sounds and shaders from what is mounted now
+
+static bool GammaAsset(LPCSTR name)
+{
+	if (strncmp(name, gammaTarget.c_str(), gammaTarget.size())) return true;
+	name += gammaTarget.size();
+	// Windows of the engine itself: inventory, map, messages. A game may have its own instead
+	if (!strncmp(name, "configs\\ui\\", 11) || !strncmp(name, "configs\\models\\", 15) || !xr_strcmp(name, "scripts\\utils_stpk.script")) return true;
+	LPCSTR rest = strchr(name, '\\');
+	if (!rest) return strext(name) && !xr_strcmp(strext(name), ".xr");
+	for (LPCSTR kind : {"textures", "meshes", "sounds", "anims", "shaders", "particles", "materials", "ai"})
+		if (size_t(rest - name) == xr_strlen(kind) && !strncmp(name, kind, rest - name)) return true;
+	return false;
+}
 
 void CLocatorAPI::Register(LPCSTR name, u32 vfs, u32 crc, u32 ptr, u32 size_real, u32 size_compressed, u32 modif)
 {
@@ -261,6 +275,7 @@ void CLocatorAPI::Register(LPCSTR name, u32 vfs, u32 crc, u32 ptr, u32 size_real
 	string_path temp_file_name;
 	xr_strcpy(temp_file_name, sizeof(temp_file_name), name);
 	xr_strlwr(temp_file_name);
+	if (gammaLibrary && !GammaAsset(temp_file_name)) return;
 
 	// Register file
 	file desc;
@@ -864,6 +879,14 @@ void CLocatorAPI::_initialize(u32 flags, LPCSTR target_folder, LPCSTR fs_name)
 
 			FS_Path* P = new FS_Path((p_it != pathes.end()) ? p_it->second->m_Path : root, lp_add, lp_def, lp_capt, fl);
 			bNoRecurse = !(fl & FS_Path::flRecurse);
+			if (!strncmp(id, "$gre_library", 12))
+			{
+				gammaLibrary = fl & FS_Path::flRecurse;
+				gammaTarget = pathes.find("$fs_root$")->second->m_Path;
+				gammaTarget += "gamedata\\";
+				xr_delete(P);
+				continue;
+			}
 			if (!strncmp(id, "$gre_pack_", 10))
 			{
 				ProcessArchive(root);
@@ -875,7 +898,7 @@ void CLocatorAPI::_initialize(u32 flags, LPCSTR target_folder, LPCSTR fs_name)
 				gammaLayer = P->m_Path;
 				gammaTarget = pathes.find("$fs_root$")->second->m_Path;
 				gammaTarget += "gamedata\\";
-				gammaLayers.push_back(P->m_Path);
+				if (!gammaLibrary) gammaLayers.push_back(P->m_Path);
 				const bool found = Recurse(P->m_Path);
 				gammaLayer.clear();
 				R_ASSERT2(found, root);

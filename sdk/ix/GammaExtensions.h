@@ -629,8 +629,8 @@ public:
         started=true;
         const auto list=Json::parse(BP::contents(home()/"enabled.json"),nullptr,false);
         if (list.is_array()) for (auto& id:list) if (id.is_string()) wishes.push_back(id.get<std::string>());
-        Bridge::extensions=[this](const Json& args) { return serve(args); };
-        drawExtensions=[this] { draw(); };
+        Bridge::more["extensions"]=[this](const Json& args) { return serve(args); };
+        drawPanels.push_back([this] { draw(); });
         extensionMenu=[this] { menuItems(); };
         extensionLayers=[this] {
             std::vector<fs::path> out;
@@ -665,6 +665,6 @@ public:
         }
         if (working!=quiet) IXQuietDialogs(quiet=working);
     }
-    void close() { for (auto& one:all) close(one); all.clear(); started=false; drawExtensions=nullptr; extensionMenu=nullptr; Bridge::extensions=nullptr; }
+    void close() { for (auto& one:all) close(one); all.clear(); started=false; drawPanels.clear(); extensionMenu=nullptr; Bridge::more.clear(); }
 };
 }

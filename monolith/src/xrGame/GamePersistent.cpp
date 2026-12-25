@@ -139,6 +139,12 @@ void CGamePersistent::RegisterModel(IRenderVisual* V)
 				if (*(bd.game_mtl_name))
 				{
 					bd.game_mtl_idx = GMLib.GetMaterialIdx(*bd.game_mtl_name);
+					if (bd.game_mtl_idx >= GMLib.CountMaterial())
+					{
+						Msg("! GRE: no material [%s] of the bone [%s]", *bd.game_mtl_name, *bd.name);
+						bd.game_mtl_idx = def_idx;
+						continue;
+					}
 					R_ASSERT2(GMLib.GetMaterialByIdx(bd.game_mtl_idx)->Flags.is(SGameMtl::flDynamic),
 					          "Required dynamic game material");
 				}

@@ -25,17 +25,20 @@ void CSE_ALifeTraderAbstract::spawn_supplies()
 {
 	CSE_ALifeDynamicObject* dynamic_object = smart_cast<CSE_ALifeDynamicObject*>(this);
 	VERIFY(dynamic_object);
-	CSE_Abstract* abstract = dynamic_object->alife().spawn_item("device_pda", base()->o_Position,
+	// A game of its own may have no such thing
+	const bool has_pda = !!pSettings->section_exist("device_pda");
+	CSE_Abstract* abstract = !has_pda ? nullptr : dynamic_object->alife().spawn_item("device_pda", base()->o_Position,
 	                                                            dynamic_object->m_tNodeID, dynamic_object->m_tGraphID,
 	                                                            base()->ID);
 	CSE_ALifeItemPDA* pda = smart_cast<CSE_ALifeItemPDA*>(abstract);
-	pda->m_original_owner = base()->ID;
+	if (pda) pda->m_original_owner = base()->ID;
 
 #ifdef XRGAME_EXPORTS
 	character_profile();
 	m_SpecificCharacter = shared_str();
 	m_community_index = NO_COMMUNITY_INDEX;
-	pda->m_specific_character = specific_character();
+	const shared_str who = specific_character(); // chooses the character
+	if (pda) pda->m_specific_character = who;
 #endif
 
 	if (m_SpecificCharacter.size())

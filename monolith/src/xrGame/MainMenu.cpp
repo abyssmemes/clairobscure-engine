@@ -303,7 +303,8 @@ bool CMainMenu::ReloadUI()
 		CleanInternals();
 	}
 	::luabind::functor<void> ours;
-	if (ai().script_engine().functor("clair_menu.install", ours)) ours();
+	string_path own;
+	if (FS.exist(own, "$game_scripts$", "clair_menu.script") && ai().script_engine().functor("clair_menu.install", ours)) ours();
 	DLL_Pure* dlg = NEW_INSTANCE(TEXT2CLSID("MAIN_MNU"));
 	if (!dlg)
 	{

@@ -803,7 +803,7 @@ void CEnvironment::load_weather_effects()
 
 	typedef xr_vector<LPSTR> file_list_type;
 	file_list_type* file_list = FS.file_list_open("$game_weather_effects$", "");
-	VERIFY(file_list);
+	if (!file_list) return; // a game may have none
 	xr_string id;
 	file_list_type::const_iterator i = file_list->begin();
 	file_list_type::const_iterator e = file_list->end();

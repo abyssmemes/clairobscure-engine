@@ -259,6 +259,11 @@ hook('LevelEditor.cpp', [
   ['GammaSDK::bridge.open();','{ $& GammaSDK::Extensions::get().start(); }'],
   ['GammaSDK::bridge.pump();','{ $& GammaSDK::Extensions::get().pump(); }'],
   ['GammaSDK::bridge.close();','GammaSDK::Extensions::get().close();\n\t$&'],
+  null,
+  ['sdk/ix/GammaExtensions.h"','$&\n#include "../../../../../sdk/ix/GammaProjects.h"'],
+  ['Extensions::get().start();','$& GammaSDK::Projects::get().start();'],
+  ['Extensions::get().pump();','$& GammaSDK::Projects::get().pump();'],
+  ['GammaSDK::Extensions::get().close();','GammaSDK::Projects::get().close();\n\t$&'],
 ]);
 hook('UI/UIMainMenuForm.cpp', [
   ['#include "IconsFontAwesome6.h"','$&\n'+include],
@@ -311,6 +316,8 @@ hook('UI/UIMainMenuForm.cpp', [
   [/(UIObjectList::Show\(\);\s*\}\s*\})/,'$1\n\t\t\tImGui::PopStyleColor();'],
   null,
   ['CPluginsManagers& PlugMngr = CPluginsManagers::Instance();','if (GammaSDK::extensionMenu) GammaSDK::extensionMenu();\n\t\t\t$&'],
+  null,
+  ['if (ImGui::BeginMenu("File")){','$&\n\t\t\tif (GammaSDK::fileMenu) GammaSDK::fileMenu();'],
 ]);
 source('src/Editors/xrECore/Editor/EditObjectProps.cpp',[[/^\s*PHelper\(\).CreateCaption\(items, PrepareKey\(pref, "Face Count"\)[^\n]*/m,'']]);
 hook('Nodes/UIMacroView.cpp', [
@@ -644,7 +651,10 @@ $&`],
   ['#include "stdafx.h"','$&\n#include "../../../../../../../../sdk/ix/GammaViewport.h"'],
   ['m_Data->on_render','if (GammaSDK::spawnHelpers() || bSelected) $&'],
   ['if (m_AttachedObject)\n\t\t\tm_AttachedObject->Render','if (m_AttachedObject && (GammaSDK::spawnHelpers() || Selected()))\n\t\t\tm_AttachedObject->Render'],
-  ['// render spawn point\n\tif (1==priority){','// render spawn point\n\tif ((GammaSDK::spawnHelpers() || Selected()) && 1==priority){']
+  ['// render spawn point\n\tif (1==priority){','// render spawn point\n\tif ((GammaSDK::spawnHelpers() || Selected()) && 1==priority){'],
+  null,
+  ['	ESceneSpawnTool::ClassSpawnMapIt cls_it = st->m_Classes.find(m_SpawnData.m_ClassID);	VERIFY(cls_it!=st->m_Classes.end());\n	for (ESceneSpawnTool::SSVecIt ss_it=cls_it->second.begin(); ss_it!=cls_it->second.end(); ++ss_it)\n		if (nm.equal(ss_it->hint))','	ESceneSpawnTool::ClassSpawnMapIt cls_it = st->m_Classes.find(m_SpawnData.m_ClassID);\n	if (cls_it==st->m_Classes.end()) return nm; // the author did not put it into the list\n	for (ESceneSpawnTool::SSVecIt ss_it=cls_it->second.begin(); ss_it!=cls_it->second.end(); ++ss_it)\n		if (nm.equal(ss_it->hint))'],
+  ['	ESceneSpawnTool::ClassSpawnMapIt cls_it = st->m_Classes.find(m_SpawnData.m_ClassID);	VERIFY(cls_it!=st->m_Classes.end());\n	for (ESceneSpawnTool::SSVecIt ss_it=cls_it->second.begin(); ss_it!=cls_it->second.end(); ++ss_it)\n		if (nm.equal(ss_it->name))','	ESceneSpawnTool::ClassSpawnMapIt cls_it = st->m_Classes.find(m_SpawnData.m_ClassID);\n	if (cls_it==st->m_Classes.end()) return nm; // the author did not put it into the list\n	for (ESceneSpawnTool::SSVecIt ss_it=cls_it->second.begin(); ss_it!=cls_it->second.end(); ++ss_it)\n		if (nm.equal(ss_it->name))'],
 ]);
 hook('Editor/Scene/SceneRender.cpp',[
   ['#include "stdafx.h"','$&\n#include "../../../../../../../sdk/ix/GammaViewport.h"'],
@@ -893,6 +903,11 @@ source('src/xrCore/LocatorAPI.cpp',[
   // The optional fourth column is the folder below gamedata.
   ['gammaLayer = P->m_Path;','gammaLayer = root;'],
   ['xr_strlwr(gammaTarget);\n\t\t\t\tconst bool found = Recurse(P->m_Path);','if (lp_add) gammaTarget += lp_add;\n\t\t\t\txr_strlwr(gammaTarget);\n\t\t\t\tconst bool found = Recurse(root);'],
+  null,
+  // A game of its own takes only pictures, models, sounds and shaders from GAMMA, the same in our engine
+  ['static xr_string gammaLayer, gammaTarget;\n','$&static bool gammaLibrary = false;\nstatic bool GammaAsset(const char* name)\n{\n\tconst char* at = strstr(name, "gamedata\\\\");\n\tif (!at) return true;\n\tname = at + 9;\n\tif (!strncmp(name, "configs\\\\ui\\\\", 11) || !strncmp(name, "configs\\\\models\\\\", 15)) return true;\n\tconst char* rest = strchr(name, 92);\n\tif (!rest) return strstr(name, ".xr") != nullptr;\n\tfor (const char* kind : {"textures", "meshes", "sounds", "anims", "shaders", "particles", "materials", "ai"})\n\t\tif (size_t(rest - name) == strlen(kind) && !strncmp(name, kind, rest - name)) return true;\n\treturn false;\n}\n'],
+  ['\tif (IsAddonPhase && !IsArchivePhase)\n','\tif (gammaLibrary && !GammaAsset(TempPath.c_str())) return;\n\n$&'],
+  ['\t\t\tif (!strncmp(id, "$gre_pack_", 10))\n','\t\t\tif (!strncmp(id, "$$gre_library", 12))\n\t\t\t{\n\t\t\t\tgammaLibrary = fl & FS_Path::flRecurse;\n\t\t\t\txr_delete(P);\n\t\t\t\tcontinue;\n\t\t\t}\n$&'],
 ]);
 // Covers of GAMMA may lack a direction or be unknown to the editor. Such a loophole is not drawn, the scene stays.
 source('src/xrServerEntities/xrServer_Objects_Alife_Smartcovers.cpp',[

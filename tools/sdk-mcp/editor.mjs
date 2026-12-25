@@ -186,6 +186,12 @@ export function registerEditor(server, root) {
     kind:number.int().optional(), bump:word.optional(), detail:word.optional(), repeat:number.optional()
   }, args => request('material',args));
   tool('editor_import','Import a model of Blender, .glb or .blend, with its textures and animations.',{file:z.string().max(1000)}, args => request('import',args));
+  tool('editor_projects','Projects of the author. Lists them, opens another one (this editor closes and the other starts), makes a new one from a template or packs the open one as a mod for Mod Organizer.',{
+    open:z.union([word,flag]).optional().describe('Folder of a project; with create: true opens the new one'), create:word.optional().describe('Name of a new project'),
+    template:z.enum(['empty','world','level','copy']).optional(), location:word.optional().describe('Location of the game for the template level'), folder:word.optional(),
+    locations:flag.optional().describe('Also list the locations'), mod:flag.optional(),
+    game:flag.optional().describe('Make a finished game; folder says where finished games go'), check:flag.optional().describe('Look for files that the project names and that do not exist')
+  }, args => request('projects',args,1800000));
   tool('editor_extensions','Extensions of the editor. Lists them with their tools, switches one on or off, makes a new one, reads them anew or calls a tool of an extension with args.',{
     on:word.optional(), off:word.optional(), new:word.optional(), reload:flag.optional(), panel:word.optional().describe('Panel to open'),
     call:word.optional().describe('Name of a tool'), args:z.record(z.string(),z.any()).optional()

@@ -866,6 +866,8 @@ void CUIMainIngameWnd::UpdateQuickSlots()
 		CUIStatic* wnd = smart_cast<CUIStatic*>(m_quick_slots_icons[i]->FindChild("counter"));
 		if (wnd)
 		{
+			// Left from another game that has such a thing
+			if (g_quick_use_slots[i][0] && !pSettings->section_exist(g_quick_use_slots[i])) g_quick_use_slots[i][0] = 0;
 			shared_str item_name = g_quick_use_slots[i];
 			if (item_name.size())
 			{

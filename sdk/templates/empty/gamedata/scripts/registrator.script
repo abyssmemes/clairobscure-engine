@@ -1,0 +1,6 @@
+-- Which class of the engine stands behind which name
+function classes(factory)
+	factory:register("menu.main_menu", "MAIN_MNU", "main_menu")
+end
+function game(kind, server) return server and "SV_SINGL" or "CL_SINGL" end
+function ui(kind) return "UI_SINGL" end

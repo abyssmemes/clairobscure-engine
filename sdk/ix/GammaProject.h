@@ -11,7 +11,7 @@ class Project {
     std::string id, name, start;
     std::vector<std::string> regions;
     std::string requested;
-    bool wide=false; // the project stands on the whole seamless world and changes its scripts, settings and things
+    bool wide=false,alone=false; // the project stands on the whole seamless world and changes its scripts, settings and things
     static bool identifier(const std::string& s) {
         return !s.empty() && s.size()<=63 &&
             s.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789_-")==std::string::npos;
@@ -71,6 +71,7 @@ private:
         if (libs["objects"]!="rawdata/objects" || libs["levels"]!="rawdata/levels" || libs["game"]!="gamedata" ||
             !mounted("$objects$","rawdata/objects") || !mounted("$maps$","rawdata/levels") ||
             !mounted("$game_data$","gamedata")) return false;
+        alone=doc.contains("own") && doc["own"].is_boolean() && doc["own"].get<bool>();
         wide=doc.contains("world") && doc["world"].is_boolean() && doc["world"].get<bool>();
         std::set<std::string> seen;
         regions.clear();
@@ -96,6 +97,7 @@ public:
         ImGui::EndMenu();
     }
     bool world() const { return wide; }
+    bool own() const { return alone; } // a game of its own, without settings and scripts of GAMMA
     const char* currentRegion() const {
         if (LTools->m_LastFileName.empty()) return nullptr;
         std::error_code ec;
@@ -171,6 +173,13 @@ public:
         if (FS.path_exist("$gre_level_textures$")) FS.get_path("$gre_level_textures$")->_set_root(folder);
         else FS.append_path("$gre_level_textures$",folder,nullptr,false);
         ExecCommand(COMMAND_LOAD,xr_string(filename));
+        // A level that was just taken from the game has no camera of its own: look at the first thing of it
+        auto& camera=UI->CurrentView().m_Camera;
+        auto& things=Scene->ListObj(OBJCLASS_SPAWNPOINT);
+        if (camera.GetPosition().magnitude()<5 && !things.empty()) {
+            const Fvector at=things.front()->GetPosition();
+            camera.Set(0,-.35f,0,at.x,at.y+2,at.z-3);
+        }
     }
 };
 }

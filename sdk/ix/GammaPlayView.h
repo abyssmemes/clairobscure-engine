@@ -23,48 +23,30 @@ class PlayView {
 public:
     bool running() const { return child!=nullptr; }
     void stop() { if (child) TerminateJobObject(job,0); }
-    bool start(const char* level) {
-        if (running()) return false;
-        stage.level=level?LTools->m_LastFileName.c_str():"";
-        stage.fell=false;
+    // Writes what a new game of the open project reads. Says what went wrong, or nothing
+    static const char* files(const char* level,const std::filesystem::path& root,std::wstring& place) {
         namespace fs=std::filesystem;
         std::error_code error;
-        const auto root=level?fs::current_path()/"play":fs::path(worldFolder());
-        string_path engine,libraries;
-        FS.update_path(engine,"$gre_engine$","AnomalyDX11.exe");
-        FS.update_path(libraries,"$gre_libraries$","");
-        if (!fs::exists(engine,error)) return fail("build the engine with tools/build-monolith.ps1");
         // GAMMA consumes the character choice on every new game.
         const auto configs=root/"gamedata"/"configs";
         fs::create_directories(configs,error);
         if (!fs::copy_file(root/"axr_options.ltx",configs/"axr_options.ltx",fs::copy_options::overwrite_existing,error))
-            return fail("prepare the project with tools/editor-project.ps1");
+            return "prepare the project with tools/editor-project.ps1";
         if (level) {
         // Start on the ground below the editor camera.
         auto position=UI->CurrentView().m_Camera.GetPosition();
         SRayPickInfo hit;
         hit.inf.range=500.f;
-        if (Scene->RayPickObject(500.f,position,Fvector().set(0,-1,0),OBJCLASS_SCENEOBJECT,&hit,nullptr)) position=hit.pt;
+        const bool ground=Scene->RayPickObject(500.f,position,Fvector().set(0,-1,0),OBJCLASS_SCENEOBJECT,&hit,nullptr);
+        if (ground) position=hit.pt;
         const auto look=UI->CurrentView().m_Camera.GetDirection();
         std::ofstream start(configs/"gre_play.ltx",std::ios::trunc);
         start<<"[start]\nlevel = "<<level<<"\nx = "<<position.x<<"\ny = "<<position.y+.1f<<"\nz = "<<position.z
-            <<"\nyaw = "<<-look.getH()<<'\n';
+            <<"\nyaw = "<<-look.getH()<<"\nground = "<<(ground?"true":"false")<<'\n';
         start.close();
-        if (!start) return fail("start position");
-        if (!sceneSync.begin(configs/"gre_scene.ltx")) return fail("changes of the scene");
+        if (!start) return "start position";
+        if (!sceneSync.begin(configs/"gre_scene.ltx")) return "changes of the scene";
         }
-        JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits{};
-        limits.BasicLimitInformation.LimitFlags=JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
-        job=CreateJobObjectW(nullptr,nullptr);
-        if (!job || !SetInformationJobObject(job,JobObjectExtendedLimitInformation,&limits,sizeof(limits))) return fail("job");
-        // A graph with a fault keeps its last good script
-        unsigned graphs=0;
-        BP::build(graphs);
-        // Only the game sees the installed libraries.
-        std::wstring path(32768,0);
-        path.resize(GetEnvironmentVariableW(L"PATH",path.data(),DWORD(path.size())));
-        SetEnvironmentVariableW(L"PATH",(fs::path(libraries).wstring()+L";"+path).c_str());
-        std::wstring place;
         // The files of a world project lie on top of the world
         fs::create_directories(fs::current_path()/"gamedata"/"configs",error);
         const auto layers=extensionLayers?extensionLayers():std::vector<fs::path>();
@@ -88,9 +70,35 @@ public:
                 to<<line<<'\n';
             }
             to.close();
-            if (!to) return fail("file system of the project");
+            if (!to) return "file system of the project";
             place=L" -fsltx fsgame_project.ltx";
         }
+        return nullptr;
+    }
+    bool start(const char* level) {
+        if (running()) return false;
+        stage.level=level?LTools->m_LastFileName.c_str():"";
+        stage.fell=false;
+        namespace fs=std::filesystem;
+        std::error_code error;
+        const auto root=level?fs::current_path()/"play":fs::path(worldFolder());
+        string_path engine,libraries;
+        FS.update_path(engine,"$gre_engine$","AnomalyDX11.exe");
+        FS.update_path(libraries,"$gre_libraries$","");
+        if (!fs::exists(engine,error)) return fail("build the engine with tools/build-monolith.ps1");
+        std::wstring place;
+        if (const char* why=files(level,root,place)) return fail(why);
+        JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits{};
+        limits.BasicLimitInformation.LimitFlags=JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+        job=CreateJobObjectW(nullptr,nullptr);
+        if (!job || !SetInformationJobObject(job,JobObjectExtendedLimitInformation,&limits,sizeof(limits))) return fail("job");
+        // A graph with a fault keeps its last good script
+        unsigned graphs=0;
+        BP::build(graphs);
+        // Only the game sees the installed libraries.
+        std::wstring path(32768,0);
+        path.resize(GetEnvironmentVariableW(L"PATH",path.data(),DWORD(path.size())));
+        SetEnvironmentVariableW(L"PATH",(fs::path(libraries).wstring()+L";"+path).c_str());
         if (stage.host) {
             const auto& r=stage.rect;
             place+=L" -gre_host "+std::to_wstring(reinterpret_cast<unsigned long long>(stage.host))+L" -gre_place "+

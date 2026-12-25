@@ -1,0 +1,33 @@
+-- The player: tells the rest of the scripts when the game is ready and what goes on
+class "player_binder" (object_binder)
+function player_binder:__init(object) super(object) end
+function player_binder:net_spawn(server)
+	if not object_binder.net_spawn(self, server) then return false end
+	db.actor = self.object
+	db.storage[self.object:id()] = {}
+	return true
+end
+function player_binder:net_destroy()
+	SendScriptCallback("actor_on_net_destroy")
+	db.actor = nil
+	object_binder.net_destroy(self)
+end
+function player_binder:reinit()
+	object_binder.reinit(self)
+	local o = self.object
+	o:set_callback(callback.use_object, function(target) SendScriptCallback("actor_on_use", target) end)
+	o:set_callback(callback.on_item_take, function(item) SendScriptCallback("actor_on_item_take", item) end)
+	o:set_callback(callback.on_item_drop, function(item) SendScriptCallback("actor_on_item_drop", item) end)
+	o:set_callback(callback.hit, function(target, amount, direction, who, bone) SendScriptCallback("actor_on_hit", amount, direction, who, bone) end)
+end
+function player_binder:update(delta)
+	object_binder.update(self, delta)
+	if not self.begun then
+		self.begun = true
+		level.hide_indicators_safe() -- no health, map and arms on the screen. Remove this line to see them
+		SendScriptCallback("actor_on_first_update", self.object, delta)
+	end
+	ProcessEventQueue()
+	SendScriptCallback("actor_on_update", self.object, delta)
+end
+function bind(object) object:bind_object(player_binder(object)) end

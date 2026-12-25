@@ -1,0 +1,34 @@
+-- The main menu. Buttons stand in configs/ui/menu.xml
+class "main_menu" (CUIScriptWnd)
+
+function main_menu:__init() super()
+	self:SetWndRect(Frect():set(0, 0, 1024, 768))
+	local xml = CScriptXmlInit()
+	xml:ParseFile("menu.xml")
+	xml:InitStatic("back", self)
+	xml:InitStatic("title", self)
+	local top = level.present() and "game" or "start"
+	for _, name in ipairs({"continue", "new", "save", "load", "leave", "quit"}) do
+		local place = top .. ":" .. name
+		if xml:NodeExist(place, 0) then
+			self:Register(xml:Init3tButton(place, self), name)
+			self:AddCallback(name, ui_events.BUTTON_CLICKED, function() self["do_" .. name](self) end, self)
+		end
+	end
+end
+function main_menu:do_continue() exec_console_cmd("main_menu off") end
+function main_menu:do_new()
+	if alife() then exec_console_cmd("disconnect") end
+	device():pause(false)
+	exec_console_cmd("start server(all/single/alife/new) client(localhost)")
+	exec_console_cmd("main_menu off")
+end
+function main_menu:do_save() exec_console_cmd("main_menu off") exec_console_cmd("save game") end
+function main_menu:do_load() exec_console_cmd("main_menu off") exec_console_cmd("load_last_save") end
+function main_menu:do_leave() exec_console_cmd("disconnect") end
+function main_menu:do_quit() exec_console_cmd("quit") end
+function main_menu:OnKeyboard(key, action)
+	if CUIScriptWnd.OnKeyboard(self, key, action) then return true end
+	if key == DIK_keys.DIK_ESCAPE and action == ui_events.WINDOW_KEY_PRESSED and level.present() then self:do_continue() end
+	return true
+end

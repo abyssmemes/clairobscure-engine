@@ -233,6 +233,8 @@ void fill()
 	gamma_loading.items.clear();
 	hush();
 	::luabind::functor<void> f;
+	string_path own;
+	if (!FS.exist(own, "$game_scripts$", "clair_loading.script")) return;
 	if (!ai().script_engine().functor("clair_loading.fill", f)) return;
 	try { f(); }
 	catch (...) { Msg("! GRE loading: the list of things was not made"); }

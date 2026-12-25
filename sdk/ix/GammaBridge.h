@@ -19,7 +19,7 @@ class Bridge {
 public:
     // Release code has no unwinding, so report failures by value.
     using Task=std::function<bool(Json& reply,std::string& error)>;
-    static inline std::function<Task(const Json&)> extensions;
+    static inline std::map<std::string,std::function<Task(const Json&)>> more; // operations of the files that stand above
 private:
     HANDLE pipe=INVALID_HANDLE_VALUE;
     bool connected=false,awake=false;
@@ -574,7 +574,7 @@ private:
 public:
     static Task start(const std::string& op,const Json& args) {
         if (auto why=wrong(op,args);!why.empty()) return once([why](Json&,std::string& error){ error=why; });
-        if (op=="extensions") return extensions?extensions(args):once([](Json&,std::string& error){ error="The extensions are not ready"; });
+        if (const auto it=more.find(op);it!=more.end()) return it->second(args);
         if (op=="status") return once([](Json& reply,std::string&){ reply=summary(); });
         if (op=="find") return once([args](Json& reply,std::string& error){ find(args,reply,error); });
         if (op=="library") return once([args](Json& reply,std::string& error){ library(args,reply,error); });
