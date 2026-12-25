@@ -66,6 +66,7 @@ class CSector : public IRender_Sector
 protected:
 	dxRender_Visual* m_root; // whole geometry of that sector
 	xr_vector<CPortal*> m_portals;
+	xr_vector<Fsphere> m_portal_spheres; // side by side, the open air of the world has thousands of portals
 	xr_vector<dxRender_Visual*> m_parts;
 public:
 	xr_vector<CFrustum> r_frustums;

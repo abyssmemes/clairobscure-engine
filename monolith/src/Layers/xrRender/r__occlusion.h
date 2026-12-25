@@ -43,6 +43,10 @@ public:
 	void occq_end(u32& ID);
 #ifdef USE_DX11
 	bool occq_ready(u32 ID); // the result can be taken without waiting for the card
+	void occq_drop(u32& ID); // the result is not needed any more, nobody waits for it
+	u32 born = 0; // answers asked from an earlier set of queries are lost
 #endif
 	occq_result occq_get(u32& ID);
+private:
+	void giveBack(u32& ID);
 };

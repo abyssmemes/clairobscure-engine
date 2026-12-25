@@ -221,6 +221,7 @@ struct View
 {
 	Fvector eye, look;
 	float half, range, depth;
+	float halfCos, halfSin;
 };
 
 // Distance to the nearest place of the chunk worth having, or a negative number.
@@ -240,10 +241,12 @@ float wanted(const Plan& p, const View& view)
 		float rank = away;
 		if (away > MustSee && !p.alternative)
 		{
-			const float angle = acosf(clampr(to.dotproduct(view.look) / centre, -1.f, 1.f));
+			// No angles are taken here, thousands of places are looked over in each frame.
+			static const float marginCos = cosf(Margin), marginSin = sinf(Margin);
+			const float along = to.dotproduct(view.look), aside = _sqrt(std::max(0.f, centre * centre - along * along));
 			// The far border of the view is flat, so its corners reach farther than its middle.
-			if (centre * cosf(std::min(angle + Margin, PI_DIV_2)) - place.R > view.depth) continue;
-			if (angle - asinf(std::min(1.f, place.R / centre)) > view.half)
+			if (along * marginCos - aside * marginSin - place.R > view.depth) continue;
+			if (aside * view.halfCos - along * view.halfSin > place.R || along * view.halfCos + aside * view.halfSin < 0.f)
 			{
 				if (away > Near) continue;
 				rank += Behind;
@@ -518,6 +521,8 @@ void update()
 	view.look = Device.vCameraDirection;
 	const float vertical = tanf(deg2rad(Device.fFOV) * .5f);
 	view.half = atanf(vertical * _sqrt(1.f + _sqr(1.f / Device.fASPECT))) + Margin;
+	view.halfCos = cosf(view.half);
+	view.halfSin = sinf(view.half);
 	view.depth = g_pGamePersistent->Environment().CurrentEnv->far_plane + 20.f;
 	view.range = view.depth / cosf(std::min(view.half - Margin, 1.2f));
 

@@ -17,7 +17,8 @@ public:
 	u32 test_current;
 	dxRender_Visual* testQ_V;
 	u32 testQ_id;
-	u32 testQ_frame;
+	bool asked = false; // the card has not answered yet
+	u32 asked_born = 0;
 public:
 	smapvis();
 	~smapvis();
@@ -26,9 +27,9 @@ public:
 	void begin(); // should be called before 'marker++' and before graph-build
 	void end();
 	void mark();
-	void flushoccq(); // should be called when no rendering of light is supposed
+	void flushoccq(); // takes the answer if it is there, never waits
 
-	void resetoccq();
+	void resetoccq(); // forgets the question that is still open
 
 	IC bool sleep() { return Device.dwFrame > frame_sleep; }
 

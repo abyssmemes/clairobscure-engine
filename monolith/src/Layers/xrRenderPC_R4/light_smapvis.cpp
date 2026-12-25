@@ -10,14 +10,14 @@ smapvis::smapvis()
 
 smapvis::~smapvis()
 {
-	flushoccq();
+	resetoccq();
 	invalidate();
 }
 
 void smapvis::invalidate()
 {
+	resetoccq();
 	state = state_counting;
-	testQ_V = 0;
 	frame_sleep = Device.dwFrame + ps_r__LightSleepFrames;
 	invisible.clear();
 }
@@ -25,6 +25,7 @@ void smapvis::invalidate()
 void smapvis::begin()
 {
 	RImplementation.clear_Counters();
+	flushoccq();
 	switch (state)
 	{
 	case state_counting:
@@ -32,9 +33,10 @@ void smapvis::begin()
 		break;
 	case state_working:
 		// mark already known to be invisible visuals, set breakpoint
+		mark();
+		if (asked) break;
 		testQ_V = 0;
 		testQ_id = 0;
-		mark();
 		RImplementation.set_Feedback(this, test_current);
 		break;
 	case state_usingTC:
@@ -66,14 +68,15 @@ void smapvis::end()
 	case state_working:
 		// feedback should be called at this time -> clear feedback
 		// issue query
-		if (testQ_V)
+		if (testQ_V && !asked)
 		{
 			RImplementation.occq_begin(testQ_id);
 			RImplementation.marker += 1;
 			RImplementation.r_dsgraph_insert_static(testQ_V);
 			RImplementation.r_dsgraph_render_graph(0);
 			RImplementation.occq_end(testQ_id);
-			testQ_frame = Device.dwFrame + 1; // get result on next frame
+			asked = true; // the answer comes some frames later
+			asked_born = RImplementation.HWOCC.born;
 		}
 		break;
 	case state_usingTC:
@@ -85,8 +88,14 @@ void smapvis::end()
 void smapvis::flushoccq()
 {
 	// the tough part
-	if (testQ_frame != Device.dwFrame) return;
-	if ((state != state_working) || (!testQ_V)) return;
+	if (!asked) return;
+	if (asked_born != RImplementation.HWOCC.born)
+	{
+		resetoccq();
+		return;
+	}
+	if (!RImplementation.HWOCC.occq_ready(testQ_id)) return;
+	asked = false;
 	u64 fragments = RImplementation.occq_get(testQ_id);
 	if (0 == fragments)
 	{
@@ -112,8 +121,9 @@ void smapvis::flushoccq()
 
 void smapvis::resetoccq()
 {
-	if (testQ_frame == (Device.dwFrame + 1)) testQ_frame--;
-	flushoccq();
+	if (asked && asked_born == RImplementation.HWOCC.born) RImplementation.HWOCC.occq_drop(testQ_id);
+	asked = false;
+	testQ_V = 0;
 }
 
 void smapvis::mark()
