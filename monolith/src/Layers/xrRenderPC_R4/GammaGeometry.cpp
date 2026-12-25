@@ -3,6 +3,7 @@
 #include "GammaGeometry.h"
 #include "GammaFrameLog.h"
 #include "GammaTextures.h"
+#include "GammaMemory.h"
 #include "../xrRenderDX10/dx10BufferUtils.h"
 #include "../../xrEngine/igame_persistent.h"
 #include "../../xrEngine/environment.h"
@@ -26,12 +27,14 @@ namespace
 constexpr float Cell = 128.f; // side of the square whose meshes share a chunk
 constexpr u32 ChunkBytes = 1024 * 1024;
 constexpr float Near = 260.f; // kept on every side so that a quick turn is not empty
+constexpr u32 Plenty = 1200, Scarce = 600; // MB of the card; with plenty the whole circle is kept, not only the view
 constexpr float FastNear = 220.f; // the same for the simple copies that throw shadows
 constexpr float Behind = 90.f; // what is out of view waits as if it were that much farther
 constexpr float TextureView = 420.f; // textures are prepared this far in the view, and less by Behind elsewhere
 constexpr float TextureNear = 40.f; // and in full size this far
 constexpr u32 Readers = 2;
 constexpr float TreeNear = 130.f; // farther trees are flat pictures
+constexpr float TreeFar = 500.f; // but large ones only from here, they are read when there is plenty of memory
 constexpr float Margin = 0.45f; // radians added on each side of the view
 constexpr u32 Hold = 30000; // ms without a look before the chunk is released
 constexpr u32 Ahead = 48; // chunks given to the reader at once
@@ -74,11 +77,85 @@ struct Mesh
 	bool alternative, tree;
 };
 
+// Large reads asked from the disk all at once. A mapped file comes page by page, ten times slower.
+struct DirectFile
+{
+	HANDLE file = INVALID_HANDLE_VALUE;
+	u32 start[2]{}; // of the indices and of the vertices
+
+	struct Part
+	{
+		u32 from, size;
+		u8* to;
+	};
+
+	bool read(std::vector<Part>& parts, std::vector<u8>& scratch) const
+	{
+		constexpr u32 Gap = 64 * 1024, Most = 1024 * 1024, Together = 16;
+		std::sort(parts.begin(), parts.end(), [](const Part& a, const Part& b) { return a.from < b.from; });
+		struct Run
+		{
+			u32 from, end, first, last, at;
+		};
+		std::vector<Run> runs;
+		u32 total = 0;
+		for (u32 i = 0; i < parts.size(); ++i)
+		{
+			const Part& p = parts[i];
+			if (runs.empty() || p.from > runs.back().end + Gap || std::max(p.from + p.size, runs.back().end) - runs.back().from > Most)
+				runs.push_back({p.from, p.from + p.size, i, i + 1, 0});
+			else
+			{
+				runs.back().end = std::max(runs.back().end, p.from + p.size);
+				runs.back().last = i + 1;
+			}
+		}
+		for (auto& r : runs)
+		{
+			r.at = total;
+			total += r.end - r.from;
+		}
+		scratch.resize(total);
+		struct Asked
+		{
+			OVERLAPPED o{};
+			Asked() { o.hEvent = CreateEvent(nullptr, TRUE, FALSE, nullptr); }
+			~Asked() { CloseHandle(o.hEvent); }
+		};
+		thread_local Asked asked[Together];
+		bool ok = true;
+		for (u32 begin = 0; begin < runs.size(); begin += Together)
+		{
+			const u32 end = std::min(begin + Together, u32(runs.size()));
+			bool pending[Together]{};
+			for (u32 i = begin; i < end; ++i)
+			{
+				OVERLAPPED& o = asked[i - begin].o;
+				o.Offset = runs[i].from;
+				o.OffsetHigh = 0;
+				pending[i - begin] = ReadFile(file, scratch.data() + runs[i].at, runs[i].end - runs[i].from, nullptr, &o)
+					|| GetLastError() == ERROR_IO_PENDING;
+			}
+			// Every answer is waited for: the disk writes into this memory until then.
+			for (u32 i = begin; i < end; ++i)
+			{
+				DWORD got = 0;
+				if (!pending[i - begin] || !GetOverlappedResult(file, &asked[i - begin].o, &got, TRUE) || got != runs[i].end - runs[i].from) ok = false;
+			}
+		}
+		if (!ok) return false;
+		for (const auto& r : runs)
+			for (u32 i = r.first; i < r.last; ++i) CopyMemory(parts[i].to, scratch.data() + r.at + (parts[i].from - r.from), parts[i].size);
+		return true;
+	}
+};
+
 struct Files
 {
 	CStreamReader* file[2]{};
 	CStreamReader* vertices[2]{};
 	CStreamReader* indices[2]{};
+	DirectFile direct[2];
 
 	void open(int i, LPCSTR folder, LPCSTR name)
 	{
@@ -87,6 +164,19 @@ struct Files
 		vertices[i] = file[i]->open_chunk(fsL_VB);
 		indices[i] = file[i]->open_chunk(fsL_IB);
 		R_ASSERT2(vertices[i] && indices[i], name);
+		string_path path;
+		static const bool old = getenv("GRE_OLDREAD") != nullptr;
+		const auto* desc = FS.exist(path, folder, name);
+		if (!desc || old) return;
+		const bool packed = desc->vfs != 0xffffffff;
+		const char* disk = packed ? *FS.m_archives[desc->vfs].path : desc->real ? desc->real : path;
+		const u32 from = packed ? desc->ptr : 0;
+		direct[i].file = CreateFile(disk, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, FILE_FLAG_OVERLAPPED, nullptr);
+		if (direct[i].file == INVALID_HANDLE_VALUE) return;
+		file[i]->find_chunk(fsL_IB);
+		direct[i].start[0] = from + u32(file[i]->tell());
+		file[i]->find_chunk(fsL_VB);
+		direct[i].start[1] = from + u32(file[i]->tell());
 	}
 
 	void close()
@@ -96,6 +186,8 @@ struct Files
 			if (vertices[i]) vertices[i]->close();
 			if (indices[i]) indices[i]->close();
 			if (file[i]) FS.r_close(file[i]);
+			if (direct[i].file != INVALID_HANDLE_VALUE) CloseHandle(direct[i].file);
+			direct[i] = {};
 			vertices[i] = indices[i] = file[i] = nullptr;
 		}
 	}
@@ -121,6 +213,9 @@ float waitedMs = 0, waitedMsPeriod = 0, worstMs = 0;
 u64 totalBytes = 0, residentBytes = 0, peakBytes = 0;
 u32 reported = 0, frame = 0;
 
+std::atomic<u32> readMs{0}, readBytes{0}; // microseconds of the readers since the last report
+u32 lateFrom = 0, lateLast = 0, lateFrames = 0; // the picture lacks something
+
 u32 bytes(const Plan& p) { return p.vertexBytes + p.indexBytes; }
 
 bool read(Plan& p, std::vector<Files>& files, std::vector<u8>& scratch)
@@ -129,12 +224,30 @@ bool read(Plan& p, std::vector<Files>& files, std::vector<u8>& scratch)
 	auto fill = [&](bool vertices, const std::vector<Piece>& pieces, u32 size)
 	{
 		scratch.resize(size);
-		for (const auto& piece : pieces)
+		// The pieces of one location stand together.
+		thread_local std::vector<DirectFile::Part> parts;
+		thread_local std::vector<u8> raw;
+		std::vector<bool> got(pieces.size());
+		for (u32 i = 0; i < pieces.size(); ++i)
 		{
+			const auto& direct = files[pieces[i].file].direct[a];
+			if (got[i] || direct.file == INVALID_HANDLE_VALUE) continue;
+			parts.clear();
+			for (u32 j = i; j < pieces.size(); ++j)
+				if (pieces[j].file == pieces[i].file) parts.push_back({direct.start[vertices] + pieces[j].offset, pieces[j].size, scratch.data() + pieces[j].at});
+			if (!direct.read(parts, raw)) continue;
+			for (u32 j = i; j < pieces.size(); ++j) if (pieces[j].file == pieces[i].file) got[j] = true;
+		}
+		for (u32 index = 0; index < pieces.size(); ++index)
+		{
+			const auto& piece = pieces[index];
 			const u32 at = piece.at;
-			CStreamReader* from = vertices ? files[piece.file].vertices[a] : files[piece.file].indices[a];
-			from->seek(int(piece.offset));
-			from->r(scratch.data() + at, piece.size);
+			if (!got[index])
+			{
+				CStreamReader* from = vertices ? files[piece.file].vertices[a] : files[piece.file].indices[a];
+				from->seek(int(piece.offset));
+				from->r(scratch.data() + at, piece.size);
+			}
 			// Trees have a transform of their own.
 			if (vertices && !p.trees && GammaWorld::active())
 			{
@@ -169,7 +282,10 @@ void work(u32 index)
 		int expected = GammaChunk::Queued;
 		if (!p->chunk.state.compare_exchange_strong(expected, GammaChunk::Loading)) continue;
 		lock.unlock();
+		const u64 from = CPU::QPC();
 		const bool ok = read(*p, readerFiles[index], scratch);
+		readMs += u32(float(CPU::QPC() - from) * 1e6f / float(CPU::qpc_freq));
+		readBytes += bytes(*p);
 		lock.lock();
 		if (!ok) p->chunk.state = GammaChunk::Failed;
 		done.push_back(p);
@@ -221,13 +337,15 @@ struct View
 {
 	Fvector eye, look;
 	float half, range, depth;
+	float around; // kept behind the back
+	float trees;
 	float halfCos, halfSin;
 };
 
 // Distance to the nearest place of the chunk worth having, or a negative number.
 float wanted(const Plan& p, const View& view)
 {
-	const float reach = p.alternative ? FastNear : p.trees ? TreeNear : view.range;
+	const float reach = p.alternative ? FastNear : p.trees ? view.trees : view.range;
 	if (distance(p.box, view.eye) > reach) return -1.f;
 	float best = -1.f;
 	for (const auto& place : p.places)
@@ -248,8 +366,8 @@ float wanted(const Plan& p, const View& view)
 			if (along * marginCos - aside * marginSin - place.R > view.depth) continue;
 			if (aside * view.halfCos - along * view.halfSin > place.R || along * view.halfCos + aside * view.halfSin < 0.f)
 			{
-				if (away > Near) continue;
-				rank += Behind;
+				if (away > view.around) continue;
+				rank += away > Near ? 3000.f : Behind;
 			}
 		}
 		if (best < 0 || rank < best) best = rank;
@@ -512,6 +630,23 @@ void update()
 	if (!running || frame == Device.dwFrame) return;
 	frame = Device.dwFrame;
 	worstMs = std::max(worstMs, waitedMs);
+	static u32 before = 0;
+	if (GammaFrameLog::period > 0)
+	{
+		const u32 at = Device.dwTimeContinual;
+		if (missed > before)
+		{
+			if (!lateFrom) lateFrom = at;
+			lateLast = at;
+			++lateFrames;
+		}
+		else if (lateFrom && at - lateLast > 700)
+		{
+			Msg("GRE geometry: the picture was not full for %u ms, %u frames", lateLast - lateFrom, lateFrames);
+			lateFrom = lateFrames = 0;
+		}
+	}
+	before = missed;
 	waitedMs = 0;
 	collect();
 
@@ -539,8 +674,21 @@ void update()
 		rest.assign(plans.size(), 0);
 		ranged = view.range;
 	}
+	// Nothing to read for the view: then what is behind the back is read too, step by step.
+	static float around = Near;
+	static u32 calm = 0, asked = 0;
+	if (stood.distance_to_sqr(view.eye) > 400.f) around = Near;
+	if (now - asked > 250)
+	{
+		asked = now;
+		const u32 spare = GammaMemory::spare();
+		if (spare < Scarce) around = std::max(Near, around - 100.f);
+		else if (spare > Plenty && calm >= 8) around = std::min(around + 100.f, std::max(Near, view.range));
+	}
+	view.around = around;
+	view.trees = clampr(around, TreeNear, around > Near ? TreeFar : TreeNear);
 	stood = view.eye;
-	const float beyond = std::max(view.range, float(std::max(FastNear, TreeNear))) + 60.f;
+	const float beyond = std::max(view.range, float(std::max(FastNear, TreeFar))) + 60.f;
 	for (u32 i = turn; i < plans.size(); i += 4)
 	{
 		if (now < rest[i]) continue;
@@ -567,6 +715,7 @@ void update()
 		}
 		else if (away >= 0) order.push_back({away, &p});
 	}
+	calm = order.empty() ? calm + 1 : 0;
 	if (!order.empty())
 	{
 		std::sort(order.begin(), order.end(), [](auto& a, auto& b) { return a.first > b.first; });
@@ -586,9 +735,10 @@ void update()
 	if (GammaFrameLog::period > 0 && now - reported >= u32(GammaFrameLog::period) * 1000)
 	{
 		reported = now;
-		Msg("GRE geometry: %u of %u MB, peak %u, read %u, released %u, waited %u for %.1f ms, worst frame %.1f ms, missed %u",
+		Msg("GRE geometry: %u of %u MB, peak %u, read %u, released %u, waited %u for %.1f ms, worst frame %.1f ms, missed %u, readers %u ms for %u kb",
 			u32(residentBytes >> 20), u32(totalBytes >> 20), u32(peakBytes >> 20), loaded, released, waitedPeriod,
-			waitedMsPeriod, worstMs, missed);
+			waitedMsPeriod, worstMs, missed, readMs.exchange(0) / 1000, readBytes.exchange(0) >> 10);
+		before = 0;
 		loaded = released = waitedPeriod = missed = unforeseen = 0;
 		waitedMsPeriod = worstMs = 0;
 	}
