@@ -148,7 +148,7 @@ void CRenderDevice::End(void)
 
 			// A game that works in the background is never told that its window became active,
 			// so nothing would take it off this pause.
-			if (g_pGamePersistent->GameType() == 1 && !(psDeviceFlags2.test(rsAlwaysActive) && g_screenmode != 2)) //haCk
+			if (g_pGamePersistent->GameType() == 1 && !GammaHost::owner() && !(psDeviceFlags2.test(rsAlwaysActive) && g_screenmode != 2)) //haCk
 			{
 				WINDOWINFO wi;
 				GetWindowInfo(m_hWnd, &wi);

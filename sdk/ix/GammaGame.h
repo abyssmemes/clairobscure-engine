@@ -3,6 +3,7 @@
 // kept exactly over the page, like the embedded game of Godot 4.4. A fall of the scene does not close the editor.
 #include "GammaAsset.h"
 #include "GammaLink.h"
+#include "GammaProgress.h"
 #include "imgui_internal.h"
 
 namespace GammaSDK {
@@ -28,8 +29,10 @@ class GameView: public Asset {
     std::string note;
     char filter[64]{},section[128]{},command[256]{};
     int kind=0;
+    Progress progress;
+    bool forward=false; // the scene takes the keys when it comes out
     float hour=12,speed=1,radius=100;
-    bool wanted=false,shown=false,hourHeld=false;
+    bool wanted=false,shown=false,placed=false,hourHeld=false;
     std::string level;
     ULONGLONG nextState=0,nextThings=0,nextThing=0,nextLook=0;
     std::string region;
@@ -76,7 +79,7 @@ class GameView: public Asset {
         if (stage.process && !stage.link.open()) stage.link.connect(stage.process);
         stage.link.pump();
         if (!stage.link.open()) { state=Json(); things=Json::array(); thing=Json(); return; }
-        if (stage.link.busy()>6) return; // loading, the game will answer when it can
+        if (progress.on || stage.link.busy()>6) return; // loading, the game will answer when it can
         if (now>=nextState) { nextState=now+250; fetch("gre_live and gre_live.state()",&GameView::state); }
         if (!ready()) return;
         if (now>=nextThings) {
@@ -137,7 +140,34 @@ class GameView: public Asset {
         stage.window=nullptr;
         nextLook=GetTickCount64()+100;
         EnumWindows(find,0);
-        if (stage.window) shown=false;
+        if (stage.window) shown=placed=false;
+    }
+    void conceal() {
+        if (stage.window && (shown || IsWindowVisible(stage.window))) ShowWindowAsync(stage.window,SW_HIDE);
+        shown=false;
+    }
+    // A save loaded inside the game goes the same way as the start
+    void load(const std::string& name) {
+        progress.begin((std::filesystem::current_path()/"play"/("loading_"+name+".txt")).string());
+        forward=true;
+    }
+    void watch() {
+        look();
+        if (!stage.window) return;
+        const int step=int(INT_PTR(GetPropA(stage.window,"clair.loading")));
+        if (!progress.on && step && step<Progress::Ready) load("save");
+        progress.at(step);
+    }
+    void line(ImVec2 at,ImVec2 size) {
+        const float share=progress.share(),width=std::min(size.x*.5f,480.f),x=at.x+(size.x-width)*.5f,y=at.y+size.y*.5f;
+        auto* draw=ImGui::GetWindowDrawList();
+        draw->AddRectFilled(at,ImVec2(at.x+size.x,at.y+size.y),IM_COL32(10,10,11,255));
+        draw->AddRectFilled(ImVec2(x,y),ImVec2(x+width,y+4),IM_COL32(50,50,52,255));
+        draw->AddRectFilled(ImVec2(x,y),ImVec2(x+width*share,y+4),IM_COL32(210,210,210,255));
+        char number[8];
+        snprintf(number,sizeof(number),"%d%%",int(share*100));
+        const auto wide=ImGui::CalcTextSize(number);
+        draw->AddText(ImVec2(at.x+(size.x-wide.x)*.5f,y-wide.y-10),IM_COL32(210,210,210,255),number);
     }
     void keepOver(ImVec2 at,ImVec2 size) {
         stage.host=HWND(ImGui::GetMainViewport()->PlatformHandleRaw);
@@ -147,10 +177,22 @@ class GameView: public Asset {
         stage.rect=now;
         look();
         if (!stage.window) return;
+        if (progress.on) {
+            // still loading: only the size is told, the page shows the line
+            if (moved || !placed) SetWindowPos(stage.window,HWND_BOTTOM,now.left,now.top,now.right-now.left,now.bottom-now.top,
+                SWP_NOZORDER|SWP_NOACTIVATE|SWP_ASYNCWINDOWPOS);
+            placed=true;
+            conceal();
+            return;
+        }
         if (moved || !shown) SetWindowPos(stage.window,HWND_BOTTOM,now.left,now.top,now.right-now.left,now.bottom-now.top,
             SWP_NOZORDER|SWP_NOACTIVATE|SWP_ASYNCWINDOWPOS);
         if (!shown) ShowWindowAsync(stage.window,SW_SHOWNA);
         shown=true;
+        if (forward && IsWindowVisible(stage.window)) {
+            forward=false;
+            if (GetForegroundWindow()==stage.host) SetForegroundWindow(stage.window);
+        }
         cut(now);
     }
     void button(const char* name,const char* tip,const std::string& code) {
@@ -212,12 +254,11 @@ public:
     void start(const std::string& name) { level=name; wanted=true; note.clear(); }
     // The page is not in front: nobody has to draw the picture, the world goes on.
     void hide() {
-        look(); // the game opens its window by itself, maybe when another page is in front
-        if (stage.window && (shown || IsWindowVisible(stage.window))) ShowWindowAsync(stage.window,SW_HIDE);
-        shown=false;
+        conceal();
     }
     void tick() {
         if (stage.fell) { stage.fell=false; note="The game has stopped because of an error"; }
+        if (stage.process) watch(); else progress.on=false;
         if (stage.process || stage.link.open()) poll(); else if (!state.is_null()) { state=Json(); things=Json::array(); thing=Json(); }
     }
     // A saved script goes into the running scene at once
@@ -243,9 +284,11 @@ public:
             if (wanted) {
                 wanted=false;
                 if (!startGame(level.empty()?nullptr:level.c_str())) note="The game did not start";
+                else load(level.empty()?"world":level);
             }
         } else hide();
         ImGui::Dummy(size);
+        if (progress.on && stage.process && size.x>=100 && size.y>=100) line(at,size);
         if (!note.empty()) ImGui::TextUnformatted(note.c_str());
     }
     void inspect() override {

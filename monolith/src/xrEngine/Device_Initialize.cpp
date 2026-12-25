@@ -75,6 +75,7 @@ PROTECT_API void CRenderDevice::Initialize()
 			const RECT r = GammaHost::place();
 			m_hWnd = CreateWindowEx(WS_EX_TOOLWINDOW, wndclass, "Clair Obscure Engine", m_dwWindowStyle = WS_POPUP,
 				r.left, r.top, r.right - r.left, r.bottom - r.top, owner, 0, hInstance, 0L);
+			b_is_Active = TRUE; // the editor brings the window out later, the loading does not wait for it
 		}
 		// Create the render window
 		else m_hWnd = CreateWindowEx(WS_EX_TOPMOST,

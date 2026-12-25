@@ -17,6 +17,7 @@
 #include "xr_ioconsole.h"
 #include "x_ray.h"
 #include "GammaStage.h"
+#include "GammaHost.h"
 #include "std_classes.h"
 #include "GameFont.h"
 #include "resource.h"
@@ -588,8 +589,9 @@ void Startup()
 	// Initialize APP
 	extern u32 g_screenmode;
 	if (g_screenmode == 2) GammaThanks::close(); // nothing may lie over an exclusive screen
-	ShowWindow(Device.m_hWnd, SW_SHOWNORMAL);
+	if (!GammaHost::owner()) ShowWindow(Device.m_hWnd, SW_SHOWNORMAL);
 	Device.Create();
+	GammaHost::giveBack();
 
 	LALib.OnCreate();
 	pApp = xr_new<CApplication>();
@@ -1444,6 +1446,7 @@ PROTECT_API void CApplication::LoadDraw()
 
 	if (g_appLoaded) return;
 	Device.dwFrame += 1;
+	if (GammaHost::owner()) return; // the editor shows how far it is
 
 
 	if (!Device.Begin()) return;
@@ -1790,7 +1793,7 @@ void doBenchmark(LPCSTR name)
 #pragma optimize("g", off)
 void CApplication::load_draw_internal()
 {
-	m_pRender->load_draw_internal(*this);
+	if (!GammaHost::owner()) m_pRender->load_draw_internal(*this);
 	/*
 	if(!sh_progress){
 	CHK_DX (HW.pDevice->Clear(0,0,D3DCLEAR_TARGET,D3DCOLOR_ARGB(0,0,0,0),1,0));

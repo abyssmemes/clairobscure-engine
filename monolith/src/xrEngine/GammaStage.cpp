@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #pragma hdrstop
 #include "GammaStage.h"
+#include "GammaHost.h"
 #include "x_ray.h"
 #include "Render.h"
 #include "IGame_Persistent.h"
@@ -26,6 +27,7 @@ void pulse()
 	const u32 now = GetTickCount();
 	if (now - drawn < Often) return;
 	inside = true;
+	GammaHost::giveBack();
 	MSG message;
 	PeekMessage(&message, nullptr, 0, 0, PM_NOREMOVE); // the system sees that the game is alive
 	gamma_stage.hold = true;
@@ -40,6 +42,14 @@ LPCSTR kind() { return g_pGamePersistent && !xr_strcmp(g_pGamePersistent->m_game
 
 void GammaLoading::begin()
 {
+	if (GammaHost::owner())
+	{
+		on = true;
+		GammaHost::step(1);
+		thread = GetCurrentThreadId();
+		gamma_pulse = pulse;
+		return;
+	}
 	if (fill) fill();
 	if (items.empty()) return;
 	on = true;
@@ -123,6 +133,11 @@ void GammaLoading::show(u32 i)
 void GammaLoading::passed(int to)
 {
 	if (!on) return;
+	if (GammaHost::owner())
+	{
+		GammaHost::step(to < 0 ? Stages + 1 : _min(to, Stages - 1) + 1);
+		return;
+	}
 	const u32 time = GetTickCount();
 	if (stage < Stages) spent[stage] += float(time - stageStarted) * .001f;
 	stageStarted = time;
@@ -201,6 +216,7 @@ void GammaLoading::end()
 	if (!on) return;
 	on = false;
 	gamma_pulse = nullptr;
+	GammaHost::step(GammaHost::Ready);
 	for (auto& m : gamma_stage.models)
 		if (m.made) ::Render->model_Delete(m.made);
 	gamma_stage = GammaStage();

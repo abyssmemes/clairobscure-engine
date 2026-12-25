@@ -2,6 +2,7 @@
 #include "GammaHost.h"
 #include "CameraManager.h"
 #include "xr_input.h"
+#include "GammaStage.h"
 
 HWND GammaHost::owner()
 {
@@ -23,7 +24,28 @@ RECT GammaHost::place()
 	return {x, y, x + w, y + h};
 }
 
-bool GammaHost::hidden() { return owner() && !IsWindowVisible(Device.m_hWnd); }
+bool GammaHost::hidden() { return owner() && !gamma_loading.on && !IsWindowVisible(Device.m_hWnd); }
+
+void GammaHost::giveBack()
+{
+	if (owner() && !IsWindowVisible(Device.m_hWnd) && GetForegroundWindow() == Device.m_hWnd) SetForegroundWindow(owner());
+}
+
+void GammaHost::step(int n)
+{
+	giveBack();
+	if (!owner()) return;
+	// A new game goes through the steps twice, the second time they are counted on
+	static int base = 0, last = 0;
+	if (n == Ready) base = last = 0;
+	else
+	{
+		if (n < last) base += 40;
+		last = n;
+		n += base;
+	}
+	SetPropA(Device.m_hWnd, "clair.loading", HANDLE(INT_PTR(n)));
+}
 
 void GammaHost::clip(const RECT& r)
 {
@@ -54,7 +76,7 @@ void GammaHost::pointer(bool free)
 
 void GammaHost::frame()
 {
-	if (!owner() || hidden()) return;
+	if (!owner() || gamma_loading.on || hidden()) return;
 	// Shift+F1 lets the pointer out, like in Unreal: the editor gets the focus and the player stays in the scene.
 	// A click into the picture brings the pointer back.
 	if (GetAsyncKeyState(VK_F1) & 0x8000 && GetAsyncKeyState(VK_SHIFT) & 0x8000 && GetForegroundWindow() == Device.m_hWnd)

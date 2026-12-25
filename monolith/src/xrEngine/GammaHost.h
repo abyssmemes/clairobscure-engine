@@ -9,6 +9,12 @@ namespace GammaHost
 	bool hidden();
 	// The pointer stays inside only while the player looks around with it
 	ENGINE_API void clip(const RECT& r);
+	// How far the loading is: the step from 1, Ready when the scene may be looked at. The editor shows it as a line with
+	// per cent instead of the loading screen of the game, and brings the window out at the end.
+	enum { Ready = 999 };
+	void step(int n);
+	// The window that is not shown yet leaves the keys to the editor
+	ENGINE_API void giveBack();
 	// Free camera: the pointer belongs to the user again
 	ENGINE_API void pointer(bool free);
 	// Follows the size of the page when it stops to change

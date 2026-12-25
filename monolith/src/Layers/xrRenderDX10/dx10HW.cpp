@@ -696,6 +696,7 @@ void CHW::Reset(HWND hwnd)
 #endif
 
     m_pSwapChain->SetFullscreenState(!bWindowed, NULL);
+    GammaHost::giveBack();
 
 #if defined(USE_DX11)
     selectResolution(cd.Width, cd.Height, bWindowed);
@@ -1147,7 +1148,7 @@ void CHW::updateWindowProps(HWND m_hWnd)
     }
 
     ShowCursor(FALSE);
-    SetForegroundWindow(m_hWnd);
+    if (!GammaHost::owner()) SetForegroundWindow(m_hWnd); // the editor decides who has the keys
     RECT winRect;
     GetClientRect(m_hWnd, &winRect);
     MapWindowPoints(m_hWnd, nullptr, reinterpret_cast<LPPOINT>(&winRect), 2);
