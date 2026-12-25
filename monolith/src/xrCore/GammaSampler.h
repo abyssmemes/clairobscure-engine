@@ -5,6 +5,8 @@ namespace GammaSampler
 {
 XRCORE_API void start(LPCSTR name);
 XRCORE_API bool active();
+// Asks the scripts, while they are at work, which line it is. Set by the owner of the scripts.
+XRCORE_API extern void (*script)();
 // The library of names knows only one thread at a time.
 void lock();
 void unlock();

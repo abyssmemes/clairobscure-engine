@@ -50,6 +50,7 @@ public:
 	u64 cycles_limit;
 public:
 	void ProcessStep();
+	void ShareTime();
 	void Process();
 	void Update();
 

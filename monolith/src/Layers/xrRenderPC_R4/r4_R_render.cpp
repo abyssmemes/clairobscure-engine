@@ -19,6 +19,7 @@
 #include "GammaTextures.h"
 #include "GammaMemory.h"
 #include "GammaTrees.h"
+void PoseTogether(const xr_vector<ISpatial*>& things);
 #include "../../xrEngine/igame_persistent.h"
 #include "../xrRender/FBasicVisual.h"
 #include "../../xrEngine/customhud.h"
@@ -131,6 +132,7 @@ void CRender::render_main(Fmatrix& m_ViewProjection, bool _fportals)
 		}
 
 		if (phase == PHASE_NORMAL) GammaFrameLog::mark(_fportals ? "calc things" : "forw things");
+		if (phase == PHASE_NORMAL) PoseTogether(lstRenderables);
 		// Traverse frustums
 		for (u32 o_it = 0; o_it < lstRenderables.size(); o_it++)
 		{

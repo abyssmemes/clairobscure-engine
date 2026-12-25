@@ -93,6 +93,7 @@ public:
 	//void*								Update_Callback_Param;
 	virtual IRenderVisual* _BCL dcast_RenderVisual() = 0;
 	virtual IKinematicsAnimated* dcast_PKinematicsAnimated() = 0;
+	virtual u32					_BCL	PoseTime			() const = 0; // when the bones were placed last
 
 	// debug
 #ifdef DEBUG

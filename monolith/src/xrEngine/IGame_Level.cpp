@@ -275,6 +275,18 @@ void IGame_Level::SoundEvent_Register(ref_sound_data_ptr S, float range)
 
 	clamp(range, 0.1f, 500.f);
 
+	// Shots of one automatic weapon: whoever stands around has heard the shooter a moment ago.
+	// The player, a sound of another kind and a louder one are always told of.
+	if (S->g_object && S->g_object->ID())
+	{
+		struct Told { u16 id; int type; u32 time; float range; };
+		static Told told[256] = {};
+		Told& last = told[(S->g_object->ID() * 31u + u32(S->g_type) * 7u + (u32(S->g_type) >> 16)) & 255];
+		const u32 now = Device.dwTimeGlobal;
+		if (last.id == S->g_object->ID() && last.type == S->g_type && now >= last.time && now - last.time < 200 && range <= last.range * 1.1f) return;
+		last = {u16(S->g_object->ID()), S->g_type, now, range};
+	}
+
 	const CSound_params* p = S->feedback->get_params();
 	Fvector snd_position = p->position;
 	if (S->feedback->is_2D())

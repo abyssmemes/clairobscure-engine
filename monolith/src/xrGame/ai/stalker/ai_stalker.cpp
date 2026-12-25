@@ -1116,6 +1116,7 @@ void CAI_Stalker::shedule_Update(u32 DT)
 
 			if (g_Alive())
 			{
+				count_thought();
 				animation().play_delayed_callbacks();
 
 #ifndef USE_SCHEDULER_IN_AGENT_MANAGER

@@ -19,6 +19,8 @@ class ENGINE_API CBoneInstance;
 // callback
 typedef void _BCL BoneCallbackFunction(CBoneInstance* P);
 typedef BoneCallbackFunction* BoneCallback;
+// Changes of the bones that touch nothing but their owner: such bodies may be posed on any core.
+extern ENGINE_API BoneCallback gre_bones_apart[4];
 //typedef void (* BoneCallback) (CBoneInstance* P);
 
 //*** Bone Instance *******************************************************************************

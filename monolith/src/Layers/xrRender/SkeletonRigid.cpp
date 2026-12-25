@@ -21,6 +21,24 @@ void CKinematics::CalculateBones(BOOL bForceExact)
 	if (!bForceExact && (RDEVICE.dwTimeGlobal < (UCalc_Time + UCalc_Interval))) return; // early out for "slow" update
 	if (Update_Visibility) Visibility_Update();
 
+	placeBones();
+	//
+	finishBones();
+}
+
+bool CKinematics::startBones()
+{
+	if (RDEVICE.dwTimeGlobal == UCalc_Time) return false;
+	for (u32 i = 0, n = bones->size(); i < n; ++i)
+		if (const BoneCallback c = bone_instances[i].callback())
+			if (std::find(std::begin(gre_bones_apart), std::end(gre_bones_apart), c) == std::end(gre_bones_apart)) return false;
+	OnCalculateBones();
+	if (Update_Visibility) Visibility_Update();
+	return true;
+}
+
+void CKinematics::placeBones()
+{
 	_DBG_SINGLE_USE_MARKER;
 	// here we have either:
 	//	1:	timeout elapsed
@@ -44,7 +62,7 @@ void CKinematics::CalculateBones(BOOL bForceExact)
 	if (UCalc_Visibox >= psSkeletonUpdate)
 	{
 		// mark
-		UCalc_Visibox = -(::Random.randI(psSkeletonUpdate - 1));
+		UCalc_Visibox = -s32(((UCalc_Time >> 3) ^ u32(size_t(this) >> 6)) % u32(_max(1, int(psSkeletonUpdate) - 1)));
 		UCalc_ThisFrame = true;
 
 		// the update itself
@@ -112,8 +130,6 @@ void CKinematics::CalculateBones(BOOL bForceExact)
 	}
 	else
 		UCalc_ThisFrame = false;
-	//
-	if (Update_Callback) Update_Callback(this);
 }
 
 #ifdef DEBUG

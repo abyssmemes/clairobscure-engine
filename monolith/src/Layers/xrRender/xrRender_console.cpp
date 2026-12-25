@@ -1394,6 +1394,8 @@ void xrRender_initconsole()
 	CMD4(CCC_Float, "gre_water", &GammaWater::amount, 0.f, 2.f); // path of the sun, clouds and rings on the water
 	CMD4(CCC_Float, "gre_clouds", &GammaClouds::amount, 0.f, 1.f); // clouds with volume and their shadows
 	CMD4(CCC_Float, "gre_mist", &GammaMist::amount, 0.f, 3.f); // mist, rays of the sun, glow of lamps
+	extern int gre_poses_together;
+	CMD4(CCC_Integer, "gre_poses_together", &gre_poses_together, 0, 1); // poses of the bodies in the picture on all cores
 	CMD4(CCC_Float, "gre_air_dust", &GammaAir::wish[0], 0.f, 2.f);
 	CMD4(CCC_Float, "gre_air_pollen", &GammaAir::wish[1], 0.f, 2.f);
 	CMD4(CCC_Float, "gre_air_leaves", &GammaAir::wish[2], 0.f, 2.f);

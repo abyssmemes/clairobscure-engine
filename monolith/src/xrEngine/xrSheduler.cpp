@@ -12,6 +12,10 @@ const float psShedulerReaction = 0.1f;
 // frame was, the more it had to carry. Now a crowd thinks in turns and the frame stays short.
 ENGINE_API int gre_ai_budget = 5;
 static float extra = 0.f;
+// How much longer than usual the pauses between thoughts have to be for all of them to fit into the time given.
+ENGINE_API float gre_ai_pressure = 1.f;
+ENGINE_API u32 gre_ai_count = 0;
+ENGINE_API u64 gre_ai_spent = 0; // by those who think, processor ticks, for the log
 ENGINE_API u32 gre_ai_thoughts[3] = {}; // for the log: how many, how late in all, the latest, milliseconds
 BOOL g_bSheduleInProgress = FALSE;
 
@@ -318,6 +322,58 @@ void CSheduler::Pop()
 	Items.pop_back();
 }
 
+static u32 PauseOf(ISheduled* object, float scale)
+{
+	const u32 least = _max(u32(30), object->shedule.t_min), most = _max(least, u32(1000 + object->shedule.t_max) / 2);
+	return _min(most, least + u32(float(most - least) * _max(scale, 0.f)));
+}
+
+constexpr float LongestPause = 3000.f;
+// Finds how much longer the pauses have to be, so that the thoughts of all just fit into the time given to them.
+void CSheduler::ShareTime()
+{
+	static float frame = 16.f, each = 1.f, given = 5.f;
+	static u32 at = 0;
+	static u64 spent = 0;
+	static u32 count = 0;
+	frame += (Device.fTimeDelta * 1000.f - frame) * 0.05f;
+	given += (psShedulerCurrent - given) * 0.05f;
+	if (Device.dwTimeGlobal >= at && Device.dwTimeGlobal - at < 250) return;
+	at = Device.dwTimeGlobal;
+	if (gre_ai_count - count > 4)
+	{
+		each += (float(double(gre_ai_spent - spent) * 1000. / CPU::qpc_freq) / (gre_ai_count - count) - each) * 0.2f;
+		spent = gre_ai_spent;
+		count = gre_ai_count;
+	}
+	static xr_vector<std::pair<float, float>> all; // the usual pause and the weight
+	all.clear();
+	for (const Item& item : Items)
+	{
+		if (!item.Object || !item.Object->shedule_Needed()) continue;
+		const float weight = item.Object->shedule_Weight();
+		if (weight <= 0.f) continue;
+		const float scale = item.Object->shedule_Scale();
+		if (scale <= 2.25f || !GammaWorld::active()) all.push_back({float(PauseOf(item.Object, scale)), weight});
+	}
+	const float room = _max(given - 1.f, 1.f) / _max(frame, 1.f); // a millisecond is for the things
+	auto needed = [&](float pressure)
+	{
+		float sum = 0.f;
+		for (auto& [pause, weight] : all) sum += each / _min(pause * (1.f + (pressure - 1.f) * weight), LongestPause);
+		return sum;
+	};
+	float low = 1.f, high = 30.f;
+	if (needed(1.f) <= room) high = 1.f;
+	for (int i = 0; i < 12 && high > 1.f; ++i)
+	{
+		const float middle = (low + high) * 0.5f;
+		(needed(middle) > room ? low : high) = middle;
+	}
+	gre_ai_pressure += (high - gre_ai_pressure) * 0.5f;
+	if (gre_ai_pressure < 1.02f) gre_ai_pressure = 1.f;
+}
+
 void CSheduler::ProcessStep()
 {
 	// Normal priority
@@ -370,6 +426,14 @@ void CSheduler::ProcessStep()
 		// Thousands of zones of the one world lie far away. Nobody lives there while the player is not near,
 		// so there is nothing for them to notice. The scale is the distance in units of 200 m.
 		if (scale > 2.25f && GammaWorld::active()) dwUpdate = 15000 + (u32(size_t(T.Object) >> 4) & 8191);
+		else if (gre_ai_budget && gre_ai_pressure > 1.f)
+		{
+			// Too many creatures for the time given: the near and the fighting ones keep their pace,
+			// the others wait longer. Before that all waited alike, the anomalies too.
+			const float weight = T.Object->shedule_Weight();
+			const float longer = weight > 0.f ? 1.f + (gre_ai_pressure - 1.f) * weight : _min(gre_ai_pressure, 3.f);
+			dwUpdate = _min(u32(dwUpdate * longer), _max(dwUpdate, u32(LongestPause)));
+		}
 
 
 		++gre_ai_thoughts[0];
@@ -379,7 +443,10 @@ void CSheduler::ProcessStep()
 		// try {
 		{
 			GammaSampler::Part part(*T.scheduled_name);
+			const bool thinks = T.Object->shedule_Weight() > 0.f;
+			const u64 began = CPU::QPC();
 			T.Object->shedule_Update(clampr(Elapsed, u32(1), u32(_max(u32(T.Object->shedule.t_max), u32(1000)))));
+			if (thinks) gre_ai_spent += CPU::QPC() - began, ++gre_ai_count;
 		}
 		if (!m_current_step_obj)
 		{
@@ -448,8 +515,10 @@ void CSheduler::ProcessStep()
 	late += ((thoughts ? float(gre_ai_thoughts[1] - seen[1]) / thoughts : 0.f) - late) * 0.05f;
 	seen[0] = gre_ai_thoughts[0];
 	seen[1] = gre_ai_thoughts[1];
-	if (Device.fTimeDelta > 0.030f || late < 100.f) extra -= 0.3f;
-	else if (Device.fTimeDelta < 0.027f && late > 200.f) extra += 0.1f;
+	ShareTime();
+	const bool crowded = late > 200.f || gre_ai_pressure > 1.3f;
+	if (Device.fTimeDelta > 0.0325f || (late < 100.f && gre_ai_pressure < 1.05f)) extra -= 0.3f;
+	else if (Device.fTimeDelta < 0.030f && crowded) extra += Device.fTimeDelta < 0.027f ? 0.3f : 0.1f;
 	clamp(extra, 0.f, 2.f * gre_ai_budget);
 
 	// always try to decrease target
@@ -540,3 +609,6 @@ void CSheduler::Update()
 	internal_Registration();
 	Device.Statistic->Sheduler.End();
 }
+
+#include "bone.h"
+ENGINE_API BoneCallback gre_bones_apart[4] = {};

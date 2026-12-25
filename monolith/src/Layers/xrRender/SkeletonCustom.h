@@ -279,7 +279,12 @@ public:
 	// Main functionality
 	virtual void CalculateBones(BOOL bForceExact = FALSE); // Recalculate skeleton
 	void CalculateBones_Invalidate();
-	u32 PoseTime() const { return UCalc_Time; }
+	// The same in three steps for many bodies at once: the first and the last on the main thread, one by one,
+	// placeBones on any core. The first tells whether there is anything to place, and whether it may be done apart.
+	bool startBones();
+	void placeBones();
+	void finishBones() { if (Update_Callback) Update_Callback(this); }
+	u32 _BCL PoseTime() const override { return UCalc_Time; }
 
 	void Callback(UpdateCallback C, void* Param)
 	{

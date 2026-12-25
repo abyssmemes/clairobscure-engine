@@ -359,7 +359,7 @@ float CVisualMemoryManager::get_visible_value(const CGameObject* game_object, fl
 		const u16 id = game_object ? game_object->ID() : 0;
 		++GammaMemo::count.see;
 		float value;
-		if (GammaMemo::rest && id && m_answers.find(id, value))
+		if (GammaMemo::rest && id && m_answers.find(id, value, distance))
 		{
 			++GammaMemo::count.seeKept;
 			return value;
@@ -372,7 +372,7 @@ float CVisualMemoryManager::get_visible_value(const CGameObject* game_object, fl
 			// How well a friend is seen decides nothing, about an enemy it is asked more often.
 			const CEntityAlive* alive = smart_cast<const CEntityAlive*>(game_object);
 			const bool enemy = alive && m_object && m_object->is_relation_enemy(alive);
-			m_answers.keep(id, value, (enemy ? 4 : 8) * GammaMemo::rest);
+			m_answers.keep(id, value, (enemy ? 8 : 32) * GammaMemo::rest, enemy ? distance : 0.f);
 		}
 		return value;
 	}
@@ -478,7 +478,7 @@ bool CVisualMemoryManager::visible(const CGameObject* game_object, float time_de
 			object->m_prev_time = get_prev_time(game_object);
 			return true;
 		}
-		m_seen.keep(game_object->ID(), 1.f, 3000); // the scripts still have to learn that it is seen
+		m_seen.keep(game_object->ID(), 1.f, 8000); // the scripts still have to learn that it is seen
 	}
 	object->m_value += get_visible_value(game_object, distance, object_distance, time_delta,
 	                                     get_object_velocity(game_object, *object), object_luminocity(game_object));

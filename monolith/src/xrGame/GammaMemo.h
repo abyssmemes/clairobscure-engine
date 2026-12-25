@@ -5,20 +5,21 @@
 namespace GammaMemo
 {
 extern int rest; // milliseconds, console variable gre_ai_rest, 0 asks every time
-struct Count { u32 enemy, enemyKept, see, seeKept, sound, soundKept, thoughts, gap, longest; };
+struct Count { u32 enemy, enemyKept, see, seeKept, sound, soundKept, thoughts, gap, longest, nearThoughts, nearGap; };
 extern Count count;
 void report(); // to the log only
 extern bool trust; // a crowd shares out enemies by what each one already knows, however old it is
 
 class Answers
 {
-	struct Item { u16 id; u32 until; float value; };
+	struct Item { u16 id; u32 until; float value, mark; };
 	xr_vector<Item> items;
 public:
-	bool find(u16 id, float& value) const
+	// The mark is anything the answer depends on, a distance for one: with another one the answer is not good any more.
+	bool find(u16 id, float& value, float mark = 0.f) const
 	{
 		for (const Item& i : items)
-			if (i.id == id && i.until > Device.dwTimeGlobal && i.until <= Device.dwTimeGlobal + 6000) { value = i.value; return true; }
+			if (i.id == id && i.until > Device.dwTimeGlobal && i.until <= Device.dwTimeGlobal + 13000 && (!i.mark || _abs(i.mark - mark) <= mark * 0.1f)) { value = i.value; return true; }
 		return false;
 	}
 	bool last(u16 id, float& value) const
@@ -27,10 +28,10 @@ public:
 			if (i.id == id && i.until) { value = i.value; return true; }
 		return false;
 	}
-	void keep(u16 id, float value, int time = rest)
+	void keep(u16 id, float value, int time = rest, float mark = 0.f)
 	{
 		// Answers end at different times, so that nobody asks about all at once.
-		const Item fresh = {id, Device.dwTimeGlobal + u32(time) / 2 + ::Random.randI(time + 1), value};
+		const Item fresh = {id, Device.dwTimeGlobal + u32(time) / 2 + ::Random.randI(time + 1), value, mark};
 		Item* old = nullptr;
 		for (Item& i : items)
 		{

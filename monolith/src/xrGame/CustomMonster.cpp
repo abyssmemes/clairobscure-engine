@@ -21,6 +21,7 @@
 #include "visual_memory_manager.h"
 #include "sound_memory_manager.h"
 #include "enemy_manager.h"
+#include "hit_memory_manager.h"
 #include "item_manager.h"
 #include "danger_manager.h"
 #include "ai_object_location.h"
@@ -318,6 +319,47 @@ void CCustomMonster::net_Import(NET_Packet& P)
 	setEnabled(TRUE);
 }
 
+// Who has to think first when there are too many: those near the player, in a fight, under fire.
+float CCustomMonster::shedule_Weight()
+{
+	if (!g_Alive()) return 8.f;
+	const float seen = Device.vCameraPosition.distance_to(Position()) * Device.fFOV / 75.f; // a scope brings near
+	const CEntityAlive* enemy = memory().enemy().selected();
+	const u32 hit = memory().hit().last_hit_time();
+	if ((enemy && !enemy->ID()) || (hit && Device.dwTimeGlobal - hit < 1000)) return 1.f;
+	float weight = 1.f + seen / 12.f;
+	if (!enemy && seen > 20.f) weight *= 1.5f;
+	if (seen > 10.f && Fvector().sub(Position(), Device.vCameraPosition).dotproduct(Device.vCameraDirection) < 0.f) weight *= 1.5f;
+	return _min(weight, 8.f);
+}
+
+// How well a living friend is seen decides nothing at once. Enemies, bodies, things and the player do matter.
+bool CCustomMonster::feel_vision_urgent(CObject* O)
+{
+	if (!GammaMemo::rest || !O->ID()) return true;
+	const CEntityAlive* alive = smart_cast<const CEntityAlive*>(O);
+	return !alive || !alive->g_Alive() || is_relation_enemy(alive);
+}
+
+void CCustomMonster::count_thought()
+{
+	// How often a creature thinks tells whether a crowd stays as clever as a single one. For the log.
+	if (m_last_thought && Device.dwTimeGlobal > m_last_thought && Position().distance_to_sqr(Device.vCameraPosition) < 150.f * 150.f)
+	{
+		const u32 gap = Device.dwTimeGlobal - m_last_thought;
+		++GammaMemo::count.thoughts;
+		GammaMemo::count.gap += gap;
+		GammaMemo::count.longest = _max(GammaMemo::count.longest, gap);
+		if (Position().distance_to_sqr(Device.vCameraPosition) < 15.f * 15.f)
+		{
+			++GammaMemo::count.nearThoughts;
+			GammaMemo::count.nearGap += gap;
+		}
+	}
+	m_thought_gap = m_last_thought ? Device.dwTimeGlobal - m_last_thought : 0;
+	m_last_thought = Device.dwTimeGlobal;
+}
+
 void CCustomMonster::shedule_Update(u32 DT)
 {
 	VERIFY(!g_Alive() || processing_enabled());
@@ -331,15 +373,7 @@ void CCustomMonster::shedule_Update(u32 DT)
 	// *** general stuff
 	if (g_Alive())
 	{
-		// How often a creature thinks tells whether a crowd stays as clever as a single one. For the log.
-		if (m_last_thought && Device.dwTimeGlobal > m_last_thought && Position().distance_to_sqr(Device.vCameraPosition) < 150.f * 150.f)
-		{
-			const u32 gap = Device.dwTimeGlobal - m_last_thought;
-			++GammaMemo::count.thoughts;
-			GammaMemo::count.gap += gap;
-			GammaMemo::count.longest = _max(GammaMemo::count.longest, gap);
-		}
-		m_last_thought = Device.dwTimeGlobal;
+		count_thought();
 		if (false && g_mt_config.test(mtAiVision))
 #ifndef DEBUG
 			Device.seqParallel.push_back(fastdelegate::FastDelegate0<>(this, &CCustomMonster::Exec_Visibility));
@@ -697,6 +731,13 @@ void CCustomMonster::Exec_Visibility()
 	case 0:
 		eye_pp_s0();
 		eye_pp_s1();
+		// A look takes two thoughts: who is in the field of view, then who of them is not hidden. When the thoughts
+		// are rare, the second half would look from the place and at the list of seconds ago.
+		if (m_thought_gap > 200)
+		{
+			eye_pp_s2();
+			++eye_pp_stage;
+		}
 		break;
 	case 1: eye_pp_s2();
 		break;

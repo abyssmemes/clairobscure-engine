@@ -978,7 +978,10 @@ Fvector CEntityAlive::get_last_local_point_on_mesh(Fvector const& last_point, u1
 	VERIFY(kinematics);
 
 	Fmatrix transform;
-	kinematics->Bone_GetAnimPos(transform, bone_id, u8(-1), false);
+	// The bones placed for the picture a moment ago are good enough for a look.
+	const u32 placed = kinematics->PoseTime();
+	if (placed && placed <= Device.dwTimeGlobal && Device.dwTimeGlobal - placed < 100) transform = kinematics->LL_GetTransform(bone_id);
+	else kinematics->Bone_GetAnimPos(transform, bone_id, u8(-1), false);
 
 	Fvector result;
 	transform.transform_tiny(result, last_point);

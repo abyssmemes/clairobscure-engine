@@ -24,6 +24,9 @@ public:
 	void shedule_unregister();
 
 	virtual float shedule_Scale() = 0;
+	// Those who think cost a lot, so they share the time of a frame: 1 is the most urgent, 6 can wait.
+	// 0 is a thing: it costs next to nothing and comes on time.
+	virtual float shedule_Weight() { return 0.f; }
 	virtual void shedule_Update(u32 dt);
 	virtual shared_str shedule_Name() const { return shared_str("unknown"); };
 	virtual bool shedule_Needed() = 0;

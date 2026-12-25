@@ -91,7 +91,9 @@ bool CEnemyManager::useful(const CEntityAlive* entity_alive) const
 	}
 	const bool answer = m_useful_callback(m_object->lua_game_object(), entity_alive->lua_game_object());
 	// An enemy hardly stops being one at once, a new one has to be noticed soon.
-	if (keep) m_answers.keep(id, answer ? 1.f : 0.f, answer ? 8 * GammaMemo::rest : GammaMemo::rest);
+	// Whoever is far beyond the reach of a fight does not come close in a moment.
+	const float beyond = (m_object->Position().distance_to(entity_alive->Position()) - 60.f) / 10.f;
+	if (keep) m_answers.keep(id, answer ? 1.f : 0.f, int((answer ? 28.f : clampr(4.f + beyond, 4.f, 8.f)) * GammaMemo::rest));
 	return answer;
 }
 

@@ -8,6 +8,7 @@
 
 #include "pch_script.h"
 #include "script_storage.h"
+#include "../xrCore/GammaSampler.h"
 #include "script_thread.h"
 #include "../xrCore/mezz_stringbuffer.h"
 #include <stdarg.h>
@@ -391,6 +392,46 @@ bool LoadKernelScriptToGlobal(lua_State* L, const char* name)
 };
 
 BOOL lua_debug = FALSE;
+// Which functions of the scripts take the time, in the log every ten seconds. Only with GRE_LUA and GRE_SAMPLER.
+namespace GammaLua
+{
+lua_State* machine;
+xr_map<xr_string, u32> own, with;
+u32 total, told;
+void look(lua_State* L, lua_Debug*)
+{
+	lua_sethook(L, nullptr, 0, 0);
+	++total;
+	xr_vector<xr_string> seen;
+	lua_Debug d;
+	for (int i = 0; i < 14 && lua_getstack(L, i, &d); ++i)
+	{
+		lua_getinfo(L, "Sln", &d);
+		const char* file = strrchr(d.short_src, '\\');
+		string512 text;
+		if (seen.empty()) { xr_sprintf(text, "%s:%d %s", file ? file + 1 : d.short_src, d.currentline, d.name ? d.name : ""); ++own[text]; }
+		xr_sprintf(text, "%s:%d %s", file ? file + 1 : d.short_src, d.linedefined, d.name ? d.name : "");
+		if (std::find(seen.begin(), seen.end(), text) == seen.end()) { seen.push_back(text); ++with[text]; }
+	}
+	if (GetTickCount() - told < 10000) return;
+	told = GetTickCount();
+	for (auto* all : {&own, &with})
+	{
+		xr_vector<std::pair<u32, xr_string>> list;
+		for (auto& i : *all) list.push_back({i.second, i.first});
+		std::sort(list.rbegin(), list.rend());
+		for (u32 i = 0; i < list.size() && i < 50; ++i) Msg("GRE lua: %s %5.1f%% %s", all == &own ? "own" : "with", 100.f * list[i].first / total, list[i].second.c_str());
+		all->clear();
+	}
+	total = 0;
+}
+void start(lua_State* L)
+{
+	machine = L;
+	GammaSampler::script = [] { lua_sethook(machine, look, LUA_MASKCOUNT, 1); };
+}
+}
+
 void CScriptStorage::reinit()
 {
 	if (m_virtual_machine)
@@ -411,6 +452,7 @@ void CScriptStorage::reinit()
 
 #ifndef USE_LUAJIT_ONE
 	luaL_openlibs(lua());
+	if (getenv("GRE_LUA")) GammaLua::start(lua());
 	if (strstr(Core.Params, "-nojit"))
 		luaJIT_setmode(lua(), 0, LUAJIT_MODE_ENGINE | LUAJIT_MODE_OFF);
 #else // USE_LUAJIT_ONE

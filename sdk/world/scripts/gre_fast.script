@@ -1,0 +1,20 @@
+-- The scripts of the pack ask what kind a creature is, and what time it is, tens of thousands of times a second
+-- in a battle. The answers are the same as before, only the way to them is shorter: the numbers of the classes
+-- are read once and not at every question.
+local people={}
+for _,name in ipairs({"script_stalker","script_actor","stalker","actor"}) do people[clsid[name]]=true end
+local slow=_G.IsStalker
+
+function _G.IsStalker(o,c)
+    if not c then c=o and o:clsid() end
+    return c and people[c] or false
+end
+
+local clock=device()
+function _G.time_global() return clock:time_global() end
+
+function on_game_start()
+    -- Nothing here may ever differ from the pack.
+    local a=db and db.actor
+    if a and slow(a)~=IsStalker(a) then _G.IsStalker=slow; printf("! GRE fast: the usual way is back") end
+end
