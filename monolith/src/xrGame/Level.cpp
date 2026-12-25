@@ -639,6 +639,22 @@ void CLevel::ProcessSpawnEvents()
 	CTimer spent;
 	spent.Start();
 	const bool one_world = GammaWorld::active();
+	// While its model was read somebody could leave and come again. The word to remove him found nobody then, so he came
+	// twice under one number and memory broke. Only the last one of a number counts.
+	xr_map<u16, u32> again;
+	for (const auto& E : spawn_events->queue)
+	{
+		NET_Packet P;
+		E.implication(P);
+		u16 parent;
+		shared_str section;
+		++again[GetSpawnInfo(P, parent, section)];
+	}
+	const auto leaving = [this](u16 id)
+	{
+		const CObject* o = id == 0xffff ? nullptr : Objects.net_Find(id);
+		return o && o->getDestroy();
+	};
 	for (auto it = spawn_events->queue.begin(); it != spawn_events->queue.end();)
 	{
 		const NET_Event& E = *it;
@@ -654,6 +670,25 @@ void CLevel::ProcessSpawnEvents()
 		u16 obj_id = GetSpawnInfo(P, parent_id, section);
 
 		if (spawn_antifreeze_debug) Msg("[ProcessSpawnEvents] spawning section %s, obj_id %d, parent_id %d, event_id %d", section.c_str(), obj_id, parent_id, dest);
+
+		if (obj_id != 0xffff)
+		{
+			const bool newer = --again[obj_id] > 0;
+			const auto* own = ai().alife().objects().object(obj_id, true);
+			const bool gone = parent_id == 0xffff && own && !own->m_bOnline;
+			if (!newer && !gone && (leaving(obj_id) || leaving(parent_id)))
+			{
+				++it; // the old one is removed in this frame
+				continue;
+			}
+			if (newer || gone || Objects.net_Find(obj_id))
+			{
+				static u32 count = 0;
+				if (!(count++ % 100)) Msg("* GRE life: %u late arrivals left out, now %s %u", count, section.c_str(), obj_id);
+				it = spawn_events->queue.erase(it);
+				continue;
+			}
+		}
 
 		// demonized: If item is II_BOLT class - go through anyway
 		if (pSettings->line_exist(section.c_str(), "class") && strstr(pSettings->r_string(section.c_str(), "class"), "II_BOLT") != nullptr)
@@ -808,6 +843,22 @@ void CLevel::ProcessGameEvents()
 			}
 #endif
 //-AVO
+#ifdef SPAWN_ANTIFREEZE
+			if (M_SPAWN == ID)
+			{
+				u16 parent_id;
+				shared_str section;
+				const u16 obj_id = GetSpawnInfo(P, parent_id, section);
+				if (obj_id != 0xffff && Objects.net_Find(obj_id))
+				{
+					// The old one is still here: wait with the others until it goes.
+					xrCriticalSectionGuard g(prefetch_cs);
+					spawn_events->insert(P);
+					it = game_events->queue.erase(it);
+					continue;
+				}
+			}
+#endif
 			it = game_events->queue.erase(it); // remove current event
 			switch (ID)
 			{

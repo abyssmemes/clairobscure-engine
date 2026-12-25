@@ -115,6 +115,16 @@ local here,since,through
 local function entered(old,new)
     if not first then later(first_updates) end
     later(function() for i=#first,1,-1 do table.insert(todo,1,first[i]) end end)
+    -- The psychic field of the north kills after 23 s. A loading used to stop its clock for those who went back.
+    later(function()
+        local field=grok_psy_fields_in_the_north
+        if not field or field.psy_damage==1 or field.one_shot==0 then return end
+        demonized_time_events.RemoveTimeEvent("grok_north_psi_sound","grok_north_psi_sound_kill")
+        demonized_time_events.RemoveTimeEvent("grok_north_psi_barrier","grok_north_psi_barrier_kill")
+        level.remove_pp_effector(99651)
+        if field.psi_fx_death then field.psi_fx_death:stop() end
+        field.one_shot,field.trigger=0,0
+    end)
     if game_statistics then later(game_statistics.on_game_load) end
     xr_box.ph_item_box_manager=nil -- what lies in boxes depends on the location
     local under=level_weathers.valid_levels[new]==nil
@@ -606,6 +616,36 @@ local function anomalies_of_here()
     for _,mod in ipairs({xr_effects,task_functor,warfare_monkeypatches}) do mod.db=places end
 end
 
+-- More places written in the numbers of the old locations: names of places in the news, the siren before an emission.
+-- And the map of the whole Zone for prices of travel is the world itself now.
+local function places_of_locations()
+    local function here(name,x,y,z) local o=level.place_of(name) return vector():set(x+o.x,y+o.y,z+o.z) end
+    for name,list in pairs(dynamic_news_helper.level_points) do
+        for _,p in ipairs(list) do
+            local v=here(name,p[1],p[2],p[3])
+            p[1],p[2],p[3]=v.x,v.y,v.z
+        end
+    end
+    global_position.from=function(o,level_id)
+        if level_id then return vector():set(o.x,o.y,o.z) end
+        if o.position and o.m_game_vertex_id then
+            o.global_position=vector():set(o.position.x,o.position.y,o.position.z)
+            return o.global_position
+        end
+    end
+    local SIREN={zaton={115,8,184},jupiter={-50,16,198}}
+    local function siren(sound)
+        if not sound then return end
+        if sound:playing() then sound:stop() end
+        local name=level.name()
+        local p=SIREN[name] or {147,15,-187}
+        sound:play_at_pos(db.actor,here(name,p[1],p[2],p[3]))
+        sound.volume=1
+    end
+    surge_manager.CSurgeManager.play_siren_sound=function(self) siren(self.blowout_sounds.siren) end
+    psi_storm_manager.CPsiStormManager.play_siren_sound=function(self) siren(self.siren_sound) end
+end
+
 function on_game_start()
     goods_when_asked()
     anomalies_of_here()
@@ -623,6 +663,7 @@ function on_game_start()
     safe_places()
     teleports()
     RegisterScriptCallback("actor_on_first_update",old_places)
+    RegisterScriptCallback("actor_on_first_update",places_of_locations)
     -- Hints and the screen of death stand in one large file that scripts change when it is read the first time. That took
     -- a second and a half at the first campfire or at death, here it is behind the loading screen.
     RegisterScriptCallback("actor_on_first_update",function() CScriptXmlInit():ParseFile("game_tutorials.xml") end)
