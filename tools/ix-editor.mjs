@@ -750,6 +750,9 @@ source('gamedata/scripts/se_smart_cover.script', [
 // Route link creation before legacy macro contact handling.
 source('src/Editors/xrEUI/ImNodeEditor/imnodes.h',[
   [/^    (?=(?:ImNodesContext\* GetCurrentContext|void\s+SetCurrentContext|void SetNodeGridSpacePos|ImVec2 GetNodeGridSpacePos|int NumSelectedLinks|void GetSelectedLinks|void ClearLinkSelection|void ClearNodeSelection|ImVec2\s+EditorContextGetPanning)\()/gm,'    XREUI_API '],
+  // The sheet of a blueprint uses the rest too.
+  null,
+  [/^    (?=(?:ImNodesIO& GetIO|ImNodesStyle& GetStyle|void\s+EditorContextResetPanning|void\s+EditorContextMoveToNode|void PushStyleVar|void PopStyleVar|void PushAttributeFlag|void PopAttributeFlag|bool IsEditorHovered|void SelectNode|bool IsLinkDestroyed)\()/gm,'    XREUI_API '],
 ]);
 source('src/Editors/xrEProps/NodeBuilder/Builder.h',[
   ['virtual void DrawEnd();', '$&\nprotected:\n    void* GraphContext() const { return Context; }\n    virtual bool RouteLink(int, int) { return false; }'],

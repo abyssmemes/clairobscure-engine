@@ -306,6 +306,10 @@ class GameView: public Asset {
         ImGui::EndDisabled();
         button(free?"Player###eject":"Free camera###eject","F8 in the picture. Right button and WASD fly, left button chooses and drags",
             free?"gre_live.fly(false)":"gre_live.fly(true)");
+        bool immortal=flag(state,"immortal");
+        if (ImGui::Checkbox("Immortal",&immortal)) ask(immortal?"live.immortal(true)":"live.immortal(false)");
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Nothing hurts the player");
+        ImGui::SameLine();
         ImGui::SetNextItemWidth(90);
         if (ImGui::SliderFloat("Speed",&speed,.1f,10.f,"x%.1f",ImGuiSliderFlags_Logarithmic)) ask("gre_live.set(\"speed\","+std::to_string(speed)+")");
         else if (!ImGui::IsItemActive()) speed=float(number(state,"speed",1));
@@ -334,7 +338,8 @@ class GameView: public Asset {
         button("Keep changes","Without this the changes are gone when the game stops","gre_live.keep("+quote((std::filesystem::current_path()/"gamedata"/"configs"/"gre_edits.ltx").generic_string())+")");
         ImGui::EndDisabled();
         ImGui::AlignTextToFramePadding();
-        ImGui::TextDisabled("Shift+F1 frees the mouse, a click returns it");
+        if (flag(state,"dead")) ImGui::TextColored(ImVec4(1,.45f,.4f,1),"The player is dead, so scripts and blueprints stand still. Stop and play again");
+        else ImGui::TextDisabled("Shift+F1 frees the mouse, a click returns it");
     }
 public:
     GameView() { self=this; }

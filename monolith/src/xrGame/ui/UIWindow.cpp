@@ -8,6 +8,7 @@
 #include "../Include/xrRender/DebugRender.h"
 #include "../Include/xrRender/UIRender.h"
 #include "../UIGameCustom.h"
+#include "../UIDialogHolder.h"
 #include "../ui/UIDialogWnd.h"
 //#include "UIHelper.h"
 //#include "UIHint.h"
@@ -168,6 +169,7 @@ void CUIWindow::Leave()
 		xrCriticalSectionGuard lock(known().guard);
 		known().alive.erase(this);
 	}
+	CDialogHolder::Forget(this, *WindowName());
 	CUIWindow* from = m_pParentWnd;
 	if (!from || !IsAutoDelete()) return;
 	m_pParentWnd = nullptr;

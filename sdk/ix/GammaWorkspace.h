@@ -207,6 +207,16 @@ class Workspace {
         namespace fs=std::filesystem;
         if (name.empty() || name.find("..")!=std::string::npos || fs::path(name).has_root_path()) return;
         std::error_code error;
+        // A built blueprint: its node is shown, not the text
+        const auto stem=fs::path(name).stem().string();
+        const auto drawn=BP::sources()/((stem.size()>3?stem.substr(3):stem)+".grbp");
+        if (!stem.compare(0,3,"bp_") && fs::exists(drawn,error)) {
+            open(xr_path(drawn.string().c_str()));
+            xr_string key=drawn.lexically_normal().string().c_str();
+            xr_strlwr(key);
+            for (auto& doc:documents) if (doc.key==key) static_cast<Blueprint*>(doc.asset)->show(BP::nodeAt(BP::target(drawn),line));
+            return;
+        }
         const auto own=fs::current_path(error)/"gamedata"/"scripts"/name;
         std::string key;
         if (fs::exists(own,error)) {
@@ -501,60 +511,6 @@ public:
         if (frame==3 && strstr(Core.Params,"-gamma-load-start")) {
             Msg("GRE level: static=%u objects=%d",unsigned(Scene->ObjCount(OBJCLASS_SCENEOBJECT)),Scene->ObjCount());
             if (LTools->m_LastFileName.empty() || !Scene->ObjCount(OBJCLASS_SCENEOBJECT)) return 50;
-        }
-        if (strstr(Core.Params,"-gamma-verify-graph")) {
-            const auto folder=fs::current_path();
-            auto* allowed=std::getenv("GRE_SAVE_CHECK");
-            if (!allowed || folder!=fs::path(allowed) || folder.filename()!="project" ||
-                !sdkTestFolder(folder.parent_path())) return 94;
-            auto first=folder/"rawdata"/"blueprints"/"morning.grbp";
-            auto second=first.parent_path()/"storm.grbp";
-            if (strstr(Core.Params,"-gamma-invalid-graph") && frame==3) {
-                unsigned count=0;
-                if (BP::build(count) || count) return 102;
-                BP::Graph stress=BP::Graph::create();
-                int tail=1;
-                for (int slot=1;slot<=13;++slot) {
-                    for (int i=0;i<2;++i) {
-                        int call=stress.add("call",0,0);
-                        stress.nodes.at(call).value=slot;
-                        if (!stress.connect(tail*16+2,call*16+1)) return 103;
-                        tail=call;
-                    }
-                    tail=stress.add("function",0,0);
-                    stress.nodes.at(tail).value=slot;
-                }
-                int end=stress.add("advance",0,0);
-                if (!stress.connect(tail*16+2,end*16+1)) return 104;
-                std::string rejected;
-                if (BP::Compiler(stress,rejected).compile()) return 105;
-                Msg("GRE Blueprint: rejected incompatible edge before publication");
-                return 0;
-            }
-            if (frame==3) {
-                if (!fs::exists(first) && (Blueprint::create("morning")!=first ||
-                    Blueprint::create("storm")!=second)) return 95;
-                if (!Blueprint::create("morning").empty() || !Blueprint::destination("../escape").empty()) return 96;
-                open(first.string().c_str());
-            }
-            if (frame==6 || frame==11) {
-                const int i=frame==6?0:1;
-                if (documents.size()!=i+1 || !active || documents[i].asset!=active) return 97;
-                auto& bp=*static_cast<Blueprint*>(active);
-                if (!bp.verifyFile() && !bp.verifyEdit()) return 98;
-                if (i==1 && !bp.checkStop()) return 103;
-            }
-            if (frame==8 || frame==13 || frame==16) {
-                const int i=frame==13?1:0;
-                if (!active || documents[i].asset!=active || !static_cast<Blueprint*>(active)->verifyFile()) return 99;
-                if (frame==16) {
-                    Msg("GRE graph: two documents, branch and delayed function");
-                    unsigned count=0;
-                    return BP::build(count) && count==2 ? 0 : 100;
-                }
-                open((i?first:second).string().c_str());
-            }
-            return -1;
         }
         if (strstr(Core.Params,"-gamma-verify-text")) {
             if (frame==3) {

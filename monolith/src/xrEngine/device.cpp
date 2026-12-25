@@ -531,6 +531,9 @@ void CRenderDevice::on_idle()
 #endif
 	if (!b_is_Active)
 		Sleep(1);
+	// Another page of the editor is in front: the world goes on, but does not take the whole processor
+	else if (GammaHost::hidden() && !dwPrecacheFrame)
+		Sleep(8);
 }
 
 #ifdef INGAME_EDITOR

@@ -4,8 +4,12 @@ local BOX = 64990
 chosen = nil
 local pace = 1
 
-local function quote(s) return '"' .. tostring(s):gsub('[%c"\\]', function(c)
-	return string.format("\\u%04x", c:byte()) end) .. '"' end
+-- Texts of the game are in Windows-1251
+local letters = {[0xA8] = 0x401, [0xB8] = 0x451, [0x96] = 0x2013, [0x97] = 0x2014, [0xAB] = 0xAB, [0xBB] = 0xBB, [0xB9] = 0x2116,
+	[0x85] = 0x2026, [0x93] = 0x201C, [0x94] = 0x201D}
+local function quote(s) return '"' .. tostring(s):gsub('[%c"\\\128-\255]', function(c)
+	c = c:byte()
+	return string.format("\\u%04x", c < 128 and c or c >= 0xC0 and c + 0x350 or letters[c] or 0x3F) end) .. '"' end
 function json(v)
 	local t = type(v)
 	if t == "number" then return v == v and math.abs(v) < 1e300 and string.format("%.10g", v) or "null" end
@@ -32,6 +36,7 @@ function state()
 	end
 	return json({ready = true, level = level.name(), place = xyz(live.place()), look = xyz(live.look()),
 		player = xyz(db.actor:position()), paused = device():is_paused(), free = live.flying(),
+		dead = not db.actor:alive(), immortal = live.is_immortal(),
 		hour = level.get_time_hours(), minute = level.get_time_minutes(), weather = level.get_weather(),
 		speed = pace, clock = level.get_time_factor(), chosen = chosen})
 end
@@ -332,7 +337,11 @@ end
 function reload(name)
 	local old = _G[name]
 	if type(old) ~= "table" then
-		return json(live.reload(name) and {ok = true, new = true} or {error = "The script does not load, see the log"})
+		if not live.reload(name) then return json({error = "The script does not load, see the log"}) end
+		-- The game has begun without it, so it begins now
+		local ok, why = true, nil
+		if type(_G[name].on_game_start) == "function" then ok, why = pcall(_G[name].on_game_start) end
+		return json({ok = ok, error = not ok and tostring(why) or nil, new = true})
 	end
 	-- What the old one would write to a save, the new one reads
 	local memory, patches, mine = {}, {}, {}

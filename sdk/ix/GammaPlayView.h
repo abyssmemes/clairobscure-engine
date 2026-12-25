@@ -55,6 +55,9 @@ public:
         limits.BasicLimitInformation.LimitFlags=JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
         job=CreateJobObjectW(nullptr,nullptr);
         if (!job || !SetInformationJobObject(job,JobObjectExtendedLimitInformation,&limits,sizeof(limits))) return fail("job");
+        // A graph with a fault keeps its last good script
+        unsigned graphs=0;
+        BP::build(graphs);
         // Only the game sees the installed libraries.
         std::wstring path(32768,0);
         path.resize(GetEnvironmentVariableW(L"PATH",path.data(),DWORD(path.size())));

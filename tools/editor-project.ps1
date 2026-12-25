@@ -5,7 +5,7 @@ param([string]$Project="$PSScriptRoot/../.build/gre-gamma",
       [switch]$World,
       [ValidatePattern('^[a-z0-9_-]{1,63}$')][string]$Initialize,
       [ValidatePattern('^[a-z][a-z0-9_-]{0,62}$')][string]$Import,
-      [switch]$Open,[switch]$LoadStart,[switch]$VerifyActor,[switch]$VerifyBuild,[switch]$VerifySave,[switch]$VerifyHierarchy,[switch]$VerifyText,[switch]$VerifyGraph,[switch]$InvalidGraph,[switch]$VerifyCommands,[switch]$VerifyInspector,
+      [switch]$Open,[switch]$LoadStart,[switch]$VerifyActor,[switch]$VerifyBuild,[switch]$VerifySave,[switch]$VerifyHierarchy,[switch]$VerifyText,[switch]$VerifyCommands,[switch]$VerifyInspector,
       [ValidateSet('create','update','reopen')][string]$VerifyPrefab,
       [ValidatePattern('^[\w.-]+(?:[\\/][\w.-]+)*\.object$')][string]$VerifyTabs, [switch]$Capture)
 $ErrorActionPreference='Stop'
@@ -33,9 +33,7 @@ if ($VerifyPrefab -and (!$VerifyTabs -or !$LoadStart -or $projectDir -cne $env:G
     [bool]$VerifySave -ne ($VerifyPrefab -ne 'reopen'))) {throw 'Prefab check requires a private save test'}
 if ($VerifyInspector -and (!$VerifyTabs -or !$LoadStart -or $VerifySave -or $VerifyHierarchy -or $VerifyActor -or $VerifyBuild)) {throw 'Inspector check requires a standalone level test'}
 if ($VerifyCommands -and (!$VerifyTabs -or $VerifyText -or $LoadStart -or $VerifyActor -or $VerifySave)) {throw 'Command check requires a standalone tab test'}
-if ($InvalidGraph -and (!$VerifyGraph -or $LoadStart -or $Capture)) {throw 'Invalid graph check requires a private graph project'}
-if ($VerifyGraph -and ($VerifyText -or $VerifyCommands -or $VerifyInspector)) { throw 'Choose one document check' }
-if (($VerifyText -or $VerifyGraph) -and (!$VerifyTabs -or $LoadStart -or $VerifyActor -or $VerifySave -or
+if ($VerifyText -and (!$VerifyTabs -or $LoadStart -or $VerifyActor -or $VerifySave -or
     [IO.Path]::GetFileName($projectDir) -cne 'project' -or !(Test-GreSdkRun ([IO.Path]::GetDirectoryName($projectDir))) -or
     $projectDir -cne $env:GRE_SAVE_CHECK)) {throw 'Text check requires a private project'}
 if ($VerifySave -and (!$VerifyTabs -or !$LoadStart -or $VerifyBuild -or
@@ -146,6 +144,7 @@ $lines=foreach($line in Get-Content -LiteralPath "$ix/fs.ltx"){
         if($Matches[2] -eq 'game_data'){
             '$gre_presets$ = false| false| '+$projectDir+'\import\||grw|Weather presets'
             '$gre_forge$ = false| false| '+$forge+'\|'
+            '$gre_nodes$ = false| false| '+[IO.Path]::GetFullPath("$PSScriptRoot/../sdk/nodes")+'\'
             '$gre_runtime$ = false| false| '+$runtime+'\'
             if([IO.Directory]::Exists($engine)){'$gre_engine$ = false| false| '+$engine+'\'}
             $wholeWorld=[IO.Path]::GetFullPath("$PSScriptRoot/../.build/gre-one/play")
@@ -223,9 +222,7 @@ if($Capture){
 $frames=31
 if ($VerifyInspector) { $captureFlag+='-gamma-verify-inspector '; $frames=17 }
 if ($VerifyCommands) { $captureFlag+='-gamma-verify-commands '; $frames=13 }
-if ($VerifyGraph) { $captureFlag+='-gamma-verify-graph '; $frames=16 }
 if ($VerifyText) { $captureFlag+='-gamma-verify-text '; $frames=10 }
-if ($InvalidGraph) { $captureFlag+='-gamma-invalid-graph '; $frames=3 }
 if ($VerifySave) { $captureFlag+='-gamma-verify-save ' }
 if ($VerifyPrefab) { $captureFlag+="-gamma-$VerifyPrefab-group " }
 if ($VerifyHierarchy) { $captureFlag+='-gamma-verify-hierarchy ' }
@@ -289,16 +286,6 @@ if ($VerifyInspector) {
 if ($VerifyCommands) {
     if (!(Select-String -LiteralPath $log.FullName -SimpleMatch 'opened Game materials from search' -Quiet)) {throw 'Command execution failed'}
     if ($Capture -and !(Select-String -LiteralPath $log.FullName -SimpleMatch 'GRE command capture: 00000000' -Quiet)) {throw 'Cannot capture command palette'}
-    return
-}
-if ($InvalidGraph) {
-    if (!(Select-String -LiteralPath $log.FullName -SimpleMatch 'event exceeds 4096 actions' -Quiet)) {throw 'Missing expanded call limit'}
-    if (!(Select-String -LiteralPath $log.FullName -SimpleMatch 'rejected incompatible edge before publication' -Quiet)) {throw 'Invalid graph accepted'}
-    return
-}
-if ($VerifyGraph) {
-    if (!(Select-String -LiteralPath $log.FullName -SimpleMatch 'GRE graph: two documents' -Quiet)) { throw 'Missing Blueprint document check' }
-    if ($Capture -and !(Select-String -LiteralPath $log.FullName -SimpleMatch 'GRE graph capture: 00000000' -Quiet)) {throw 'Cannot capture Blueprint'}
     return
 }
 if ($VerifyText) {

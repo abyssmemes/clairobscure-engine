@@ -7,6 +7,7 @@
 #include "../xrEngine/CameraManager.h"
 #include "../xrEngine/xr_input.h"
 #include "../xrEngine/GammaHost.h"
+#include "Actor_Flags.h"
 #include <string>
 #include <vector>
 
@@ -347,6 +348,8 @@ LPCSTR errors_text(int known)
 }
 void forget() { met.clear(); ++revision; }
 void stop_on(bool on) { stop_on_error = on; ++revision; }
+void immortal(bool on) { psActorFlags.set(AF_GODMODE, on); }
+bool is_immortal() { return !!psActorFlags.test(AF_GODMODE); }
 void rescan()
 {
 	FS.rescan_path(FS.get_path("$game_data$")->m_Path, TRUE);
@@ -474,7 +477,15 @@ void register_script(lua_State* L)
 		def("rescan", rescan),
 		def("errors", errors_text),
 		def("forget", forget),
-		def("stop_on_error", stop_on)
+		def("stop_on_error", stop_on),
+		def("let_go", GammaHost::let_go),
+		def("immortal", immortal),
+		def("is_immortal", is_immortal)
 	];
+	// Blueprints catch errors of their nodes themselves and tell about them here, the stack is still whole
+	lua_getglobal(L, "live");
+	lua_pushcfunction(L, [](lua_State* L) -> int { caught(L, luaL_checkstring(L, 1)); return 0; });
+	lua_setfield(L, -2, "caught");
+	lua_pop(L, 1);
 }
 }

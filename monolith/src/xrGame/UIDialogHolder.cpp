@@ -35,13 +35,40 @@ bool operator ==(const recvItem& i1, const recvItem& i2)
 	return i1.m_item == i2.m_item;
 }
 
+static xr_vector<CDialogHolder*>& holders()
+{
+	static xr_vector<CDialogHolder*>* all = xr_new<xr_vector<CDialogHolder*>>();
+	return *all;
+}
+
 CDialogHolder::CDialogHolder()
 {
 	m_b_in_update = false;
+	holders().push_back(this);
 }
 
 CDialogHolder::~CDialogHolder()
 {
+	auto& all = holders();
+	all.erase(std::remove(all.begin(), all.end(), this), all.end());
+}
+
+void CDialogHolder::Forget(CUIWindow* wnd, LPCSTR name)
+{
+	for (CDialogHolder* h : holders())
+	{
+		// OnFrame walks through the lists now and then, so the places stay until it cleans them
+		for (auto* list : {&h->m_dialogsToRender, &h->m_dialogsToRender_new})
+			for (dlgItem& it : *list)
+				if (it.wnd == wnd)
+				{
+					if (it.enabled) Msg("~ Window [%s] is deleted while it is shown", name);
+					it.wnd = nullptr;
+					it.enabled = false;
+				}
+		auto& r = h->m_input_receivers;
+		r.erase(std::remove_if(r.begin(), r.end(), [wnd](const recvItem& i) { return static_cast<CUIWindow*>(i.m_item) == wnd; }), r.end());
+	}
 }
 
 #include "player_hud.h"

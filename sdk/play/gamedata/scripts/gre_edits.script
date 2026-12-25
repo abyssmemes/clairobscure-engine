@@ -25,7 +25,17 @@ end
 function put(section, p)
 	local lv = level.vertex_id(p)
 	if not lv or lv >= 4294967295 then lv = db.actor:level_vertex_id() end
-	return alife_create(section, p, lv, knot(p))
+	local se = alife_create(section, p, lv, knot(p))
+	-- An anomaly has no size of its own and never works without it
+	if se and (ini_sys:r_string_ex(section, "class") or ""):find("^ZS_") then
+		local data = utils_stpk.get_object_data(se)
+		if data then
+			data.object_flags, data.restrictor_type = 31, 0
+			data.shapes = {{shtype = 0, offset = vector():set(0, 0, 0), center = vector():set(0, 0, 0), radius = 3}}
+			utils_stpk.set_object_data(data, se)
+		end
+	end
+	return se
 end
 
 -- path: the file in the project of the editor, without it the changes stay with this copy of the game

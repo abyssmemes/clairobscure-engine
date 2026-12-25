@@ -1,0 +1,485 @@
+# Nodes of blueprints. One block is one node, a project may add its own files in rawdata/blueprints/nodes.
+#
+# [id] Group / Name        the group and the name in the menu, words after | are found by the search too
+# about: what it does
+# in: pins to the left     name:type=default, types: number flag text place object any; with ! there is no pin, only a
+#                          value in the node: !name:number, !key, !section, !sound, !particles, !weather, !choice(a|b)
+# out: pins to the right   > or >Name is the way of the run
+# run: Lua of a step       $name an input, $out.name = an output, $>Name goes that way, $node the number of the node,
+#                          $keep.name lives as long as the graph, $mine.name as long as this run, $next is the node after, B is gre_bp, c.self is the object of the graph
+# is: Lua of a value       one expression for the only output, such a node has no run
+# on: event                name(arguments) of a script callback; of: number of the argument the event is about;
+#                          take: Lua that may return false to let the event pass
+# when: Lua of a condition the event comes when it turns true
+
+[start] Events / Start | begin play
+about: Once, when the graph begins to live: in a new game or when the object appears
+out: >
+on: @start
+
+[every] Events / Every | tick timer
+about: Again and again after so many seconds
+in: !seconds:number=5
+out: >
+on: @every
+take: if not B.every(c, $node, $seconds) then return false end
+
+[when] Events / When true | condition
+about: When the condition becomes true
+in: condition:flag=false
+out: >
+when: $condition
+
+[enter] Events / Someone comes near | overlap trigger zone radius
+about: When the object comes into the circle
+in: who:object, place:place, radius:number=5
+out: >
+when: B.far(B.where($who), $place) <= $radius
+
+[leave] Events / Someone goes away | overlap trigger zone radius
+in: who:object, place:place, radius:number=5
+out: >
+when: B.where($who) and B.far(B.where($who), $place) > $radius
+
+[clock] Events / Hour comes | time
+in: !hour:number=21
+out: >
+when: level.get_time_hours() == math.floor($hour)
+
+[key] Events / Key is pressed | input
+in: !key:text=K
+out: >
+on: on_key_press(key)
+take: if key ~= B.key($key) then return false end
+
+[told] Events / Event from a graph | custom
+about: Another graph or this one has sent an event with this name
+in: !name:text=event
+out: >, number:number, who:object
+on: @told(number, who)
+
+[person_dies] Events / Person dies | death killed npc stalker
+out: >, who:object, killer:object
+on: npc_on_death_callback(who, killer)
+of: 1
+
+[person_hurt] Events / Person is hurt | hit damage npc stalker
+out: >, who:object, by:object, power:number
+on: npc_on_hit_callback(who, power, way, by)
+of: 1
+
+[person_appears] Events / Person appears | spawn npc stalker
+about: A person near the player gets a body
+out: >, who:object
+on: npc_on_net_spawn(who)
+of: 1
+
+[person_used] Events / Player talks to a person | use dialog
+out: >, who:object
+on: npc_on_use(who)
+of: 1
+
+[beast_dies] Events / Beast dies | death killed monster mutant
+out: >, who:object, killer:object
+on: monster_on_death_callback(who, killer)
+of: 1
+
+[beast_hurt] Events / Beast is hurt | hit damage monster mutant
+out: >, who:object, by:object, power:number
+on: monster_on_hit_callback(who, power, way, by)
+of: 1
+
+[beast_appears] Events / Beast appears | spawn monster mutant
+out: >, who:object
+on: monster_on_net_spawn(who)
+of: 1
+
+[thing_used] Events / Thing is used | press door button
+out: >, thing:object
+on: physic_object_on_use_callback(thing)
+of: 1
+
+[anomaly_works] Events / Anomaly works | zone
+out: >, anomaly:object, who:object
+on: anomaly_on_before_activate(anomaly, who)
+of: 1
+take: if not B.steps_in($node, anomaly, who) then return false end
+
+[player_hurt] Events / Player is hurt | hit damage actor
+out: >, by:object, power:number
+on: actor_on_hit_callback(actor, power, way, by)
+
+[player_takes] Events / Player takes a thing | pick item
+out: >, thing:object
+on: actor_on_item_take(thing)
+of: 1
+
+[player_drops] Events / Player drops a thing | item
+out: >, thing:object
+on: actor_on_item_drop(thing)
+of: 1
+
+[player_uses] Events / Player uses a thing | eat item
+out: >, section:text
+on: actor_on_item_use(thing, section)
+
+[player_shoots] Events / Player shoots | fire weapon
+out: >, weapon:object
+on: actor_on_weapon_fired(actor, weapon)
+
+[player_sleeps] Events / Player sleeps
+out: >, hours:number
+on: actor_on_sleep(hours)
+
+[emission] Events / Emission begins | surge blowout
+out: >
+when: surge_manager.is_started()
+
+[if] Flow / Branch | if condition
+in: >, condition:flag=true
+out: >True, >False
+run: if $condition then $>True end $>False
+
+[steps] Flow / Sequence | order then
+about: First, then second, then third
+in: >
+out: >First, >Second, >Third
+run: $mine.at = again and $mine.at + 1 or 1 if $mine.at < 3 then B.back(t, $node) end if $mine.at == 1 then $>First elseif $mine.at == 2 then $>Second else $>Third end
+
+[loop] Flow / For loop | repeat count
+in: >, from:number=1, to:number=10
+out: >Body, >Done, index:number
+run: $out.index = again and $out.index + 1 or $from if $out.index <= $to then B.back(t, $node) $>Body end $>Done
+
+[each] Flow / For each near | loop objects around
+about: The body runs for everyone who is near the place
+in: >, place:place, radius:number=30, !what:choice(person|beast|thing|anomaly)
+out: >Body, >Done, who:object
+run: if not again then $mine.list = B.around($place, $radius, $what) end $out.who = table.remove($mine.list) if $out.who then B.back(t, $node) $>Body end $>Done
+
+[delay] Flow / Delay | wait timer
+about: Goes on after so many seconds, also after saving and loading
+in: >, seconds:number=2
+out: >
+run: return B.wait(t, $seconds, $next)
+
+[once] Flow / Do once | first
+in: >
+out: >
+run: if $keep.done then return end $keep.done = true
+
+[times] Flow / Do so many times | do n
+in: >, count:number=3
+out: >
+run: $keep.count = ($keep.count or 0) + 1 if $keep.count > $count then return end
+
+[flip] Flow / Flip flop | toggle
+in: >
+out: >A, >B
+run: $keep.b = not $keep.b if $keep.b then $>A end $>B
+
+[chance] Flow / Chance | random probability
+in: >, percent:number=50
+out: >Yes, >No
+run: if math.random() * 100 < $percent then $>Yes end $>No
+
+[tell] Flow / Send an event | custom call dispatch
+about: Starts "Event from a graph" with this name in all graphs
+in: >, !name:text=event, number:number=0, who:object
+out: >
+run: B.tell($name, $number, $who)
+
+[player] Objects / Player | actor
+out: who:object
+is: 0
+
+[self] Objects / Self | this owner
+about: The object this graph lives on
+out: who:object
+is: c.self
+
+[find] Objects / Object by name | story reference
+in: !name:text
+out: who:object
+is: B.find($name)
+
+[nearest] Objects / Nearest | closest
+in: place:place, radius:number=50, !what:choice(person|beast|thing|anomaly)
+out: who:object
+is: B.nearest($place, $radius, $what, c.self)
+
+[exists] Objects / Is here | valid online
+in: who:object
+out: yes:flag
+is: (B.object($who) ~= nil)
+
+[alive] Objects / Is alive
+in: who:object
+out: yes:flag
+is: B.alive($who)
+
+[same] Objects / Is the same
+in: a:object, b:object
+out: yes:flag
+is: ($a == $b)
+
+[health] Objects / Health
+in: who:object
+out: health:number
+is: B.health($who)
+
+[name] Objects / Name
+in: who:object
+out: name:text
+is: B.called($who)
+
+[kind] Objects / Kind | type person beast thing
+in: who:object
+out: kind:text
+is: B.kind($who)
+
+[side] Objects / Side | faction community
+in: who:object
+out: side:text
+is: B.side($who)
+
+[has] Objects / Has a thing | inventory item
+in: who:object, !thing:section=medkit
+out: yes:flag
+is: B.carries($who, $thing)
+
+[distance] Objects / Distance | far
+in: a:object, b:object
+out: metres:number
+is: B.far(B.where($a), B.where($b))
+
+[create] World / Create | spawn person beast item
+about: A person, a beast or a thing by its section. Around: somewhere in this radius
+in: >, !section:section=sim_default_stalker_0, place:place, around:number=0
+out: >, who:object
+run: $out.who = B.create($section, $place, $around)
+
+[remove] World / Remove | delete destroy
+in: >, who:object
+out: >
+run: B.remove($who)
+
+[move] World / Put to a place | teleport move
+in: >, who:object, place:place
+out: >
+run: B.put($who, $place)
+
+[hurt] World / Hurt | damage hit
+in: >, who:object, power:number=0.3, by:object
+out: >
+run: B.damage($who, $power, $by)
+
+[kill] World / Kill
+in: >, who:object, by:object
+out: >
+run: B.kill($who, $by)
+
+[set_health] World / Set health | heal
+in: >, who:object, health:number=1
+out: >
+run: B.set_health($who, $health)
+
+[relate] World / Set relation | enemy friend goodwill
+in: >, a:object, b:object, !how:choice(enemy|neutral|friend)
+out: >
+run: B.relate($a, $b, $how)
+
+[give] World / Give to the player | item reward
+in: >, !section:section=medkit, count:number=1
+out: >
+run: B.give($section, $count)
+
+[money] World / Give money | reward roubles
+in: >, amount:number=1000
+out: >
+run: db.actor:give_money($amount)
+
+[message] Show / Message | print text tip
+in: >, text:text=Hello, !seconds:number=4
+out: >
+run: B.message($text, $seconds)
+
+[news] Show / News | tip pda
+in: >, from:text=Zone, text:text=News
+out: >
+run: B.news($from, $text)
+
+[sound] Show / Sound | play audio
+about: At the place, or straight in the ears when there is no place
+in: >, !sound:sound=anomaly\electra_blast1, place:place
+out: >
+run: B.sound($sound, $place)
+
+[particles] Show / Particles | effect fx
+in: >, !effect:particles=anomaly2\electra2_blast, place:place
+out: >
+run: B.particles($effect, $place)
+
+[hour] Weather / Hour | time
+out: hour:number
+is: level.get_time_hours()
+
+[set_hour] Weather / Set the hour | time
+in: >, hour:number=12
+out: >
+run: B.hour($hour)
+
+[weather] Weather / Set the weather
+in: >, !weather:weather=w_clear1
+out: >
+run: level.set_weather($weather, true)
+
+[surge] Weather / Start an emission | surge blowout
+in: >
+out: >
+run: surge_manager.start_surge()
+
+[place] Places / Place | position vector
+in: !x:number, !y:number, !z:number
+out: place:place
+is: {$x, $y, $z}
+
+[where] Places / Place of an object | position location
+in: who:object
+out: place:place
+is: B.where($who)
+
+[looks] Places / Where the player looks | aim
+out: place:place
+is: B.look_place()
+
+[near] Places / Somewhere near | random place around
+in: place:place, radius:number=10
+out: place:place
+is: B.near_place($place, $radius)
+
+[shift] Places / Shift a place | offset add
+in: place:place, !x:number, !y:number, !z:number
+out: place:place
+is: B.shift($place, $x, $y, $z)
+
+[number] Values / Number
+in: !value:number=1
+out: value:number
+is: $value
+
+[text] Values / Text | string
+in: !value:text
+out: value:text
+is: $value
+
+[flag] Values / Yes or no | boolean
+in: !value:flag=true
+out: value:flag
+is: $value
+
+[add] Values / Add | plus + math
+in: a:number=0, b:number=1
+out: result:number
+is: ($a + $b)
+
+[sub] Values / Subtract | minus - math
+in: a:number=0, b:number=1
+out: result:number
+is: ($a - $b)
+
+[mul] Values / Multiply | * math
+in: a:number=1, b:number=2
+out: result:number
+is: ($a * $b)
+
+[div] Values / Divide | / math
+in: a:number=1, b:number=2
+out: result:number
+is: B.div($a, $b)
+
+[random] Values / Random number
+in: from:number=1, to:number=10, !whole:flag=true
+out: result:number
+is: B.random($from, $to, $whole)
+
+[compare] Values / Compare | less more equal
+in: a:number=0, !how:choice(<|<=|==|~=|>=|>), b:number=0
+out: yes:flag
+is: B.compare($a, $how, $b)
+
+[same_text] Values / Same text | equal string
+in: a:text, b:text
+out: yes:flag
+is: ($a == $b)
+
+[and] Values / And
+in: a:flag=true, b:flag=true
+out: yes:flag
+is: ($a and $b)
+
+[or] Values / Or
+in: a:flag=false, b:flag=false
+out: yes:flag
+is: ($a or $b)
+
+[not] Values / Not
+in: a:flag=false
+out: yes:flag
+is: (not $a)
+
+[join] Values / Join texts | string concat
+in: a:text, b:text
+out: text:text
+is: ($a .. $b)
+
+
+[get_number] Variables / Get
+in: !name:variable
+out: value:number
+is: c.vars[$name]
+
+[set_number] Variables / Set
+in: >, !name:variable, value:number=0
+out: >
+run: c.vars[$name] = $value
+
+[get_flag] Variables / Get
+in: !name:variable
+out: value:flag
+is: c.vars[$name]
+
+[set_flag] Variables / Set
+in: >, !name:variable, value:flag=false
+out: >
+run: c.vars[$name] = $value
+
+[get_text] Variables / Get
+in: !name:variable
+out: value:text
+is: c.vars[$name]
+
+[set_text] Variables / Set
+in: >, !name:variable, value:text
+out: >
+run: c.vars[$name] = $value
+
+[get_object] Variables / Get
+in: !name:variable
+out: value:object
+is: c.vars[$name]
+
+[set_object] Variables / Set
+in: >, !name:variable, value:object
+out: >
+run: c.vars[$name] = $value
+
+[get_place] Variables / Get
+in: !name:variable
+out: value:place
+is: c.vars[$name]
+
+[set_place] Variables / Set
+in: >, !name:variable, value:place
+out: >
+run: c.vars[$name] = $value

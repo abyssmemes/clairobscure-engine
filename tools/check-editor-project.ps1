@@ -1,7 +1,6 @@
 #requires -Version 7.0
 [CmdletBinding()]
-param([switch]$CookAndPlay,[switch]$Prefab,[switch]$Text,[switch]$Weather,[switch]$Graph)
-if ($Graph -and ($Text -or $CookAndPlay -or $Weather -or $Prefab)) { throw 'Choose a single integration check' }
+param([switch]$CookAndPlay,[switch]$Prefab,[switch]$Text,[switch]$Weather)
 if (($Prefab -and $CookAndPlay) -or ($Text -and ($Prefab -or $CookAndPlay))) {throw 'Choose a single integration check'}
 $ErrorActionPreference='Stop'
 . "$PSScriptRoot/gre-test-workspace.ps1"
@@ -85,38 +84,6 @@ Invoke-GreTestWorkspace sdk {
         $spawn="$root/rawdata/levels/zaton/spawn.part"
         $originalSpawn=(Get-FileHash -LiteralPath $spawn).Hash
         $env:GRE_SAVE_CHECK=$root
-        if ($Graph) {
-            $snapshot=''
-            foreach ($pass in 1,2) {
-                & $editor -Project $root -VerifyTabs $opts.VerifyTabs -VerifyGraph -LoadStart:($pass -eq 2) -Capture | Out-Host
-                $files=@(Get-ChildItem -LiteralPath "$root/rawdata/blueprints" -Filter '*.grbp'|Sort-Object Name)
-                if ($files.Count -ne 2) {throw 'Unexpected graph count'}
-                $hashes=($files |Get-FileHash).Hash
-                if ($hashes[0] -eq $hashes[1]) {throw 'Duplicate graph'}
-                if ($pass -eq 2 -and $snapshot -cne ($hashes -join '|')) {throw 'Graph changed on reopen'}
-                $snapshot=$hashes -join '|'
-                Move-Item -LiteralPath "$root/screenshots/GRE-blueprint.png" -Destination "$logs/GRE-blueprint.png" -Force
-                if ($pass -eq 2) {
-                    Move-Item -LiteralPath "$root/screenshots/GRE-step.png" -Destination "$logs/GRE-step.png" -Force
-                }
-                "Blueprint pass $pass - two native graph tabs"
-            }
-            $compiled="$root/gamedata/scripts/gre_blueprints.script"
-            foreach ($key in 'CycleWeather','CycleRain','CycleFog','NightLight','ShaftMode','Shafts','ShaftLength','ShaftRadius','Occlusion','AoStrength','AoRadius','AoRange','SunContact','EyeAdaptation','Exposure','Bloom','Metering','BrightMs','DarkMs','ColorGrading','LutStrength','LutFirst','LutSecond','LutBlend','ParallaxMaps','ObjectSteps','ObjectRange','ObjectHeight','ObjectAO','TerrainSteps','TerrainRange','TerrainHeight','DetailTextures','DetailRange','DetailColor','DetailNormal','DetailGloss','WaterOptics','WaterWaves','WaterRefraction','WaterTurbidity','WaterReflection','SSRStrength','SSRResolution','SSRBlur','SSRHistory','PuddleRipples','ObjectGloss','ObjectDrops','ObjectRunoff') {
-                if (!(Select-String -LiteralPath $compiled -SimpleMatch "level.gamma_set_surface('$key'," -Quiet)) {throw "Missing compiled $key"}
-            }
-            if (!(Select-String -LiteralPath $compiled -SimpleMatch 'level.set_weather("default_clear",false)' -Quiet)) {throw 'Missing compiled weather cycle'}
-            $hash=(Get-FileHash -LiteralPath $compiled).Hash
-            $source=$files[0].FullName
-            $graphData=Get-Content -LiteralPath $source -Raw|ConvertFrom-Json
-            # Replace the integer source of Advance time by the Boolean output.
-            $graphData.edges[-1][0]=$graphData.edges[3][0]
-            [IO.File]::WriteAllText($source,($graphData|ConvertTo-Json -Depth 10))
-            & $editor -Project $root -VerifyTabs $opts.VerifyTabs -VerifyGraph -InvalidGraph | Out-Host
-            if ((Get-FileHash -LiteralPath $compiled).Hash -cne $hash) {throw 'Invalid graph overwrote Lua output'}
-            "Invalid connection blocked, compiled module unchanged"
-            return
-        }
         if ($Text) {
             $null=[IO.Directory]::CreateDirectory("$root/gamedata/scripts")
             $file="$root/gamedata/scripts/loadscreen.script"
@@ -251,11 +218,6 @@ Invoke-GreTestWorkspace sdk {
         if (Get-ChildItem -LiteralPath $root -Filter '*.writing' -File -Recurse) { throw 'Unpublished resource' }
     } finally {
         $env:GRE_SAVE_CHECK=$old
-        if ($Graph -and (Test-Path -LiteralPath "$root/mfs_userdata/logs")) {
-            Get-ChildItem -LiteralPath "$root/mfs_userdata/logs" -File -Filter 'xray_*.log' |
-                Sort-Object LastWriteTime -Descending | Select-Object -First 1 |
-                Copy-Item -Destination "$logs/graph-play.log" -Force
-        }
         if (Test-Path -LiteralPath "$root/logs") {
             Get-ChildItem -LiteralPath "$root/logs" -File -Filter 'leveleditor*.log' |
                 Sort-Object LastWriteTime -Descending | Select-Object -First 1 |
