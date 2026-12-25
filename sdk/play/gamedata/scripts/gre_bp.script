@@ -191,8 +191,13 @@ function news(who, s) db.actor:give_game_news(who, text(s), "ui_inGame2_Radiopom
 function sound(path, p, who)
 	if not getFS():exist("$game_sounds$", path .. ".ogg") then error("there is no sound " .. path, 0) end
 	local s = sound_object(path)
-	s:play_no_feedback(object(who) or db.actor, p and sound_object.s3d or sound_object.s2d, 0, p and vec(p) or vector(), 1)
+	s:play_no_feedback(object(who) or db.actor, p and sound_object.s3d or sound_object.s2d, 0, p and vec(p) or vector(), 1, 1)
 end
+-- Buses of the mixer
+local function known(found, what, name) if not found then error("there is no " .. what .. " " .. tostring(name) .. " in the mixer", 0) end end
+function bus_volume(name, decibels, seconds) known(clair.bus_volume(name, decibels, seconds), "bus", name) end
+function bus_mute(name, on) known(clair.bus_mute(name, on), "bus", name) end
+function sound_mood(name, seconds) known(clair.sound_mood(name, seconds), "mood", name) end
 function particles(path, p)
 	local e = particles_object(path)
 	e:play_at_pos(vec(p))
@@ -467,9 +472,21 @@ local function save(data)
 		all[gid] = one
 	end
 	data.gre_bp = all
+	data.gre_mixer = clair.mixer_changed()
 end
 local function load(data)
 	loaded = data.gre_bp or {}
+	local first = true
+	for line in (data.gre_mixer or ""):gmatch("([^\n]*)\n") do
+		if first then clair.sound_mood(line, 0) first = false
+		else
+			local name, decibels, muted = line:match("^(.-)\t(.-)\t(.-)$")
+			if name then
+				clair.bus_volume(name, tonumber(decibels), 0)
+				if muted ~= "-1" then clair.bus_mute(name, muted == "1") end
+			end
+		end
+	end
 	for gid, g in pairs(graphs) do g.live, g.kept = {}, loaded[gid] or {} end
 end
 
@@ -514,6 +531,7 @@ end
 function forget(gid) graphs[gid] = nil end
 
 function on_game_start()
+	clair.mixer_reset()
 	RegisterScriptCallback("actor_on_update", update)
 	RegisterScriptCallback("save_state", save)
 	RegisterScriptCallback("load_state", load)

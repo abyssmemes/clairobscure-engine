@@ -6,6 +6,7 @@
 #include "GammaBlueprint.h"
 #include "GammaInterface.h"
 #include "GammaTimeline.h"
+#include "GammaMixer.h"
 #include "GammaGraphCompiler.h"
 #include "GammaCommands.h"
 #include "GammaWeatherFields.h"
@@ -819,7 +820,7 @@ public:
                 showWeather();
                 return true;
             }
-            if (s.kind==History::Kind::Property) { if (s.owner!=&Timeline::get()) showThing(); return true; }
+            if (s.kind==History::Kind::Property) { if (s.owner!=&Timeline::get() && s.owner!=&Mixer::get()) showThing(); return true; }
             auto* target=static_cast<Asset*>(s.owner);
             if (target && std::none_of(documents.begin(),documents.end(),
                 [target](const auto& doc){return doc.asset==target;})) return false;
@@ -940,6 +941,7 @@ public:
         // As the user has it in Windows: in a heavy scene the short time of ImGui loses double clicks
         ImGui::GetIO().MouseDoubleClickTime=GetDoubleClickTime()/1000.f;
         Timeline::get().draw();
+        Mixer::get().draw();
         textDialog();
         if (choosingVisual) {
             bool ok=false;

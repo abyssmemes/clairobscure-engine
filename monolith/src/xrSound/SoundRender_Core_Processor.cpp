@@ -6,6 +6,7 @@
 #include "SoundRender_Emitter.h"
 #include "SoundRender_Target.h"
 #include "SoundRender_Source.h"
+#include "GammaMixer.h"
 
 CSoundRender_Emitter* CSoundRender_Core::i_play(ref_sound* S, BOOL _loop, float delay)
 {
@@ -36,6 +37,7 @@ void CSoundRender_Core::update(const Fvector& P, const Fvector& D, const Fvector
 	fTimer_Value = new_tm;
 
 	s_emitters_u ++;
+	GammaMixer::update(dt_sec);
 
 	// Firstly update emitters, which are now being rendered
 	//Msg	("! update: r-emitters");

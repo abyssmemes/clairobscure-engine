@@ -615,6 +615,7 @@ class Bridge {
             if (page) page->serve(args,reply,error); else error="Open an interface first";
         });
         if (op=="timeline") return once([args](Json& reply,std::string& error){ Timeline::get().serve(args,reply,error); });
+        if (op=="mixer") return once([args](Json& reply,std::string& error){ Mixer::get().serve(args,reply,error); });
         if (op=="properties") return once([args](Json& reply,std::string& error){ GammaSDK::Properties::get().serve(args,reply,error); if (error.empty()) Workspace::get().showThing(); });
         // The look of the editor: {"light":true} or false, {} tells it
         if (op=="theme") return once([args](Json& reply,std::string&) {

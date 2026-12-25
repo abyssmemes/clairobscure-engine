@@ -315,6 +315,23 @@ in: >, !sound:sound=anomaly\electra_blast1, place:place
 out: >
 run: B.sound($sound, $place)
 
+[bus_volume] Sound / Volume of a bus | mixer audio fade
+about: Louder or quieter than in the mixer: 0 as it is there, -60 silence
+in: >, !bus:text=Music, volume:number=-12, !seconds:number=1
+out: >
+run: B.bus_volume($bus, $volume, $seconds)
+
+[bus_mute] Sound / Mute a bus | mixer audio silence
+in: >, !bus:text=Music, mute:flag=true
+out: >
+run: B.bus_mute($bus, $mute)
+
+[sound_mood] Sound / Mood of the mixer | snapshot audio
+about: The whole mixer goes over to a mood, without a name back to the usual one
+in: >, !mood:text=, !seconds:number=2
+out: >
+run: B.sound_mood($mood, $seconds)
+
 [particles] Show / Particles | effect fx
 in: >, !effect:particles=anomaly2\electra2_blast, place:place
 out: >

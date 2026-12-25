@@ -316,6 +316,7 @@ BOOL CSoundRender_Emitter::update_culling(float dt)
 			owner_data->s_type == st_Effect ? psSoundVEffects * psSoundVFactor : psSoundVMusic * psSoundVMusicFactor) * occluder_volume *
 		fade_volume);
 	if (smooth_volume < psSoundCull) return FALSE; // allow volume to go up
+	if (!audible()) return FALSE;
 	// Here we has enought "PRIORITY" to be soundable
 	// If we are playing already, return OK
 	// --- else check availability of resources

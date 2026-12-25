@@ -11,8 +11,20 @@
 #include "../xrEngine/Render.h"
 #include "../xrEngine/xr_input.h"
 #include "GammaTune.h"
+#include "../xrSound/GammaMixer.h"
 
 using namespace luabind;
+
+namespace
+{
+void mixer_load(LPCSTR text) { GammaMixer::load(text); }
+bool bus_volume(LPCSTR bus, float decibels, float seconds) { return GammaMixer::volume(bus, decibels, seconds); }
+bool bus_mute(LPCSTR bus, bool on) { return GammaMixer::mute(bus, on); }
+bool sound_mood(LPCSTR name, float seconds) { return GammaMixer::mood(name, seconds); }
+void mixer_reset() { GammaMixer::reset(); }
+LPCSTR mixer_state() { static xr_string text; GammaMixer::state(text); return text.c_str(); }
+LPCSTR mixer_changed() { static xr_string text; GammaMixer::changed(text); return text.c_str(); }
+}
 
 // What the scripts of the menu may do with the stage, the loading picture and the folder of the saves.
 namespace
@@ -364,6 +376,13 @@ void GammaStageScript::register_script(lua_State* L)
 		def("prepare", prepare),
 		def("addons", addons),
 		def("held", held),
-		def("in_game", in_game)
+		def("in_game", in_game),
+		def("mixer_load", mixer_load),
+		def("mixer_state", mixer_state),
+		def("mixer_changed", mixer_changed),
+		def("mixer_reset", mixer_reset),
+		def("bus_volume", bus_volume),
+		def("bus_mute", bus_mute),
+		def("sound_mood", sound_mood)
 	];
 }
