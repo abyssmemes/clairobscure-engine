@@ -1,5 +1,5 @@
 -- Timelines drawn in the editor: tl_<name>.script, built from rawdata/timelines, gives the tracks and this file runs them.
--- The camera, things, animations, sounds, words, darkness and moments that blueprints hear stand on one line of time.
+-- The camera, things, animations, sounds, words, lights, darkness and moments that blueprints hear stand on one line of time.
 local defs, going = {}, {}
 local screen
 
@@ -89,11 +89,35 @@ local function fire(g, track, key)
 		end
 	end
 end
+-- A light of the timeline: place 1-3, turn 4-5, colour 6-8, power 9, range 10, beam 11 in degrees or 0 for all around
+local POINT, SPOT = 1, 2
+local function shine(g, i, v)
+	local l = g.lamps[i]
+	if not l then
+		l = script_light()
+		l.shadow = true
+		g.lamps[i] = l
+	end
+	local p, kind = math.max(0, v[9]), v[11] > 1 and SPOT or POINT
+	if l.type ~= kind then l.type = kind end
+	if kind == SPOT then
+		l:set_cone(math.rad(math.min(170, v[11])))
+		l:set_direction(vector():setHP(v[4], v[5]), vector():setHP(v[4] + math.pi / 2, 0))
+	end
+	l:set_position(vec(v, 1))
+	l.range = math.max(.1, v[10])
+	l.color = fcolor():set(math.max(0, v[6]) * p, math.max(0, v[7]) * p, math.max(0, v[8]) * p, 1)
+	l.enabled = p > .001
+end
+local function put_out(g)
+	for _, l in pairs(g.lamps) do l.enabled = false end
+	g.lamps = {}
+end
 local INSTANT = {sound = true, event = true, animation = true, object = true}
 
 local function show(g, t, from)
 	local dark, words, lens = 0, "", nil
-	for _, track in ipairs(g.d.tracks) do
+	for i, track in ipairs(g.d.tracks) do
 		local kind = track.kind
 		if kind == "camera" then
 			local v = sample(track.keys, t)
@@ -102,6 +126,7 @@ local function show(g, t, from)
 				g.cam, lens = true, v[7]
 			end
 		elseif kind == "object" then pose(track, t)
+		elseif kind == "light" then local v = sample(track.keys, t) if v then shine(g, i, v) end
 		elseif kind == "dark" then local v = sample(track.keys, t) if v then dark = math.max(dark, v[1]) end
 		elseif kind == "text" then
 			for _, k in ipairs(track.keys) do if t >= k.t and t < k.t + k.v[1] then words = k.s end end
@@ -124,6 +149,7 @@ local function leave(name, quiet)
 	local g = going[name]
 	if not g then return end
 	going[name] = nil
+	put_out(g)
 	if not next(going) then actors = {} end
 	if g.cam then level.remove_cam_custom_position_direction() end
 	if g.fov then exec_console_cmd(string.format("fov %.3f", g.fov)) end
@@ -136,6 +162,7 @@ function add(d)
 	defs[d.name] = d
 	if going[d.name] then
 		going[d.name].d = d
+		put_out(going[d.name]) -- the tracks may stand in another order now
 		if going[d.name].still then show(going[d.name], going[d.name].t) end
 	end
 end
@@ -143,7 +170,7 @@ local function enter(name)
 	local d = defs[name]
 	if not d then error("there is no timeline " .. tostring(name), 0) end
 	if live and live.flying() then gre_live.fly(false) end
-	local g = going[name] or {d = d, t = 0}
+	local g = going[name] or {d = d, t = 0, lamps = {}}
 	going[name] = g
 	return g
 end
@@ -180,7 +207,7 @@ local function update()
 	end
 	for _, name in ipairs(over) do leave(name) end
 end
-local function finish() show_captions(true) going, screen, actors = {}, nil, {} end
+local function finish() for _, g in pairs(going) do put_out(g) end show_captions(true) going, screen, actors = {}, nil, {} end
 function on_game_start()
 	RegisterScriptCallback("actor_on_update", update)
 	RegisterScriptCallback("actor_on_net_destroy", finish)

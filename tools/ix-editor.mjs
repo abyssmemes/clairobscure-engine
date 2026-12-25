@@ -640,7 +640,11 @@ $&`],
 ]);
 hook('Editor/Scene/SceneRender.cpp',[
   ['#include "stdafx.h"','$&\n#include "../../../../../../../sdk/ix/GammaViewport.h"'],
-  ['if (t_it->second){','if (t_it->second && GammaSDK::drawLayer(t_it->first)){']
+  ['if (t_it->second){','if (t_it->second && GammaSDK::drawLayer(t_it->first)){'],
+  null,
+  // Marks of the panels, such as the lights of a timeline.
+  ['GammaViewport.h"','$&\n#include "../../../../../../../sdk/ix/GammaPublication.h"'],
+  [/(\/\/ priority #1\s+\/\/ normal\s+mapRenderObjects\.traverseLR\s*\(object_Normal_1\);)/,'$1\n    if (GammaSDK::drawInScene) { EDevice->SetShader(EDevice->m_WireShader); RCache.set_xform_world(Fidentity); GammaSDK::drawInScene(); }'],
 ]);
 hook('Editor/UI_LevelTools.h',[
   ['void RunXrLC();','bool GammaCompile(const char* mode,const char* region);\n\tDWORD GammaStatus=0;\n\t$&']

@@ -19,6 +19,7 @@ class Timeline {
             {"animation","Animation","The selected thing plays its motion, a person does an action such as wave or sit",IM_COL32(230,170,90,255),true,true},
             {"sound","Sound","A sound of the library",IM_COL32(200,130,220,255),false,true},
             {"text","Words","A line at the bottom of the screen",IM_COL32(235,225,140,255),false,true},
+            {"light","Light","A light of its own: place, colour, power, range and beam change through its keys",IM_COL32(255,214,120,255),false,false},
             {"dark","Darkness","0 is a clear screen, 1 is black",IM_COL32(140,140,150,255),false,false},
             {"event","Moment","A blueprint hears it: the node Moment of a timeline",IM_COL32(240,110,110,255),false,true}};
         return all;
@@ -33,7 +34,7 @@ class Timeline {
     int track=-1,key=-1;
     // the look
     float scale=80,left=0; // pixels in a second
-    bool front=false,running=false,ingame=false,scrub=false,touched=false,sought=false;
+    bool shown=false,front=false,running=false,ingame=false,scrub=false,touched=false,sought=false;
     int dragging=-1;
     float grabbed=0,offset=0;
     std::string before,held; // the file before a change of a field and before a key was taken by the mouse
@@ -53,7 +54,8 @@ class Timeline {
         }
         return out.dump(1,'\t');
     }
-    static size_t size(const std::string& kind) { return kind=="camera"?7:kind=="object"?6:kind=="dark" || kind=="text"?1:0; }
+    static bool smooth(const std::string& kind) { return kind=="camera" || kind=="object" || kind=="dark" || kind=="light"; }
+    static size_t size(const std::string& kind) { return kind=="light"?11:kind=="camera"?7:kind=="object"?6:kind=="dark" || kind=="text"?1:0; }
     bool unpack(const std::string& text) {
         const auto in=Json::parse(text,nullptr,false);
         if (!in.is_object() || !in.contains("tracks") || !in["tracks"].is_array()) return false;
@@ -81,6 +83,7 @@ class Timeline {
     static void tidy(Track& t) {
         std::stable_sort(t.keys.begin(),t.keys.end(),[](const Key& a,const Key& b){ return a.t<b.t; });
         if (t.kind=="camera" || t.kind=="object") for (size_t i=1;i<t.keys.size();++i) for (int k=3;k<6;++k) t.keys[i].v[k]=turned(t.keys[i].v[k],t.keys[i-1].v[k]);
+        if (t.kind=="light") for (size_t i=1;i<t.keys.size();++i) t.keys[i].v[3]=turned(t.keys[i].v[3],t.keys[i-1].v[3]);
     }
     std::string build() const {
         auto n=[](float v) { char s[32]; snprintf(s,sizeof(s),"%.5g",v); return std::string(s); };
@@ -182,6 +185,24 @@ class Timeline {
         }
         UI->RedrawScene();
     }
+    // The lights stand in the scene as marks: how far they reach and where the beam goes
+    void marks() {
+        if (name.empty() || playing() || !shown) return;
+        for (int i=0;i<int(tracks.size());++i) {
+            const auto& t=tracks[i];
+            if (t.kind!="light") continue;
+            const auto v=sample(t,now);
+            if (v.empty()) continue;
+            const float lit=std::clamp(v[8],.25f,1.f);
+            auto part=[&](int c) { return std::clamp(v[c]*lit,0.f,1.f); };
+            const u32 color=color_rgba_f(part(5),part(6),part(7),1);
+            const Fvector p=Fvector().set(v[0],v[1],v[2]);
+            const float range=i==track?std::max(.1f,v[9]):.3f;
+            if (v[10]>1) DU_impl.DrawSpotLight(p,Fvector().setHP(v[3],v[4]),range,deg2rad(std::min(v[10],170.f)),color);
+            else if (i==track) DU_impl.DrawLineSphere(p,range,color,true);
+            DU_impl.DrawPointLight(p,.15f,color);
+        }
+    }
     void rest() {
         if (rest_.empty()) return;
         for (auto& [who,pose]:rest_) if (auto* o=thing(who)) { o->SetPosition(pose.p); o->SetRotation(pose.a); }
@@ -237,6 +258,11 @@ class Timeline {
             p=o->GetPosition(); a=o->GetRotation();
             k.v={p.x,p.y,p.z,a.x,a.y,a.z};
         } else if (t.kind=="text") k.v={3};
+        else if (t.kind=="light") {
+            if (!t.keys.empty()) k.v=sample(t,now); // stays where it is, the button Here moves it
+            else if (look(p,a)) k.v={p.x,p.y,p.z,a.x,a.y,1,.85f,.6f,1,10,0};
+            else { note="The camera of the game is not known yet"; return false; }
+        }
         const auto old=pack();
         const auto same=std::find_if(t.keys.begin(),t.keys.end(),[&](const Key& o){ return fabsf(o.t-k.t)<.02f; });
         if (t.kind=="dark") k.v={same!=t.keys.end()?same->v[0]:t.keys.empty()?0.f:sample(t,now)[0]};
@@ -364,7 +390,19 @@ class Timeline {
             ImGui::SameLine(); ImGui::SetNextItemWidth(80);
             watch(ImGui::DragFloat("angle of view",&k.v[6],.5f,0,120,k.v[6]>0?"%.0f":"own"));
         }
-        if (t.kind=="camera" || t.kind=="object" || t.kind=="dark") {
+        if (t.kind=="light") {
+            ImGui::SameLine(); watch(ImGui::ColorEdit3("##color",&k.v[5],ImGuiColorEditFlags_NoInputs));
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("Colour");
+            ImGui::SameLine(); ImGui::SetNextItemWidth(80); watch(ImGui::DragFloat("power",&k.v[8],.02f,0,20,"%.2f"));
+            ImGui::SameLine(); ImGui::SetNextItemWidth(80); watch(ImGui::DragFloat("range",&k.v[9],.1f,.1f,200,"%.1f m"));
+            ImGui::SameLine(); ImGui::SetNextItemWidth(100); watch(ImGui::DragFloat("beam",&k.v[10],.5f,0,170,k.v[10]>1?"%.0f deg":"all around"));
+            ImGui::SameLine();
+            const auto old=before;
+            Fvector p,a;
+            if (ImGui::Button("Here") && look(p,a)) { k.v[0]=p.x; k.v[1]=p.y; k.v[2]=p.z; k.v[3]=a.x; k.v[4]=a.y; record(old); }
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("The light of this key goes to the place of the camera and shines where it looks");
+        }
+        if (smooth(t.kind)) {
             ImGui::SameLine();
             const auto old=before;
             if (ImGui::Checkbox("Cut",&k.cut)) record(old);
@@ -407,7 +445,7 @@ class Timeline {
             const float y=from.y+ruler+i*high,c=y+high*.5f;
             const auto color=find(t.kind)->color;
             if (i==track) draw->AddRectFilled(ImVec2(x0,y),ImVec2(x0+wide,y+high),ink(IM_COL32(255,255,255,14)));
-            if (t.kind=="camera" || t.kind=="object" || t.kind=="dark") for (size_t k=0;k+1<t.keys.size();++k)
+            if (smooth(t.kind)) for (size_t k=0;k+1<t.keys.size();++k)
                 if (!t.keys[k].cut) draw->AddLine(ImVec2(place(t.keys[k].t),c),ImVec2(place(t.keys[k+1].t),c),(color&0xffffff)|0x60000000,3);
             for (int k=0;k<int(t.keys.size());++k) {
                 const float x=place(t.keys[k].t);
@@ -490,6 +528,7 @@ public:
     }
     void close() { rest(); running=false; }
     void draw() {
+        if (!drawInScene) drawInScene=[this]{ marks(); };
         if (!beforeSceneSave) beforeSceneSave=[this]{ running=false; rest(); };
         if (running) {
             const auto t=GetTickCount64();
@@ -505,7 +544,7 @@ public:
         if (ingame && !playing()) { ingame=false; running=false; }
         if (auto* beside=ImGui::FindWindowByName("Library")) if (beside->DockId) ImGui::SetNextWindowDockID(beside->DockId,ImGuiCond_FirstUseEver);
         if (front) { front=false; ImGui::SetNextWindowFocus(); }
-        if (ImGui::Begin("Timeline")) {
+        if ((shown=ImGui::Begin("Timeline"))) {
             bar();
             if (!name.empty()) {
                 chosenKey();

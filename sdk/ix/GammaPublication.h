@@ -2,6 +2,7 @@
 #include <filesystem>
 #include <functional>
 namespace GammaSDK {
+inline std::function<void()> drawInScene; // marks of the panels over the scene, such as the lights of a timeline
 inline std::function<void()> beforeSceneSave; // a scene goes to the disk as the author left it, without the look of a timeline
 namespace fs=std::filesystem;
 // Publish only a complete native resource. An absent target is create-only.
