@@ -83,8 +83,16 @@ void CUITalkWnd::InitTalkDialog()
 	UITalkDialogWnd->UpdateButtonsLayout(b_disable_break, m_pOthersInvOwner->IsTradeEnabled());
 }
 
+// A conversation begun by a blueprint: its topic goes first, without the greeting of the person and without a question
+static shared_str begun_topic()
+{
+	::luabind::functor<LPCSTR> begun;
+	return ai().script_engine().functor("gre_talk.begun", begun) ? shared_str(begun()) : shared_str("");
+}
+
 void CUITalkWnd::InitOthersStartDialog()
 {
+	if (begun_topic().size()) return;
 	m_pOthersDialogManager->UpdateAvailableDialogs(m_pOurDialogManager);
 	if (!m_pOthersDialogManager->AvailableDialogs().empty())
 	{
@@ -121,6 +129,15 @@ void CUITalkWnd::UpdateQuestions()
 			bool bfinalizer = (phrase_dialog->GetPhrase("0"))->IsFinalizer();
 
 			AddQuestion(phrase_dialog->DialogCaption(), phrase_dialog->GetDialogID(), i, bfinalizer);
+		}
+		const shared_str topic = begun_topic();
+		if (topic.size() && m_pOurDialogManager->HaveAvailableDialog(topic))
+		{
+			UITalkDialogWnd->ClearQuestions();
+			UITalkDialogWnd->m_ClickedQuestionID = topic;
+			m_bNeedToUpdateQuestions = false;
+			AskQuestion();
+			return;
 		}
 	}
 	else

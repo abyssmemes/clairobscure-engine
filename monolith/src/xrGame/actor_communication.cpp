@@ -109,6 +109,20 @@ void CActor::UpdateAvailableDialogs(CPhraseDialogManager* partner)
 	for (u32 i = 0; i < pInvOwnerPartner->CharacterInfo().ActorDialogs().size(); i++)
 		AddAvailableDialog(pInvOwnerPartner->CharacterInfo().ActorDialogs()[i], partner);
 
+	// Topics that blueprints have for this person
+	::luabind::functor<int> topics;
+	CGameObject* who = smart_cast<CGameObject*>(partner);
+	if (who && ai().script_engine().functor("gre_talk.topics", topics))
+	{
+		const int count = topics(who->lua_game_object());
+		string32 id;
+		for (int i = 1; i <= count; i++) 
+		{
+			xr_sprintf(id, "gre_talk_%d", i);
+			AddAvailableDialog(id, partner);
+		}
+	}
+
 	CPhraseDialogManager::UpdateAvailableDialogs(partner);
 }
 

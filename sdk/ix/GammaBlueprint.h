@@ -101,6 +101,8 @@ private:
         auto now=n.value(p.name);
         bool done=false;
         ImGui::PushID(p.name.c_str());
+        // Long words are seen whole
+        if (p.type=="text") width=(std::max)(width,(std::min)(ImGui::CalcTextSize(now.c_str()).x+20,420.f));
         ImGui::SetNextItemWidth(width);
         if (p.type=="flag") {
             bool v=now=="true";

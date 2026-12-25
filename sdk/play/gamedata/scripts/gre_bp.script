@@ -15,6 +15,7 @@ AddScriptCallback("gre_ui_pressed")
 AddScriptCallback("gre_ui_closed")
 AddScriptCallback("gre_time_moment")
 AddScriptCallback("gre_time_end")
+AddScriptCallback("gre_task_over")
 
 -- What nodes use -------------------------------------------------------------------------------------------------
 function object(id) return id and level.object_by_id(id) or nil end
@@ -284,6 +285,10 @@ local function run(g, c, t)
 		local ok, to = xpcall(function() return f(c, t, again) end, broke)
 		if not ok then return fault(g, at, to) end
 		t.from = at
+		if t.talks then -- goes on when the player has answered
+			t.talks = nil
+			return
+		end
 		if t.sleeps then
 			t.sleeps = nil
 			t.till, t.left = clock + t.left, nil
@@ -305,6 +310,33 @@ function raise(g, c, e, ...)
 	end
 	t.at = e.at
 	run(g, c, t)
+end
+
+function go(g, c, t, to)
+	t.at = to
+	if graphs[g.id] == g and g.live[c.key] == c then run(g, c, t) end
+end
+function graph_of(c)
+	for _, g in pairs(graphs) do if g.live[c.key] == c then return g end end
+end
+-- What blueprints have to talk about with a person now
+function topics(who)
+	local out = {}
+	for _, g in pairs(graphs) do
+		for _, e in ipairs(g.events) do
+			if e.on == "@topic" then
+				local c
+				if g.of.kind == "world" then c = g.live.world else c = g.live[who] end
+				if c then
+					local t = {stack = {}, v = {}}
+					local ok, yes = xpcall(function() return e.take(c, t, who) end, broke)
+					if not ok then fault(g, e.at, yes)
+					elseif yes and t.topic then t.at = e.at out[#out + 1] = {g = g, c = c, t = t, at = e.at, text = t.topic} end
+				end
+			end
+		end
+	end
+	return out
 end
 
 local function fits(g, who)

@@ -51,6 +51,8 @@ light::~light()
 #endif // (RENDER==R_R2) || (RENDER==R_R3) || (RENDER==R_R4)
 	set_active(false);
 #if RENDER==R_R4
+	extern light* LightSlot[8];
+	for (light*& slot : LightSlot) if (slot == this) slot = nullptr;
 	if (vis.pending) RImplementation.HWOCC.occq_drop(vis.query_id);
 #endif
 

@@ -10,6 +10,17 @@
 
 
 //предикат для сортировки вектора фраз
+// Conversations of blueprints are not in the files: gre_talk.script builds them and gives every word when it is said
+static bool of_blueprint(const shared_str& id) { return id.size() && 0 == strncmp(id.c_str(), "gre_talk", 8); }
+
+static xr_string blueprint_text(LPCSTR dialog, LPCSTR phrase)
+{
+	::luabind::functor<LPCSTR> text;
+	if (!ai().script_engine().functor("gre_talk.text", text)) return "";
+	LPCSTR said = text(dialog, phrase);
+	return said ? said : "";
+}
+
 static bool PhraseGoodwillPred(const CPhrase* phrase1, const CPhrase* phrase2)
 {
     return phrase1->GoodwillLevel() > phrase2->GoodwillLevel();
@@ -168,6 +179,11 @@ CPhrase* CPhraseDialog::GetPhrase(const shared_str& phrase_id)
 LPCSTR CPhraseDialog::GetPhraseText(const shared_str& phrase_id, bool current_speaking)
 {
 	CPhrase* ph = GetPhrase(phrase_id);
+	if (of_blueprint(m_DialogId))
+	{
+		ph->m_script_text_val = blueprint_text(m_DialogId.c_str(), phrase_id.c_str());
+		return ph->m_script_text_val.c_str();
+	}
 
 	CGameObject* pSpeakerGO1 = (current_speaking) ? smart_cast<CGameObject*>(FirstSpeaker()) : NULL;
 	CGameObject* pSpeakerGO2 = (current_speaking) ? smart_cast<CGameObject*>(SecondSpeaker()) : NULL;
@@ -239,6 +255,13 @@ void CPhraseDialog::Load(shared_str dialog_id)
 
 void CPhraseDialog::load_shared(LPCSTR)
 {
+	if (of_blueprint(m_DialogId))
+	{
+		data()->m_PhraseGraph.clear();
+		::luabind::functor<void> build;
+		if (ai().script_engine().functor("gre_talk.build", build)) build(this);
+		return;
+	}
 	const ITEM_DATA& item_data = *id_to_index::GetById(m_DialogId);
 
 	CUIXml* pXML = item_data._xml;

@@ -145,6 +145,7 @@ void xrMemory::mem_free(void* P)
 	{
 		//free(P);
 		if (GammaHeap::on) GammaHeap::given(P);
+		if (GammaHeap::hold && P && GammaHeap::held(P, _aligned_msize(P, PURE_MEMORY_ALIGNMENT, 0))) return;
 		_aligned_free(P);
 		return;
 	}

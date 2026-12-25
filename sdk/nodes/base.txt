@@ -576,3 +576,61 @@ run: gre_time.stop($timeline)
 in: !timeline:text
 out: on:flag
 is: gre_time.is_playing($timeline)
+
+[talk_topic] Events / Topic of a conversation | dialog talk quest npc ask
+about: A line the player can choose when talking. It is there while Shown is on. Name one person or leave it empty for everyone
+in: !person:text, topic:text=Any work?, shown:flag=true
+out: >, who:object
+on: @topic(who)
+of: 1
+take: if not gre_talk.is(B.id(who), $person) or not $shown then return false end t.topic = $topic
+
+[task_over] Events / Task is over | quest done failed complete
+in: !task:text, !how:choice(done|failed)
+out: >
+on: gre_task_over(name, state)
+take: if name ~= $task or state ~= $how then return false end
+
+[talk_say] Talk / Say | dialog phrase answer choice npc
+about: The person says the words and the player chooses an answer. Without answers the talk simply goes on
+in: >, words:text=Hello, one:text, two:text, three:text, four:text
+out: >, >One, >Two, >Three, >Four
+run: return gre_talk.say(c, t, $words, {$one, $two, $three, $four}, {(function() $>One end)(), (function() $>Two end)(), (function() $>Three end)(), (function() $>Four end)(), $next})
+
+[talk_start] Talk / Start a conversation | dialog npc speak
+about: The person speaks to the player first. Put Say after it
+in: >, who:object
+out: >
+run: return gre_talk.start(c, t, $who, $next)
+
+[talk_over] Talk / End the conversation | dialog close
+in: >
+out: >
+run: gre_talk.over()
+
+[task_give] Tasks / Give a task | quest mission journal
+about: The task appears in the PDA, the target gets a mark on the map
+in: >, !task:text, title:text=New task, words:text, target:object, !main:flag=false
+out: >
+run: gre_task.give($task, $title, $words, $target, $main)
+
+[task_change] Tasks / Change a task | quest update stage target
+about: Empty words stay as they were
+in: >, !task:text, title:text, words:text, target:object
+out: >
+run: gre_task.change($task, $title, $words, $target)
+
+[task_done] Tasks / Task is done | quest complete finish
+in: >, !task:text
+out: >
+run: gre_task.over($task, true)
+
+[task_fail] Tasks / Task is failed | quest lose
+in: >, !task:text
+out: >
+run: gre_task.over($task, false)
+
+[task_is] Tasks / How is a task | quest state taken done
+in: !task:text, !state:choice(taken|done|failed|never)
+out: yes:flag
+is: gre_task.state($task) == $state

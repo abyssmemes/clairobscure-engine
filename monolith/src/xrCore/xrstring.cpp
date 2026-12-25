@@ -202,6 +202,8 @@ str_value* str_container::dock(str_c value)
 
 		impl->insert(result);
 	}
+	// Counted before the cleaning can see it
+	_InterlockedIncrement(reinterpret_cast<volatile long*>(&result->dwReference));
 	cs.Leave();
 
 	return result;

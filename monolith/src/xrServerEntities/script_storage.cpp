@@ -1048,6 +1048,21 @@ bool CScriptStorage::do_file(LPCSTR caScriptName, LPCSTR caNameSpaceName)
 		scriptLength = strlen(scriptContents);
 	}
 
+	// Some scripts read all settings of the game anew only to look into them. They are in memory already
+	{
+		static const std::string copy = "ini_file(\"system.ltx\")", ready = "system_ini()";
+		std::string text(scriptContents, scriptLength);
+		size_t at = text.find(copy);
+		if (at != std::string::npos)
+		{
+			for (; at != std::string::npos; at = text.find(copy, at)) text.replace(at, copy.size(), ready);
+			unlocalizerResult.swap(text);
+			scriptContents = unlocalizerResult.c_str();
+			scriptLength = unlocalizerResult.size();
+			unlocalPerformed = true;
+		}
+	}
+
 	strconcat(sizeof(l_caLuaFileName), l_caLuaFileName, "@", caScriptName);
 
 	bool bufferLoaded = false;

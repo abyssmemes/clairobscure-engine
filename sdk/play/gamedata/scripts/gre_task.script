@@ -1,0 +1,49 @@
+-- Tasks given by blueprints. They live among the tasks of the game: the same PDA, news and marks on the map.
+local function kept()
+	local memory = alife_storage_manager.get_state()
+	memory.gre_tasks = memory.gre_tasks or {}
+	return memory.gre_tasks
+end
+local function full(name) return "gre_" .. name end
+local function spot(one) return one.main and "storyline_task_location" or "secondary_task_location" end
+
+function give(name, title, words, who, main)
+	if name == "" then error("the task has no name", 0) end
+	local all = kept()
+	if all[name] and all[name].state == "taken" then return change(name, title, words, who) end
+	local t = CGameTask()
+	t:set_id(full(name))
+	t:set_type(main and task.storyline or task.additional)
+	t:set_title(title)
+	t:set_description(words)
+	t:set_priority(main and 0 or 100)
+	t:set_icon_name("ui_pda2_mtask_overlay")
+	all[name] = {state = "taken", main = main, who = who}
+	if who then
+		t:set_map_location(spot(all[name]))
+		t:set_map_object_id(who)
+	end
+	db.actor:give_task(t, 0, false, 0)
+end
+function change(name, title, words, who)
+	local one = kept()[name]
+	local t = one and one.state == "taken" and db.actor:get_task(full(name), true)
+	if not t then error("the task " .. name .. " is not taken", 0) end
+	if title ~= "" then t:set_title(title) end
+	if words ~= "" then t:set_description(words) end
+	if who and who ~= one.who then
+		t:change_map_location(spot(one), who)
+		one.who = who
+	end
+	news_manager.send_task(db.actor, "updated", t)
+end
+function over(name, done)
+	local one = kept()[name]
+	if not one or one.state ~= "taken" then return end
+	one.state = done and "done" or "failed"
+	local t = db.actor:get_task(full(name), true)
+	if t then db.actor:set_task_state(done and task.completed or task.fail, full(name)) end
+	if t and not done then news_manager.send_task(db.actor, "fail", t) end
+	SendScriptCallback("gre_task_over", name, one.state)
+end
+function state(name) local one = kept()[name] return one and one.state or "never" end
