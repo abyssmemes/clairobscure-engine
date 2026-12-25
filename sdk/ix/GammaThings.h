@@ -10,7 +10,7 @@
 namespace GammaSDK {
 struct Things {
     struct One { std::string group,section,title,visual,icons; int x=0,y=0,w=0,h=0; };
-private:
+public:
     static bool begins(const std::string& s,const char* with) { return !strncmp(s.c_str(),with,strlen(with)); }
     static std::string value(const CInifile::Sect& s,const char* key) {
         LPCSTR found=nullptr;

@@ -4,6 +4,7 @@
 #include "GammaProject.h"
 #include "GammaText.h"
 #include "GammaBlueprint.h"
+#include "GammaInterface.h"
 #include "GammaGraphCompiler.h"
 #include "GammaCommands.h"
 #include "GammaWeatherFields.h"
@@ -81,13 +82,13 @@ class Workspace {
             textName[0]=0;
         }
         if (!ImGui::BeginPopupModal("New source",nullptr,ImGuiWindowFlags_AlwaysAutoResize)) return;
-        ImGui::Combo("Type",&textKind,"Lua script (.script)\0Configuration (.ltx)\0Gameplay Blueprint (.grbp)\0");
+        ImGui::Combo("Type",&textKind,"Lua script (.script)\0Configuration (.ltx)\0Gameplay Blueprint (.grbp)\0Interface (.xml)\0");
         if (ImGui::IsWindowAppearing()) ImGui::SetKeyboardFocusHere();
         const bool enter=ImGui::InputTextWithHint("Name","lowercase_name",textName,sizeof(textName),ImGuiInputTextFlags_EnterReturnsTrue);
-        const bool ok=!(textKind==2?Blueprint::destination(textName):TextDocument::destination(textName,textKind==0)).empty();
+        const bool ok=!(textKind==3?Interface::destination(textName):textKind==2?Blueprint::destination(textName):TextDocument::destination(textName,textKind==0)).empty();
         ImGui::BeginDisabled(!ok);
         if ((ImGui::Button("Create") || enter) && ok) {
-            const auto path=textKind==2?Blueprint::create(textName):TextDocument::create(textName,textKind==0);
+            const auto path=textKind==3?Interface::create(textName):textKind==2?Blueprint::create(textName):TextDocument::create(textName,textKind==0);
             if (!path.empty()) {
                 open(path.string().c_str());
                 ImGui::CloseCurrentPopup();
@@ -804,6 +805,7 @@ public:
         return false;
     }
 
+    Asset* current() const { return active; }
     static Workspace& get() {
         static Workspace workspace;
         return workspace;
@@ -908,6 +910,11 @@ public:
         if (!UI->IsPlayInEditor()) commandDialog();
         openModel=[this](const std::string& name) { openVisual(name.c_str()); };
         sceneShown=[this] { return !active; };
+        openWindow=[this](const std::string& name) { open(xr_path((Interface::sources()/(name+".xml")).string().c_str())); };
+        Interface::openFile=[this](const std::filesystem::path& file) {
+            // A graph that is open already is read anew when nothing would be lost
+            open(xr_path(file.string().c_str()));
+        };
         showProperties=[this] { showThing(); };
         Properties::get().renewed=[] { Catalog::get().renew(); };
         Properties::get().painter([](const std::string& name,ImVec2 at,float side) { Catalog::get().image(name,at,side); });
@@ -997,6 +1004,18 @@ public:
                 return;
             }
             xr_string title=path.xfilename()+"###gre-graph-"+key;
+            documents.push_back({key,title,nullptr,editor});
+            pending=editor;
+            return;
+        }
+        if (Interface::accepts(std::filesystem::path(path.c_str()))) {
+            auto* editor=new Interface;
+            if (!editor->load(std::filesystem::path(path.c_str()))) {
+                xr_delete(editor);
+                Msg("! GRE cannot open interface %s",key.c_str());
+                return;
+            }
+            xr_string title=path.xfilename()+"###gre-interface-"+key;
             documents.push_back({key,title,nullptr,editor});
             pending=editor;
             return;

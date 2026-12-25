@@ -9,6 +9,7 @@ class Compiler {
     const Graph& g;
     std::string code;
     std::set<int> open;
+public:
     static std::string quote(const std::string& s) {
         std::string out="\"";
         for (unsigned char c:s) {
@@ -18,6 +19,7 @@ class Compiler {
         }
         return out+'"';
     }
+private:
     static std::string number(const std::string& s,bool& ok) {
         char* end=nullptr;
         const double v=strtod(s.c_str(),&end);

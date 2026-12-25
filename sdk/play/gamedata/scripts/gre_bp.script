@@ -11,6 +11,8 @@ local watched	-- the graph open in the editor: {id = , key = , values = , way = 
 local halted	-- the run that stands on a stop: {g = , c = , t = , at = }
 local stepping = false
 local stops = {}
+AddScriptCallback("gre_ui_pressed")
+AddScriptCallback("gre_ui_closed")
 
 -- What nodes use -------------------------------------------------------------------------------------------------
 function object(id) return id and level.object_by_id(id) or nil end

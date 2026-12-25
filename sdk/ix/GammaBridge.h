@@ -607,6 +607,12 @@ class Bridge {
                 return true;
             };
         }
+        if (op=="interface") return once([args](Json& reply,std::string& error) {
+            if (const auto name=text(args,"new");!name.empty() && Interface::create(name.c_str()).empty()) { error="This name can not be used"; return; }
+            for (auto* key:{"new","open"}) if (const auto name=text(args,key);!name.empty()) { openWindow(name); reply={{"opened",name}}; return; }
+            auto* page=dynamic_cast<Interface*>(Workspace::get().current());
+            if (page) page->serve(args,reply,error); else error="Open an interface first";
+        });
         if (op=="properties") return once([args](Json& reply,std::string& error){ GammaSDK::Properties::get().serve(args,reply,error); if (error.empty()) Workspace::get().showThing(); });
         if (op=="import") return once([args](Json& reply,std::string& error) {
             const std::filesystem::path file(reinterpret_cast<const char8_t*>(text(args,"file").c_str()));

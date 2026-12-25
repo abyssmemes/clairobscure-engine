@@ -489,3 +489,62 @@ about: Runs a function of any script of the game. Drag it out of Scripts in the 
 in: >, !function:text, who:object, first:text, second:text, third:text
 out: >, yes:flag, number:number, text:text, object:object
 run: local got = B.call($function, $who, $first, $second, $third) $out.yes = got and true or false $out.number = tonumber(got) or 0 $out.text = type(got) ~= "userdata" and B.text(got) or "" $out.object = type(got) == "userdata" and got.id and type(got.id) == "function" and got:id() or nil
+
+[ui_pressed] Events / Button of an interface | press click window ui check input
+about: A button is pressed, a check mark is changed or a text is entered in a window made in the interface editor
+in: !interface:text, !part:text
+out: >
+on: gre_ui_pressed(window, name)
+take: if window ~= $interface or name ~= $part then return false end
+
+[ui_closed] Events / Interface is closed | window ui
+in: !interface:text
+out: >
+on: gre_ui_closed(window)
+take: if window ~= $interface then return false end
+
+[ui_show] Interface / Show an interface | open window ui menu hud
+in: >, !interface:text
+out: >
+run: gre_ui.show($interface)
+
+[ui_hide] Interface / Close an interface | hide window ui
+in: >, !interface:text
+out: >
+run: gre_ui.hide($interface)
+
+[ui_text] Interface / Write into an interface | set text label window ui
+in: >, !interface:text, !part:text, text:text=
+out: >
+run: gre_ui.set_text($interface, $part, $text)
+
+[ui_value] Interface / Fill a bar | set value progress check window ui
+about: The value of a bar, or 1 and 0 for a check mark
+in: >, !interface:text, !part:text, value:number=50
+out: >
+run: gre_ui.set_value($interface, $part, $value)
+
+[ui_picture] Interface / Change a picture | set texture image window ui
+in: >, !interface:text, !part:text, !texture:text
+out: >
+run: gre_ui.set_picture($interface, $part, $texture)
+
+[ui_part] Interface / Show or hide a part | visible window ui
+in: >, !interface:text, !part:text, shown:flag=true
+out: >
+run: gre_ui.show_part($interface, $part, $shown)
+
+[ui_read] Interface / Text of a part | get input window ui
+in: !interface:text, !part:text
+out: text:text
+is: gre_ui.get_text($interface, $part)
+
+[ui_on] Interface / Is it marked | get check window ui
+in: !interface:text, !part:text
+out: on:flag
+is: gre_ui.is_on($interface, $part)
+
+[ui_shown] Interface / Is an interface open | visible window ui
+in: !interface:text
+out: open:flag
+is: gre_ui.is_shown($interface)

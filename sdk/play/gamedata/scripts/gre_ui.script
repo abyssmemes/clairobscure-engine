@@ -1,0 +1,101 @@
+-- Windows that are drawn in the editor of interfaces. Its files are the usual ones of the game (configs/ui/<name>.xml), and
+-- gui_<name>.script, built beside, tells which parts a window has. Blueprints open the windows and hear their buttons.
+local defs, shown = {}, {}
+local ready
+
+class "gre_ui_window" (CUIScriptWnd)
+function gre_ui_window:__init(d) super()
+	self.d, self.parts, self.kinds = d, {}, {}
+	self:SetWndRect(Frect():set(0, 0, 1024, 768))
+	self:SetAutoDelete(true)
+	self:Enable(true)
+	local xml = CScriptXmlInit()
+	xml:ParseFile(d.file)
+	local made = {}
+	for i, p in ipairs(d.parts) do
+		local path, kind, name = p[1], p[2], p[4]
+		local parent = made[p[3]] or self
+		local w
+		if kind == "button" then w = xml:Init3tButton(path, parent)
+		elseif kind == "check" then w = xml:InitCheck(path, parent)
+		elseif kind == "input" then w = xml:InitEditBox(path, parent)
+		elseif kind == "bar" then w = xml:InitProgressBar(path, parent)
+		elseif kind == "frame" then w = xml:InitFrame(path, parent)
+		elseif kind == "line" then w = xml:InitFrameLine(path, parent)
+		else w = xml:InitStatic(path, parent) end
+		if p[5] then w:TextControl():SetTextOffset(p[5], p[6]) end
+		made[i] = w
+		self.parts[path], self.kinds[path] = w, kind
+		if not self.parts[name] then self.parts[name], self.kinds[name] = w, kind end
+		if kind == "button" or kind == "check" or kind == "input" then
+			self:Register(w, path)
+			local function told() SendScriptCallback("gre_ui_pressed", d.name, name) end
+			if kind == "button" then self:AddCallback(path, ui_events.BUTTON_CLICKED, told, self)
+			elseif kind == "check" then
+				self:AddCallback(path, ui_events.CHECK_BUTTON_SET, told, self)
+				self:AddCallback(path, ui_events.CHECK_BUTTON_RESET, told, self)
+			else self:AddCallback(path, ui_events.EDIT_TEXT_COMMIT, told, self) end
+		end
+	end
+end
+function gre_ui_window:OnKeyboard(key, action)
+	if CUIScriptWnd.OnKeyboard(self, key, action) then return true end
+	if key == DIK_keys.DIK_ESCAPE and action == ui_events.WINDOW_KEY_PRESSED then hide(self.d.name) return true end
+	return false
+end
+
+function add(d)
+	defs[d.name] = d
+	-- A window that is on the screen while it is changed in the editor
+	if shown[d.name] then hide(d.name, true) show(d.name) elseif d.start and ready then show(d.name) end
+end
+function show(name)
+	local d = defs[name]
+	if not d then error("there is no interface " .. tostring(name), 0) end
+	if shown[name] then return end
+	local w = gre_ui_window(d)
+	shown[name] = w
+	if d.cursor then w:ShowDialog(true) else get_hud():AddDialogToRender(w) end
+end
+function hide(name, quiet)
+	local w = shown[name]
+	if not w then return end
+	shown[name] = nil
+	if w.d.cursor then w:HideDialog() else get_hud():RemoveDialogToRender(w) end
+	if not quiet then SendScriptCallback("gre_ui_closed", name) end
+end
+function is_shown(name) return shown[name] ~= nil end
+
+local function part(name, id)
+	local w = shown[name]
+	if not w then return end
+	if not w.parts[id] then error("the interface " .. name .. " has no " .. tostring(id), 0) end
+	return w.parts[id], w.kinds[id]
+end
+function set_text(name, id, text)
+	local p, kind = part(name, id)
+	if not p then return end
+	if kind == "input" then p:SetText(text) else p:TextControl():SetText(game.translate_string(text)) end
+end
+function set_picture(name, id, texture) local p = part(name, id) if p then p:InitTexture(texture) end end
+function set_value(name, id, v)
+	local p, kind = part(name, id)
+	if not p then return end
+	if kind == "check" then p:SetCheck(v ~= 0) else p:SetProgressPos(v) end
+end
+function show_part(name, id, on) local p = part(name, id) if p then p:Show(on) end end
+function get_text(name, id)
+	local p, kind = part(name, id)
+	return p and (kind == "input" and p:GetText() or kind ~= "input" and p:TextControl():GetText()) or ""
+end
+function is_on(name, id) local p, kind = part(name, id) return p and kind == "check" and p:GetCheck() or false end
+
+local function begin()
+	ready = true
+	for name, d in pairs(defs) do if d.start then show(name) end end
+end
+local function finish() for name in pairs(shown) do shown[name] = nil end end
+function on_game_start()
+	RegisterScriptCallback("actor_on_first_update", begin)
+	RegisterScriptCallback("actor_on_net_destroy", finish)
+end

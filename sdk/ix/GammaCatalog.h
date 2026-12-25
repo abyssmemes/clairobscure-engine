@@ -11,18 +11,19 @@
 namespace GammaSDK {
 inline std::function<void(const std::string& model)> openModel;
 inline std::function<void()> importFile;
+inline std::function<void(const std::string& name)> openWindow;
 inline std::function<void()> showProperties;
 
 class Catalog {
-    enum Kind { Thing, Model, Sound, Particle, Texture, Script };
+    enum Kind { Thing, Model, Sound, Particle, Texture, Script, Window };
     struct Entry {
         Kind kind;
         std::string group,name,title,words; // words: what the search looks in, in small letters
         std::string picture;
         bool carried=false; // lies in a pocket
         int line=0; // of a script
-        std::string key() const { return std::string(1,"imsptc"[kind])+":"+name; }
-        bool puts() const { return kind!=Texture && kind!=Script; }
+        std::string key() const { return std::string(1,"imsptcu"[kind])+":"+name; }
+        bool puts() const { return kind!=Texture && kind!=Script && kind!=Window; }
     };
     struct Folder { std::string name,path; std::map<std::string,Folder> inside; int count=0; };
 
@@ -56,6 +57,7 @@ class Catalog {
         FS_FileSet found;
         FS.file_list(found,from,FS_ListFiles|FS_ClampExt,mask);
         for (auto& f:found) {
+            if (kind==Window && strstr(f.name.c_str(),"textures_descr")) continue;
             Entry e;
             e.kind=kind;
             e.name=f.name.c_str();
@@ -148,6 +150,9 @@ class Catalog {
         files(_game_meshes_,"*.ogf",Model,"Models");
         files(_game_sounds_,"*.ogg",Sound,"Sounds");
         files(_game_textures_,"*.dds",Texture,"Textures");
+        string_path windows;
+        FS.update_path(windows,"$game_config$","ui\\");
+        files(windows,"*.xml",Window,"Interface");
         auto effect=[&](const char* name,const char* group) {
             Entry e;
             e.kind=Particle; e.name=name;
@@ -251,7 +256,7 @@ class Catalog {
         }
     }
     static ImU32 tint(Kind kind) {
-        static const ImU32 colors[]={IM_COL32(79,140,201,255),IM_COL32(86,160,110,255),IM_COL32(196,150,64,255),IM_COL32(170,96,180,255),IM_COL32(170,80,72,255),IM_COL32(72,160,160,255)};
+        static const ImU32 colors[]={IM_COL32(79,140,201,255),IM_COL32(86,160,110,255),IM_COL32(196,150,64,255),IM_COL32(170,96,180,255),IM_COL32(170,80,72,255),IM_COL32(72,160,160,255),IM_COL32(150,150,160,255)};
         return colors[kind];
     }
     void picture(const Entry& e,ImVec2 at,float side) {
@@ -260,7 +265,7 @@ class Catalog {
             draw->AddImage(view,at,ImVec2(at.x+side,at.y+side));
             return;
         }
-        const char* sign=e.kind==Script?"f":e.kind==Sound?"~":e.kind==Particle?"*":e.picture.empty()?e.title.c_str():"";
+        const char* sign=e.kind==Script?"f":e.kind==Window?"#":e.kind==Sound?"~":e.kind==Particle?"*":e.picture.empty()?e.title.c_str():"";
         char letter[5]{};
         for (int i=0;i<4 && sign[i] && (!i || (sign[i]&0xC0)==0x80);++i) letter[i]=sign[i];
         const float size=side*.42f;
@@ -286,6 +291,7 @@ class Catalog {
     void open(const Entry& e) {
         if (e.kind==Script && openScript) { const auto dot=e.name.find('.'); openScript((dot==std::string::npos?std::string("_g"):e.name.substr(0,dot))+".script","",e.line,""); used(e); }
         else if (e.kind==Model && openModel) openModel(e.name);
+        else if (e.kind==Window) { if (openWindow) openWindow(e.name); used(e); }
         else if (e.kind==Sound) { sound.create(e.name.c_str(),st_Effect,sg_Undefined); sound.play(nullptr,sm_2D); }
         else put(e,.5f,.5f);
     }
@@ -300,7 +306,7 @@ class Catalog {
             GameView::tell("gre_live.give("+quote(e.name)+")");
             used(e);
         }
-        if (e.kind==Model && ImGui::MenuItem("Open")) open(e);
+        if ((e.kind==Model || e.kind==Window) && ImGui::MenuItem("Open")) open(e);
         if (e.kind==Sound && ImGui::MenuItem("Listen")) open(e);
         if (ImGui::MenuItem("Copy name")) ImGui::SetClipboardText(e.name.c_str());
         if (ImGui::MenuItem(favorite(e)?"Remove from favorites":"Add to favorites")) like(e);
