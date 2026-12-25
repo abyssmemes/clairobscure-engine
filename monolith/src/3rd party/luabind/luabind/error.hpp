@@ -79,6 +79,9 @@ namespace luabind
 	LUABIND_API void set_cast_failed_callback(cast_failed_callback_fun c);
 	LUABIND_API error_callback_fun get_error_callback();
 	LUABIND_API cast_failed_callback_fun get_cast_failed_callback();
+	// The callback has kept the error and the game goes on: the call gives an empty value instead of the end of the process.
+	LUABIND_API void set_errors_pass(bool pass);
+	LUABIND_API bool errors_pass();
 
 #endif
 

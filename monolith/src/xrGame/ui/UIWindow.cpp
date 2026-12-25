@@ -2,6 +2,8 @@
 #include "UIWindow.h"
 #include "../UICursor.h"
 #include "../MainMenu.h"
+#include "../ai_space.h"
+#include "../../xrServerEntities/script_engine.h"
 
 #include "../Include/xrRender/DebugRender.h"
 #include "../Include/xrRender/UIRender.h"
@@ -120,6 +122,7 @@ CUIWindow::CUIWindow()
 	  //m_sHint(""),
 	  m_bCustomDraw(false)
 {
+	Born();
 	Show(true);
 	Enable(true);
 #ifdef LOG_ALL_WNDS
@@ -131,8 +134,54 @@ CUIWindow::CUIWindow()
 #endif
 }
 
+// Scripts keep windows of their own: one may be deleted while it still hangs on its parent, or be attached after its
+// death. The parent would then touch freed memory when the interface is built anew.
+namespace
+{
+// Never freed: windows leave also at the very end of the program
+struct Known
+{
+	xrCriticalSection guard;
+	xr_unordered_set<const CUIWindow*> alive;
+};
+Known& known()
+{
+	static Known* all = xr_new<Known>();
+	return *all;
+}
+bool lives(const CUIWindow* w)
+{
+	xrCriticalSectionGuard lock(known().guard);
+	return !!known().alive.count(w);
+}
+}
+
+void CUIWindow::Born()
+{
+	xrCriticalSectionGuard lock(known().guard);
+	known().alive.insert(this);
+}
+
+void CUIWindow::Leave()
+{
+	{
+		xrCriticalSectionGuard lock(known().guard);
+		known().alive.erase(this);
+	}
+	CUIWindow* from = m_pParentWnd;
+	if (!from || !IsAutoDelete()) return;
+	m_pParentWnd = nullptr;
+	if (!lives(from)) return;
+	if (from->m_pMouseCapturer == this) from->m_pMouseCapturer = nullptr;
+	const auto it = std::find(from->m_ChildWndList.begin(), from->m_ChildWndList.end(), this);
+	if (it == from->m_ChildWndList.end()) return;
+	from->m_ChildWndList.erase(it);
+	Msg("~ Window [%s] is deleted while it hangs on [%s]", *WindowName(), *from->WindowName());
+}
+
 CUIWindow::~CUIWindow()
 {
+	Leave();
 	VERIFY(!(GetParent()&&IsAutoDelete()));
 
 	//if (m_pHint)
@@ -236,6 +285,12 @@ void CUIWindow::AttachChild(CUIWindow* pChild)
 	R_ASSERT(pChild);
 	if (!pChild) return;
 
+	if (!lives(pChild))
+	{
+		Msg("! A deleted window is attached to [%s]", *WindowName());
+		ai().script_engine().print_stack();
+		return;
+	}
 	R_ASSERT(!IsChild(pChild));
 	pChild->SetParent(this);
 	m_ChildWndList.push_back(pChild);

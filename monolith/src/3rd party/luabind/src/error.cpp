@@ -44,6 +44,10 @@ namespace luabind
 	typedef void(*error_callback_fun)(lua_State*);
 	typedef void(*cast_failed_callback_fun)(lua_State*, LUABIND_TYPE_INFO);
 
+	static bool pass_errors = false;
+	void set_errors_pass(bool pass) { pass_errors = pass; }
+	bool errors_pass() { return pass_errors; }
+
 	void set_error_callback(error_callback_fun e)
 	{
 		error_callback = e;

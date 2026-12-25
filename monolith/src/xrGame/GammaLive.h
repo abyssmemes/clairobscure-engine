@@ -10,5 +10,8 @@ namespace GammaLive
 	bool flying();
 	void frame();
 	void stop();
+	// Keeps an error of a script with the way to it and the values around, the message is on the top of the stack if
+	// there is no text. True when such an error is met for the first time.
+	bool caught(lua_State* L, const char* text = nullptr);
 	void register_script(lua_State* L);
 }

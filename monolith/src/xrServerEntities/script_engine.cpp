@@ -8,6 +8,7 @@
 
 #include "pch_script.h"
 #include "script_engine.h"
+#include "../xrGame/GammaLive.h"
 #include "ai_space.h"
 #include "object_factory.h"
 #include "script_process.h"
@@ -210,6 +211,7 @@ static std::vector<std::string> get_lua_stack(lua_State* L)
 
 void CScriptEngine::lua_error(lua_State* L)
 {
+	if (GammaLive::on()) return; // kept already, while the stack was whole
 	ai().script_engine().print_stack();
 	print_output(L, "", LUA_ERRRUN);
 	ai().script_engine().on_error(L);
@@ -241,6 +243,15 @@ void printLuaStack()
 
 int CScriptEngine::lua_pcall_failed(lua_State* L)
 {
+	if (GammaLive::on())
+	{
+		if (GammaLive::caught(L))
+		{
+			ai().script_engine().print_stack();
+			Msg("! [SCRIPT ERROR]: %s", lua_tostring(L, -1));
+		}
+		return 1;
+	}
 	ai().script_engine().print_stack();
 	print_output(L, "", LUA_ERRRUN);
 	ai().script_engine().on_error(L);
@@ -268,6 +279,13 @@ int CScriptEngine::lua_pcall_failed(lua_State* L)
 
 void lua_cast_failed(lua_State* L, LUABIND_TYPE_INFO info)
 {
+	if (GammaLive::on())
+	{
+		string256 text;
+		xr_sprintf(text, "a script has returned %s where %s is needed", luaL_typename(L, -1), info->name());
+		GammaLive::caught(L, text);
+		return;
+	}
 	CScriptEngine::print_output(L, "", LUA_ERRRUN);
 
 	Debug.fatal(DEBUG_INFO, "LUA error: cannot cast lua value to %s", info->name());
@@ -297,6 +315,7 @@ void CScriptEngine::setup_callbacks()
 
 #if !XRAY_EXCEPTIONS
 	::luabind::set_cast_failed_callback(lua_cast_failed);
+	::luabind::set_errors_pass(GammaLive::on());
 #endif
 	lua_atpanic(lua(), CScriptEngine::lua_panic);
 }

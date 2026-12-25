@@ -91,6 +91,7 @@ namespace luabind
 #else
 						error_callback_fun e = get_error_callback();
 						if (e) e(L);
+						if (errors_pass()) { lua_pop(L, 1); return; }
 	
 						assert(0 && "the lua function threw an error and exceptions are disabled."
 							"if you want to handle this error use luabind::set_error_callback()");
@@ -135,6 +136,7 @@ namespace luabind
 #else
 						error_callback_fun e = get_error_callback();
 						if (e) e(L);
+						if (errors_pass()) return {};
 	
 						assert(0 && "the lua function threw an error and exceptions are disabled."
 							"if you want to handle this error use luabind::set_error_callback()");
@@ -151,6 +153,7 @@ namespace luabind
 #else
 						cast_failed_callback_fun e = get_cast_failed_callback();
 						if (e) e(L, LUABIND_TYPEID(Ret));
+						if (errors_pass()) return {};
 
 						assert(0 && "the lua function's return value could not be converted."
 								"if you want to handle this error use luabind::set_error_callback()");
@@ -198,6 +201,7 @@ namespace luabind
 #else
 						error_callback_fun e = get_error_callback();
 						if (e) e(L);
+						if (errors_pass()) return {};
 	
 						assert(0 && "the lua function threw an error and exceptions are disabled."
 							"if you want to handle this error use luabind::set_error_callback()");
@@ -214,6 +218,7 @@ namespace luabind
 #else
 						cast_failed_callback_fun e = get_cast_failed_callback();
 						if (e) e(L, LUABIND_TYPEID(Ret));
+						if (errors_pass()) return {};
 
 						assert(0 && "the lua function's return value could not be converted."
 							"if you want to handle this error use luabind::set_error_callback()");
@@ -288,6 +293,7 @@ namespace luabind
 #else
 						error_callback_fun e = get_error_callback();
 						if (e) e(L);
+						if (errors_pass()) { lua_pop(L, 1); return; }
 	
 						assert(0 && "the lua function threw an error and exceptions are disabled."
 							"if you want to handle this error use luabind::set_error_callback()");
@@ -329,6 +335,7 @@ namespace luabind
 #else
 						error_callback_fun e = get_error_callback();
 						if (e) e(L);
+						if (errors_pass()) { lua_pop(L, 1); return; }
 	
 						assert(0 && "the lua function threw an error and exceptions are disabled."
 							"if you want to handle this error use luabind::set_error_callback()");

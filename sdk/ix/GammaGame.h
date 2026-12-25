@@ -23,9 +23,15 @@ struct Stage {
 };
 inline Stage stage;
 
+// Opens a script of the running game at a line, set by the workspace
+inline std::function<void(const std::string& file,const std::string& path,int line,const std::string& mark)> openScript;
+
 class GameView: public Asset {
     using Json=nlohmann::json;
-    Json state,things=Json::array(),thing;
+    Json state,things=Json::array(),thing,errors=Json::array(),news;
+    int revision=0,chosenError=0,chosenPlace=0;
+    bool stopOnError=true;
+    ULONGLONG nextErrors=0;
     std::string note;
     char filter[64]{},section[128]{},command[256]{};
     int kind=0;
@@ -80,6 +86,8 @@ class GameView: public Asset {
         stage.link.pump();
         if (!stage.link.open()) { state=Json(); things=Json::array(); thing=Json(); return; }
         if (progress.on || stage.link.busy()>6) return; // loading, the game will answer when it can
+        if (now>=nextErrors) { nextErrors=now+250; fetch("live.errors("+std::to_string(revision)+")",&GameView::news); }
+        if (news.is_object()) learn();
         if (now>=nextState) { nextState=now+250; fetch("gre_live and gre_live.state()",&GameView::state); }
         if (!ready()) return;
         if (now>=nextThings) {
@@ -90,6 +98,87 @@ class GameView: public Asset {
         const int chosen=int(number(state,"chosen",-1));
         if (chosen<0) thing=Json();
         else if (now>=nextThing) { nextThing=now+400; fetch("gre_live.about("+std::to_string(chosen)+")",&GameView::thing); }
+    }
+
+    void learn() {
+        const auto was=errors.size();
+        revision=int(number(news,"revision"));
+        stopOnError=flag(news,"stop");
+        errors=news.value("errors",Json::array());
+        news=Json();
+        if (errors.size()>was) { chosenError=int(errors.size())-1; chosenPlace=0; }
+        chosenError=std::min(chosenError,std::max(int(errors.size())-1,0));
+    }
+    static std::string where(const Json& place) {
+        return text(place,"file")+":"+std::to_string(int(number(place,"line")));
+    }
+    static std::string brief(const Json& error) { // without the path in front, the place stands beside
+        const auto all=text(error,"text");
+        const auto end=all.find(": ",3);
+        return end!=std::string::npos && end && isdigit((unsigned char)all[end-1])?all.substr(end+2):all;
+    }
+    void go(const Json& error,const Json& place) {
+        if (openScript) openScript(text(place,"file"),text(place,"path"),int(number(place,"line")),brief(error));
+    }
+    // Errors of scripts under the picture: the list, the way to the error and the values there, as in Godot
+    void trouble(float height) {
+        if (!ImGui::BeginChild("##errors",ImVec2(0,height),ImGuiChildFlags_Borders)) { ImGui::EndChild(); return; }
+        int all=0;
+        for (auto& e:errors) all+=int(number(e,"count"));
+        ImGui::AlignTextToFramePadding();
+        ImGui::Text("Script errors: %d",all);
+        ImGui::SameLine();
+        if (ImGui::Button("Clear")) {
+            if (stage.link.open()) ask("live.forget()");
+            errors=Json::array();
+            chosenError=chosenPlace=0;
+        }
+        ImGui::SameLine();
+        ImGui::BeginDisabled(!stage.link.open());
+        if (ImGui::Checkbox("Pause on error",&stopOnError)) ask(stopOnError?"live.stop_on_error(true)":"live.stop_on_error(false)");
+        ImGui::EndDisabled();
+        if (errors.empty()) { ImGui::EndChild(); return; }
+        if (ImGui::BeginTable("##trouble",3,ImGuiTableFlags_Resizable|ImGuiTableFlags_BordersInnerV,ImVec2(0,ImGui::GetContentRegionAvail().y))) {
+            ImGui::TableSetupColumn("list",ImGuiTableColumnFlags_WidthStretch,2.2f);
+            ImGui::TableSetupColumn("way",ImGuiTableColumnFlags_WidthStretch,1.2f);
+            ImGui::TableSetupColumn("values",ImGuiTableColumnFlags_WidthStretch,1.2f);
+            ImGui::TableNextColumn();
+            ImGui::BeginChild("##list");
+            for (int i=int(errors.size())-1;i>=0;--i) {
+                const auto& e=errors[i];
+                const auto& way=e["way"];
+                const int count=int(number(e,"count"));
+                const auto line=(way.empty()?std::string():where(way[0])+"  ")+brief(e)+(count>1?"  x"+std::to_string(count):"");
+                ImGui::PushID(i);
+                if (ImGui::Selectable(line.c_str(),i==chosenError,ImGuiSelectableFlags_AllowDoubleClick)) {
+                    chosenError=i;
+                    chosenPlace=0;
+                    if (ImGui::IsMouseDoubleClicked(0) && !way.empty()) go(e,way[0]);
+                }
+                if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s",text(e,"text").c_str());
+                ImGui::PopID();
+            }
+            ImGui::EndChild();
+            const auto& e=errors[chosenError];
+            const auto& way=e["way"];
+            chosenPlace=std::min(chosenPlace,std::max(int(way.size())-1,0));
+            ImGui::TableNextColumn();
+            ImGui::BeginChild("##way");
+            for (int i=0;i<int(way.size());++i) {
+                const auto name=text(way[i],"name");
+                ImGui::PushID(i);
+                if (ImGui::Selectable((where(way[i])+(name.empty()?"":"  "+name)).c_str(),i==chosenPlace)) { chosenPlace=i; go(e,way[i]); }
+                ImGui::PopID();
+            }
+            ImGui::EndChild();
+            ImGui::TableNextColumn();
+            ImGui::BeginChild("##values");
+            if (!way.empty()) for (auto& v:way[chosenPlace]["values"])
+                ImGui::TextUnformatted((v[0].get<std::string>()+" = "+v[1].get<std::string>()).c_str());
+            ImGui::EndChild();
+            ImGui::EndTable();
+        }
+        ImGui::EndChild();
     }
 
     static BOOL CALLBACK find(HWND window,LPARAM) {
@@ -251,7 +340,7 @@ public:
     GameView() { self=this; }
     ~GameView() override { if (self==this) self=nullptr; if (stage.process) stopGame(); }
     void level_(const char* name) { region=name?name:""; }
-    void start(const std::string& name) { level=name; wanted=true; note.clear(); }
+    void start(const std::string& name) { level=name; wanted=true; note.clear(); errors=Json::array(); revision=chosenError=chosenPlace=0; }
     // The page is not in front: nobody has to draw the picture, the world goes on.
     void hide() {
         conceal();
@@ -279,6 +368,8 @@ public:
         const auto at=ImGui::GetCursorScreenPos();
         auto size=ImGui::GetContentRegionAvail();
         if (!note.empty()) size.y-=ImGui::GetTextLineHeightWithSpacing();
+        const float strip=errors.empty()?0.f:std::min(size.y*.35f,190.f);
+        if (strip) size.y-=strip+ImGui::GetStyle().ItemSpacing.y;
         if (size.x>=100 && size.y>=100) {
             keepOver(at,size);
             if (wanted) {
@@ -289,6 +380,7 @@ public:
         } else hide();
         ImGui::Dummy(size);
         if (progress.on && stage.process && size.x>=100 && size.y>=100) line(at,size);
+        if (strip) trouble(strip);
         if (!note.empty()) ImGui::TextUnformatted(note.c_str());
     }
     void inspect() override {

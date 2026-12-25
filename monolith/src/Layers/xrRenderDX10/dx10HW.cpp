@@ -695,7 +695,9 @@ void CHW::Reset(HWND hwnd)
     cd.Windowed = bWindowed;
 #endif
 
-    m_pSwapChain->SetFullscreenState(!bWindowed, NULL);
+    // In a page of the editor both calls would only bring the window to the front and take the pointer
+    const bool own = !GammaHost::owner();
+    if (own) m_pSwapChain->SetFullscreenState(!bWindowed, NULL);
     GammaHost::giveBack();
 
 #if defined(USE_DX11)
@@ -732,9 +734,9 @@ void CHW::Reset(HWND hwnd)
     mode.Height      = cd.Height;
     mode.Format      = cd.Format;
     mode.RefreshRate = cd_fs.RefreshRate;
-    CHK_DX(m_pSwapChain->ResizeTarget(&mode));
+    if (own) CHK_DX(m_pSwapChain->ResizeTarget(&mode));
 #elif defined(USE_DX10)
-    CHK_DX(m_pSwapChain->ResizeTarget(&desc));
+    if (own) CHK_DX(m_pSwapChain->ResizeTarget(&desc));
 #endif
 
 

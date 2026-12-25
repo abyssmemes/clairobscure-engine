@@ -8,6 +8,7 @@
 
 #include "pch_script.h"
 #include "script_storage.h"
+#include "../xrGame/GammaLive.h"
 #include "../xrCore/GammaSampler.h"
 #include "script_thread.h"
 #include "../xrCore/mezz_stringbuffer.h"
@@ -298,6 +299,27 @@ static void put_function(lua_State* state, u8 const* buffer, u32 const buffer_si
 #endif //-USE_LUAJIT_ONE
 
 
+// require() looks for files on the disk, but the folders of mods are joined only by the engine
+static int layered_module(lua_State* L)
+{
+	string_path name, file;
+	xr_strcpy(name, luaL_checkstring(L, 1));
+	for (char* c = name; *c; ++c)
+		if (*c == '.' || *c == '/') *c = '\\';
+	if (!FS.exist(file, "$game_scripts$", name, ".lua"))
+	{
+		lua_pushfstring(L, "\n\tno file '%s.lua' in the scripts of mods", name);
+		return 1;
+	}
+	IReader* text = FS.r_open(file);
+	if (!text) return 0;
+	string_path chunk;
+	xr_sprintf(chunk, "@%s", file);
+	const int bad = luaL_loadbuffer(L, static_cast<const char*>(text->pointer()), text->length(), chunk);
+	FS.r_close(text);
+	return bad ? ::lua_error(L) : 1;
+}
+
 CScriptStorage::CScriptStorage()
 {
 	m_current_thread = 0;
@@ -488,6 +510,11 @@ void CScriptStorage::reinit()
 	}
 
 #endif //!USE_LUAJIT_ONE
+	lua_getglobal(lua(), "package");
+	lua_getfield(lua(), -1, "loaders");
+	lua_pushcfunction(lua(), layered_module);
+	lua_rawseti(lua(), -2, int(lua_objlen(lua(), -2)) + 1);
+	lua_pop(lua(), 2);
 	bool isDebugEnabled = lua_debug;
 	luaopen_lua_extensions(lua(), isDebugEnabled);
 	disable_os_funcs(lua());
@@ -806,7 +833,7 @@ bool CScriptStorage::load_buffer(lua_State* L, LPCSTR caBuffer, size_t tSize, LP
 	if (l_iErrorCode)
 	{
 //#ifdef DEBUG
-		if (strstr(Core.Params, "-dbg")) print_output(L,caScriptName,l_iErrorCode);
+		if (GammaLive::on() || strstr(Core.Params, "-dbg")) print_output(L,caScriptName,l_iErrorCode);
 //#endif //-DEBUG
 		on_error(L);
 		return (false);
@@ -1069,7 +1096,7 @@ bool CScriptStorage::do_file(LPCSTR caScriptName, LPCSTR caNameSpaceName)
 	if (l_iErrorCode)
 	{
 //#ifdef DEBUG
-		if (strstr(Core.Params, "-dbg")) print_output(lua(),caScriptName,l_iErrorCode);
+		if (GammaLive::on() || strstr(Core.Params, "-dbg")) print_output(lua(),caScriptName,l_iErrorCode);
 //#endif
 		on_error(lua());
 		lua_settop(lua(), start);
@@ -1233,6 +1260,7 @@ bool CScriptStorage::print_output(lua_State* L, LPCSTR caScriptFileName, int iEr
 {
 	if (iErorCode)
 		print_error(L, iErorCode);
+	if (iErorCode && iErorCode != LUA_YIELD && GammaLive::on()) GammaLive::caught(L);
 
 	LPCSTR S = "see call_stack for details!";
 

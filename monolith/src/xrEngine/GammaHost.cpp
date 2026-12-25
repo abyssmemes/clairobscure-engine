@@ -74,16 +74,18 @@ void GammaHost::pointer(bool free)
 	pInput->OnAppActivate();
 }
 
+void GammaHost::let_go()
+{
+	if (owner() && GetForegroundWindow() == Device.m_hWnd) SetForegroundWindow(owner());
+}
+
 void GammaHost::frame()
 {
 	if (!owner() || gamma_loading.on || hidden()) return;
 	// Shift+F1 lets the pointer out, like in Unreal: the editor gets the focus and the player stays in the scene.
 	// A click into the picture brings the pointer back.
 	if (GetAsyncKeyState(VK_F1) & 0x8000 && GetAsyncKeyState(VK_SHIFT) & 0x8000 && GetForegroundWindow() == Device.m_hWnd)
-	{
-		SetForegroundWindow(owner());
-		return;
-	}
+		return let_go();
 	static SIZE last = {};
 	static u32 since = 0;
 	RECT r;

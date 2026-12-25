@@ -8,6 +8,7 @@
 #include "../xrEngine/xr_input.h"
 #include "../xrEngine/GammaHost.h"
 #include <string>
+#include <vector>
 
 extern ENGINE_API BOOL bShowPauseString;
 
@@ -239,6 +240,113 @@ int settings()
 	CInifile fresh(file);
 	return int(const_cast<CInifile*>(pSettings)->refresh(fresh));
 }
+struct Frame
+{
+	std::string file, path, name;
+	int line = 0;
+	std::vector<std::pair<std::string, std::string>> values;
+};
+struct Error
+{
+	std::string text;
+	u32 count = 1, frame = 0;
+	std::vector<Frame> way;
+};
+std::vector<Error> met;
+u32 revision = 0;
+bool stop_on_error = true, stopping = false;
+
+// The editor reads UTF-8, the texts of the game are in the Windows page
+std::string json(const std::string& s)
+{
+	std::string out = "\"";
+	for (u8 c : s)
+	{
+		if (c == '"' || c == '\\') out += '\\', out += char(c);
+		else if (c < 32) out += ' ';
+		else if (c < 128) out += char(c);
+		else
+		{
+			wchar_t w = L'?';
+			char part[8];
+			MultiByteToWideChar(1251, 0, LPCSTR(&c), 1, &w, 1);
+			out.append(part, WideCharToMultiByte(CP_UTF8, 0, &w, 1, part, 8, nullptr, nullptr));
+		}
+	}
+	return out + '"';
+}
+std::string value(lua_State* L, int at)
+{
+	string128 line;
+	switch (lua_type(L, at))
+	{
+	case LUA_TNIL: return "nil";
+	case LUA_TBOOLEAN: return lua_toboolean(L, at) ? "true" : "false";
+	case LUA_TNUMBER: xr_sprintf(line, "%.7g", lua_tonumber(L, at)); return line;
+	case LUA_TSTRING:
+	{
+		std::string s = lua_tostring(L, at);
+		return s.size() > 100 ? s.substr(0, 100) + "..." : s;
+	}
+	case LUA_TTABLE:
+	{
+		if (at < 0) at = lua_gettop(L) + at + 1;
+		int n = 0;
+		for (lua_pushnil(L); lua_next(L, at); lua_pop(L, 1))
+			if (++n == 1000) { lua_pop(L, 2); break; }
+		xr_sprintf(line, n == 1000 ? "table, 1000 or more" : "table, %d", n);
+		return line;
+	}
+	case LUA_TUSERDATA:
+		if (auto* object = luabind::detail::is_class_object(L, at)) return object->crep()->name();
+	default: return lua_typename(L, lua_type(L, at));
+	}
+}
+void place(Frame& to, std::string source)
+{
+	// Modules lie in folders inside of scripts
+	string_path low;
+	xr_strcpy(low, source.c_str());
+	xr_strlwr(low);
+	for (char* c = low; *c; ++c) if (*c == '/') *c = '\\';
+	const std::string all = low;
+	const size_t root = all.rfind("scripts\\"), cut = all.find_last_of('\\');
+	to.file = root != std::string::npos ? all.substr(root + 8) : cut != std::string::npos ? all.substr(cut + 1) : all;
+	string_path path;
+	FS.update_path(path, "$game_scripts$", to.file.c_str());
+	const auto* found = FS.exist(path);
+	if (found && found->vfs == 0xffffffff) to.path = found->real ? found->real : path;
+}
+// What has gone wrong since the revision, "" when it is known already
+std::string errors(int known)
+{
+	if (known == int(revision)) return "";
+	string64 line;
+	xr_sprintf(line, "{\"revision\":%u,\"stop\":%s,\"errors\":[", revision, stop_on_error ? "true" : "false");
+	std::string out = line;
+	for (auto& e : met)
+	{
+		if (&e != &met.front()) out += ',';
+		out += "{\"text\":" + json(e.text) + ",\"count\":" + std::to_string(e.count) + ",\"way\":[";
+		for (auto& f : e.way)
+		{
+			if (&f != &e.way.front()) out += ',';
+			out += "{\"file\":" + json(f.file) + ",\"path\":" + json(f.path) + ",\"name\":" + json(f.name) + ",\"line\":" + std::to_string(f.line) + ",\"values\":[";
+			for (auto& v : f.values) out += (&v != &f.values.front() ? ",[" : "[") + json(v.first) + "," + json(v.second) + "]";
+			out += "]}";
+		}
+		out += "]}";
+	}
+	return out + "]}";
+}
+LPCSTR errors_text(int known)
+{
+	static std::string kept;
+	kept = errors(known);
+	return kept.c_str();
+}
+void forget() { met.clear(); ++revision; }
+void stop_on(bool on) { stop_on_error = on; ++revision; }
 void rescan()
 {
 	FS.rescan_path(FS.get_path("$game_data$")->m_Path, TRUE);
@@ -254,6 +362,57 @@ bool on()
 
 bool flying() { return gamma_eye.on; }
 
+bool caught(lua_State* L, const char* given)
+{
+	std::string text = given ? given : lua_isstring(L, -1) ? lua_tostring(L, -1) : "an error without a text";
+	for (auto& e : met)
+		if (e.text == text)
+		{
+			if (e.frame == Device.dwFrame) return false; // the same one on its way up
+			++e.count;
+			e.frame = Device.dwFrame;
+			if (e.count < 1000 || !(e.count % 1000)) ++revision;
+			return false;
+		}
+	if (met.size() >= 100) return false;
+	Error e;
+	e.text = text;
+	e.frame = Device.dwFrame;
+	lua_Debug at;
+	for (int i = 0; e.way.size() < 12 && lua_getstack(L, i, &at); ++i)
+	{
+		lua_getinfo(L, "nSl", &at);
+		if (at.currentline <= 0) continue; // the engine itself
+		Frame f;
+		place(f, *at.source == '@' ? at.source + 1 : at.short_src);
+		f.line = at.currentline;
+		f.name = at.name ? at.name : "";
+		for (int k = 1; f.values.size() < 24; ++k)
+		{
+			LPCSTR name = lua_getlocal(L, &at, k);
+			if (!name) break;
+			if (*name != '(') f.values.emplace_back(name, value(L, -1));
+			lua_pop(L, 1);
+		}
+		e.way.push_back(f);
+	}
+	// "path:line: what", cut from the front when the path is long
+	const size_t end = text.find(": ", 3);
+	const size_t colon = end == std::string::npos ? end : text.rfind(':', end - 1);
+	if (colon != std::string::npos && colon > 0 && isdigit(u8(text[colon + 1])))
+	{
+		// The failed function may have left the stack already
+		Frame f;
+		place(f, text.substr(0, colon));
+		f.line = atoi(text.c_str() + colon + 1);
+		if (e.way.empty() || e.way[0].file != f.file || e.way[0].line != f.line) e.way.insert(e.way.begin(), f);
+	}
+	met.push_back(e);
+	++revision;
+	if (stop_on_error && g_pGameLevel && Level().bReady) stopping = true;
+	return true;
+}
+
 void frame()
 {
 	if (!on()) return;
@@ -265,6 +424,12 @@ void frame()
 	if (steps && !Device.Paused()) // the frames asked for have passed
 	{
 		if (!--steps) pause(true);
+	}
+	if (stopping && !Device.dwPrecacheFrame) // the picture may be made anew just now, then a bit later
+	{
+		stopping = false;
+		pause(true);
+		GammaHost::let_go();
 	}
 	talk();
 	if (steps && Device.Paused())
@@ -306,7 +471,10 @@ void register_script(lua_State* L)
 		def("ray", ray),
 		def("reload", reload),
 		def("settings", settings),
-		def("rescan", rescan)
+		def("rescan", rescan),
+		def("errors", errors_text),
+		def("forget", forget),
+		def("stop_on_error", stop_on)
 	];
 }
 }

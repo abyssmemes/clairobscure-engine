@@ -13,6 +13,8 @@ class TextDocument final: public Asset {
     bool inSource=false;
     char query[160]{};
     ::TextEditor editor;
+    bool foreign=false; // a script of the game that is not in the project, only to look at
+    int wantedLine=0;
 
     static bool convert(const std::string& input,UINT from,UINT to,std::string& output) {
         if (input.empty()) { output.clear(); return true; }
@@ -68,6 +70,28 @@ class TextDocument final: public Asset {
         return false;
     }
 public:
+    std::function<void()> adopt; // makes a copy in the project
+    // Puts the cursor to the line and marks it when there is something to say about it
+    void jump(int line,const std::string& mark) {
+        wantedLine=line;
+        ::TextEditor::ErrorMarkers marks;
+        if (!mark.empty()) marks[line]=mark;
+        editor.SetErrorMarkers(marks);
+    }
+    // Text of a script from the game: no saving, all kinds of line ends
+    bool look(const fs::path& name,std::string bytes) {
+        file=name;
+        if (bytes.find('\0')!=std::string::npos) return false;
+        if (bytes.compare(0,3,"\xef\xbb\xbf")==0) bytes.erase(0,3);
+        if (!convert(bytes,CP_UTF8,CP_UTF8,saved) && !convert(bytes,1251,CP_UTF8,saved)) return false;
+        saved.erase(std::remove(saved.begin(),saved.end(),'\r'),saved.end());
+        foreign=true;
+        editor.SetLanguageDefinition(::TextEditor::LanguageDefinition::Lua());
+        editor.SetShowWhitespaces(false);
+        editor.SetText(saved);
+        editor.SetReadOnly(true);
+        return true;
+    }
     static bool validName(const char* name) {
         const std::string base(name);
         return !(base.empty() || base.size()>63 || base.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789_")!=std::string::npos ||
@@ -137,6 +161,7 @@ public:
         return text()==saved;
     }
     void changedOnDisk(const fs::path& path,fs::file_time_type time) override {
+        if (foreign) return;
         if (_wcsicmp(path.c_str(),file.c_str()) || time==stamp) return;
         if (dirty()) {
             Msg("! GRE reimport: text draft preserved after external edit");
@@ -161,6 +186,7 @@ public:
     }
     bool dirty() override { return changed; }
     bool save() override {
+        if (foreign) return true;
         auto current=text();
         if (current==saved) { changed=false; return true; }
         std::string bytes;
@@ -179,6 +205,7 @@ public:
             !publish(file,bytes.data(),bytes.size(),&stamp)) return false;
         stamp=fs::last_write_time(file,ec);
         if (ec) return false;
+        editor.SetErrorMarkers({});
         saved.swap(current);
         changed=false;
         return true;
@@ -215,6 +242,12 @@ public:
         const bool search=ImGui::InputTextWithHint("##find","Find",query,sizeof(query),ImGuiInputTextFlags_EnterReturnsTrue);
         ImGui::SameLine();
         if (ImGui::Button("Next") || search) findNext();
+        if (foreign && adopt) {
+            ImGui::SameLine();
+            if (ImGui::Button("Edit in the project")) adopt();
+            ImGui::SameLine();
+            ImGui::TextDisabled("This script belongs to the game, the project gets its own copy");
+        }
         inSource=ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) && !ImGui::IsItemActive() &&
             !ImGui::IsAnyItemActive();
         const auto before=editor.UndoPosition();
@@ -223,6 +256,12 @@ public:
             (io.KeyAlt && ImGui::IsKeyDown(ImGuiKey_Backspace));
         editor.SetHandleKeyboardInputs(!ownUndo);
         editor.Render("##source");
+        if (wantedLine) {
+            const ::TextEditor::Coordinates at(std::min(wantedLine,editor.GetTotalLines())-1,0);
+            editor.SetSelection(at,at);
+            editor.SetCursorPosition(at);
+            wantedLine=0;
+        }
         editor.SetHandleKeyboardInputs(true);
         track(before);
         if (editor.IsTextChanged()) refresh();

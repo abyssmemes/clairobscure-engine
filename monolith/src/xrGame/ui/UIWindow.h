@@ -261,6 +261,8 @@ protected:
 
 	//указатель на родительское окно
 	CUIWindow* m_pParentWnd;
+	void Born();
+	void Leave();
 
 	//дочернее окно которое, захватило ввод мыши
 	CUIWindow* m_pMouseCapturer;

@@ -19,4 +19,6 @@ namespace GammaHost
 	ENGINE_API void pointer(bool free);
 	// Follows the size of the page when it stops to change
 	ENGINE_API void frame();
+	// The editor gets the focus and the pointer, the player stays in the scene
+	ENGINE_API void let_go();
 }

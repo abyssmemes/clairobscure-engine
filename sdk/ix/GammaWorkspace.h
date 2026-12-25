@@ -33,6 +33,8 @@ class Workspace {
     Asset* active = nullptr;
     Asset* pending = nullptr;
     bool selectScene = false;
+    std::string replaced; // a page that gives its place to the copy in the project
+    struct { std::string name; int line=0; std::string mark; } wanted;
     Asset* closing=nullptr;
     Asset* releaseAfterFrame=nullptr;
     bool promptShown=false;
@@ -193,7 +195,60 @@ class Workspace {
             }
             if (!open) close = doc.asset;
         }
+        if (!replaced.empty()) {
+            const auto old=std::find_if(documents.begin(),documents.end(),[&](const Document& d){ return d.key==replaced.c_str(); });
+            if (old==documents.end()) replaced.clear();
+            else if (active!=old->asset && !pending) { close=old->asset; replaced.clear(); } // the copy is in front already
+        }
         if (close) requestClose(close);
+    }
+    // A script named by the running game. The own one of the project is opened to be changed, any other only to look at.
+    void script(const std::string& name,const std::string& path,int line,const std::string& mark) {
+        namespace fs=std::filesystem;
+        if (name.empty() || name.find("..")!=std::string::npos || fs::path(name).has_root_path()) return;
+        std::error_code error;
+        const auto own=fs::current_path(error)/"gamedata"/"scripts"/name;
+        std::string key;
+        if (fs::exists(own,error)) {
+            const xr_path file(own.string().c_str());
+            open(file);
+            xr_string plain=file.lexically_normal().string().c_str();
+            xr_strlwr(plain);
+            key=plain.c_str();
+        } else {
+            key="look:"+name;
+            const auto known=std::find_if(documents.begin(),documents.end(),[&](const Document& d){ return d.key==key.c_str(); });
+            if (known!=documents.end()) pending=known->asset;
+            else {
+                std::string bytes;
+                std::ifstream input(path,std::ios::binary);
+                if (!path.empty() && input) bytes.assign(std::istreambuf_iterator<char>(input),{});
+                else if (FS.exist("$game_scripts$",name.c_str())) {
+                    if (auto* r=FS.r_open("$game_scripts$",name.c_str())) {
+                        bytes.assign(static_cast<const char*>(r->pointer()),r->elapsed());
+                        FS.r_close(r);
+                    }
+                }
+                auto* view=new TextDocument;
+                if (bytes.empty() || !view->look(name,bytes)) { xr_delete(view); Msg("! GRE: no text of %s",name.c_str()); return; }
+                view->adopt=[this,name,key,line,mark,bytes]() {
+                    std::error_code bad;
+                    const auto file=std::filesystem::current_path(bad)/"gamedata"/"scripts"/name;
+                    std::filesystem::create_directories(file.parent_path(),bad);
+                    std::string text;
+                    for (size_t i=0;i<bytes.size();++i) if (bytes[i]!='\r') { if (bytes[i]=='\n') text+='\r'; text+=bytes[i]; }
+                    if (std::filesystem::exists(file,bad)) return;
+                    std::ofstream out(file,std::ios::binary);
+                    if (!out.write(text.data(),text.size())) return;
+                    out.close();
+                    replaced=key;
+                    wanted={name,line,mark};
+                };
+                documents.push_back({key.c_str(),(name+"###gre-look-"+name).c_str(),nullptr,view});
+                pending=view;
+            }
+        }
+        for (auto& doc:documents) if (doc.key==key.c_str()) static_cast<TextDocument*>(doc.asset)->jump(line,mark);
     }
 
     void remove(Asset* view) {
@@ -271,6 +326,11 @@ public:
         return view;
     }
     void finishFrame() {
+        if (!wanted.name.empty()) {
+            const auto now=wanted;
+            wanted={};
+            script(now.name,"",now.line,now.mark);
+        }
         for (auto& doc:documents) if (doc.key=="game") {
             auto* view=static_cast<GameView*>(doc.asset);
             view->tick();
@@ -760,6 +820,7 @@ public:
         history.command=[](bool forward){return get().travel(forward);};
         reimport.start();
         IXSetDocumentTabs([](){ get().tabs(); });
+        openScript=[](const std::string& file,const std::string& path,int line,const std::string& mark){ get().script(file,path,line,mark); };
     }
     void detach() {
         history.command=nullptr;
