@@ -15,6 +15,7 @@
 #include "GammaActor.h"
 #include "GammaGame.h"
 #include "GammaCatalog.h"
+#include "GammaImport.h"
 #include "GammaSceneSync.h"
 #include "GammaParticles.h"
 #include "Viewports/ViewportParticle.h"
@@ -355,6 +356,7 @@ public:
             if (doc.asset!=active) view->hide();
         }
         sceneSync.tick(Catalog::get().carrying());
+        if (!Catalog::get().carrying() && !Scene->locked() && !LTools->IsCompilerRunning()) Importer::get().tick();
         if (!ImGui::IsAnyItemActive()) history.endDrag();
         // ImGui draw commands retain the viewport texture until Present.
         if (!changedShaders.empty()) {
@@ -895,6 +897,16 @@ public:
         if (!UI->IsPlayInEditor()) commandDialog();
         openModel=[this](const std::string& name) { openVisual(name.c_str()); };
         sceneShown=[this] { return !active; };
+        importFile=[] {
+            wchar_t name[MAX_PATH]{};
+            OPENFILENAMEW ask{sizeof(ask)};
+            ask.hwndOwner=GetActiveWindow();
+            ask.lpstrFilter=L"Blender (*.glb, *.blend)\0*.glb;*.blend\0";
+            ask.lpstrFile=name;
+            ask.nMaxFile=MAX_PATH;
+            ask.Flags=OFN_FILEMUSTEXIST|OFN_NOCHANGEDIR|OFN_EXPLORER;
+            if (GetOpenFileNameW(&ask)) Importer::get().drop(name);
+        };
         Catalog::get().draw();
         textDialog();
         if (choosingVisual) {

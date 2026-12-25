@@ -411,6 +411,12 @@ public:
             else ++it;
         }
     }
+    void forget(const std::string& key) {
+        const auto it=pictures.find(key);
+        if (it==pictures.end()) return;
+        if (it->second.surface) it->second.surface->Release();
+        pictures.erase(it);
+    }
     void* find(const std::string& key) {
         auto& p=pictures[key];
         p.used=frame;

@@ -22,7 +22,6 @@ function knot(p)
 	return best or db.actor:game_vertex_id()
 end
 
--- visual: a thing of the physics that looks like this model
 -- Why this section can not live in the scene, nil when it can
 function broken(section)
 	if not ini_sys:section_exist(section) then return "There is no " .. section end
@@ -33,6 +32,7 @@ function broken(section)
 	if live and not live.has_profile(profile) then return section .. " needs the character " .. profile .. ", there is no such one" end
 end
 
+-- visual: a thing of the physics that looks like this model, "model@motion" when it moves by itself
 function put(section, p, visual, turn)
 	local why = broken(section)
 	if why then return nil, why end
@@ -61,7 +61,9 @@ function put(section, p, visual, turn)
 	if se and visual and class:find("^O_PHYS") then
 		local data = utils_stpk.get_object_data(se)
 		if data then
-			data.visual_name = visual
+			local model, motion = visual:match("^(.-)@(.+)$")
+			data.visual_name = model or visual
+			if motion then data.skeleton_name = motion end -- the name that utils_stpk has for the first motion
 			utils_stpk.set_physic_data(data, se) -- set_object_data does not know this class
 		end
 	end

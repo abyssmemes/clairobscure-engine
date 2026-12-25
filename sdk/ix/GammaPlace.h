@@ -2,6 +2,7 @@
 // From the library into the scene of the editor. While an entry is dragged, the real object already stands under the
 // mouse, as in Unreal. Letting go keeps it in the level as one step of undo, Escape takes it back.
 #include "GammaGame.h"
+#include "GammaGltf.h"
 #include "GammaStillSource.h"
 #include "GammaThumbnail.h"
 #include "../xrServerEntities/xrServer_Objects_Abstract.h"
@@ -53,6 +54,8 @@ class Placer {
                     return nullptr;
                 }
                 spawn->m_SpawnData.m_Visual->source->set_visual(ref.c_str());
+                const auto action=Gltf::action(ref); // the first one plays
+                if (!action.empty()) spawn->m_SpawnData.m_Visual->source->startup_animation=action.c_str();
                 spawn->m_SpawnData.m_Visual->OnChangeVisual();
                 return object;
             }

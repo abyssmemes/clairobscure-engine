@@ -247,7 +247,9 @@ hook('LevelEditor.cpp', [
   null,
   // The game runs in its own window next to the editor.
   ['if (GammaSDK::game.event(Event)) continue;\n\t\t\t',''],
-  ['if (!NeedExit && !GammaSDK::playing()) GammaSDK::Project','if (!NeedExit) GammaSDK::Project']
+  ['if (!NeedExit && !GammaSDK::playing()) GammaSDK::Project','if (!NeedExit) GammaSDK::Project'],
+  null,
+  [/(\t+)case SDL_EVENT_KEY_DOWN:/,'$1case SDL_EVENT_DROP_FILE:\n$1\tif (Event.drop.data) GammaSDK::Importer::get().drop(std::filesystem::path(reinterpret_cast<const char8_t*>(Event.drop.data)));\n$1\tbreak;\n$&']
 ]);
 hook('UI/UIMainMenuForm.cpp', [
   ['#include "IconsFontAwesome6.h"','$&\n'+include],
@@ -825,6 +827,10 @@ source('src/xrCore/LocatorAPI.cpp',[
 // Covers of GAMMA may lack a direction or be unknown to the editor. Such a loophole is not drawn, the scene stays.
 source('src/xrServerEntities/xrServer_Objects_Alife_Smartcovers.cpp',[
   ['\t\tm_draw_data.resize\t\t(m_draw_data.size()+1);','\t\tbool complete = true;\n\t\tfor (const char* key : {"id", "fov_position", "fov_direction", "enter_direction", "fov", "range"})\n\t\t\tif (luabind::object field = table[key]; luabind::get_type(field) == LUA_TNIL) complete = false;\n\t\tif (!complete)\n\t\t\tcontinue;\n$&'],
+]);
+// A model whose motions could not be read stands still and does not close the editor.
+source('src/Layers/xrRender/SkeletonAnimated.cpp',[
+  [/(MotionID CKinematicsAnimated::ID_Cycle_Safe[^}]*?&m_Motions\[k\]\.motions;)/,'$1\n\t\tif (!s_mots->cycle()) continue;'],
 ]);
 for(const name of git('diff','HEAD','--name-only','-z').split('\0')){
   if(name && !hooks.has(name)) throw Error('Unexpected IX-Ray source changes: '+name);

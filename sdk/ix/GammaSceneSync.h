@@ -15,9 +15,10 @@
 namespace GammaSDK {
 class SceneSync {
     struct One {
-        std::string section,visual;
+        std::string section,visual,motion;
         Fvector p{},a{};
-        bool same(const One& o) const { return section==o.section && visual==o.visual; }
+        bool same(const One& o) const { return section==o.section && visual==o.visual && (motion.empty() || o.motion.empty() || motion==o.motion); }
+        std::string look() const { return motion.empty()?visual:visual+"@"+motion; } // as the game gets it
         bool stands(const One& o) const { return p.distance_to(o.p)<.02f && (!placed || a.distance_to(o.a)<.02f); }
         bool placed=false; // not in the file of the game: the game knows it only from here
     };
@@ -50,7 +51,10 @@ class SceneSync {
             if (!thing(section)) continue;
             One one;
             one.section=section;
-            if (auto* v=point->m_SpawnData.m_Visual) if (const char* name=v->source->get_visual()) one.visual=name;
+            if (auto* v=point->m_SpawnData.m_Visual) if (const char* name=v->source->get_visual()) {
+                one.visual=name;
+                if (v->source->startup_animation.size() && *v->source->startup_animation.c_str()!='$') one.motion=v->source->startup_animation.c_str();
+            }
             one.p=point->GetPosition();
             one.a=point->GetRotation();
             list.emplace(point->GetName(),std::move(one));
@@ -215,7 +219,7 @@ public:
             char numbers[160];
             snprintf(numbers,sizeof(numbers),"%.3f,%.3f,%.3f,%.4f,%.4f,%.4f",one.p.x,one.p.y,one.p.z,one.a.x,one.a.y,one.a.z);
             std::string visual;
-            for (char c:one.visual) { if (c=='\\') visual+='\\'; visual+=c; }
+            for (char c:one.look()) { if (c=='\\') visual+='\\'; visual+=c; }
             GameView::tell("gre_edits.scene(\""+std::string(what)+"\",\""+name+"\",\""+one.section+"\",\""+visual+"\","+numbers+")");
         });
         auto more=extras();
@@ -227,6 +231,12 @@ public:
         given=std::move(more);
         sent=std::move(list);
         if (other) write(); // the game reads it again when it loads
+    }
+    // The model has changed on the disk: the running game takes it anew
+    void again(const std::string& ref) {
+        for (auto it=given.begin();it!=given.end();) it=!strcmp(it->second.kind,"model") && ref==it->second.bytes.c_str()?given.erase(it):std::next(it);
+        for (auto& [name,one]:sent) if (one.visual==ref) one.visual.clear();
+        seen=0;
     }
     // The list for a game that starts now
     bool begin(const std::filesystem::path& to) {
@@ -245,7 +255,7 @@ private:
         compare(shipped,sent,[&](const char* what,const std::string& name,const One& one) {
             char line[512];
             snprintf(line,sizeof(line),"%05d = %s, %s, %s, %s, %.3f, %.3f, %.3f, %.4f, %.4f, %.4f\n",++count,what,name.c_str(),one.section.c_str(),
-                one.visual.empty()?"-":one.visual.c_str(),one.p.x,one.p.y,one.p.z,one.a.x,one.a.y,one.a.z);
+                one.visual.empty()?"-":one.look().c_str(),one.p.x,one.p.y,one.p.z,one.a.x,one.a.y,one.a.z);
             out<<line;
         });
         out<<"[extras]\n";

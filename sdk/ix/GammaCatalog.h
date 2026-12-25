@@ -9,6 +9,7 @@
 
 namespace GammaSDK {
 inline std::function<void(const std::string& model)> openModel;
+inline std::function<void()> importFile;
 
 class Catalog {
     enum Kind { Thing, Model, Sound, Particle, Texture, Script };
@@ -399,6 +400,19 @@ public:
     bool carrying() const { return placer.carrying(); }
     void close() { sound.destroy(); Thumbnails::get().stop(); }
     size_t size() const { return all.size(); }
+    void say(const std::string& text) { note=text; }
+    // A model that has just come into the project
+    void show(const std::string& ref) {
+        Thumbnails::get().forget("m:"+ref);
+        ready=true;
+        gather();
+        folder="Models/imported";
+        search[0]=0;
+        note=ref.substr(ref.find_last_of('\\')+1)+" is imported, drag it into the scene";
+        front=true;
+        sift();
+        for (int i=0;i<int(shown.size());++i) if (all[shown[i]].name==ref) chosen=i;
+    }
     // The same for programs: look through a folder, find, put into the scene. What is found is shown in the window too
     void serve(const nlohmann::json& args,nlohmann::json& reply,std::string& error) {
         auto text=[&](const char* key) { return args.contains(key) && args[key].is_string()?args[key].get<std::string>():std::string(); };
@@ -448,6 +462,9 @@ public:
                 ImGui::SameLine();
                 ImGui::SetNextItemWidth(110);
                 ImGui::SliderFloat("##size",&tile,56,180,"size %.0f");
+                ImGui::SameLine();
+                if (importFile && ImGui::Button("Import")) importFile();
+                if (ImGui::IsItemHovered()) ImGui::SetTooltip("A .glb or .blend file. Dropping it on the window does the same");
                 ImGui::SameLine();
                 if (!note.empty()) ImGui::TextColored(ImVec4(1,.72f,.4f,1),"%s",note.c_str());
                 else ImGui::TextDisabled("%d. Drag into the scene, a double click opens or plays",int(shown.size()));

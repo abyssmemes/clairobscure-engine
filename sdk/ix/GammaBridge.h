@@ -607,6 +607,12 @@ class Bridge {
                 return true;
             };
         }
+        if (op=="import") return once([args](Json& reply,std::string& error) {
+            const std::filesystem::path file(reinterpret_cast<const char8_t*>(text(args,"file").c_str()));
+            std::error_code bad;
+            if (!std::filesystem::is_regular_file(file,bad) || !Importer::get().drop(file)) error="Give a .glb or .blend file";
+            else reply={{"importing",file.filename().string()}};
+        });
         if (op=="stop") return once([](Json& reply,std::string&){ stopGame(); reply={{"playing",playing()}}; });
         return {};
     }
