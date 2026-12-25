@@ -105,12 +105,24 @@ void script_attachment::RemoveAttachment(script_attachment* child)
 
 void script_attachment::Render(IKinematics* model, Fmatrix* mat)
 {
+	// counted from the parent, as in player_hud, so that things on hands do not tremble far from the middle of the world
+	Fvector from = mat->c, lost = {mat->_14_, mat->_24_, mat->_34_};
+	if (!(_abs(lost.x) < .001f && _abs(lost.y) < .001f && _abs(lost.z) < .001f)) lost.set(0, 0, 0);
+	Fmatrix parent = *mat;
+	parent.c.set(0, 0, 0);
+	parent._14_ = parent._24_ = parent._34_ = 0;
 	if (!model || (m_bone_callbacks[0] && m_bone_callbacks[0]->m_bone_id != BI_NONE))
-		m_transform = *mat;
+		m_transform = parent;
 	else
-		m_transform.mul_43(*mat, BoneTransform(model));
+		m_transform.mul_43(parent, BoneTransform(model));
 
 	m_transform.mulB_43(m_offset);
+	const Fvector way = m_transform.c;
+	m_transform.c.add(from);
+	Fmatrix place = m_transform;
+	place._14_ = way.x + lost.x - (m_transform.c.x - from.x);
+	place._24_ = way.y + lost.y - (m_transform.c.y - from.y);
+	place._34_ = way.z + lost.z - (m_transform.c.z - from.z);
 
 	if (m_script_light)
 	{
@@ -133,14 +145,14 @@ void script_attachment::Render(IKinematics* model, Fmatrix* mat)
 		m_kinematics->CalculateBones(TRUE);
 	}
 
-	::Render->set_Transform(&m_transform);
+	::Render->set_Transform(&place);
 	::Render->add_Visual(m_model);
 
 	if (m_children.size())
 	{
 		for (auto& pair : m_children)
 		{
-			pair.second->Render(m_kinematics, &m_transform);
+			pair.second->Render(m_kinematics, &place);
 		}
 	}
 }

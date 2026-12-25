@@ -1304,6 +1304,16 @@ void CLevel::script_gc()
 	static int worst = 0;
 	worst = _max(worst, now);
 	if (now < clean) clean = now;
+	// A script that litters faster than the small steps clean would fill all the room there is and end the game.
+	// Then the steps grow, and near the edge everything is cleaned at once: a pause is better than an end.
+	static int swept = 0;
+	const bool crowded = now > 320 * 1024;
+	if (now > 600 * 1024 && now > swept + 60 * 1024)
+	{
+		lua_gc(lua, LUA_GCCOLLECT, 0);
+		clean = swept = lua_gc(lua, LUA_GCCOUNT, 0);
+		Msg("! Scripts filled %d MB, %d MB after cleaning", now >> 10, clean >> 10);
+	}
 	// Scripts themselves do not stop to clean, this thread does it beside the picture. Only when a lot is made without
 	// a single frame, as while the world appears, they begin on their own.
 	const int spare = _max(now / 2, 64 * 1024);
@@ -1316,9 +1326,9 @@ void CLevel::script_gc()
 	// What a step costs depends on what lies in it, from 1 to 200 ms, so the time is watched too.
 	CTimer spent;
 	spent.Start();
-	const float limit = now > clean * 3 ? .012f : .004f;
+	const float limit = crowded || now > clean * 3 ? .012f : .004f;
 	bool over = false;
-	for (int left = psLUA_GCSTEP; left > 0 && !over && spent.GetElapsed_sec() < limit; --left)
+	for (int left = crowded ? 100000 : psLUA_GCSTEP; left > 0 && !over && spent.GetElapsed_sec() < limit; --left)
 		over = lua_gc(lua, LUA_GCSLICE, 0) != 0;
 	if (over) clean = lua_gc(lua, LUA_GCCOUNT, 0);
 	going = !over;

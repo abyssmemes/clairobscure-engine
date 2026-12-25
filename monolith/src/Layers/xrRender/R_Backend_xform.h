@@ -37,6 +37,9 @@ public:
 
 private:
 	bool m_bInvWValid;
+	bool m_from_eye = false; // the view is the one of the player's eyes
+	Fvector m_fine = {0, 0, 0}; // what was lost when the place in the world was rounded, for things in hands
+	void world_view();
 public:
 	R_xforms();
 	void unmap();

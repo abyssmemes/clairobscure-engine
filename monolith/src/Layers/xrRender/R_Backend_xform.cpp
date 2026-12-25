@@ -3,23 +3,47 @@
 
 #include "r_backend_xform.h"
 
+// Kilometres away from the middle of the world a place is rounded to half a millimetre, and hands so near the eyes
+// tremble by a point or two. For near things the way from the eyes is counted, not the place in the world.
+void R_xforms::world_view()
+{
+	m_wv.mul_43(m_v, m_w);
+	if (!m_from_eye) return;
+	Fvector way;
+	way.sub(m_w.c, Device.vCameraPosition);
+	if (way.square_magnitude() > 9.f) return;
+	way.add(m_fine);
+	m_v.transform_dir(m_wv.c, way);
+}
+
 void R_xforms::set_W(const Fmatrix& m)
 {
 	m_w.set(m);
-	m_wv.mul_43(m_v, m_w);
+	// player_hud leaves the lost part in the unused column
+	m_fine.set(m._14_, m._24_, m._34_);
+	if (!(_abs(m_fine.x) < .001f && _abs(m_fine.y) < .001f && _abs(m_fine.z) < .001f)) m_fine.set(0, 0, 0);
+	m_w._14_ = m_w._24_ = m_w._34_ = 0;
+	world_view();
 	m_wvp.mul(m_p, m_wv);
 	if (c_w) RCache.set_c(c_w, m_w);
 	if (c_wv) RCache.set_c(c_wv, m_wv);
 	if (c_wvp) RCache.set_c(c_wvp, m_wvp);
 	m_bInvWValid = false;
 	if (c_invw) apply_invw();
-	RCache.set_xform(D3DTS_WORLD, m);
+	RCache.set_xform(D3DTS_WORLD, m_w);
 }
 
 void R_xforms::set_V(const Fmatrix& m)
 {
 	m_v.set(m);
-	m_wv.mul_43(m_v, m_w);
+	m_from_eye = !memcmp(&m, &Device.mView, sizeof(Fmatrix));
+	if (m_from_eye)
+	{
+		Fvector eye;
+		m.transform_tiny(eye, Device.vCameraPosition);
+		m_from_eye = eye.square_magnitude() < .0001f;
+	}
+	world_view();
 	m_vp.mul(m_p, m_v);
 	m_wvp.mul(m_p, m_wv);
 	if (c_v) RCache.set_c(c_v, m_v);

@@ -1,5 +1,6 @@
 ﻿#include "pch_script.h"
 #include "entity_alive.h"
+#include "GammaBeasts.h"
 #include "inventoryowner.h"
 #include "inventory.h"
 #include "../xrphysics/physicsshell.h"
@@ -535,7 +536,7 @@ ALife::ERelationType CEntityAlive::tfGetRelationType(const CEntityAlive* tpEntit
 bool CEntityAlive::is_relation_enemy(const CEntityAlive* tpEntityAlive) const
 {
 	return ((tfGetRelationType(tpEntityAlive) == ALife::eRelationTypeEnemy) ||
-		(tfGetRelationType(tpEntityAlive) == ALife::eRelationTypeWorstEnemy));
+		(tfGetRelationType(tpEntityAlive) == ALife::eRelationTypeWorstEnemy) || GammaBeasts::enemies(*this, *tpEntityAlive));
 }
 
 void CEntityAlive::UpdateBloodDrops()

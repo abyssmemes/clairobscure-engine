@@ -1,4 +1,5 @@
 #pragma once
+#include "../../../GammaBeasts.h"
 #define TEMPLATE_SPECIALIZATION template <\
 	typename _Object\
 >
@@ -38,7 +39,8 @@ void CStateMonsterEatingAbstract::execute()
 	if (time_last_eat + u32(1000 / object->db().m_fEatFreq) < Device.dwTimeGlobal)
 	{
 		object->ChangeSatiety(object->db().m_fEatSlice);
-		corpse->m_fFood -= object->db().m_fEatSliceWeight;
+		corpse->m_fFood -= object->db().m_fEatSliceWeight * GammaBeasts::appetite(*object);
+		GammaBeasts::eaten(*corpse);
 		time_last_eat = Device.dwTimeGlobal;
 	}
 }

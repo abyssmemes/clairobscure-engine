@@ -394,7 +394,7 @@ function goals_of_squads()
         local p=v:game_point()
         local w={id=squad.id,kind=squad.player_id,beast=is_squad_monster[squad.player_id],level=v:level_id(),x=p.x,y=p.y,z=p.z,rank=rank_of(squad)}
         w.home=w.level
-        local den=w.beast and squad.respawn_point_id and alife_object(squad.respawn_point_id)
+        local den=w.beast and gre_beasts.den(squad) or w.beast and squad.respawn_point_id and alife_object(squad.respawn_point_id)
         if den then w.home,w.den=game_graph():vertex(den.m_game_vertex_id):level_id(),den.position end
         return w
     end

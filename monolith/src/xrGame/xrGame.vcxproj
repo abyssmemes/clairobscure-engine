@@ -3075,6 +3075,7 @@
     <ClCompile Include="LevelDebugScript.cpp" />
     <ClCompile Include="Level_Bullet_Manager.cpp" />
     <ClCompile Include="GammaSquad.cpp" />
+    <ClCompile Include="GammaBeasts.cpp" />
     <ClCompile Include="GammaTune.cpp">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
       <ForcedIncludeFiles />

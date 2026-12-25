@@ -1,4 +1,5 @@
 #include "stdafx.h"
+#include "../../GammaBeasts.h"
 #include "monster_enemy_manager.h"
 #include "BaseMonster/base_monster.h"
 #include "../ai_monsters_misc.h"
@@ -96,6 +97,7 @@ void CMonsterEnemyManager::update()
 	enemy_see_me = is_faced(enemy, monster);
 
 	// обновить опасность врага
+	const bool afraid = danger_type == eStrong && prev_enemy == enemy;
 	danger_type = eNone;
 
 	switch (dwfChooseAction(0, monster->panic_threshold(), 0.f, 0.f, 0.f, monster->g_Team(), monster->g_Squad(),
@@ -109,6 +111,8 @@ void CMonsterEnemyManager::update()
 	case 0: danger_type = eWeak;
 		break;
 	}
+	if (const GammaBeasts::Mood mood = GammaBeasts::mood(*monster, *enemy, afraid))
+		danger_type = mood == GammaBeasts::Afraid ? eStrong : eWeak;
 
 	// обновить флаги
 	flags.zero();
