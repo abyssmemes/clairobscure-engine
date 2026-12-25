@@ -15,6 +15,7 @@ class TextDocument final: public Asset {
     ::TextEditor editor;
     bool foreign=false; // a script of the game that is not in the project, only to look at
     int wantedLine=0;
+    int painted=-1;
 
     static bool convert(const std::string& input,UINT from,UINT to,std::string& output) {
         if (input.empty()) { output.clear(); return true; }
@@ -255,7 +256,15 @@ public:
         const bool ownUndo=(io.KeyCtrl && (ImGui::IsKeyDown(ImGuiKey_Z) || ImGui::IsKeyDown(ImGuiKey_Y))) ||
             (io.KeyAlt && ImGui::IsKeyDown(ImGuiKey_Backspace));
         editor.SetHandleKeyboardInputs(!ownUndo);
+        if (const int now=lightTheme(); painted!=now) {
+            painted=now;
+            auto colors=now ? ::TextEditor::GetLightPalette() : ::TextEditor::GetDarkPalette();
+            colors[size_t(::TextEditor::PaletteIndex::Background)]=ImGui::GetColorU32(ImGuiCol_WindowBg);
+            editor.SetPalette(colors);
+        }
+        ImGui::PushFont(ImGui::GetIO().Fonts->Fonts[0],0); // letters of one width
         editor.Render("##source");
+        ImGui::PopFont();
         if (wantedLine) {
             const ::TextEditor::Coordinates at(std::min(wantedLine,editor.GetTotalLines())-1,0);
             editor.SetSelection(at,at);

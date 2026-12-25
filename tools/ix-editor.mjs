@@ -298,7 +298,11 @@ hook('UI/UIMainMenuForm.cpp', [
   null,
   ['if (ImGui::MenuItem("Gamma Ray Weather"))','if (ImGui::MenuItem("Game")) GammaSDK::Workspace::get().openGame();\n\t\t\t$&'],
   null,
-  ['"Gamma Ray Weather"','"Weather"']
+  ['"Gamma Ray Weather"','"Weather"'],
+  null,
+  ['ImGui::GetWindowWidth() - 405','ImGui::GetWindowWidth() - 460'],
+  [/if \(ImGui::Checkbox\("All helpers"/,'ImGui::PushStyleColor(ImGuiCol_Border, XRay::ImGui::GetEditorColor(XRay::ImGui::EEditorColors::ButtonBorderTint).Value);\n\t\t\tImGui::SetCursorPosY((UI->GetMenuBarButtonHeight() - ImGui::GetFontSize()) / 2.f - ImGui::GetStyle().FramePadding.y);\n\t\t\t$&'],
+  [/(UIObjectList::Show\(\);\s*\}\s*\})/,'$1\n\t\t\tImGui::PopStyleColor();']
 ]);
 source('src/Editors/xrECore/Editor/EditObjectProps.cpp',[[/^\s*PHelper\(\).CreateCaption\(items, PrepareKey\(pref, "Face Count"\)[^\n]*/m,'']]);
 hook('Nodes/UIMacroView.cpp', [
@@ -318,7 +322,20 @@ core('imgui_EditorEx.h',[
 ]);
 core('imgui_EditorEx.cpp',[
   ['ECORE_API bool IXBeginMainMenuBar()', 'static void (*greTabs)() = nullptr;\nECORE_API void IXSetDocumentTabs(void (*draw)()) { greTabs = draw; }\n$&'],
-  ['for (const auto& [Name, Callback] : UI->GeneralTabs)','if (greTabs) greTabs();\n\t\t\telse $&']
+  ['for (const auto& [Name, Callback] : UI->GeneralTabs)','if (greTabs) greTabs();\n\t\t\telse $&'],
+  null,
+  ['#include "ModernUI.h"','$&\n#include "../xrEUI/xrUITheme.h"\n#include <SDL3/SDL.h>\n#include "../../../../../../sdk/ix/GammaTheme.h"'],
+  ['button_w * 3 + style.WindowPadding.x','button_w * 4 + style.WindowPadding.x'],
+  ['{ button_w * 3,button_h }','{ button_w * 4,button_h }'],
+  ['		if (ImGui::ImageButton("##IXEndMainMenuBar01"','		// The dark or the light look, always at hand\n		{\n			auto& theme = CUIThemeManager::Get();\n			const bool light = theme.ThemeID == 1;\n			ImGui::PushFont(nullptr, ImGui::GetStyle().FontSizeBase * 1.35f);\n			ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(0, 0));\n			if (ImGui::Button(light ? ICON_FA_MOON "##theme" : "##theme", ControlButtonSize)) theme.Switch(light ? 0 : 1);\n			if (!light) GammaSDK::drawSun(ImGui::GetWindowDrawList(), (ImGui::GetItemRectMin() + ImGui::GetItemRectMax()) * .5f, ImGui::GetFontSize() * .2f);\n			ImGui::PopFont();\n			ImGui::PopStyleVar();\n			ImGui::SetItemTooltip(light ? "Dark theme" : "Light theme");\n		}\n		ImGui::SameLine();\n\n$&'],
+  [/(ImGui::ImageButton\("##IXEndMainMenuBar0\d"[^\n]*), ImageSize\)\)/g,'$1, ImageSize, ImVec2(0, 0), ImVec2(1, 1), ImVec4(0, 0, 0, 0), ImGui::GetStyle().Colors[ImGuiCol_Text]))'],
+  ['ImVec4(81.f/255.f,36.f/255.f,40.f/255,1.f)','ImVec4(.81f, .13f, .18f, 1.f)'],
+  ['ImVec4(71.f/255.f,24.f/255.f,28.f/255,1.f)','ImVec4(.64f, .05f, .15f, 1.f)']
+]);
+core('ErrorCollectorUI.cpp',[
+  ['#include "stdafx.h"','$&\n#include <SDL3/SDL.h>\n#include "../../../../../../sdk/ix/GammaTheme.h"'],
+  ['ImGui::PushStyleColor(ImGuiCol_Text, Color);','ImGui::PushStyleColor(ImGuiCol_Text, GammaSDK::ink(Color));'],
+  ['ImGui::TextColored(ImVec4(0.55f, 0.75f, 1.0f, 1.0f),','ImGui::TextColored(GammaSDK::ink(ImVec4(0.55f, 0.75f, 1.0f, 1.0f)),']
 ]);
 hook('Viewports/IViewport.h',[
   ['virtual void Render() = 0;', '$&\n    UIRenderForm& form() { return View; }']
@@ -511,7 +528,45 @@ core('device.cpp',[
 source('src/Editors/xrEUI/XrUIManager.cpp',[
   ['io.ConfigFlags |= ImGuiConfigFlags_ViewportsEnable;','io.ConfigFlags &= ~ImGuiConfigFlags_ViewportsEnable;'],null,
   ['#include "imgui_internal.h"','$&\n#include "../../../../../sdk/ix/GammaDock.h"'],
-  ['ImGui::DockSpace(dockMain);','GammaSDK::initialLayout(dockMain);\n\t\t$&']
+  ['ImGui::DockSpace(dockMain);','GammaSDK::initialLayout(dockMain);\n\t\t$&'],
+  null,
+  // Two looks, dark and light, and letters of the system; the fixed ones stay the first font, for code
+  ['	CUIThemeManager::Get().InitDefault();','	CUIThemeManager::Get().InitDefault(GammaSDK::savedTheme(CUIThemeManager::Get().ThemeID==1 ? 1 : 0));'],
+  ['#include "../../../../../sdk/ix/GammaDock.h"','$&\n#include "../../../../../sdk/ix/GammaTheme.h"'],
+  ['	if (!OldFont.empty())\n','	if (const char* letters = "C:\\\\Windows\\\\Fonts\\\\segoeui.ttf"; std::filesystem::exists(letters))\n	{\n		FontsStorage["segoeui.ttf"] = io.Fonts->AddFontFromFileTTF(letters, XRay::ImGui::GetEditorSize(XRay::ImGui::EEditorSizes::FontSize));\n		io.FontDefault = FontsStorage["segoeui.ttf"];\n		ImCurrentFont = "segoeui.ttf";\n	}\n	$&'],
+  ['	LazyFonts.clear();\n','$&	CUIThemeManager::Get().Apply();\n']
+]);
+source('src/Editors/xrEUI/xrUITheme.h',[
+  ['	void Show(bool value);','$&\n	// The other look, from the next frame on\n	void Switch(int id) { Wanted = id; }\n	void Apply();\n	int Wanted = -1;']
+]);
+source('src/Editors/xrEUI/xrUITheme.cpp',[
+  ['#include "../xrEUI/ModernUI.h"','$&\n#include <SDL3/SDL.h>\n#include "../../../../../sdk/ix/GammaTheme.h"'],
+  ['void CUIThemeManager::Show(bool value)','void CUIThemeManager::Apply()\n{\n	if (Wanted < 0) return;\n	InitDefault(Wanted);\n	GammaSDK::keepTheme(Wanted);\n	Wanted = -1;\n}\n\n$&'],
+  ['"Dark Blue"','"Dark"'],['"Visual Studio"','"Light"'],
+  [/\t\tImGui::SameLine\(\);\s*if \(ImGui::Button\("Dark Orange"\)\)\s*\{\s*InitDefault\(2\);\s*\}/,''],
+  ['	//style.ChildBorderSize = 0.0f;','	GammaSDK::paintTheme(ThemeID == 1);\n$&'],
+  ['style.FrameBorderSize					= 0.0f;','style.FrameBorderSize					= 1.0f;'],
+  ['style.ItemSpacing						= ImVec2(4.f, 2.f);','style.ItemSpacing						= ImVec2(6.f, 4.f);'],
+  ['style.ItemInnerSpacing					= ImVec2(2.f, 2.f);','style.ItemInnerSpacing					= ImVec2(6.f, 4.f);\n	style.PopupRounding						= 6.0f;'],
+  [/log_color_default = [\s\S]*?log_color_debug = [^\n]+/,'log_color_default = GammaSDK::ink(ImVec4(1.00f, 1.00f, 1.00f, 1.00f));\n	log_color_error = GammaSDK::ink(ImVec4(1.00f, 0.48f, 0.45f, 1.00f));\n	log_color_warning = GammaSDK::ink(ImVec4(0.89f, 0.70f, 0.25f, 1.00f));\n	log_color_debug = GammaSDK::ink(ImVec4(0.57f, 0.60f, 0.63f, 1.00f));']
+]);
+const look=(name,...rows)=>[new RegExp('std::array<ImColor, [^>]+> '+name+' =\\s*\\{[^}]*\\};'),'std::array<ImColor, 26> '+name+' =\n{\n\t'+rows.join(',\n\t')+'\n};'];
+source('src/Editors/xrEUI/ModernUI.cpp',[
+  // Base, accent, toolbar button, background, table, tab bar, panel, panel border, button, its border, icons, panel background, hover, active
+  look('DarkBlueTheme','ImColor(13, 17, 23, 255)','ImColor(31, 111, 235, 255)','ImColor(21, 27, 35, 255)','ImColor(1, 4, 9, 255)','ImColor(21, 27, 35, 255)','ImColor(1, 4, 9, 255)','ImColor(13, 17, 23, 255)','ImColor(21, 27, 35, 255)','ImColor(33, 40, 48, 255)','ImColor(61, 68, 77, 255)','ImColor(145, 152, 161, 255)','ImColor(1, 4, 9, 255)','ImColor(1.f, 1.f, 1.f, 0.07f)','ImColor(1.f, 1.f, 1.f, 0.13f)'),
+  look('VSTheme','ImColor(255, 255, 255, 255)','ImColor(9, 105, 218, 255)','ImColor(246, 248, 250, 255)','ImColor(246, 248, 250, 255)','ImColor(246, 248, 250, 255)','ImColor(246, 248, 250, 255)','ImColor(255, 255, 255, 255)','ImColor(246, 248, 250, 255)','ImColor(246, 248, 250, 255)','ImColor(209, 217, 224, 255)','ImColor(89, 99, 110, 255)','ImColor(246, 248, 250, 255)','ImColor(0.f, 0.f, 0.f, 0.06f)','ImColor(0.f, 0.f, 0.f, 0.12f)'),
+  // The mixed colours are made of the plain ones, which must be there first
+  ['	EditorColors.clear();','$&\n	for (int i = 0; i <= int(EEditorColors::TableActive); ++i) GetEditorColor(EEditorColors(i));'],
+  [/4\.0f, (\s*)\/\/ ButtonRadius/,'6.0f, $1// ButtonRadius']
+]);
+source('src/Editors/xrEUI/ModernUI_widgets.cpp',[
+  ['#include "ModernUI.h"','$&\n#include <SDL3/SDL.h>\n#include "../../../../../sdk/ix/GammaTheme.h"\n#include "../../../../../sdk/ix/GammaIcon.h"'],
+  // On the light look an icon changes its white for dark; on a pressed button it stays white
+  [/dl->AddImage\(texture, img_min, img_max\);/g,'GammaSDK::drawIcon(dl, texture, img_min, img_max, toggle && *toggle);'],
+  [/(XRay::ImGui::Button\(const char\* label[\s\S]*?)ImU32       text_col    = ::ImGui::GetColorU32\(ImGuiCol_Text\);/,'$1ImU32       text_col    = toggle && *toggle ? IM_COL32_WHITE : ::ImGui::GetColorU32(ImGuiCol_Text);']
+]);
+hook('UI/UILeftBarForm.cpp',[
+  ['					ImGui::Text(tool->ClassDesc());','					ImGui::PushStyleColor(ImGuiCol_Text, IsActive ? ImVec4(1, 1, 1, 1) : ImGui::GetStyle().Colors[ImGuiCol_Text]);\n$&\n					ImGui::PopStyleColor();']
 ]);
 core('UIRenderForm.cpp',[[/\s*\/\/Statistic\s*DrawStatistics\(\);/,'']]);
 core('ui_main.cpp',[

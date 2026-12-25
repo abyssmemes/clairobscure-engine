@@ -284,7 +284,7 @@ class Properties {
             ImGui::PushID(key.c_str());
             ImGui::TableNextColumn();
             ImGui::AlignTextToFramePadding();
-            if (changed) ImGui::TextColored(ImVec4(1,.78f,.4f,1),"%s",label(key).c_str()); else ImGui::TextUnformatted(label(key).c_str());
+            if (changed) ImGui::TextColored(ink(ImVec4(1,.78f,.4f,1)),"%s",label(key).c_str()); else ImGui::TextUnformatted(label(key).c_str());
             if (ImGui::IsItemHovered()) {
                 const auto it=known().find(key);
                 const char* tip=it==known().end()?"":groups()[it->second.first].keys[it->second.second].tip;
@@ -371,7 +371,7 @@ public:
             ImGui::EndPopup();
         }
         ImGui::EndGroup();
-        if (!note.empty()) ImGui::TextColored(ImVec4(1,.72f,.4f,1),"%s",note.c_str());
+        if (!note.empty()) ImGui::TextColored(ink(ImVec4(1,.72f,.4f,1)),"%s",note.c_str());
         ImGui::SetNextItemWidth(-170);
         ImGui::InputTextWithHint("##find","find",search,sizeof(search));
         ImGui::SameLine();

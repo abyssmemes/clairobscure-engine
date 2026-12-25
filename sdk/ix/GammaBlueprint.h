@@ -59,19 +59,19 @@ class Blueprint final: public Asset {
         check();
     }
     static ImU32 color(const std::string& type) {
-        if (type=="flow") return IM_COL32(230,230,230,255);
-        if (type=="number") return IM_COL32(125,205,150,255);
-        if (type=="flag") return IM_COL32(205,95,90,255);
-        if (type=="text") return IM_COL32(215,130,195,255);
-        if (type=="object") return IM_COL32(105,165,225,255);
-        return IM_COL32(230,190,95,255);
+        if (type=="flow") return ink(IM_COL32(230,230,230,255));
+        if (type=="number") return ink(IM_COL32(125,205,150,255));
+        if (type=="flag") return ink(IM_COL32(205,95,90,255));
+        if (type=="text") return ink(IM_COL32(215,130,195,255));
+        if (type=="object") return ink(IM_COL32(105,165,225,255));
+        return ink(IM_COL32(230,190,95,255));
     }
     static ImU32 head(const BP::Op& op) {
-        if (op.event()) return IM_COL32(120,48,44,255);
-        if (op.group=="Flow") return IM_COL32(78,78,82,255);
-        if (op.is.size()) return IM_COL32(44,82,62,255);
-        if (op.group=="Variables") return IM_COL32(92,72,34,255);
-        return IM_COL32(42,70,104,255);
+        if (op.event()) return ink(IM_COL32(120,48,44,255));
+        if (op.group=="Flow") return ink(IM_COL32(78,78,82,255));
+        if (op.is.size()) return ink(IM_COL32(44,82,62,255));
+        if (op.group=="Variables") return ink(IM_COL32(92,72,34,255));
+        return ink(IM_COL32(42,70,104,255));
     }
     static std::string title(const BP::Node& n) {
         return n.op->group=="Variables"?n.op->title+" "+n.value("name"):n.op->title;
@@ -201,10 +201,10 @@ private:
         const bool bright=it!=hotNodes.end() && now-it->second<400,bad=faults.count(n.id)!=0;
         const bool fell=seen.is_object() && seen.contains("fault") && seen["fault"].value("node",0)==n.id;
         ImNodes::PushColorStyle(ImNodesCol_TitleBar,bad || fell?IM_COL32(190,30,30,255):head(*n.op));
-        ImNodes::PushColorStyle(ImNodesCol_NodeOutline,stands==n.id?IM_COL32(255,200,60,255):bright?IM_COL32(255,255,255,255):IM_COL32(70,70,74,255));
+        ImNodes::PushColorStyle(ImNodesCol_NodeOutline,stands==n.id?ink(IM_COL32(255,200,60,255)):bright?ink(IM_COL32(255,255,255,255)):ink(IM_COL32(70,70,74,255)));
         ImNodes::BeginNode(n.id);
         ImNodes::BeginNodeTitleBar();
-        if (stops.count(n.id)) { ImGui::TextColored(ImVec4(1,.3f,.25f,1),"o"); ImGui::SameLine(); }
+        if (stops.count(n.id)) { ImGui::TextColored(ink(ImVec4(1,.3f,.25f,1)),"o"); ImGui::SameLine(); }
         ImGui::TextUnformatted(title(n).c_str());
         float wide=ImGui::GetItemRectMax().x;
         ImNodes::EndNodeTitleBar();
@@ -406,7 +406,7 @@ private:
         std::string why;
         if (!faults.empty()) why=(faults.begin()->first?title(graph.nodes.at(faults.begin()->first))+": ":std::string())+faults.begin()->second;
         else if (seen.is_object() && seen.contains("fault")) why=seen["fault"].value("text","");
-        if (!why.empty()) { ImGui::SameLine(); ImGui::TextColored(ImVec4(1,.42f,.36f,1),"%s",why.c_str()); }
+        if (!why.empty()) { ImGui::SameLine(); ImGui::TextColored(ink(ImVec4(1,.42f,.36f,1)),"%s",why.c_str()); }
     }
     void variables() {
         ImGui::SeparatorText("Variables");
@@ -463,11 +463,6 @@ public:
         s.PinCircleRadius=4.5f;
         s.PinTriangleSideLength=10;
         s.LinkThickness=2.5f;
-        auto& c=s.Colors;
-        c[ImNodesCol_GridBackground]=IM_COL32(18,18,20,255);
-        c[ImNodesCol_GridLine]=IM_COL32(34,34,37,255);
-        c[ImNodesCol_NodeBackground]=c[ImNodesCol_NodeBackgroundHovered]=IM_COL32(38,38,41,245);
-        c[ImNodesCol_NodeBackgroundSelected]=IM_COL32(52,52,56,250);
         ImNodes::GetIO().AltMouseButton=ImGuiMouseButton_Middle;
         ImNodes::SetCurrentContext(previous);
     }
@@ -574,7 +569,7 @@ public:
                 if (ImGui::Checkbox("Stop here",&on)) { on?(void)stops.insert(n.id):(void)stops.erase(n.id); tellStops(); }
             }
             const auto bad=faults.find(n.id);
-            if (bad!=faults.end()) ImGui::TextColored(ImVec4(1,.42f,.36f,1),"%s",bad->second.c_str());
+            if (bad!=faults.end()) ImGui::TextColored(ink(ImVec4(1,.42f,.36f,1)),"%s",bad->second.c_str());
         }
         variables();
     }
@@ -585,6 +580,16 @@ public:
         Scope scope(own);
         auto& io=ImGui::GetIO();
         const auto origin=ImGui::GetCursorScreenPos();
+        {
+            auto& c=ImNodes::GetStyle().Colors;
+            c[ImNodesCol_GridBackground]=tone(IM_COL32(1,4,9,255),IM_COL32(246,248,250,255));
+            c[ImNodesCol_GridLine]=tone(IM_COL32(21,27,35,255),IM_COL32(228,233,238,255));
+            c[ImNodesCol_NodeBackground]=c[ImNodesCol_NodeBackgroundHovered]=tone(IM_COL32(21,27,35,250),IM_COL32(255,255,255,250));
+            c[ImNodesCol_MiniMapBackground]=c[ImNodesCol_MiniMapBackgroundHovered]=tone(IM_COL32(25,25,25,150),IM_COL32(234,238,242,220));
+            c[ImNodesCol_MiniMapNodeBackground]=tone(IM_COL32(200,200,200,100),IM_COL32(129,139,152,110));
+            c[ImNodesCol_MiniMapOutline]=tone(IM_COL32(150,150,150,100),IM_COL32(209,217,224,255));
+            c[ImNodesCol_NodeBackgroundSelected]=tone(IM_COL32(33,40,48,250),IM_COL32(221,244,255,250));
+        }
         ImNodes::BeginNodeEditor();
         if (place) {
             for (auto& [id,n]:graph.nodes) ImNodes::SetNodeGridSpacePos(id,ImVec2(float(n.x),float(n.y)));
@@ -602,10 +607,10 @@ public:
             if (e.out[0]=='>') {
                 const auto it=hot.find(std::to_string(e.from)+">"+std::to_string(e.to));
                 bright=it!=hot.end() && now-it->second<600;
-                if (here && !bright) c=IM_COL32(130,130,134,255);
+                if (here && !bright) c=ink(IM_COL32(130,130,134,255));
             }
             ImNodes::PushStyleVar(ImNodesStyleVar_LinkThickness,bright?5.f:2.5f);
-            ImNodes::PushColorStyle(ImNodesCol_Link,bright?IM_COL32(255,170,60,255):c);
+            ImNodes::PushColorStyle(ImNodesCol_Link,bright?ink(IM_COL32(255,170,60,255)):c);
             ImNodes::Link(i,a.pin(out),b.pin(in));
             ImNodes::PopColorStyle();
             ImNodes::PopStyleVar();

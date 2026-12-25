@@ -325,7 +325,7 @@ class Timeline {
         if (ImGui::Checkbox("Repeat",&loop)) record(old);
         ImGui::SameLine();
         if (ImGui::Checkbox("Hold the player",&hold)) record(old);
-        if (!note.empty()) { ImGui::SameLine(); ImGui::TextColored(ImVec4(1,.72f,.4f,1),"%s",note.c_str()); }
+        if (!note.empty()) { ImGui::SameLine(); ImGui::TextColored(ink(ImVec4(1,.72f,.4f,1)),"%s",note.c_str()); }
     }
     void chosenKey() {
         if (track<0 || key<0) { // the line stays, otherwise the tracks would jump under the pointer
@@ -390,23 +390,23 @@ class Timeline {
         }
         if (over && ImGui::IsMouseDragging(2,0)) left=std::max(0.f,left-ImGui::GetIO().MouseDelta.x/scale);
         auto place=[&](float t) { return x0+(t-left)*scale; };
-        draw->AddRectFilled(ImVec2(x0,from.y),ImVec2(x0+wide,from.y+ruler),IM_COL32(28,30,38,255));
+        draw->AddRectFilled(ImVec2(x0,from.y),ImVec2(x0+wide,from.y+ruler),tone(IM_COL32(21,27,35,255),IM_COL32(246,248,250,255)));
         draw->PushClipRect(ImVec2(x0,from.y),ImVec2(x0+wide,from.y+std::max(room.y,tall)),true);
-        draw->AddRectFilled(ImVec2(place(0),from.y+ruler),ImVec2(place(length),from.y+tall),IM_COL32(255,255,255,9));
+        draw->AddRectFilled(ImVec2(place(0),from.y+ruler),ImVec2(place(length),from.y+tall),ink(IM_COL32(255,255,255,9)));
         float step=.1f;
         for (float s:{.1f,.2f,.5f,1.f,2.f,5.f,10.f,30.f,60.f,300.f}) { step=s; if (s*scale>=54) break; }
         for (float t=floorf(left/step)*step;place(t)<x0+wide;t+=step) {
             char s[16];
             snprintf(s,sizeof(s),step<1?"%.1f":"%.0f",t);
-            draw->AddLine(ImVec2(place(t),from.y+14),ImVec2(place(t),from.y+tall),IM_COL32(255,255,255,24));
-            draw->AddText(ImVec2(place(t)+3,from.y+2),IM_COL32(170,175,190,255),s);
+            draw->AddLine(ImVec2(place(t),from.y+14),ImVec2(place(t),from.y+tall),ink(IM_COL32(255,255,255,24)));
+            draw->AddText(ImVec2(place(t)+3,from.y+2),ink(IM_COL32(170,175,190,255)),s);
         }
         int hitTrack=-1,hitKey=-1;
         for (int i=0;i<int(tracks.size());++i) {
             const auto& t=tracks[i];
             const float y=from.y+ruler+i*high,c=y+high*.5f;
             const auto color=find(t.kind)->color;
-            if (i==track) draw->AddRectFilled(ImVec2(x0,y),ImVec2(x0+wide,y+high),IM_COL32(255,255,255,14));
+            if (i==track) draw->AddRectFilled(ImVec2(x0,y),ImVec2(x0+wide,y+high),ink(IM_COL32(255,255,255,14)));
             if (t.kind=="camera" || t.kind=="object" || t.kind=="dark") for (size_t k=0;k+1<t.keys.size();++k)
                 if (!t.keys[k].cut) draw->AddLine(ImVec2(place(t.keys[k].t),c),ImVec2(place(t.keys[k+1].t),c),(color&0xffffff)|0x60000000,3);
             for (int k=0;k<int(t.keys.size());++k) {
@@ -414,20 +414,20 @@ class Timeline {
                 if (t.kind=="text") draw->AddRectFilled(ImVec2(x,y+4),ImVec2(place(t.keys[k].t+t.keys[k].v[0]),y+high-4),(color&0xffffff)|0x40000000,3);
                 const bool on=i==track && k==key;
                 const ImVec2 rhomb[]={{x-6,c},{x,c-6},{x+6,c},{x,c+6}};
-                draw->AddConvexPolyFilled(rhomb,4,on?IM_COL32(255,255,255,255):color);
-                if (find(t.kind)->words && !t.keys[k].s.empty()) draw->AddText(ImVec2(x+9,y+4),IM_COL32(215,218,228,255),t.kind=="sound"?t.keys[k].s.substr(t.keys[k].s.rfind('\\')+1).c_str():t.keys[k].s.c_str());
+                draw->AddConvexPolyFilled(rhomb,4,on?ink(IM_COL32(255,255,255,255)):color);
+                if (find(t.kind)->words && !t.keys[k].s.empty()) draw->AddText(ImVec2(x+9,y+4),ink(IM_COL32(215,218,228,255)),t.kind=="sound"?t.keys[k].s.substr(t.keys[k].s.rfind('\\')+1).c_str():t.keys[k].s.c_str());
                 if (fabsf(m.x-x)<8 && m.y>=y && m.y<y+high && m.x>x0) { hitTrack=i; hitKey=k; }
             }
         }
-        draw->AddLine(ImVec2(place(now),from.y),ImVec2(place(now),from.y+std::max(room.y,tall)),IM_COL32(255,190,80,255),1.5f);
-        draw->AddTriangleFilled(ImVec2(place(now)-6,from.y),ImVec2(place(now)+6,from.y),ImVec2(place(now),from.y+9),IM_COL32(255,190,80,255));
+        draw->AddLine(ImVec2(place(now),from.y),ImVec2(place(now),from.y+std::max(room.y,tall)),ink(IM_COL32(255,190,80,255)),1.5f);
+        draw->AddTriangleFilled(ImVec2(place(now)-6,from.y),ImVec2(place(now)+6,from.y),ImVec2(place(now),from.y+9),ink(IM_COL32(255,190,80,255)));
         draw->PopClipRect();
         for (int i=0;i<int(tracks.size());++i) {
             const float y=from.y+ruler+i*high;
-            if (i==track) draw->AddRectFilled(ImVec2(from.x,y),ImVec2(x0-4,y+high),IM_COL32(255,255,255,22));
+            if (i==track) draw->AddRectFilled(ImVec2(from.x,y),ImVec2(x0-4,y+high),ink(IM_COL32(255,255,255,22)));
             draw->AddRectFilled(ImVec2(from.x,y+3),ImVec2(from.x+3,y+high-3),find(tracks[i].kind)->color);
             draw->PushClipRect(ImVec2(from.x,y),ImVec2(x0-6,y+high),true);
-            draw->AddText(ImVec2(from.x+9,y+4),IM_COL32(215,218,228,255),(tracks[i].target.empty()?std::string(find(tracks[i].kind)->title):tracks[i].target+(tracks[i].kind=="animation"?" plays":"")).c_str());
+            draw->AddText(ImVec2(from.x+9,y+4),ink(IM_COL32(215,218,228,255)),(tracks[i].target.empty()?std::string(find(tracks[i].kind)->title):tracks[i].target+(tracks[i].kind=="animation"?" plays":"")).c_str());
             draw->PopClipRect();
         }
         const float at=std::clamp(left+(m.x-x0)/scale,0.f,length);

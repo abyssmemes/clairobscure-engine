@@ -339,7 +339,7 @@ class GameView: public Asset {
         button("Keep changes","Without this the changes are gone when the game stops","gre_live.keep("+quote((std::filesystem::current_path()/"gamedata"/"configs"/"gre_edits.ltx").generic_string())+")");
         ImGui::EndDisabled();
         ImGui::AlignTextToFramePadding();
-        if (flag(state,"dead")) ImGui::TextColored(ImVec4(1,.45f,.4f,1),"The player is dead, so scripts and blueprints stand still. Stop and play again");
+        if (flag(state,"dead")) ImGui::TextColored(ink(ImVec4(1,.45f,.4f,1)),"The player is dead, so scripts and blueprints stand still. Stop and play again");
         else ImGui::TextDisabled("Shift+F1 frees the mouse, a click returns it");
     }
 public:

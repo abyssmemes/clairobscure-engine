@@ -487,7 +487,7 @@ public:
                 if (importFile && ImGui::Button("Import")) importFile();
                 if (ImGui::IsItemHovered()) ImGui::SetTooltip("A .glb or .blend file. Dropping it on the window does the same");
                 ImGui::SameLine();
-                if (!note.empty()) ImGui::TextColored(ImVec4(1,.72f,.4f,1),"%s",note.c_str());
+                if (!note.empty()) ImGui::TextColored(ink(ImVec4(1,.72f,.4f,1)),"%s",note.c_str());
                 else ImGui::TextDisabled("%d. Drag into the scene, a double click opens or plays",int(shown.size()));
                 if (ImGui::BeginChild("##tiles")) tiles();
                 ImGui::EndChild();

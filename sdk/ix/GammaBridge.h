@@ -2,6 +2,7 @@
 // Local MCP bridge. One JSON object per line over a named pipe. Requests run
 // on the editor thread between frames, through the same scene, history and
 // document API as the user's own actions.
+#include "../xrEUI/xrUITheme.h"
 #include <functional>
 #include <map>
 #include <mutex>
@@ -615,6 +616,12 @@ class Bridge {
         });
         if (op=="timeline") return once([args](Json& reply,std::string& error){ Timeline::get().serve(args,reply,error); });
         if (op=="properties") return once([args](Json& reply,std::string& error){ GammaSDK::Properties::get().serve(args,reply,error); if (error.empty()) Workspace::get().showThing(); });
+        // The look of the editor: {"light":true} or false, {} tells it
+        if (op=="theme") return once([args](Json& reply,std::string&) {
+            auto& theme=CUIThemeManager::Get();
+            if (args.contains("light")) theme.Switch(args.value("light",false)?1:0);
+            reply={{"light",(theme.Wanted<0?theme.ThemeID:theme.Wanted)==1}};
+        });
         // The surfaces of the opened model: {} tells them, {surface,texture,shader,relief,shine,kind,bump,detail,repeat} changes one
         if (op=="material") return once([args](Json& reply,std::string& error) {
             auto* look=Workspace::get().material();

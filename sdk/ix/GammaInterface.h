@@ -515,7 +515,7 @@ class Interface final: public Asset {
         const bool over=ImGui::IsItemHovered();
         auto* draw=ImGui::GetWindowDrawList();
         draw->PushClipRect(from,ImVec2(from.x+room.x,from.y+room.y),true);
-        draw->AddRectFilled(from,ImVec2(from.x+room.x,from.y+room.y),IM_COL32(18,18,20,255));
+        draw->AddRectFilled(from,ImVec2(from.x+room.x,from.y+room.y),tone(IM_COL32(18,18,20,255),IM_COL32(234,238,242,255)));
         draw->AddRectFilled(at(0,0),at(1024,768),IM_COL32(44,48,46,255));
         if (grid) for (int i=1;i<16;++i) {
             draw->AddLine(at(i*64.f,0),at(i*64.f,768),IM_COL32(255,255,255,i==8?30:10));
@@ -888,7 +888,7 @@ public:
             ImGui::SameLine();
             if (ImGui::Button("Close in the game")) GameView::tell("gre_ui.hide("+code(name)+")");
         }
-        if (!note.empty()) { ImGui::SameLine(); ImGui::TextColored(ImVec4(1,.72f,.4f,1),"%s",note.c_str()); }
+        if (!note.empty()) { ImGui::SameLine(); ImGui::TextColored(ink(ImVec4(1,.72f,.4f,1)),"%s",note.c_str()); }
     }
     void center() override {
         if (chosen>=int(doc.tags.size())) chosen=-1;
