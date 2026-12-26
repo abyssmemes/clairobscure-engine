@@ -11,6 +11,9 @@ local watched	-- the graph open in the editor: {id = , key = , values = , way = 
 local halted	-- the run that stands on a stop: {g = , c = , t = , at = }
 local stepping = false
 local stops = {}
+local events = {}
+-- an event of ours is made known once, by whoever comes first
+function event(name) if not events[name] then events[name] = true AddScriptCallback(name) end end
 AddScriptCallback("gre_ui_pressed")
 AddScriptCallback("gre_ui_closed")
 AddScriptCallback("gre_time_moment")
@@ -408,6 +411,8 @@ local function hear(name)
 			end
 		end
 	end
+	-- our own events may be announced by a script that starts later than the graph
+	if name:find("^clair_") then event(name) end
 	RegisterScriptCallback(name, heard[name])
 end
 

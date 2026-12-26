@@ -1,7 +1,7 @@
 -- People and beasts who do what a blueprint tells them: go, follow, guard, hide, walk a route, attack, until they are
 -- let go. A person goes by the scheme "beh" of the pack, so he still sees enemies, fights and heals himself; a beast by the
 -- orders of the engine. An order outlives a save and the way out of the scene.
-AddScriptCallback("clair_person_arrived")
+gre_bp.event("clair_person_arrived")
 
 local orders = {}
 local FILE, SECTION = "scripts\\clair_people.ltx", "beh@clair"

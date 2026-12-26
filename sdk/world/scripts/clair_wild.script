@@ -87,7 +87,7 @@ end
 
 function on_game_start()
     if not (sim_board and smart_terrain and clair_places) then return end
-    AddScriptCallback("clair_place_event")
+    if gre_bp then gre_bp.event("clair_place_event") else AddScriptCallback("clair_place_event") end
     RegisterScriptCallback("actor_on_update",update)
     RegisterScriptCallback("save_state",function(m) m.clair_wild={last=last,places=places} end)
     RegisterScriptCallback("load_state",function(m) local d=m.clair_wild if d then last,places=d.last or -100,d.places or {} end end)
