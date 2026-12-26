@@ -17,6 +17,13 @@ const each=f=>{for(const n of Object.keys(W)){const file=`${SRC}/${n}/gamedata/l
         for(let z=Math.max(0,Math.ceil(Math.min(az,qz,rz))),z1=Math.min(NZ-1,Math.floor(Math.max(az,qz,rz)));z<=z1;z++)for(let x=Math.max(0,Math.ceil(Math.min(ax,qx,rx))),x1=Math.min(NX-1,Math.floor(Math.max(ax,qx,rx)));x<=x1;x++){const u=((qz-rz)*(x-rx)+(rx-qx)*(z-rz))/D,w=((rz-az)*(x-rx)+(ax-rx)*(z-rz))/D;if(u<-1e-3||w<-1e-3||u+w>1.001)continue;f(z*NX+x,u*V[a+1]+w*V[q+1]+(1-u-w)*V[r+1]+o[1],m);}}}};
 // Corners whose height really is earth, grass or sand of a location. The others are roofs, floors and walls; roofs are of asphalt.
 const SOIL=new Set([7,8,10,15,16,93,94]),soil=new Uint8Array(N);each((q,y,m)=>{if(SOIL.has(m)&&Math.abs(y-H[q])<1.2)soil[q]=1;});
+// Beside the land a corner may keep the height of ground that lies under a hill of another location or was cut away.
+// It takes the upper ground, the one that is seen. Near the roads nothing moves: there are tunnels and passages.
+{const up=new Float32Array(N).fill(-1e9),near=new Uint8Array(N),b=fs.readFileSync(`${TMP}/road.bin`),way=new Float32Array(b.buffer,b.byteOffset,b.length/4);
+    each((q,y,m)=>{if(SOIL.has(m)&&y>up[q])up[q]=y;if(Math.abs(y-H[q])<1.5)near[q]=1;});let n=0;const moved=[];
+    for(let q=NX*3;q<N-NX*3;q++){if(!known[q]||way[q]<10||up[q]<-1e8||Math.abs(up[q]-H[q])<1.5||Math.abs(up[q]-H[q])>40||(near[q]&&up[q]<H[q]))continue;
+        let by=false;for(let b=-2;b<=2&&!by;b++)for(let a=-2;a<=2;a++)if((cover[q+b*NX+a]&7)<4){by=true;break;}if(!by)continue;moved.push([q%NX*CELL+X0,(q/NX|0)*CELL+Z0,H[q],up[q]]);H[q]=up[q];soil[q]=1;n++;}
+    console.log('corners put on the ground that is seen',n);if(process.env.MOVED)fs.writeFileSync(process.env.MOVED,JSON.stringify(moved));}
 // The ground without everything narrower than r squares both ways: poles, single corners, long thin tops
 const flat=(A,r)=>{let a=A;for(const f of [Math.min,Math.max])for(const e of [1,NX]){const b=new Float32Array(N);for(let q=0;q<N;q++){let v=a[q];for(let k=1;k<=r;k++){const l=q-k*e,h=q+k*e;if(l>=0)v=f(v,a[l]);if(h<N)v=f(v,a[h]);}b[q]=v;}a=b;}return a;};
 // --- roofs and tops of rocks: small islands high above the ground next to them, at the border of the land
@@ -43,7 +50,7 @@ const close=new Uint8Array(NX*NZ);for(let j=3;j<NZ-3;j++)for(let i=3;i<NX-3;i++)
 const cell=(x,z)=>{const i=Math.floor((x-X0)/CELL),j=Math.floor((z-Z0)/CELL);return i<0||j<0||i>=NX-1||j>=NZ-1?-1:j*NX+i;};
 const land=(x,z)=>{const q=cell(x,z);if(q<0)return NaN;const u=(x-X0)/CELL-q%NX,v=(z-Z0)/CELL-(q/NX|0);return (H[q]*(1-u)+H[q+1]*u)*(1-v)+(H[q+NX]*(1-u)+H[q+NX+1]*u)*v;};
 const GROUND=/(^|,|\/)(terrain|levels)\\|\\(grnd|ground|terrain|asph|asf|road|trava|zeml|sand|gravel|dirt|earth)/i;
-const STEP=[4,8,12,16,4,4,4,8,4,4,8,4,4],all=[],top4=new Float32Array(N).fill(-1e9); // ground of the locations at the corners
+const STEP=[4,8,12,16,4,4,4,8,4,4,8,4,4],all=[],top4=new Float32Array(N).fill(-1e9),seen=new Float32Array(N).fill(-1e9); // ground of the locations at the corners
 for(const n of Object.keys(W)){if(n.startsWith('land_'))continue;
     const o=W[n].offset,dir=`${SRC}/${n}/gamedata/levels/${n}`;if(!fs.existsSync(`${CUT}/${n}.cut`))continue;const cut=fs.readFileSync(`${CUT}/${n}.cut`),hid=i=>cut[8+(i>>3)]>>(i&7)&1;
     const d=fs.readFileSync(`${dir}/level`),top=chunks(d),t=top.find(c=>c.id===3),g=fs.readFileSync(`${dir}/level.geom`),vb=[],ib=[],sh=[];
@@ -59,7 +66,7 @@ for(const n of Object.keys(W)){if(n.startsWith('land_'))continue;
                 for(const [x,y] of [[0,1],[1,2],[2,0]]){const w=Math.min(60,Math.ceil(Math.hypot(T[y][0]-T[x][0],T[y][2]-T[x][2])*2)+1);for(let e=0;e<=w;e++){const u=e/w,p=[0,1,2].map(a=>T[x][a]+(T[y][a]-T[x][a])*u);if(p[1]>lo+.7)walls.add(`${Math.round(p[0]*2)},${Math.round(p[2]*2)},${Math.round(p[1])}`);}}continue;}
             if(!soil)continue;
             // the ground at the corners of the squares
-            {const X=T.map(p=>(p[0]-X0)/CELL),Z=T.map(p=>(p[2]-Z0)/CELL),D=(Z[1]-Z[2])*(X[0]-X[2])+(X[2]-X[1])*(Z[0]-Z[2]);if(Math.abs(D)>1e-7)for(let z=Math.max(0,Math.ceil(Math.min(...Z)));z<=Math.min(NZ-1,Math.floor(Math.max(...Z)));z++)for(let x=Math.max(0,Math.ceil(Math.min(...X)));x<=Math.min(NX-1,Math.floor(Math.max(...X)));x++){const u=((Z[1]-Z[2])*(x-X[2])+(X[2]-X[1])*(z-Z[2]))/D,w=((Z[2]-Z[0])*(x-X[2])+(X[0]-X[2])*(z-Z[2]))/D;if(u<-1e-3||w<-1e-3||u+w>1.001)continue;const y=u*T[0][1]+w*T[1][1]+(1-u-w)*T[2][1],c=z*NX+x;if(y>top4[c]&&y<H[c]+16)top4[c]=y;}}
+            {const X=T.map(p=>(p[0]-X0)/CELL),Z=T.map(p=>(p[2]-Z0)/CELL),D=(Z[1]-Z[2])*(X[0]-X[2])+(X[2]-X[1])*(Z[0]-Z[2]);if(Math.abs(D)>1e-7)for(let z=Math.max(0,Math.ceil(Math.min(...Z)));z<=Math.min(NZ-1,Math.floor(Math.max(...Z)));z++)for(let x=Math.max(0,Math.ceil(Math.min(...X)));x<=Math.min(NX-1,Math.floor(Math.max(...X)));x++){const u=((Z[1]-Z[2])*(x-X[2])+(X[2]-X[1])*(z-Z[2]))/D,w=((Z[2]-Z[0])*(x-X[2])+(X[0]-X[2])*(z-Z[2]))/D;if(u<-1e-3||w<-1e-3||u+w>1.001)continue;const y=u*T[0][1]+w*T[1][1]+(1-u-w)*T[2][1],c=z*NX+x;if(y>top4[c]&&y<H[c]+16)top4[c]=y;if(y>seen[c]&&y<H[c]+40&&name.includes('terrain\\terrain_'))seen[c]=y;}}
             const K=T.map(p=>p.map(e=>Math.round(e*50)).join());
             for(const [x,y] of [[0,1],[1,2],[2,0]]){if(K[x]===K[y])continue;const key=K[x]<K[y]?K[x]+'|'+K[y]:K[y]+'|'+K[x],was=edges.get(key);if(was)was.n++;else edges.set(key,{n:1,p:T[x],q:T[y],name});}}});
     let count=0;for(const e of edges.values()){if(e.n>1)continue;const x=(e.p[0]+e.q[0])/2,y=(e.p[1]+e.q[1])/2,z=(e.p[2]+e.q[2])/2;
@@ -68,6 +75,8 @@ for(const n of Object.keys(W)){if(n.startsWith('land_'))continue;
     console.log(n,'open edges',count);
 }
 // --- the land climbs to the open edges
+// a hill whose picture is left while its firm ground is cut away: the land takes the place under the picture
+{const firm=new Uint8Array(N);each((q,y)=>{if(Math.abs(y-seen[q])<1.5)firm[q]=1;});let n=0;for(let q=0;q<N;q++)if(known[q]&&close[q]&&!water[q]&&road[q]>=10&&seen[q]>H[q]+1.5&&!firm[q]){known[q]=0;H[q]=seen[q]-.35;n++;}console.log('corners under a picture without ground',n);}
 const lift=new Float32Array(N).fill(-1e9);let under=0;
 for(let q=0;q<N;q++)if(!known[q]&&!water[q]&&close[q]&&top4[q]>H[q]&&top4[q]<H[q]+rule.high)lift[q]=top4[q]-.35;
 for(const e of all){const l=Math.hypot(e.q[0]-e.p[0],e.q[2]-e.p[2]),n=Math.max(1,Math.ceil(l/3));for(let k=0;k<=n;k++){const u=k/n,x=e.p[0]+(e.q[0]-e.p[0])*u,y=e.p[1]+(e.q[1]-e.p[1])*u,z=e.p[2]+(e.q[2]-e.p[2])*u,h=y-land(x,z);if(!(h>-.1&&h<rule.high))continue;
@@ -88,9 +97,7 @@ for(const [kind,x,z,r,v] of rule.strokes){const i0=Math.max(1,Math.ceil((x-r-X0)
 fs.writeFileSync(`${TMP}/cover.bin`,cover);
 fs.writeFileSync(`${TMP}/height.bin`,Buffer.from(H.buffer,H.byteOffset,H.byteLength));fs.writeFileSync(`${TMP}/known.bin`,known);
 // --- what still hangs in the air
-// the ground goes on behind the edge at the same height; a loose piece in the air has nothing behind it
-const hill=(q,y)=>{let n=0;for(let b=-1;b<=2;b++)for(let a=-1;a<=2;a++)if(Math.abs(H[q+b*NX+a]-y)<2.5)n++;return n>=4;};
-const out=[],by=new Map(),tall=[],way=(b=>new Float32Array(b.buffer,b.byteOffset,b.length/4))(fs.readFileSync(`${TMP}/road.bin`));for(const e of all){const x=(e.p[0]+e.q[0])/2,z=(e.p[2]+e.q[2])/2,h=(e.p[1]+e.q[1])/2-land(x,z);// a hill of a location cut open is closed down to the land, but nothing hangs over a road, under a bridge or from a loose piece
-    if(!(h>-.8&&h<(e.name.includes('terrain\\terrain_')&&!(way[cell(x,z)]<10)&&hill(cell(x,z),(e.p[1]+e.q[1])/2)?40:4)))continue;if(h>=4)tall.push([x,e.p[1],z,h]);out.push(...e.p,...e.q);const k=e.name.split('/')[1]?.split(',')[0]??e.name;by.set(k,(by.get(k)||0)+1);}
+const out=[],by=new Map();for(const e of all){const x=(e.p[0]+e.q[0])/2,z=(e.p[2]+e.q[2])/2,h=(e.p[1]+e.q[1])/2-land(x,z);// higher edges stay open: a flat wall of many metres looks worse than the gap, the author closes them with the brush
+    if(!(h>-.8&&h<4))continue;out.push(...e.p,...e.q);const k=e.name.split('/')[1]?.split(',')[0]??e.name;by.set(k,(by.get(k)||0)+1);}
 fs.writeFileSync(`${TMP}/rims.bin`,Buffer.from(new Float32Array(out).buffer));
-console.log('edges',out.length/6,'of them high hills',tall.length);if(process.env.TALL)fs.writeFileSync(process.env.TALL,JSON.stringify(tall));for(const [k,v] of [...by].sort((a,b)=>b[1]-a[1]).slice(0,60))console.log(v,k);
+console.log('edges',out.length/6);for(const [k,v] of [...by].sort((a,b)=>b[1]-a[1]).slice(0,60))console.log(v,k);
