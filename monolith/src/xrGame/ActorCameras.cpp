@@ -474,6 +474,34 @@ float offsetX = 0;
 float offsetY = 0;
 float offsetZ = 0;
 float viewportNearOffset = 0;
+// Physics steps after the camera, so the eye has made the way of the last frame while the picture shows this one. When
+// the frames differ in length the walk trembles by a few millimetres. The difference is added here, it is nothing for
+// even frames and for one who stands.
+static Fvector GammaEvenWalk(const Fvector& place)
+{
+	static Fvector was = place, speed = {0, 0, 0};
+	static float usual = 0, last = 0;
+	const float now = Device.fTimeDelta;
+	Fvector shift = {0, 0, 0};
+	Fvector way = Fvector().sub(place, was);
+	was = place;
+	if (now < EPS_S || now > .1f || last < EPS_S || way.square_magnitude() > 1.f)
+	{
+		speed.set(0, 0, 0);
+		usual = now;
+	}
+	else
+	{
+		speed.lerp(speed, way.div(last), .4f);
+		usual += (now - usual) * .05f;
+		float ahead = now - usual;
+		clamp(ahead, -.015f, .015f);
+		shift.set(speed.x * ahead, 0, speed.z * ahead);
+	}
+	last = now;
+	return shift;
+}
+
 void CActor::cam_Update(float dt, float fFOV)
 {
 	if (m_holder) return;
@@ -582,6 +610,7 @@ void CActor::cam_Update(float dt, float fFOV)
 	float _viewport_near = VIEWPORT_NEAR;
 	// calc point
 	xform.transform_tiny(point);
+	if (g_Alive() && Level().CurrentControlEntity() == this) point.add(GammaEvenWalk(XFORM().c));
 
 	CCameraBase* C = cam_Active();
 
