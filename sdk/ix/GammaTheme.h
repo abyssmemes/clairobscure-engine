@@ -33,6 +33,9 @@ inline int savedTheme(int none) {
     if (std::ifstream in(themeFile()); in>>word) return word=="light"?1:word=="dark"?0:none;
     return none;
 }
+// How bright the scene is drawn, 1 to 2: the textures count on the light of the game
+inline float savedLight() { float v=1.8f; if (std::ifstream in(themeFile().replace_filename("brightness.txt")); in) in>>v; return v>=1 && v<=2 ? v : 1.8f; }
+inline void keepLight(float v) { if (std::ofstream out(themeFile().replace_filename("brightness.txt")); out) out<<v; }
 inline void keepTheme(int id) { if (std::ofstream out(themeFile()); out) out<<(id==1?"light":"dark"); }
 
 inline void paintTheme(bool light) {

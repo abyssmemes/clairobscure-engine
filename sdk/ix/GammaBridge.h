@@ -21,6 +21,8 @@ public:
     using Task=std::function<bool(Json& reply,std::string& error)>;
     static Task placesTask(const Json& args); // GammaPlaces.h
     static Task landTask(const Json& args); // GammaLand.h
+    static Task handTask(const Json& args); // GammaHand.h
+    static void fly(const Fvector& to,const Fvector& angles,double seconds); // GammaHand.h
     static Task regionsTask(const Json& args); // GammaWorld.h
     static Task natureTask(const Json& args); // GammaNature.h
     static Task modsTask(const Json& args); // GammaMods.h
@@ -480,6 +482,7 @@ private:
             direction.normalize().getHP(h,p);
             angles.set(h,p,0);
         }
+        if (args.contains("seconds") && args["seconds"].is_number() && args["seconds"]>0.) { fly(position,angles,args["seconds"]); reply={{"flies",true}}; return true; }
         camera.Set(angles,position);
         UI->RedrawScene();
         reply={{"position",array(camera.GetPosition())},{"direction",array(camera.GetDirection())}};
@@ -659,6 +662,7 @@ public:
         if (op=="mixer") return once([args](Json& reply,std::string& error){ Mixer::get().serve(args,reply,error); });
         if (op=="places") return placesTask(args);
         if (op=="land") return landTask(args);
+        if (op=="hand") return handTask(args);
         if (op=="regions") return regionsTask(args);
         if (op=="nature") return natureTask(args);
         if (op=="mods") return modsTask(args);

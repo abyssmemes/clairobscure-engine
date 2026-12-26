@@ -134,7 +134,7 @@ export function registerEditor(server, root) {
     ids:z.array(id).max(500), focus:z.boolean().optional()
   }, args => request('select',args));
   tool('editor_camera','Move the level camera, optionally aiming it at a point.',{
-    position:vector.optional(), target:vector.optional()
+    position:vector.optional(), target:vector.optional(), seconds:z.number().min(0).max(60).optional().describe('Fly there smoothly for so long')
   }, args => request('camera',args));
   tool('editor_view','Capture the editor window as an image.',{}, async () => {
     const dir = await mkdtemp(join(tmpdir(),'gre-view-'));
@@ -218,6 +218,10 @@ export function registerEditor(server, root) {
     radius:number.min(1).max(80).optional(), trees:number.min(0).max(8).optional().describe('For 100 square metres'), bushes:number.min(0).max(20).optional(), reeds:number.min(0).max(40).optional(),
     apart:number.min(.5).max(12).optional().describe('Metres between trees'), show:flag.optional()
   }, args => request('nature',args,120000));
+  tool('editor_hand','A second pointer inside the editor window for lessons, checks and films: it is drawn over everything and presses the real controls, the mouse of the user stays free. to moves it to a point of the window, then click, drag, scroll, text or key act there. off gives the window back to the mouse. Take the points from editor_view.',{
+    to:z.array(number).length(2).optional(), seconds:z.number().min(.01).max(30).optional(), click:number.int().min(0).max(3).optional(), right:flag.optional(), drag:z.array(number).length(2).optional().describe('Press at to and pull here'), pull_seconds:number.min(.05).max(30).optional(),
+    scroll:number.optional(), text:z.string().max(400).optional(), key:z.enum(['enter','escape','delete','tab','backspace','down','up','a','s','z','y','f']).optional(), ctrl:flag.optional(), off:flag.optional()
+  }, args => request('hand',args,90000));
   tool('editor_land','The land between the regions of the big world. Without arguments tells the rules, the strokes and the faults found: holes and steps. raise, lower, level and smooth put a stroke of the hand over the calculated land; every call is one step of undo. make join calculates all: slopes up to the open edges of regions, no land on roofs, no trees in the air, some minutes. make strokes makes only what the strokes changed, check only looks for faults. The game has to be stopped.',{
     raise:z.array(number).length(2).optional().describe('x and z'), lower:z.array(number).length(2).optional(), level:z.array(number).length(2).optional().describe('Flat at the height to, or of the middle'), smooth:z.array(number).length(2).optional(),
     radius:number.min(6).max(120).optional(), by:number.min(.2).max(10).optional().describe('Metres for raise and lower'), to:number.optional().describe('Height for level'),

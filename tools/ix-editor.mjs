@@ -396,7 +396,9 @@ hook('UI/UIMainForm.cpp',[
   ,null,
   ['if (UI->ViewID == 0)','if (UI->ViewID == 0 && !GammaSDK::Workspace::get().hasAsset())'],
   null,
-  [/m_Properties->Draw\(\);\s*m_WorldProperties->Draw\(\);\s*\}/,'}\n\tGammaSDK::Workspace::get().inspector(*m_Properties);']
+  [/m_Properties->Draw\(\);\s*m_WorldProperties->Draw\(\);\s*\}/,'}\n\tGammaSDK::Workspace::get().inspector(*m_Properties);'],null,
+  ['DrawFlagMenuItem("Fog", rsFog, ICON_FA_CLOUD);','ImGui::SetNextItemWidth(140);\n\t\t\tif (ImGui::SliderFloat("Brightness", &IXSceneBrightness(), 1.f, 2.f, "%.1f")) GammaSDK::keepLight(IXSceneBrightness());\n\t\t\t$&'],
+  ['UIMainForm* MainForm = nullptr;','ECORE_API float& IXSceneBrightness();\n$&']
 ]);
 hook('UI/UILPropertiesForm.cpp',[
   ['#include "stdafx.h"','$&\n#include "../../../../../../sdk/ix/GammaWorkspace.h"'],
@@ -594,7 +596,13 @@ source('src/Editors/xrEUI/ModernUI_widgets.cpp',[
 hook('UI/UILeftBarForm.cpp',[
   ['					ImGui::Text(tool->ClassDesc());','					ImGui::PushStyleColor(ImGuiCol_Text, IsActive ? ImVec4(1, 1, 1, 1) : ImGui::GetStyle().Colors[ImGuiCol_Text]);\n$&\n					ImGui::PopStyleColor();']
 ]);
-core('UIRenderForm.cpp',[[/\s*\/\/Statistic\s*DrawStatistics\(\);/,'']]);
+// The textures count on the brightness of the game: the scene is laid once more over itself
+core('UIRenderForm.cpp',[[/\s*\/\/Statistic\s*DrawStatistics\(\);/,''],null,
+  ['draw_list->AddImage(UI->Views[ViewportID].RTFreez->pSurface->GetRawTexture(), canvas_pos, ImVec2(canvas_pos.x + canvas_size.x, canvas_pos.y + canvas_size.y));',
+   '$&\n\t\tif (const float more = psDeviceFlags.is(rsEnvironment) ? 0.f : IXSceneBrightness() - 1.f; more > .01f)\n\t\t{\n\t\t\tdraw_list->AddCallback([](const ImDrawList*, const ImDrawCmd*) { RDevice->SetRenderState(D3DRS_SRCBLEND, D3DBLEND_ONE); RDevice->SetRenderState(D3DRS_DESTBLEND, D3DBLEND_ONE); }, nullptr);\n\t\t\tdraw_list->AddImage(UI->Views[ViewportID].RTFreez->pSurface->GetRawTexture(), canvas_pos, ImVec2(canvas_pos.x + canvas_size.x, canvas_pos.y + canvas_size.y), ImVec2(0, 0), ImVec2(1, 1), ImGui::GetColorU32(ImVec4(more, more, more, 1.f)));\n\t\t\tdraw_list->AddCallback(ImDrawCallback_ResetRenderState, nullptr);\n\t\t}'],
+  ['#include "stdafx.h"','$&\n#include <SDL3/SDL.h>\n#include "../../../../../../sdk/ix/GammaTheme.h"'],
+  ['#include <imgui_internal.h>','$&\nECORE_API float& IXSceneBrightness() { static float light = GammaSDK::savedLight(); return light; }']
+]);
 core('ui_main.cpp',[
   ['#include "imgui_EditorEx_Icons.h"','$&\n#include "../../../../../../sdk/ix/GammaBrand.h"'],
   [/chezze_svg_temporary::RasterizeSvg\(IX_RAY_LOGO[^\n]+/,'GammaSDK::headerLogo();']
@@ -633,6 +641,11 @@ source('src/Layers/xrRenderDX9/dx9Texture.cpp',[
   // The ground of a location has its picture in the folder of the level: "l01_escape\\terrain\\terrain_escape"
   ['if (FS.path_exist("$gre_level_textures$") &&',
    'if (FS.exist(fn, "$game_levels$", fname, ".dds")) goto _DDS;\n\t$&']
+  ,null,
+  // Pictures in formats of newer cards
+  ['#include <RedImage/RedImage.hpp>','$&\n#include "../../../../../sdk/ix/GammaPicture.h"'],
+  ['\t\t\t\t\t&T_sysmem\n\t\t\t\t);\n\t\t\t}\n\n\t\t\tFS.r_close(S);',
+   '\t\t\t\t\t&T_sysmem\n\t\t\t\t);\n#ifdef _EDITOR\n\t\t\t\tif (!T_sysmem && (T_sysmem = GammaSDK::unpackPicture(RDevice, S->pointer(), S->length()))) TextureApplyResult = S_OK;\n#endif\n\t\t\t}\n\n\t\t\tFS.r_close(S);']
 ]);
 core('UI_MainCommand.cpp',[
   [/(CommandQuit\(CCommandVar p1, CCommandVar p2\)\s*\{[\s\S]*?)UI->Quit\s*\(\);/,'$1SDL_Event close{};\n\tclose.type = SDL_EVENT_WINDOW_CLOSE_REQUESTED;\n\tclose.window.windowID = SDL_GetWindowID(g_AppInfo.Window);\n\tSDL_PushEvent(&close);']

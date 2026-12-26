@@ -11,6 +11,7 @@
 #include "GammaWorld.h"
 #include "GammaNature.h"
 #include "GammaLand.h"
+#include "GammaHand.h"
 extern "C" {
 #include <lua.h>
 #include <lauxlib.h>
