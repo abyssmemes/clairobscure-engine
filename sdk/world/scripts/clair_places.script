@@ -1,0 +1,407 @@
+-- Places that the author put on the map: camps, lairs and fields of anomalies. The project keeps them as short
+-- descriptions in configs\clair\places.ltx, here they become real: a place of A-Life with its own squads, a fire,
+-- things around it, anomalies and a stash. A changed description changes the world at once, also in an old save.
+
+FILE="clair\\places.ltx"
+MARK="clair_place_"
+places={}               -- number = description
+settings={}             -- events, population and home of the same file
+trouble={}              -- number = why the place does not stand
+
+local KINDS={
+    camp={territory=1,resource=1,stalker=1,ecolog=1,csky=1,bandit=1},
+    lair={territory=1,lair=1,zoo_monster=1,monster=1,monster_predatory_day=1,monster_predatory_night=1,monster_vegetarian=1,
+        monster_zombied_day=1,monster_zombied_night=1,monster_special=1},
+    anomalies={territory=1,all=1},
+}
+local MATTER,POWER={"electric","gravitational","thermal","acidic"},{"weak","average","strong"}
+local BOXES={"trees_stump_01","trees_log_01","rucksack_02","rucksack_01","box_02"}
+local THINGS={{1.6,2.4,"box\\box_wood_02",20},{1.6,2.4,"box\\box_wood_02",20},{3,6,"balon\\bidon",15},{3,6,"kitchen_room\\teapot_1",2}}
+
+local function trim(s) return (s:gsub("^%s+",""):gsub("%s+$","")) end
+local function numbers(s) local out={} for v in tostring(s or ""):gmatch("[-%d%.]+") do out[#out+1]=tonumber(v) end return out end
+local function names(s) local out={} for v in tostring(s or ""):gmatch("[^,%s]+") do out[#out+1]=v end return out end
+
+local understand
+-- What the editor sends to the running game
+function parse(text)
+    local all,rules,now={},{},nil
+    for line in (text.."\n"):gmatch("(.-)\r?\n") do
+        line=trim(line:gsub(";.*$",""))
+        local head=line:match("^%[([%w_]+)%]")
+        if head then
+            local id=tonumber(head:match("^place_(%d+)$"))
+            now={}
+            if id then all[id]=now else rules[head]=now end
+        elseif now then
+            local key,value=line:match("^([%w_]+)%s*=%s*(.*)$")
+            if key then now[key]=value end
+        end
+    end
+    return understand(all,rules)
+end
+
+function understand(all,rules)
+    for id,p in pairs(all) do
+        local at=numbers(p.position)
+        local yes=function(v,other) if v==nil then return other end return v=="true" or v=="on" or v=="1" end
+        all[id]={id=id,name=p.name or "",level=p.level or "",kind=KINDS[p.kind] and p.kind or "camp",x=at[1] or 0,y=at[3] and at[2],z=at[3] or at[2] or 0,
+            who=names(p.who),squads=tonumber(p.squads) or 1,back=tonumber(p.back) or 24,danger=clamp(tonumber(p.danger) or 1,1,3),
+            radius=clamp(tonumber(p.radius) or 45,8,120),fire=yes(p.fire,p.kind=="camp"),things=yes(p.things,p.kind=="camp"),
+            stash=yes(p.stash,true),anomalies=clamp(tonumber(p.anomalies) or 0,0,40),matter=p.matter or "",events=yes(p.events,true),
+            seed=tonumber(p.seed) or id}
+    end
+    for _,r in pairs(rules) do for k,v in pairs(r) do r[k]=tonumber(v) or (v=="true" or v=="on") or (v~="false" and v~="off" and v) or false end end
+    return all,rules
+end
+
+function rule(group,key,otherwise)
+    local v=settings[group] and settings[group][key]
+    if v==nil then return otherwise end
+    return v
+end
+
+local function from_file()
+    local all,rules={},{}
+    if not getFS():exist("$game_config$",FILE) then return all,rules end
+    local ini=ini_file(FILE)
+    ini:section_for_each(function(section)
+        local id,one=tonumber(section:match("^place_(%d+)$")),{}
+        for i=0,ini:line_count(section)-1 do
+            local _,key,value=ini:r_line(section,i,"","")
+            one[key]=trim(value or "")
+        end
+        if id then all[id]=one else rules[section]=one end
+        return false
+    end)
+    return understand(all,rules)
+end
+
+function id_of(name) return tonumber(name:match("^"..MARK.."(%d+)$")) end
+function about(smart) return smart and places[id_of(smart:name()) or -1] end
+function smart_of(id) return SIMBOARD and SIMBOARD.smarts_by_names[MARK..id] end
+
+local function made()
+    local m=alife_storage_manager.get_state()
+    m.clair_places=m.clair_places or {}
+    return m.clair_places
+end
+
+-- Who lives here and how it draws the others. The pack asks for it by a name in its settings, ours come from the project
+local function behave(smart,p)
+    local people={}
+    for _,s in ipairs(p.who) do if ini_sys:section_exist(s) then people[#people+1]=s end end
+    smart.arrive_dist=p.radius
+    smart.respawn_idle=p.back*3600
+    smart.max_population=#people>0 and math.max(1,p.squads) or 0
+    if #people>0 and p.squads>0 then
+        smart.respawn_params={place={num=xr_logic.parse_condlist(nil,"clair","place",tostring(p.squads)),squads=people}}
+        smart.already_spawned=smart.already_spawned or {}
+        smart.already_spawned.place=smart.already_spawned.place or {num=0}
+        smart.respawn_point=true
+    else
+        smart.respawn_params,smart.already_spawned,smart.respawn_point=nil,nil,false
+    end
+end
+local function draws(smart,p)
+    smart.props=smart.props or {}
+    for _,k in pairs(KINDS) do for name in pairs(k) do smart.props[name]=0 end end
+    for name in pairs(KINDS[p.kind]) do smart.props[name]=1 end
+    local far=p.danger>1 and 1 or 0
+    if p.kind=="camp" then smart.props.dolg,smart.props.freedom=far,far
+    elseif p.kind=="lair" then
+        for _,name in ipairs({"monster_predatory_night","monster_zombied_day","monster_zombied_night","monster_special"}) do smart.props[name]=far end
+    end
+    smart.sim_avail=xr_logic.parse_condlist(nil,"simulation_object","sim_avail","true")
+end
+
+-- Where a thing may stand: a cell of the ground with room around it ------------------------------------------------
+-- Without a height the highest one is taken
+local function ground(x,y,z)
+    local want=vector():set(x,y or 500,z)
+    local cell=level.vertex_id(want)
+    if not cell or cell>=4294967295 then return end
+    local p=level.vertex_position(cell)
+    if math.abs(p.x-x)<.8 and math.abs(p.z-z)<.8 and (not y or math.abs(p.y-y)<9) then return p,cell end
+end
+-- An author points roughly: the nearest ground within 25 steps is meant
+local function beside(x,y,z)
+    local p,cell=ground(x,y,z)
+    if p then return p,cell end
+    for r=2,24,2 do for step=0,15 do
+        local a=(step+(r%4)/4)*math.pi/8
+        p,cell=ground(x+math.cos(a)*r,y,z+math.sin(a)*r)
+        if p then return p,cell end
+    end end
+end
+-- The share of the ground around that one can walk on, 0..1
+function room(x,y,z,radius)
+    local good,all=0,0
+    for ring=1,4 do for step=0,11 do
+        local r,a=radius*ring/4,(step+ring*.25)*math.pi/6
+        all=all+1
+        if ground(x+math.cos(a)*r,y,z+math.sin(a)*r) then good=good+1 end
+    end end
+    return good/all
+end
+
+local function make(section,p,cell,name,ini,visual,radius,turn)
+    local o=clair.born(section,p,cell,turn or 0,name or "",ini or "",visual or "",radius or 0)
+    return o and o.id
+end
+
+local function furnish(p,smart,centre,cell)
+    local seed=p.seed*7919+17
+    local function chance() seed=(seed*16807)%2147483647 return seed/2147483647 end
+    local function any(list) return list[1+math.floor(chance()*#list)] end
+    local busy,ids={{centre.x,centre.z,p.fire and 1.2 or 4}},{}
+    local function spot(r0,r1,free)
+        for _=1,150 do
+            local a,r=chance()*6.2832,r0+(r1-r0)*math.sqrt(chance())
+            local q,c=ground(centre.x+math.cos(a)*r,centre.y,centre.z+math.sin(a)*r)
+            for _,b in ipairs(q and busy or {}) do if (b[1]-q.x)^2+(b[2]-q.z)^2<(b[3]+free)^2 then q=nil break end end
+            if q and free>0 then for _,d in ipairs({{1,0},{-1,0},{0,1},{0,-1}}) do if not ground(q.x+d[1]*free,q.y,q.z+d[2]*free) then q=nil break end end end
+            if q then busy[#busy+1]={q.x,q.z,free+1} return q,c end
+        end
+    end
+    local function keep(id) if id then ids[#ids+1]=id end return id end
+    local name=MARK..p.id
+    if p.fire then
+        keep(make("campfire",centre,cell,name.."_campfire_1","","",.8))
+        keep(make("physic_object",centre,cell,name.."_hearth","","dynamics\\equipments\\campfiremod"))
+    end
+    if p.things then
+        for i,t in ipairs(THINGS) do
+            local q,c=spot(t[1],t[2],0)
+            if q then keep(make("physic_object",q,c,name.."_thing_"..i,"","dynamics\\"..t[3],0,chance()*6.28)) end
+        end
+        for i=1,2 do
+            local q,c=spot(4,8,0)
+            if q then keep(make("physic_destroyable_object",q,c,name.."_crate_"..i,"[drop_box]\ncommunity = small_box","dynamics\\box\\box_wood_01",0,chance()*6.28)) end
+        end
+    end
+    if p.stash then
+        local q,c=spot(math.min(9,p.radius*.4),p.radius,0)
+        local id=q and keep(make("inventory_box",q,c,name.."_treasure","","dynamics\\equipment_cache\\equipment_"..any(BOXES).."_case"))
+        if id and treasure_manager and treasure_manager.caches[id]==nil then treasure_manager.caches[id]=false end
+    end
+    local main=p.matter~="" and p.matter or any(MATTER)
+    for i=1,p.anomalies do
+        local section="zone_mine_"..(i%4==0 and p.matter=="" and any(MATTER) or main).."_"..POWER[p.danger]
+        local q,c=spot(p.fire and 12 or 4,p.radius,2.5)
+        if q then keep(make(section,q,c,name.."_zone_"..i,"","",3)) end
+    end
+    return ids
+end
+
+local function bare(record)
+    for _,id in ipairs(record.things or {}) do
+        local o=alife_object(id)
+        if o then
+            if treasure_manager then treasure_manager.caches[id]=nil end
+            alife_release(o)
+        end
+    end
+    record.things=nil
+end
+
+-- What has to be built anew when it changes, and what is only told to the place
+local function shape(p) return table.concat({p.x,p.z,p.radius,tostring(p.fire),tostring(p.things),tostring(p.stash),p.anomalies,p.matter,p.danger,p.seed},"|") end
+
+local function live_here(smart,p,at_once)
+    if not at_once or #p.who==0 or p.squads<1 then return end
+    local spawned=smart.already_spawned and smart.already_spawned.place
+    if not spawned or spawned.num>0 then return end
+    local section=smart.respawn_params.place.squads[math.random(#smart.respawn_params.place.squads)]
+    local squad=SIMBOARD:create_squad(smart,section)
+    if squad then
+        squad.respawn_point_id,squad.respawn_point_prop_section=smart.id,"place"
+        spawned.num=1
+        smart.last_respawn_update=game.get_game_time()
+    end
+end
+
+local function stand(p,at_once)
+    local all=made()
+    local record,smart=all[p.id],smart_of(p.id)
+    if record and smart and record.shape==shape(p) then behave(smart,p) draws(smart,p) return end
+    local centre,cell=beside(p.x,p.y,p.z)
+    if not centre then trouble[p.id]="No ground to walk on here" return end
+    if record then bare(record) end
+    record=record or {}
+    all[p.id]=record
+    if not smart then
+        -- The settings of the pack name a file, the rest is said by behave()
+        local id=make("smart_terrain",centre,cell,MARK..p.id,"[smart_terrain]\ncfg = clair\\place.ltx","",12)
+        smart=id and alife_object(id)
+        if not smart then trouble[p.id]="The place was not created" all[p.id]=nil return end
+    elseif smart.position:distance_to(centre)>.5 then
+        alife():teleport_object(smart.id,clair.knot(cell),cell,centre)
+    end
+    behave(smart,p)
+    draws(smart,p)
+    record.things=furnish(p,smart,centre,cell)
+    record.shape=shape(p)
+    if at_once then live_here(smart,p,true) end
+end
+
+local function clear(id)
+    local all,smart=made(),smart_of(id)
+    if all[id] then bare(all[id]) end
+    all[id]=nil
+    if not smart then return end
+    for q in pairs(SIMBOARD.smarts[smart.id] and SIMBOARD.smarts[smart.id].squads or {}) do
+        local squad=alife_object(q)
+        if squad then
+            SIMBOARD:assign_squad_to_smart(squad,nil)
+            if squad.assigned_target_id==smart.id then squad.assigned_target_id=nil end
+        end
+    end
+    for q in pairs(SIMBOARD.squads) do
+        local squad=alife_object(q)
+        if squad and squad.respawn_point_id==smart.id then squad.respawn_point_id,squad.respawn_point_prop_section=nil,nil end
+        if squad and squad.assigned_target_id==smart.id then squad.assigned_target_id,squad.current_action=nil,nil end
+    end
+    alife_release(smart)
+end
+
+-- The world becomes as the descriptions say
+function settle(at_once)
+    trouble={}
+    local here=level.world_name and level.world_name() or level.name() -- in the whole world level.name() is the location around the player
+    for id in pairs(made()) do if not places[id] then clear(id) end end
+    for id,p in pairs(places) do if p.level=="" or p.level==here then stand(p,at_once) end end
+    if gre_beasts then gre_beasts.forget_places() end
+    if gre_world and gre_world.forget_camps then gre_world.forget_camps() end
+end
+
+-- From the editor: the whole file, at_once also lets the inhabitants be born under the eyes of the author
+function take(text,at_once)
+    places,settings=parse(text)
+    if not db.actor then return "false" end
+    settle(at_once)
+    SendScriptCallback("clair_places_changed")
+    return state()
+end
+
+-- The author looks at a place: the player goes beside it, the free camera above it
+function visit(id)
+    local p,smart=places[id],smart_of(id)
+    if not (p and smart) then return "false" end
+    local a=math.random()*6.28
+    local q=ground(p.x+math.cos(a)*14,p.y,p.z+math.sin(a)*14) or smart.position
+    db.actor:set_actor_position(vector():set(q.x,q.y+.1,q.z))
+    if live and live.flying() then
+        local eye=vector():set(p.x+math.cos(a)*18,p.y+8,p.z+math.sin(a)*18)
+        live.look_from(eye,vector():set(p.x,p.y+1,p.z):sub(eye))
+    else db.actor:set_actor_direction(math.atan2(p.x-q.x,p.z-q.z),0) end
+    return "true"
+end
+function event(id,kind)
+    local smart=smart_of(id)
+    return smart and clair_wild and #clair_wild.happen(smart,kind)>0 and "true" or "false"
+end
+
+-- For blueprints
+function alive(id)
+    local smart,n=smart_of(id),0
+    for q in pairs(smart and SIMBOARD.smarts[smart.id] and SIMBOARD.smarts[smart.id].squads or {}) do
+        local squad=alife_object(q)
+        n=n+(squad and squad:npc_count() or 0)
+    end
+    return n
+end
+function position(id) local smart=smart_of(id) return smart and smart.position end
+
+-- For the editor and its tools ----------------------------------------------------------------------------------------
+function state()
+    local out={}
+    for id,p in pairs(places) do
+        local smart=smart_of(id)
+        local people,here=0,0
+        for q in pairs(smart and SIMBOARD.smarts[smart.id] and SIMBOARD.smarts[smart.id].squads or {}) do
+            local squad=alife_object(q)
+            if squad then
+                people=people+squad:npc_count()
+                if squad.position:distance_to(smart.position)<p.radius+20 then here=here+1 end
+            end
+        end
+        out[#out+1]={id=id,stands=smart~=nil,alive=people,squads=here,things=made()[id] and #(made()[id].things or {}) or 0,
+            y=smart and not trouble[id] and smart.position.y or nil,why=trouble[id]}
+    end
+    return gre_live and gre_live.json(out) or "true"
+end
+
+-- Free places of the level, no nearer to each other and to the known ones than apart
+function free(count,apart,x,z,within,seed)
+    math.randomseed(seed or os.time())
+    local busy,found,cells={},{},clair.cells()
+    for _,smart in pairs(SIMBOARD.smarts_by_names) do if smart then busy[#busy+1]={smart.position.x,smart.position.z} end end
+    for _=1,count*600 do
+        if #found>=count then break end
+        local p,c
+        if x and within then
+            local a,r=math.random()*6.2832,within*math.sqrt(math.random())
+            local _,cell=ground(x+math.cos(a)*r,nil,z+math.sin(a)*r)
+            c=cell
+        elseif cells>0 then c=math.random(0,cells-1) end
+        p=c and c<4294967295 and level.vertex_position(c)
+        if p and (not x or not within or (p.x-x)^2+(p.z-z)^2<within^2) then
+            for _,b in ipairs(busy) do if (b[1]-p.x)^2+(b[2]-p.z)^2<apart^2 then p=nil break end end
+            if p and room(p.x,p.y,p.z,12)>.8 then
+                busy[#busy+1]={p.x,p.z}
+                found[#found+1]={p.x,p.y,p.z}
+            end
+        end
+    end
+    return gre_live and gre_live.json(found) or #found
+end
+
+local function first()
+    UnregisterScriptCallback("actor_on_first_update",first)
+    if level.name()=="fake_start" then RegisterScriptCallback("actor_on_first_update",first) return end
+    settle(false)
+end
+
+function on_game_start()
+    if not (sim_board and smart_terrain and clair and clair.born) then return end
+    AddScriptCallback("clair_places_changed")
+    places,settings=from_file()
+    local class=smart_terrain.se_smart_terrain
+    local read=class.read_params
+    class.read_params=function(self)
+        read(self)
+        local p=about(self)
+        if p then behave(self,p) end
+    end
+    -- Made here and not read from a save or the spawn: its settings are read before it is among the others
+    local before=class.on_before_register
+    class.on_before_register=function(self)
+        if not self.ini and about(self) then self:read_params() end
+        before(self)
+    end
+    -- The pack goes on asking a place that has just been taken away near the player, the game fell on that
+    local binder=bind_smart_terrain and bind_smart_terrain.smart_terrain_binder
+    if binder then
+        local update=binder.update
+        binder.update=function(self,delta)
+            if self.se_smart_terrain and not alife_object(self.object:id()) then self.se_smart_terrain=nil end
+            update(self,delta)
+        end
+    end
+    -- The pack writes to the log about every place that is not in its own list
+    for i=1,20 do
+        local name,masks=debug.getupvalue(read,i)
+        if not name then break end
+        if name=="locations_ini" then
+            debug.setupvalue(read,i,{section_exist=function(_,section) return id_of(section)~=nil or masks:section_exist(section) end})
+        end
+    end
+    local props=simulation_objects.get_props
+    simulation_objects.get_props=function(o)
+        props(o)
+        local p=o:clsid()==clsid.smart_terrain and about(o)
+        if p then draws(o,p) end
+    end
+    RegisterScriptCallback("actor_on_first_update",first)
+end

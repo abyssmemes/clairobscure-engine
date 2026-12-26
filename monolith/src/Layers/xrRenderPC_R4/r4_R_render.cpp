@@ -10,6 +10,7 @@
 #include "GammaStageDraw.h"
 #include "../../xrEngine/GammaStage.h"
 #include "GammaClouds.h"
+#include "GammaRays.h"
 #include "GammaWater.h"
 #include "GammaMeadow.h"
 #include "GammaEdge.h"
@@ -19,6 +20,7 @@
 #include "GammaTextures.h"
 #include "GammaMemory.h"
 #include "GammaTrees.h"
+void PoseTogether(const xr_vector<ISpatial*>& things);
 #include "../../xrEngine/igame_persistent.h"
 #include "../xrRender/FBasicVisual.h"
 #include "../../xrEngine/customhud.h"
@@ -131,6 +133,7 @@ void CRender::render_main(Fmatrix& m_ViewProjection, bool _fportals)
 		}
 
 		if (phase == PHASE_NORMAL) GammaFrameLog::mark(_fportals ? "calc things" : "forw things");
+		if (phase == PHASE_NORMAL) PoseTogether(lstRenderables);
 		// Traverse frustums
 		for (u32 o_it = 0; o_it < lstRenderables.size(); o_it++)
 		{
@@ -304,7 +307,8 @@ void CRender::Render()
 		render_menu();
 		return;
 	};
-	GammaStageDraw::rest(gamma_stage);
+	if (gamma_doll.on && !Device.m_SecondViewport.IsSVPFrame()) GammaStageDraw::doll(gamma_doll, Target->rt_doll->pRT);
+	else if (!gamma_doll.on) GammaStageDraw::rest(gamma_stage);
 
 	IMainMenu* pMainMenu = g_pGamePersistent ? g_pGamePersistent->m_pMainMenu : 0;
 	bool bMenu = pMainMenu ? pMainMenu->CanSkipSceneRendering() : false;
@@ -684,6 +688,7 @@ void CRender::Render()
 		}
 	}
 
+	GammaRays::trace();
 	GammaClouds::step();
 	GammaWater::step();
 	GammaMist::step();

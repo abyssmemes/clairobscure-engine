@@ -1,0 +1,397 @@
+-- The settings and the settings of mods on the whole screen, in one look. What a setting is, how it is read and kept,
+-- stays with ui_options and ui_mcm. Here is only where things stand and how they look.
+--   left    one list: groups, the open one with its pages under it
+--   right   the page, under it a word about the row the pointer is on
+--   below   the buttons and the count of changes that wait
+
+local function key(path, id) return path ~= "" and path .. "/" .. id or id end
+local function grey(a, v) return GetARGB(a, v, v, v) end
+local function size(w, a, b) w:SetWndSize(vector2():set(a, b)) end
+local function place(w, x, y) w:SetWndPos(vector2():set(x, y)) end
+
+-- Hands every piece on to the real reader and remembers it, so that a finished row can be set straight.
+local function watch(xml, made, parts)
+	local w = {}
+	for _, n in ipairs({"InitStatic", "InitTextWnd", "InitCheck", "Init3tButton", "InitFrame", "InitFrameLine", "InitComboBox", "InitEditBox", "InitTrackBar", "InitWindow", "InitScrollView"}) do
+		w[n] = function(_, path, ...)
+			local p = xml[n](xml, parts and parts > 1 and string.find(path, "elements:radio_horz:", 1, true) and path .. "_" .. math.min(parts, 8) or path, ...)
+			made[path] = made[path] or {}
+			table.insert(made[path], p)
+			return p
+		end
+	end
+	return w
+end
+
+local function level_fill(t)
+	if not t.fill then return end
+	local lo, hi, v = t.lo, t.hi, t.ctrl:GetFValue()
+	local k = hi > lo and clamp((v - lo) / (hi - lo), 0, 1) or 0
+	if t.back then k = 1 - k end
+	size(t.fill, math.max(0.01, k * t.long), 2)
+end
+
+-- The pages of Clair Obscure are written for the reader of ui_mcm, but stand among the settings of the game: the
+-- picture after the video, playing with friends in the end. In the settings of mods they are not shown.
+local own = {gre_graphics = true, clair_coop = true}
+local function read_mods()
+	if #ui_mcm.options == 0 then ui_mcm.init_opt_base() end
+	return ui_mcm.options
+end
+local function game_groups()
+	local list = {}
+	for _, g in ipairs(ui_options.options) do
+		list[#list + 1] = g
+		if #list == 1 then for _, m in ipairs(read_mods()) do if m.id == "gre_graphics" then list[2] = m end end end
+	end
+	for _, m in ipairs(read_mods()) do if m.id == "clair_coop" then list[#list + 1] = m end end
+	return list
+end
+local function mod_groups()
+	local list = {}
+	for _, m in ipairs(ui_mcm.options) do if not own[m.id] then list[#list + 1] = m end end
+	return list
+end
+
+-- While a page of ours is open, the game's window works by the methods of the other reader. Both keep changes that wait
+-- in lists of their own, so accepting, leaving and counting go through both.
+local function both(C, M)
+	local names = {
+		"Reset_opt", "Reset_last_opt", "Init_Wrapper_Box", "Register_Cap", "Register_Line", "Register_Image",
+		"Register_Slide", "Register_Title", "Register_Desc", "Register_Check", "Callback_Check",
+		"Register_Key_Bind", "Callback_Key_Bind", "Key_Binder", "Register_Button", "Callback_Button",
+		"Register_List", "Callback_List", "Register_Preset_New", "Callback_Preset_New", "Register_Input",
+		"Callback_Input", "Register_Track", "Callback_Track", "Register_Radio", "Callback_Radio",
+		"Register_BtnAll", "Callback_BtnAll", "Register_Preset", "Callback_Preset", "GetValue",
+		"GetDefaultValue", "GetCurrentValue", "GetContent", "GetOption", "CacheValue", "Stacker",
+		"OnButton_Reset", "OnButton_Default",}
+	for _, n in ipairs(names) do
+		local mine, theirs = C[n], M[n]
+		C[n] = function(self, ...)
+			if self.ours then return theirs(self, ...) end
+			return mine(self, ...)
+		end
+	end
+	local tree = C.Callback_Tree
+	C.Callback_Tree = function(self, tr, path, group, ctrl, i)
+		if tr == 1 then self.ours = own[group.id] end
+		self._Hint = self._Hint or {}
+		if self.ours and self.dlg_controls then self.dlg_controls:Show(false) end
+		return tree(self, tr, path, group, ctrl, i)
+	end
+	-- the other reader does its part without closing the window
+	local function other(self, n)
+		local was = self.ours
+		self.ours, self.hold, self.held = true, true, false
+		M[n](self)
+		self.ours, self.hold = was, false
+		return self.held
+	end
+	local leave, accept, cancel, discard = C.On_Cancel, C.On_Accept, C.OnButton_Cancel, C.On_Discard
+	C.On_Cancel = function(self)
+		if self.hold then self.held = true else leave(self) end
+	end
+	local function plain(self, f) -- with the game's own reader
+		local was = self.ours
+		self.ours = nil
+		f(self)
+		self.ours = was
+	end
+	C.On_Accept = function(self) other(self, "On_Accept") plain(self, accept) end
+	C.OnButton_Cancel = function(self) if other(self, "OnButton_Cancel") then plain(self, cancel) end end
+	C.On_Discard = function(self)
+		local page, path = self.last_curr_tree, self.last_path
+		self.last_curr_tree = nil -- the page is drawn once, in the end
+		other(self, "On_Discard")
+		plain(self, function(z) z.hold = true discard(z) z.hold = false end)
+		self.last_curr_tree = page
+		if page and path then self:Reset_opt(page, path) end
+		self:On_Cancel()
+	end
+	local count = C.UpdatePending
+	C.UpdatePending = function(self)
+		local real, n = self.pending, 0
+		self.pending = {SetText = function(_, s) n = n + (tonumber(s:match("%d+")) or 0) end}
+		count(self)
+		M.UpdatePending(self)
+		self.pending = real
+		real:SetText(n > 0 and strformat(game.translate_string("ui_mm_warning_pending"), n) or "")
+	end
+	local press = C.OnKeyboard
+	C.OnKeyboard = function(self, dik, act)
+		if self.k_binder and dik ~= DIK_keys.MOUSE_2 then return M.OnKeyboard(self, dik, act) end
+		return press(self, dik, act)
+	end
+end
+
+-- words: the start of the names of texts, names: the same for groups
+function dress(C, words, names, title, mods)
+	local u = clair_ui
+
+	C.InitControls = function(self)
+		self:SetWndRect(Frect():set(0, 0, 1024, 768))
+		self:Enable(true)
+		self.xml = CScriptXmlInit()
+		local xml = self.xml
+		xml:ParseFile("clair_options.xml")
+		self.dialog = xml:InitStatic("main", self)
+		local d = self.dialog
+		u.picture(d, "plate", 0, 0, 1024, 768, 206, 0)
+		u.picture(d, "edge", 0, 0, 1024, 768, 200)
+		u.picture(d, "shade", 0, 0, 620, 768, 190)
+		u.label(d, "menu", 56, 38, 300, 46, u.t(title))
+		u.picture(d, "fade", 56, 86, 262, 1, 110)
+		self.head = u.label(d, "menu", 372, 38, 400, 46, "")
+		u.picture(d, "fade", 372, 86, 586, 1, 110)
+		self.about_line = u.picture(d, "fade", 372, 594, 586, 1, 60)
+		u.picture(d, "line", 0, 696, 1024, 1, 40)
+		self.about_scroll = xml:InitScrollView("main:about", d)
+
+		for _, n in ipairs({"accept", "reset", "cancel", mods and "default" or nil}) do
+			self["btn_" .. n] = xml:Init3tButton("main:btn_" .. n, d)
+			self:Register(self["btn_" .. n], "btn_" .. n)
+		end
+		self.pending = xml:InitTextWnd("main:notify", d)
+		if mods then
+			u.picture(d, "plate", 56, 100, 262, 28, 26)
+			u.picture(d, "plate", 56, 127, 262, 1, 90)
+			self.mod_search = xml:InitEditBox("main:search", d)
+			self.mod_search:SetText(u.t("ui_mcm_menu_search"))
+			self:Register(self.mod_search, "mod_search")
+		end
+		-- the names of the lists that others may ask for
+		self.tree, self.tmp_grp = {}, {}
+		self.bl = setmetatable({}, {__index = function(t, n) local e = setmetatable({}, {__index = function() return {} end}) rawset(t, n, e) return e end})
+		self.list = xml:InitScrollView(mods and "main:tree_mods" or "main:tree_1", d)
+		self.at, self.rows, self.stamp = {}, {}, 0
+
+		self.scroll_opt = xml:InitScrollView("main:scroll", d)
+		self.preset_cap = xml:InitStatic("main:cap_preset", d)
+		self.preset = xml:InitComboBox("main:preset", d)
+		self:Register(self.preset, "preset")
+		self.preset:Show(false)
+		self.preset_cap:Show(false)
+		self.message_box = CUIMessageBoxEx()
+		self:Register(self.message_box, "mb")
+		self.hint_wnd = utils_ui.UIHint(self)
+		self.k_timer = 0
+	end
+
+	local function name(g) return u.t(g.text or (own[g.id] and "ui_mcm_menu_" or names) .. g.id) end
+	local groups = mods and mod_groups or game_groups
+
+	-- The list on the left is laid anew when another group opens, never while its own button is being handled.
+	C.clair_list = function(self)
+		local xml, all, was = self.xml, groups(), self.list:GetCurrentScrollPos()
+		self.list:Clear()
+		self.stamp = self.stamp + 1
+		local y, seen, n = 0, nil, 0
+		local filter = mods and self.search_filter and self.search_filter ~= "" and string.lower(self.search_filter)
+		local function row(tr, i, g, path, open)
+			n = n + 1
+			local high = tr == 1 and (mods and 26 or 32) or 24
+			local st = xml:InitStatic("main:st_tree", nil)
+			size(st, 258, high)
+			local b = xml:InitCheck(tr > 1 and "elements:btn_page" or mods and "elements:btn_mods" or "elements:btn_list", st)
+			local last = open and g.sh
+			b:SetCheck(last and true or false)
+			local t = xml:InitTextWnd(tr == 1 and "elements:txt_list" or "elements:txt_sub", st)
+			if tr > 1 then place(t, 14 + 16 * (tr - 1), 0) end
+			size(t, 244 - 16 * (tr - 1), high)
+			t:SetText(name(g))
+			t:SetTextColor(grey(255, open and 255 or tr == 1 and 186 or 158))
+			self.list:AddWindow(st, true)
+			st:SetAutoDelete(true)
+			if open then seen = y end
+			y = y + high + 1
+			local id = "clair_row_" .. self.stamp .. "_" .. n
+			self:Register(b, id)
+			self:AddCallback(id, ui_events.BUTTON_CLICKED, function() self:Callback_Tree(tr, path, g, nil, i) end, self)
+		end
+		local function lay(tr, list, path)
+			for i, g in ipairs(list) do
+				local open = self.at[tr] == i
+				if tr > 1 or not filter or string.find(string.lower(name(g)), filter, 1, true) then
+					local p = key(path, g.id)
+					row(tr, i, g, p, open)
+					if open and not g.sh then lay(tr + 1, g.gr, p) end
+				end
+			end
+		end
+		lay(1, all, "")
+		local high = self.list:GetHeight()
+		if seen and (seen < was or seen > was + high - 60) then was = math.max(0, seen - high / 2) end
+		self.list:SetScrollPos(math.min(was, math.max(0, y - high)))
+	end
+
+	C.Reset = function(self) self:Register_Tree(1, "", groups(), 1) end
+	C.Register_Tree = function(self, tr, path, group, idx)
+		self.key_input, self.k_binder = nil, nil
+		if tr == 1 and self.search_filter and self.last_path then self.relist = true return end
+		self:Callback_Tree(tr, key(path, group[1].id), group[1], nil, 1)
+	end
+	C.Callback_Tree = function(self, tr, path, group, ctrl, i)
+		self.key_input, self.k_binder = nil, nil
+		self.at[tr] = i
+		for k = tr + 1, 4 do self.at[k] = nil end
+		self.relist = true
+		if not group.sh then return self:Callback_Tree(tr + 1, key(path, group.gr[1].id), group.gr[1], nil, 1) end
+		self:Reset_opt(group, path)
+		self.last_path = path
+		self.last_curr_tree = {}
+		copy_table(self.last_curr_tree, group)
+	end
+
+	local reset = C.Reset_opt
+	C.Reset_opt = function(self, tree, path, flags)
+		self.rows, self.over = {}, nil
+		self:clair_about()
+		self.head:SetText(name(tree))
+		self.first = true
+		self.many = tree.apply_to_all and tree.id_gr
+		if tree.precondition and self.dlg_controls then self.dlg_controls:Show(false) end
+		reset(self, tree, path, flags)
+		local keys = path == "control/keybind"
+		self.about_line:Show(not keys)
+		self.about_scroll:Show(not keys)
+		self.scroll_opt:Show(not keys)
+		self.scroll_opt:ScrollToBegin()
+	end
+
+	-- the row under the pointer, in words
+	C.clair_about = function(self, head, text)
+		self.about_scroll:Clear()
+		if not text then return end
+		for _, s in ipairs({head, text}) do
+			local w = self.xml:InitTextWnd("elements:about", nil)
+			w:SetText(s)
+			w:AdjustHeightToText()
+			size(w, 560, w:GetHeight() + 4)
+			w:SetTextColor(grey(255, s == head and 236 or 170))
+			self.about_scroll:AddWindow(w, true)
+			w:SetAutoDelete(true)
+		end
+		self.about_scroll:ScrollToBegin()
+	end
+
+	-- A row: its light, then what it was made of
+	local function wrap(fn, after, option)
+		local old = C[fn]
+		if not old then return end
+		C[fn] = function(self, xml, st, path, opt, v, ...)
+			local made = {}
+			local back = option and u.picture(st, "fade", 0, 0, 586, 39, 12)
+			local parts = fn == "Register_Radio" and #self:GetContent(path, opt, v)
+			local high = old(self, watch(xml, made, parts), st, path, opt, v, ...)
+			self.first = false
+			if option then
+				size(back, 586, high + 9)
+				local id = string.gsub(key(path, opt), "/", "_")
+				self.rows[#self.rows + 1] = {st = st, back = back, id = id, hint = v.hint or id, head = u.t(words .. (v.hint or id))}
+			end
+			if after then high = after(self, made, high, st, path, opt, v) or high end
+			return high
+		end
+	end
+	-- a long name takes two lines of small letters
+	C.Register_Cap = function(self, xml, st, id, hint)
+		id = string.gsub(id, "/", "_")
+		local text = u.t(words .. (hint or id))
+		local near = self.many
+		local c = self.xml:InitStatic(#text > (near and 26 or 42) and (near and "elements:cap_near" or "elements:cap_long") or "elements:cap", st)
+		c:TextControl():SetText(text)
+		self._Cap[id] = c
+		if self._Hint then self._Hint[id] = hint end
+		return c:GetHeight()
+	end
+
+	wrap("Register_Check", function(self, made)
+		local c = made["elements:check"][1]
+		if u.kx() > 0.8 then size(c, 40 * u.kx(), 20) end
+	end, true)
+	wrap("Register_Track", function(self, made, high, st, path, opt, v)
+		local t, w = self._Track[key(path, opt)], made["elements:track"][1]
+		t.lo, t.hi, t.back, t.long = v.min, v.max, v.invert, w:GetWidth() - 21 * u.kx()
+		t.fill = u.picture(st, "plate", w:GetWndPos().x, w:GetWndPos().y + 7, 1, 2, 235)
+		level_fill(t)
+	end, true)
+	wrap("Register_Radio", function(self, made)
+		if made["elements:radio_horz:btn"] then return 30 end
+	end, true)
+	for _, n in ipairs({"List", "Input", "Button", "Key_Bind", "Preset_New"}) do wrap("Register_" .. n, nil, true) end
+
+	-- The drawn head of a page gives its name to the page, any further one is a head like the others.
+	local slide = C.Register_Slide
+	C.Register_Slide = function(self, xml, st, v)
+		if v.ui_hook_functor then return slide(self, xml, st, v) end
+		if self.first and v.text then
+			self.first = false
+			self.head:SetText(u.t(v.text))
+			return -10
+		end
+		return self:Register_Title(xml, st, {text = v.text or ""})
+	end
+	local heading = C.Register_Title
+	C.Register_Title = function(self, xml, st, v)
+		self.first = false
+		local high = heading(self, xml, st, v)
+		if not v.ui_hook_functor then u.picture(st, "fade", 10, high - 2, 563, 1, 70) end
+		return high
+	end
+	wrap("Register_Line")
+	wrap("Register_Desc")
+	wrap("Register_Image")
+
+	if mods then
+		local press = C.OnKeyboard
+		C.OnKeyboard = function(self, dik, act)
+			if dik == DIK_keys.MOUSE_1 and act == ui_events.WINDOW_KEY_PRESSED and self.mod_search:IsCursorOverWindow()
+				and self.mod_search:GetText() == u.t("ui_mcm_menu_search") then self.mod_search:SetText("") end
+			return press(self, dik, act)
+		end
+	end
+
+	C.Update = function(self)
+		CUIScriptWnd.Update(self)
+		if not level.present() then clair_scene.update() end
+		if mods then -- the list follows the letters
+			local text = self.mod_search:GetText()
+			if text ~= self.sought then
+				self.sought = text
+				self.search_filter = text ~= u.t("ui_mcm_menu_search") and text ~= "" and text or nil
+				self.relist = true
+			end
+		end
+		if self.relist then self.relist = false self:clair_list() end
+		local over
+		if self.scroll_opt:IsShown() and self.scroll_opt:IsCursorOverWindow() then
+			for _, r in ipairs(self.rows) do if r.st:IsCursorOverWindow() then over = r break end end
+		end
+		if over and over ~= self.over then
+			if self.over then self.over.back:SetTextureColor(grey(12, 255)) end
+			over.back:SetTextureColor(grey(44, 255))
+			local s = words .. over.hint .. "_desc"
+			local text = u.t(s)
+			self:clair_about(over.head, text ~= s and text or nil)
+			self.over = over
+		end
+		for id, e in pairs(self._Track) do
+			local v = self:GetOption(id)
+			local value = round_idp(e.ctrl:GetFValue(), v.prec or 6)
+			if value ~= e.value then
+				e.value = value
+				level_fill(e)
+				self:Callback_Track(e.txt, e.path, e.opt, v, value)
+			end
+		end
+	end
+end
+
+local done
+function install()
+	if done then return end
+	done = true
+	dress(ui_options.UIOptions, "ui_mm_", "ui_mm_menu_", "clair_menu_options", false)
+	dress(ui_mcm.UI_MCM, "ui_mcm_", "ui_mcm_menu_", "clair_menu_mods", true)
+	both(ui_options.UIOptions, ui_mcm.UI_MCM)
+end

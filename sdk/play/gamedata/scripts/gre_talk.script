@@ -1,0 +1,101 @@
+-- Conversations drawn as blueprints, in the talk window of the game. The engine asks here for the topics of a person and
+-- for every word. One dialog serves them all: 0 is the topic, s is what the person says, a1..a4 are answers, x is the end.
+local list = {}		-- topics of this person: {g = , c = , t = , at = , text = }
+local line			-- what is said now: {g = , c = , t = , words = , answers = , ways = }
+local first			-- a conversation begun by a blueprint: {who = , g = , c = , t = , at = }
+local partner
+
+local others = {}	-- what scripts have to say: a function of the person gives a topic, words and an answer
+function also(f) others[#others + 1] = f end
+function topics(npc)
+	partner = npc:id()
+	list = gre_bp.topics(partner)
+	for _, f in ipairs(others) do
+		local text, words, answer = f(npc)
+		if text then list[#list + 1] = {text = text, words = words, answer = answer} end
+	end
+	if first and first.who == partner then table.insert(list, 1, first) end
+	return #list
+end
+-- Read once when the window opens and once for the topics
+function begun() return first and first.who == partner and "gre_talk_1" or "" end
+
+function build(d)
+	d:AddPhrase("0", "0", "", -10000)
+	local function add(id, from)
+		local p = d:AddPhrase(id, id, from, -10000)
+		if p then
+			p:GetPhraseScript():AddPrecondition("gre_talk.can")
+			p:GetPhraseScript():AddAction("gre_talk.act")
+		end
+	end
+	d:AddPhrase("0", "0", "", -10000)
+	add("s", "0") add("x", "0")
+	for i = 1, 4 do add("a" .. i, "s") end
+	for i = 1, 4 do add("s", "a" .. i) add("x", "a" .. i) end
+end
+
+local function resume(one, to)
+	line = nil
+	if one.words then line = {words = one.words, answers = {one.answer or "..."}, ways = {}} return end
+	if not one.g then return end
+	gre_bp.go(one.g, one.c, one.t, to)
+end
+-- The first answer or a topic is chosen before the next words are asked for
+local chosen
+local function choose(dialog, phrase)
+	if phrase == "0" then
+		local one = list[tonumber(dialog:match("%d+$"))]
+		first = nil
+		if one then resume(one, one.at) end
+	elseif phrase:sub(1, 1) == "a" and line then
+		local one = line
+		resume(one, one.ways[tonumber(phrase:sub(2))])
+	end
+end
+function can(a, b, dialog, phrase, next)
+	if next == "s" or next == "x" then
+		if chosen ~= phrase then chosen = phrase choose(dialog, phrase) end
+		return (next == "s") == (line ~= nil)
+	end
+	local n = tonumber(next:sub(2))
+	if not line then return n == 1 end
+	return line.answers[n] ~= nil
+end
+function act(a, b, dialog, phrase) chosen = nil end
+function text(dialog, phrase)
+	if phrase == "0" then local one = list[tonumber(dialog:match("%d+$"))] return one and one.text or "" end
+	if not line then return "" end
+	if phrase == "s" then return line.words end
+	return phrase:sub(1, 1) == "a" and line.answers[tonumber(phrase:sub(2))] or ""
+end
+
+-- Nodes ----------------------------------------------------------------------------------------------------------
+function is(who, name)
+	if name == "" then return true end
+	local o = gre_bp.object(who)
+	if not o then return false end
+	return o:name() == name or o:section() == name or gre_edits.number(name) == who or o:character_name() == name
+end
+function say(c, t, words, answers, ways)
+	if not (db.actor and db.actor:is_talking()) then error("nobody talks to the player now", 0) end
+	local keep, go = {}, {}
+	for i = 1, 4 do if answers[i] ~= "" then keep[#keep + 1] = answers[i] go[#go + 1] = ways[i] end end
+	if #keep == 0 then keep[1], go[1] = "...", ways[5] end
+	line = {g = gre_bp.graph_of(c), c = c, t = t, words = words, answers = keep, ways = go}
+	t.talks = true
+end
+function start(c, t, who, to)
+	local o = gre_bp.object(who)
+	if not (o and IsStalker(o) and o:alive()) then error("there is no person to talk to", 0) end
+	if db.actor:is_talking() then return to end
+	first = {who = who, g = gre_bp.graph_of(c), c = c, t = t, at = to, text = ""}
+	t.talks = true
+	partner = who
+	db.actor:run_talk_dialog(o, false)
+end
+function over() if db.actor and db.actor:is_talking() then db.actor:stop_talk() end end
+
+function on_game_start()
+	RegisterScriptCallback("actor_on_net_destroy", function() list, line, first = {}, nil, nil end)
+end

@@ -390,6 +390,7 @@ public:
 	virtual const CPhysicsElement* get_ElementByStoreOrder(u16 num) const = 0;
 	virtual CPhysicsElement* get_PhysicsParrentElement(u16 bone_id) = 0;
 	virtual u16 get_ElementsNumber() const = 0;
+	virtual void KeepBones(u64 mask) = 0; // what hangs on other bones touches nothing any more
 	virtual CPHSynchronize* get_ElementSync(u16 element) = 0;
 	virtual CPhysicsJoint* get_Joint(u16 bone_id) = 0;
 	virtual CPhysicsJoint* get_Joint(const shared_str& bone_name) = 0;

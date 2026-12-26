@@ -115,6 +115,8 @@ public:
 	BOOL section_exist(LPCSTR S) const;
 	BOOL section_exist(const shared_str& S) const;
 	Root& sections() { return DATA; }
+	// Takes the lines of another one in place: who holds this one or its sections goes on. How many lines differ.
+	u32 refresh(CInifile& from);
 	Root const& sections() const { return DATA; }
 
 	CLASS_ID r_clsid(LPCSTR S, LPCSTR L) const;
@@ -187,5 +189,6 @@ public:
 // Main configuration file
 extern XRCORE_API CInifile const* pSettings;
 extern XRCORE_API CInifile const* pSettingsAuth;
+extern XRCORE_API void (*read_settings_auth)(); // only a game over the network compares them
 
 #endif //__XR_INI_H__

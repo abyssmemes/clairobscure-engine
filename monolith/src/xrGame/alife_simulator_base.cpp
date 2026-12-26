@@ -7,6 +7,7 @@
 ////////////////////////////////////////////////////////////////////////////
 
 #include "pch_script.h"
+#include "../xrCore/GammaWorld.h"
 #include "alife_simulator_base.h"
 #include "alife_simulator_header.h"
 #include "alife_time_manager.h"
@@ -22,6 +23,7 @@
 #include "level_graph.h"
 #include "inventory_upgrade_manager.h"
 #include "level.h"
+#include "GammaLive.h"
 
 #pragma warning(push)
 #pragma warning(disable:4995)
@@ -123,7 +125,12 @@ CSE_Abstract* CALifeSimulatorBase::spawn_item(LPCSTR section, const Fvector& pos
 	abstract->set_name_replace(s_name_replace);
 
 	CSE_ALifeDynamicObject* dynamic_object = smart_cast<CSE_ALifeDynamicObject*>(abstract);
-	VERIFY(dynamic_object);
+	if (!dynamic_object)
+	{
+		Msg("! [%s] is a part of other things and does not live in the world by itself", section);
+		F_entity_Destroy(abstract);
+		return nullptr;
+	}
 
 	//оружие спавним с полным магазинои
 	CSE_ALifeItemWeapon* weapon = smart_cast<CSE_ALifeItemWeapon*>(dynamic_object);
@@ -134,11 +141,26 @@ CSE_Abstract* CALifeSimulatorBase::spawn_item(LPCSTR section, const Fvector& pos
 	dynamic_object->m_tGraphID = game_vertex_id;
 	dynamic_object->m_tSpawnID = u16(-1);
 
+	// Scripts know places of the usual levels by number. On a map without them the thing exists and is never seen
+	const auto& graph = ai().game_graph();
+	const bool strange = !graph.valid_vertex_id(game_vertex_id) || !GammaWorld::active() && parent_id == u16(-1) && ai().get_level_graph() &&
+		graph.vertex(game_vertex_id)->level_id() == ai().level_graph().level_id() && !ai().level_graph().valid_vertex_id(level_vertex_id);
+	if (strange)
+	{
+		dynamic_object->m_tGraphID = 0;
+		dynamic_object->m_tNodeID = graph.vertex(0)->level_vertex_id();
+		dynamic_object->o_Position = graph.vertex(0)->level_point();
+		dynamic_object->can_switch_online(false);
+	}
+
 	if (registration)
 		register_object(dynamic_object, true);
 
-	dynamic_object->spawn_supplies();
-	dynamic_object->on_spawn();
+	if (!GammaLive::safely([](void* p) { auto o = (CSE_ALifeDynamicObject*)p; o->spawn_supplies(); o->on_spawn(); }, dynamic_object, section))
+	{
+		if (registration) release(dynamic_object, true);
+		return nullptr;
+	}
 
 	//	Msg							("LSS : SPAWN : [%s],[%s], level %s",*dynamic_object->s_name,dynamic_object->name_replace(),*ai().game_graph().header().level(ai().game_graph().vertex(dynamic_object->m_tGraphID)->level_id()).name());
 	return (dynamic_object);

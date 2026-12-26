@@ -1,0 +1,440 @@
+-- What the editor asks of the running scene. The words come over the live link of the engine (GammaLive.cpp)
+-- as pieces of Lua, answers go back as JSON text. This file can be reloaded itself while the game runs.
+local BOX = 64990
+chosen = nil
+local pace = 1
+
+-- Texts of the game are in Windows-1251
+local letters = {[0xA8] = 0x401, [0xB8] = 0x451, [0x96] = 0x2013, [0x97] = 0x2014, [0xAB] = 0xAB, [0xBB] = 0xBB, [0xB9] = 0x2116,
+	[0x85] = 0x2026, [0x93] = 0x201C, [0x94] = 0x201D}
+local function quote(s) return '"' .. tostring(s):gsub('[%c"\\\128-\255]', function(c)
+	c = c:byte()
+	return string.format("\\u%04x", c < 128 and c or c >= 0xC0 and c + 0x350 or letters[c] or 0x3F) end) .. '"' end
+function json(v)
+	local t = type(v)
+	if t == "number" then return v == v and math.abs(v) < 1e300 and string.format("%.10g", v) or "null" end
+	if t == "boolean" then return tostring(v) end
+	if t == "nil" then return "null" end
+	if t ~= "table" then return quote(v) end
+	local out = {}
+	if #v > 0 or next(v) == nil then
+		for i = 1, #v do out[i] = json(v[i]) end
+		return "[" .. table.concat(out, ",") .. "]"
+	end
+	for k, x in pairs(v) do out[#out + 1] = quote(k) .. ":" .. json(x) end
+	return "{" .. table.concat(out, ",") .. "}"
+end
+
+local function xyz(p) return {p.x, p.y, p.z} end
+local function point(p) return vector():set(p[1], p[2], p[3]) end
+local function command(...) exec_console_cmd(string.format(...)) end
+
+function state()
+	-- The first frame of the world still puts things and reads files, after it the scene is ready
+	if not (db.actor and alife() and alife_storage_manager.get_state().gre_edits) then
+		return json({ready = false, level = level.present() and level.name() or ""})
+	end
+	return json({ready = true, level = level.name(), place = xyz(live.place()), look = xyz(live.look()),
+		player = xyz(db.actor:position()), paused = device():is_paused(), free = live.flying(),
+		dead = not db.actor:alive(), immortal = live.is_immortal(),
+		hour = level.get_time_hours(), minute = level.get_time_minutes(), weather = level.get_weather(),
+		speed = pace, clock = level.get_time_factor(), chosen = chosen})
+end
+
+-- The camera leaves the player: the hands and the signs of the player are not drawn then
+function fly(on)
+	if on ~= live.flying() then
+		if on then level.hide_indicators_safe() else level.show_indicators() end
+		command("hud_weapon %s", on and "off" or "on")
+	end
+	live.free_camera(on)
+	return "true"
+end
+
+-- Things ---------------------------------------------------------------------------------------------------------
+local function kind(o)
+	if o:id() == 0 then return "player" end
+	if IsStalker(o) then return "person" end
+	if IsMonster(o) then return "beast" end
+	if IsAnomaly(o) then return "anomaly" end
+	if o:parent() then return "carried" end
+	return "thing"
+end
+
+local function short(o)
+	return {id = o:id(), name = o:name(), section = o:section(), kind = kind(o), place = xyz(o:position()),
+		called = IsStalker(o) and o:character_name() or nil, far = o:position():distance_to(live.place())}
+end
+
+function near(radius, only)
+	local out = {}
+	level.iterate_nearest(live.place(), radius or 100, function(o)
+		if o and not o:parent() then
+			local s = short(o)
+			if not only or s.kind == only then out[#out + 1] = s end
+		end
+		return #out >= 400
+	end)
+	table.sort(out, function(a, b) return a.far < b.far end)
+	return json(out)
+end
+
+local function mark(o)
+	if not (o and debug_render) then
+		if debug_render then debug_render.remove_object(BOX) end
+		return
+	end
+	local ok, box = pcall(function() return debug_render.add_object(BOX, DBG_ScriptObject.box):cast_dbg_box() end)
+	if not ok then return end
+	local m, size, middle = matrix():identity(), vector():set(.4, .4, .4), o:position()
+	local low = o:bounding_box()
+	if low then
+		size = low.max:sub(low.min):mul(.5)
+		middle = o:position():add(vector():set(0, size.y, 0))
+	end
+	m.c = middle
+	box.matrix, box.size, box.color, box.visible, box.hud = m, size, fcolor():set(.35, .8, 1, 1), true, false
+end
+
+function choose(id)
+	local o = id and level.object_by_id(id)
+	chosen = o and id or nil
+	mark(o)
+	return o and about(id) or "null"
+end
+
+local function hit(x, y, but)
+	local ray = ray_pick()
+	ray:set_position(live.place())
+	ray:set_direction(live.ray(x, y))
+	ray:set_flags(1 + 2 + 4 + 8)
+	ray:set_range(500)
+	but = but or not live.flying() and db.actor
+	if but then ray:set_ignore_object(but) end
+	if not ray:query() then return end
+	return ray:get_object(), live.place():add(live.ray(x, y):mul(ray:get_distance()))
+end
+
+-- x, y: the point of the picture, 0..1
+-- A small thing is hard to hit, so the nearest one to the pointer is taken when the ray went past
+local function under(x, y)
+	local o, p = hit(x, y)
+	if o and o:id() ~= 0 then return o end
+	local eye, look = live.place(), live.ray(x, y)
+	local wall = p and p:distance_to(eye) + .5 or 80
+	local best, least = nil, .025
+	level.iterate_nearest(eye, math.min(wall, 80), function(o)
+		if o and o:id() ~= 0 and not o:parent() then
+			local k = kind(o)
+			if k ~= "anomaly" and not o:name():find("^space_restr") and not o:name():find("^actor_legs") then
+				local way = vector():set(o:position()):sub(eye)
+				if k == "person" or k == "beast" then way.y = way.y + 1 end
+				local far = way:magnitude()
+				if far > .3 and far <= wall then
+					local off = math.acos(clamp(way:dotproduct(look) / far, -1, 1)) - .15 / far
+					if off < least then best, least = o, off end
+				end
+			end
+		end
+	end)
+	return best
+end
+
+function pick(x, y)
+	local o = under(x, y)
+	return choose(o and o:id())
+end
+
+-- What was changed here: for "undo" and for "keep"
+changes = changes or {}
+
+local function shift(id, p)
+	local o = level.object_by_id(id)
+	if not o then return false end
+	if id == 0 then db.actor:set_actor_position(p)
+	elseif IsStalker(o) or IsMonster(o) then o:set_npc_position(p)
+	else o:force_set_position(p, true) end
+	if chosen == id then mark(o) end
+	return true
+end
+
+function move(id, p)
+	local o = level.object_by_id(id)
+	if not o then return "false" end
+	local from = xyz(o:position())
+	if not shift(id, point(p)) then return "false" end
+	if id ~= 0 then changes[#changes + 1] = {what = "move", id = id, name = o:name(), section = o:section(), from = from, to = p} end
+	return "true"
+end
+
+-- The left button in the picture: press chooses, and what is chosen already goes after the pointer
+local held
+function press(x, y)
+	local o = under(x, y)
+	local id = o and o:id()
+	if id and id ~= 0 and id == chosen then held = {id = id, from = xyz(o:position())} return "true" end
+	held = nil
+	return choose(id)
+end
+function drag(x, y)
+	local o = held and level.object_by_id(held.id)
+	if not o then return "false" end
+	local _, p = hit(x, y, o)
+	if p then held.to = xyz(p) shift(held.id, p) end
+	return "true"
+end
+function drop()
+	local o = held and held.to and level.object_by_id(held.id)
+	if o then changes[#changes + 1] = {what = "move", id = held.id, name = o:name(), section = o:section(), from = held.from, to = held.to} end
+	held = nil
+	return "true"
+end
+
+function move_to(id, x, y)
+	local _, p = hit(x, y)
+	return p and move(id, xyz(p)) or "false"
+end
+
+function spawn(section, p, visual)
+	if not ini_sys:section_exist(section) then return json({error = "No such section"}) end
+	p = point(p)
+	local se, why = gre_edits.put(section, p, visual)
+	if se then
+		changes[#changes + 1] = {what = "put", id = se.id, name = section, section = visual or section, to = xyz(p)}
+		expected = se.id
+	end
+	return se and json({id = se.id, section = section}) or json({error = why or "Not created"})
+end
+
+function spawn_at(section, x, y)
+	local _, p = hit(x, y)
+	return p and spawn(section, xyz(p)) or json({error = "Nothing under the point"})
+end
+
+-- The library ----------------------------------------------------------------------------------------------------
+-- A frame where a thing that is dragged out of the library will stand
+local SPOT = 64991
+function aim(x, y)
+	if not debug_render then return "false" end
+	local p
+	if x then _, p = hit(x, y) end
+	if not p then debug_render.remove_object(SPOT) return "false" end
+	local ok, box = pcall(function() return debug_render.add_object(SPOT, DBG_ScriptObject.box):cast_dbg_box() end)
+	if not ok then return "false" end
+	local m = matrix():identity()
+	m.c = vector():set(p.x, p.y + .25, p.z)
+	box.matrix, box.size, box.color, box.visible, box.hud = m, vector():set(.25, .25, .25), fcolor():set(1, .75, .25, 1), true, false
+	return "true"
+end
+
+local shows = {}
+function place(what, name, x, y)
+	local _, p = hit(x, y)
+	if not p then return json({error = "Nothing under the point"}) end
+	if what == "thing" then return spawn(name, xyz(p)) end
+	if what == "model" then return spawn("physic_object", xyz(vector():set(p.x, p.y + .3, p.z)), name) end
+	local ok, o = pcall(what == "sound" and sound_object or particles_object, name)
+	if not ok or not o then return json({error = name .. " does not load"}) end
+	if what == "sound" then o:play_at_pos(db.actor, p) else o:play_at_pos(p) end
+	shows[#shows + 1] = {o, time_global() + 12000}
+	return "true"
+end
+local function shown()
+	for i = #shows, 1, -1 do
+		local o, till = shows[i][1], shows[i][2]
+		if time_global() > till or not o:playing() then
+			if o:playing() then o:stop() end
+			table.remove(shows, i)
+		end
+	end
+end
+
+function give(section)
+	if not ini_sys:section_exist(section) then return json({error = "No such section"}) end
+	return alife_create_item(section, db.actor) and "true" or json({error = "Not created"})
+end
+
+function remove(id)
+	local se = id ~= 0 and alife_object(id)
+	if not se then return "false" end
+	if chosen == id then choose() end
+	changes[#changes + 1] = {what = "take", id = id, name = se:name(), section = se:section_name(), from = xyz(se.position)}
+	if se:clsid() == clsid.online_offline_group_s then SIMBOARD:remove_squad(se)
+	else safe_release_manager.release(se) end
+	return "true"
+end
+
+function undo()
+	local c = table.remove(changes)
+	if not c then return json({error = "Nothing to undo"}) end
+	if c.what == "move" then shift(c.id, point(c.from))
+	elseif c.what == "put" then
+		local se = alife_object(c.id)
+		if chosen == c.id then choose() end
+		if se then safe_release_manager.release(se) end
+	else gre_edits.put(c.section, point(c.from)) end
+	return "true"
+end
+
+-- Into the file that every new game reads
+function keep(path)
+	local list, seen = gre_edits.read(), {}
+	for _, c in ipairs(changes) do
+		if c.what == "put" then
+			seen[c.id] = {what = "put", name = c.name, section = c.section, x = c.to[1], y = c.to[2], z = c.to[3]}
+			list[#list + 1] = seen[c.id]
+		elseif c.what == "move" then
+			local e = seen[c.id]
+			if not e then
+				e = {what = "move", name = c.name, section = c.section, from = c.from}
+				seen[c.id] = e
+				list[#list + 1] = e
+			end
+			e.x, e.y, e.z = c.to[1], c.to[2], c.to[3]
+		else
+			local e = seen[c.id]
+			if e and e.what == "put" then e.gone = true
+			elseif e then e.what = "take"
+			else list[#list + 1] = {what = "take", name = c.name, section = c.section, from = c.from} end
+		end
+	end
+	local out = {}
+	for _, e in ipairs(list) do if not e.gone then out[#out + 1] = e end end
+	if not gre_edits.write(out, path) then return json({error = "Cannot write the changes"}) end
+	changes = {}
+	live.rescan()
+	return json({kept = #out})
+end
+
+function look_at(id)
+	local o = level.object_by_id(id)
+	if not o then return "false" end
+	if not live.flying() then fly(true) end
+	local p = o:position():add(vector():set(0, (IsStalker(o) or IsMonster(o)) and 1 or .1, 0))
+	local back = vector():set(live.look()):mul(-1)
+	back.y = math.max(back.y, .25)
+	back:normalize()
+	-- not into a wall behind
+	local wall, far = ray_pick(p, back, 5, 2, o), 5
+	if wall:query() then far = math.max(wall:get_distance() - .3, .5) end
+	local from = vector():set(p):add(back:mul(far))
+	live.look_from(from, vector():set(p):sub(from))
+	return "true"
+end
+
+-- Everything that a person or a beast has on its mind now
+function about(id)
+	local o = level.object_by_id(id)
+	if not o then return "null" end
+	local s = short(o)
+	local function add(name, f)
+		local ok, v = pcall(f)
+		if ok and v ~= nil and v ~= "" then s[name] = v end
+	end
+	add("health", function() return o.health end)
+	if s.kind ~= "person" and s.kind ~= "beast" then return json(s) end
+	add("alive", function() return o:alive() end)
+	add("side", function() return character_community and character_community(o) or o:character_community() end)
+	add("rank", function() return o:character_rank() end)
+	add("called", function() return o:character_name() end)
+	add("enemy", function() local e = o:best_enemy() return e and {id = e:id(), name = e:name(), far = e:position():distance_to(o:position())} end)
+	add("danger", function() local d = o:best_danger() return d and {type = d:type(), place = xyz(d:position())} end)
+	add("goes", function() return o:path_completed() and "stands" or "goes" end)
+	add("job", function() return db.storage[id] and db.storage[id].active_section end)
+	add("scheme", function() return db.storage[id] and db.storage[id].active_scheme end)
+	add("squad", function() local q = get_object_squad(o) return q and {id = q.id, name = q:section_name(), count = q:npc_count(),
+		target = q.assigned_target_id and alife_object(q.assigned_target_id) and alife_object(q.assigned_target_id):name()} end)
+	add("action", function()
+		if not IsStalker(o) then return end
+		local m = o:motivation_action_manager()
+		return m and m:initialized() and m:current_action_id()
+	end)
+	add("weapon", function() local w = o:active_item() return w and w:section() end)
+	return json(s)
+end
+
+-- World ----------------------------------------------------------------------------------------------------------
+function set(name, v)
+	if name == "hour" then
+		local now = level.get_time_hours() * 60 + level.get_time_minutes()
+		level.change_game_time(0, 0, math.floor((v * 60 - now) % 1440))
+	elseif name == "weather" then level.set_weather(v, true)
+	elseif name == "speed" then pace = v command("time_factor %f", v)
+	elseif name == "clock" then level.set_time_factor(v)
+	else return "false" end
+	return "true"
+end
+
+function weathers()
+	local out, ini = {}, ini_file("environment\\dynamic_weather_graphs.ltx")
+	for _, f in ipairs({"clear", "partly", "cloudy", "foggy", "rain", "storm"}) do out[#out + 1] = f end
+	return json(out)
+end
+
+-- Reload a script and leave nothing of the old one behind --------------------------------------------------------
+local function listeners()
+	for i = 1, 20 do
+		local name, v = debug.getupvalue(axr_main.callback_set, i)
+		if name == "intercepts" then return v end
+	end
+	return {}
+end
+
+function reload(name)
+	local old = _G[name]
+	if type(old) ~= "table" then
+		if not live.reload(name) then return json({error = "The script does not load, see the log"}) end
+		-- The game has begun without it, so it begins now
+		local ok, why = true, nil
+		if type(_G[name].on_game_start) == "function" then ok, why = pcall(_G[name].on_game_start) end
+		return json({ok = ok, error = not ok and tostring(why) or nil, new = true})
+	end
+	-- What the old one would write to a save, the new one reads
+	local memory, patches, mine = {}, {}, {}
+	for event, list in pairs(listeners()) do
+		for f in pairs(list) do
+			if type(f) == "function" and getfenv(f) == old then
+				if event == "save_state" then pcall(f, memory) end
+				mine[#mine + 1] = {event, f}
+			end
+		end
+	end
+	for other, t in pairs(_G) do
+		if type(t) == "table" and t ~= old and t ~= _G and type(other) == "string" and rawget(t, "this") ~= nil then
+			for k, f in pairs(t) do
+				if type(f) == "function" and getfenv(f) == old then patches[#patches + 1] = other .. "." .. tostring(k) end
+			end
+		end
+	end
+	if not live.reload(name) then return json({error = "The script does not load, the old one goes on. See the log"}) end
+	for _, m in ipairs(mine) do UnregisterScriptCallback(m[1], m[2]) end
+	local new = _G[name]
+	local ok, why = true, nil
+	if type(new.on_game_start) == "function" then ok, why = pcall(new.on_game_start) end
+	for f in pairs(listeners().load_state or {}) do
+		if type(f) == "function" and getfenv(f) == new then pcall(f, memory) end
+	end
+	return json({ok = ok, error = not ok and tostring(why) or nil, events = #mine, patches = #patches > 0 and patches or nil})
+end
+
+function reload_settings()
+	live.rescan()
+	return json({changed = live.settings()})
+end
+function reload_weather()
+	local now = level.get_weather()
+	live.rescan()
+	weather.reload()
+	level.set_weather(now, true)
+	return "true"
+end
+
+-- The frame goes after the one who walks
+local function follow()
+	shown()
+	if expected and level.object_by_id(expected) then choose(expected) expected = nil end
+	if chosen and time_global() % 2 == 0 then mark(level.object_by_id(chosen)) end
+end
+function on_game_start()
+	if live then RegisterScriptCallback("actor_on_update", follow) end
+end

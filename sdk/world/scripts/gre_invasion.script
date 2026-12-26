@@ -247,6 +247,7 @@ local function look_ahead()
 end
 
 local function update()
+    if gre_coop and gre_coop.guest() then return end -- the host counts it
     local now=time_global()
     if now>=seen_at then
         seen_at=now+1000

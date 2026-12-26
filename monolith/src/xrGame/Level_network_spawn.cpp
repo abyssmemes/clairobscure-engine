@@ -1,6 +1,7 @@
 #include "pch_script.h"
 #include "xrServer_Objects_ALife_All.h"
 #include "level.h"
+#include "GammaLive.h"
 #include "game_cl_base.h"
 #include "net_queue.h"
 #include "ai_space.h"
@@ -23,9 +24,14 @@ void CLevel::cl_Process_Spawn(NET_Packet& P)
 	R_ASSERT2(E, *s_name);
 
 
-	E->Spawn_Read(P);
-	if (E->s_flags.is(M_SPAWN_UPDATE))
-		E->UPDATE_Read(P);
+	struct Read { CSE_Abstract* e; NET_Packet* p; } read = {E, &P};
+	if (!GammaLive::safely([](void* p)
+		{
+			auto& r = *(Read*)p;
+			r.e->Spawn_Read(*r.p);
+			if (r.e->s_flags.is(M_SPAWN_UPDATE)) r.e->UPDATE_Read(*r.p);
+		}, &read, *s_name))
+		return; // the half-read thing is left as it is, taking it apart breaks the memory
 
 	if (!E->match_configuration())
 	{
@@ -108,19 +114,28 @@ void CLevel::g_sv_Spawn(CSE_Abstract* E)
 
 	// Client spawn
 	//	T.Start		();
-	CObject* O = Objects.Create(*E->s_name);
+	struct Work { CObjectList* list; CSE_Abstract* e; CObject* o; bool spawned; } work = {&Objects, E, nullptr, false};
+	if (!GammaLive::safely([](void* p) { auto& w = *(Work*)p; w.o = w.list->Create(*w.e->s_name); }, &work, *E->s_name)) return;
+	CObject* O = work.o;
+	const bool whole = GammaLive::safely([](void* p) { auto& w = *(Work*)p; w.spawned = w.o && w.o->net_Spawn(w.e); }, &work, *E->s_name);
+	const auto take_away = [&]
+	{
+		if (!g_dedicated_server) client_spawn_manager().clear(E->ID);
+		// Others may have seen or heard it already
+		GammaLive::safely([](void* p) { ((Work*)p)->list->forget(((Work*)p)->o); }, &work, *E->s_name);
+		GammaLive::safely([](void* p) { ((Work*)p)->o->net_Destroy(); }, &work, *E->s_name);
+		GammaLive::safely([](void* p) { ((Work*)p)->list->Destroy(((Work*)p)->o); }, &work, *E->s_name);
+	};
+	if (!whole) return take_away();
 	// Msg				("--spawn--CREATE: %f ms",1000.f*T.GetAsync());
 
 	//	T.Start		();
 #ifdef DEBUG_MEMORY_MANAGER
 	mem_alloc_gather_stats		(false);
 #endif // DEBUG_MEMORY_MANAGER
-	if (0 == O || (!O->net_Spawn(E)))
+	if (0 == O || !work.spawned)
 	{
-		O->net_Destroy();
-		if (!g_dedicated_server)
-			client_spawn_manager().clear(O->ID());
-		Objects.Destroy(O);
+		take_away();
 		Msg("! Failed to spawn entity '%s'", *E->s_name);
 #ifdef DEBUG_MEMORY_MANAGER
 		mem_alloc_gather_stats	(!!psAI_Flags.test(aiDebugOnFrameAllocs));

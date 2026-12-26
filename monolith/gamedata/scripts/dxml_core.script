@@ -361,7 +361,32 @@ function xml_object(xml_file_name, xml_string, xml_table)
 		where = where and where.kids or self:getRoot().kids		
 		local res = {}
 
+		-- Taking an element to pieces is slow, so the ones with another name are left out by their beginning
+		local starts = {}
+		for i = 1, #args do
+			local name = args[i].name
+			if type(name) ~= "string" then
+				starts = nil
+				break
+			end
+			starts[i] = "<" .. name
+		end
+
 		xml_walk(where, function(v)
+			if starts then
+				local near = false
+				for i = 1, #starts do
+					local s = starts[i]
+					if v.el:sub(1, #s) == s then
+						near = true
+						break
+					end
+				end
+				if not near then
+					return
+				end
+			end
+
 			local el = self:getElement(v)
 			if not el then
 				return
@@ -1004,11 +1029,7 @@ function openXMLFile(xml_file_name)
 	local function loadFile(path)
 		local file_reader = getFS():r_open('$game_config$', path)
 		if file_reader then
-			local lua_s = ""
-			while not file_reader:r_eof() do
-				lua_s = lua_s .. string.char(file_reader:r_u8())
-			end
-			return lua_s
+			return file_reader:r_text()
 		end
 	end
 

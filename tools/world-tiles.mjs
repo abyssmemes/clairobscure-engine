@@ -13,10 +13,11 @@ const chunks=(d,s=0,e=d.length)=>{const r=[];while(s+8<=e){const id=d.readUInt32
 if(!ONE){
     const known=read('known.bin',Uint8Array),solid=read('solid.bin',Uint8Array),list=[];
     for(let j=0;j<TZ;j++)for(let i=0;i<TX;i++){let n=0;for(let b=0;b<T;b++)for(let a=0;a<T;a++){const q=(j*T+b)*NX+i*T+a;if(!known[q])n++;}if(n>200)list.push(`${i}_${j}`);}
+    const only=process.env.LAND_ONLY?.split(',');if(only)list.splice(0,list.length,...list.filter(t=>only.includes(t)));// the others stay as they are
     const queue=[...list],done=[],next=()=>new Promise(ok=>{const t=queue.shift();if(!t)return ok();const p=spawn(process.execPath,['--max-old-space-size=3000',...process.argv.slice(1,8),t],{stdio:['ignore','pipe','inherit']});let s='';p.stdout.on('data',d=>s+=d);p.on('exit',c=>{if(c){console.log('failed',t);process.exitCode=1;}else done.push(JSON.parse(s.trim().split('\n').at(-1)));next().then(ok);});});
     await Promise.all([1,2,3,4].map(next));
     // the list of the engine: the locations first, then the land
-    const file=`${OUT}/levels/l01_escape/world.ltx`;let text=fs.readFileSync(file,'latin1');text=text.slice(0,(text.indexOf('\r\n[land_')+1||text.length+1)-1);done.sort((a,b)=>a.name<b.name?-1:1);const f=v=>v.map(x=>+x.toFixed(3)).join(', ');
+    const file=`${OUT}/levels/l01_escape/world.ltx`;let text=fs.readFileSync(file,'latin1');text=text.split(/(?=\r\n\[)/).filter(s=>{const n=s.match(/^\r\n\[(land_[^\]]+)\]/)?.[1];return !n||only&&!done.some(t=>t.name===n);}).join('');done.sort((a,b)=>a.name<b.name?-1:1);const f=v=>v.map(x=>+x.toFixed(3)).join(', ');
     for(const t of done)text+=`\r\n[${t.name}]\r\noffset = ${f(t.offset)}\r\nbounds_min = ${f(t.min)}\r\nbounds_max = ${f(t.max)}\r\nwalk = 0, 0, ${SIZE}, ${SIZE}\r\nvertices = ${t.vertices}\r\ntriangles = ${t.triangles}\r\nsectors = 1\r\noutdoor = 0\r\n`;
     fs.writeFileSync(file,text,'latin1');const sum=k=>done.reduce((s,t)=>s+t[k],0);
     console.log('land',done.length,'pieces, ground squares',sum('squares'),'trees',sum('trees'),'bushes',sum('bushes'),'reeds',sum('reeds'),'visuals',sum('visuals'),'triangles for collision',sum('triangles'));
@@ -74,7 +75,7 @@ for(let pj=0;pj<T/PATCH;pj++)for(let pi=0;pi<T/PATCH;pi++){
     for(const list of groups.values())for(let s=0;s<list.length;s+=8000){const l=list.slice(s,s+8000),b=Buffer.alloc(l.length*128),ib=Buffer.alloc(l.length*24),box=[1e9,1e9,1e9,-1e9,-1e9,-1e9];
         l.forEach(([p,q],k)=>{const c0=cv.length;[[p[0],p[1],p[2]],[q[0],q[1],q[2]],[p[0],p[3],p[2]],[q[0],q[3],q[2]]].forEach((c,e)=>{const o=(k*4+e)*32,x=c[0]-OX,z=c[2]-OZ,y=c[1];[x,y,z].forEach((w,a)=>{b.writeFloatLE(w,o+a*4);box[a]=Math.min(box[a],w);box[a+3]=Math.max(box[a+3],w);});cv.push([x,y,z]);
                 // the light of the ground around, so that the edge does not catch the eye
-                const u=clamp(x/SIZE,0,1),w=clamp(1-z/SIZE,0,1),U=Math.min(1023.99,u*1024),V=Math.min(1023.99,w*1024);pack(b,o+12,[0,1,0],e<2?215:150);pack(b,o+16,[1,0,0],Math.floor((U-Math.floor(U))*255));pack(b,o+20,[0,0,1].map(a=>-a),Math.floor((V-Math.floor(V))*255));b.writeInt16LE(Math.floor(U),o+24);b.writeInt16LE(Math.floor(V),o+26);b.writeInt16LE(Math.min(32767,Math.round(u*32768)),o+28);b.writeInt16LE(Math.min(32767,Math.round(w*32768)),o+30);});
+                const L=Math.hypot(q[0]-p[0],q[2]-p[2])||1,down=e<2?0:(e===2?p[1]-p[3]:q[1]-q[3]),/* the picture goes on over the bend, or it is drawn out into stripes */u=clamp((x-(q[2]-p[2])/L*down)/SIZE,0,1),w=clamp(1-(z+(q[0]-p[0])/L*down)/SIZE,0,1),U=Math.min(1023.99,u*1024),V=Math.min(1023.99,w*1024);pack(b,o+12,[0,1,0],e<2?215:150);pack(b,o+16,[1,0,0],Math.floor((U-Math.floor(U))*255));pack(b,o+20,[0,0,1].map(a=>-a),Math.floor((V-Math.floor(V))*255));b.writeInt16LE(Math.floor(U),o+24);b.writeInt16LE(Math.floor(V),o+26);b.writeInt16LE(Math.min(32767,Math.round(u*32768)),o+28);b.writeInt16LE(Math.min(32767,Math.round(w*32768)),o+30);});
             [0,2,1,1,2,3,0,1,2,1,3,2].forEach((e,a)=>ib.writeUInt16LE(k*4+e,(k*12+a)*2));const m=M[3];ct.push([c0,c0+2,c0+1,m],[c0+1,c0+2,c0+3,m],[c0,c0+1,c0+2,m],[c0+1,c0+3,c0+2,m]);});
         roots.push(put(0,ground,box,chunk(21,u32(0,gv.count,l.length*4,0,gi.count,l.length*12))));gv.parts.push(b);gv.count+=l.length*4;gi.parts.push(ib);gi.count+=l.length*12;}
 }

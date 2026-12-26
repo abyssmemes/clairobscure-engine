@@ -21,7 +21,7 @@ void light::vis_prepare()
 	if (frame - vis.seen > 2)
 	{
 		// It has just come into the view: shown until the test tells more.
-		if (vis.pending) RImplementation.occq_get(vis.query_id);
+		if (vis.pending) RImplementation.HWOCC.occq_drop(vis.query_id);
 		vis.pending = false;
 		vis.visible = true;
 	}

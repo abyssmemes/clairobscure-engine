@@ -2,6 +2,7 @@
 #include "UsableScriptObject.h"
 #include "GameObject.h"
 #include "script_game_object.h"
+#include "GammaCoop.h"
 #include "script_callback_ex.h"
 #include "game_object_space.h"
 #include "doors_door.h"
@@ -37,6 +38,7 @@ bool CUsableScriptObject::use(CGameObject* who_use)
 	))
 		return false;
 
+	GammaCoop::used(*pThis, who_use);
 	pThis->callback(GameObject::eUseObject)(pThis->lua_game_object(), who_use->lua_game_object());
 
 	return true;

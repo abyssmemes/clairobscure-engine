@@ -1,0 +1,28 @@
+[guid]
+        guid_g0                          = 4872391640027351
+        guid_g1                          = 9120037465518264
+
+[main]
+        flags                            = 0
+        objects_count                    = 1
+        version                          = 0
+
+[modif]
+        name                             = 
+        time                             = 0
+
+[object_0]
+        change_map_to_idx                = 255
+        clsid                            = 8
+        co_flags                         = 0
+        default                          = on
+        item_mesh_name_0000              = mesh
+        item_object_name_0000            = ground
+        items_count                      = 1
+        name                             = sector_0000
+        position                         = 0.000000, 0.000000, 0.000000
+        rotation                         = 0.000000, 0.000000, 0.000000
+        scale                            = 1.000000, 1.000000, 1.000000
+        sector_color                     = 255, 255, 255, 0
+        version                          = 18
+

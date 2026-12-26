@@ -62,5 +62,5 @@ let laid=0;{const add=[];for(let j=3;j<NZ-3;j++)for(let i=3;i<NX-3;i++){const q=
     for(const [q,y] of add)H[q]=y;laid=add.length;}console.log('corners laid on the picture',laid);
 // The location has the picture but nothing to stand on: only that is missing.
 let unseen=0;for(let q=0;q<out.length;q++)if(seen[q]>=4&&(out[q]&15)<4){out[q]|=128;unseen++;}console.log('squares with a picture and no floor',unseen);
-fs.writeFileSync(`${TMP}/height.bin`,Buffer.from(H.buffer,H.byteOffset,H.byteLength));fs.writeFileSync(`${TMP}/known.bin`,known);
-fs.writeFileSync(`${TMP}/cover.bin`,out);console.log('squares where only something above was taken for ground',open,'corners below floors',floors);
+fs.writeFileSync(`${TMP}/height.bin`,Buffer.from(H.buffer,H.byteOffset,H.byteLength));fs.writeFileSync(`${TMP}/known.bin`,known);for(const n of ['height','known'])fs.copyFileSync(`${TMP}/${n}.bin`,`${TMP}/${n}.cover.bin`);
+fs.writeFileSync(`${TMP}/cover.bin`,out);fs.writeFileSync(`${TMP}/cover.cover.bin`,out);console.log('squares where only something above was taken for ground',open,'corners below floors',floors);

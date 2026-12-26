@@ -115,6 +115,16 @@ local here,since,through
 local function entered(old,new)
     if not first then later(first_updates) end
     later(function() for i=#first,1,-1 do table.insert(todo,1,first[i]) end end)
+    -- The psychic field of the north kills after 23 s. A loading used to stop its clock for those who went back.
+    later(function()
+        local field=grok_psy_fields_in_the_north
+        if not field or field.psy_damage==1 or field.one_shot==0 then return end
+        demonized_time_events.RemoveTimeEvent("grok_north_psi_sound","grok_north_psi_sound_kill")
+        demonized_time_events.RemoveTimeEvent("grok_north_psi_barrier","grok_north_psi_barrier_kill")
+        level.remove_pp_effector(99651)
+        if field.psi_fx_death then field.psi_fx_death:stop() end
+        field.one_shot,field.trigger=0,0
+    end)
     if game_statistics then later(game_statistics.on_game_load) end
     xr_box.ph_item_box_manager=nil -- what lies in boxes depends on the location
     local under=level_weathers.valid_levels[new]==nil
@@ -355,6 +365,22 @@ end
 -- A squad that looks for a new goal weighs every camp of the world, about 800 of them. For each camp the pack counted
 -- the ranks of the same people and asked for the same names and places again, 20-100 ms in one go. The weights stay
 -- those of the pack: its tables are taken from its own function, only what does not change is asked once.
+local function wild_place(camp) return clair_places and clair_places.about(camp) end
+
+-- People with a fire do not sit in a radioactive spot: the pack puts those into random places of A-Life.
+local function camps_without_radiation()
+    local mod=gamma_dynamic_radiation_areas_from_arzsi
+    if not mod or not mod.get_smart_terrains_of_level then return end
+    local all=mod.get_smart_terrains_of_level
+    mod.get_smart_terrains_of_level=function(name)
+        local list={}
+        for _,camp in ipairs(all(name)) do
+            if not (wild_place(camp) and camp.props and camp.props.resource>0) then list[#list+1]=camp end
+        end
+        return list
+    end
+end
+
 function goals_of_squads()
     local slow=simulation_objects.evaluate_prior
     local own={}
@@ -366,6 +392,7 @@ function goals_of_squads()
     for name,value in pairs(ranks_of) do names[value]=name end
     local camp_class,floor=clsid.smart_terrain,math.floor
     local camps,who={},nil
+    forget_camps=function() camps={} end
     local function rank_of(squad)
         local kind=squad:get_squad_community()
         if not (kind and factions[kind]) then return end
@@ -384,7 +411,7 @@ function goals_of_squads()
         local p=v:game_point()
         local w={id=squad.id,kind=squad.player_id,beast=is_squad_monster[squad.player_id],level=v:level_id(),x=p.x,y=p.y,z=p.z,rank=rank_of(squad)}
         w.home=w.level
-        local den=w.beast and squad.respawn_point_id and alife_object(squad.respawn_point_id)
+        local den=w.beast and gre_beasts.den(squad) or w.beast and squad.respawn_point_id and alife_object(squad.respawn_point_id)
         if den then w.home,w.den=game_graph():vertex(den.m_game_vertex_id):level_id(),den.position end
         return w
     end
@@ -409,6 +436,7 @@ function goals_of_squads()
         for k,v in pairs(w.beast and beasts or people) do prior=prior+v*(props[k] or 0) end
         local away=((c.x-w.x)^2+(c.y-w.y)^2+(c.z-w.z)^2)^.5
         prior=prior*(1+1/(away<1 and 1 or away))
+        if w.reason then prior=prior*clair_life.weight(camp,w.reason) end
         if not w.rank then return prior end
         local part=places[c.name] and places[c.name][w.rank] or 100
         return prior*(part<least and least or part)/100
@@ -416,9 +444,22 @@ function goals_of_squads()
     simulation_objects.evaluate_prior=fast
     local choose=sim_board.simulation_board.get_squad_target
     sim_board.simulation_board.get_squad_target=function(self,squad)
+        -- Those born between the locations live at home first, and walk the world after that
+        local home=squad.respawn_point_id and alife_object(squad.respawn_point_id)
+        if home and wild_place(home) then
+            if not squad.current_action and not squad.home_stay and home:target_precondition(squad,true) then
+                squad.home_stay,squad.idle_time=squad.idle_time,math.random(clair_places.rule("home","least",5)*60,math.max(clair_places.rule("home","most",16),clair_places.rule("home","least",5))*60)*60
+                return home
+            elseif squad.home_stay then
+                squad.idle_time,squad.home_stay=squad.home_stay,nil
+            end
+        end
         who=about(squad)
+        local reason=clair_life and clair_life.think(squad)
+        who.reason=reason
         local goal=choose(self,squad)
         who=nil
+        if reason then clair_life.chosen(squad,reason,goal) end
         return goal
     end
     return slow,fast
@@ -436,6 +477,38 @@ local function anomalies_for_detectors()
         if not ok then log("! GRE world: anomalies for detectors: "..tostring(why)) end
     end
     mod.build_anomalies_pos_tree=function() when_gathered(of_those) end
+end
+
+-- Which place of people an anomaly belongs to: the pack compared every anomaly with all the places of the world.
+local function anomalies_by_place()
+    local mod=drx_da_main
+    if not mod or not mod.get_anomalies_by_smart then return end
+    local whole=mod.get_anomalies_by_smart
+    mod.get_anomalies_by_smart=function(name)
+        local all=mod.updated_anomaly_levels
+        local l=all and all[name or level.name()]
+        if not l or not l.anomalies or not l.anomaly_types_by_smart then return whole(name) end
+        if l.anomalies_by_smart and next(l.anomalies_by_smart) then return end
+        local at={}
+        for place,smart in pairs(SIMBOARD.smarts_by_names) do
+            if smart then
+                local v=smart.m_game_vertex_id
+                at[v]=at[v] or {}
+                table.insert(at[v],place)
+            end
+        end
+        for _,id in pairs(l.anomalies) do
+            local o=alife_object(id)
+            for _,place in ipairs(o and at[o.m_game_vertex_id] or {}) do
+                l.anomalies_by_smart=l.anomalies_by_smart or {}
+                l.smart_by_anomalies=l.smart_by_anomalies or {}
+                l.anomalies_by_smart[place]=l.anomalies_by_smart[place] or {}
+                l.anomaly_types_by_smart[place]=l.anomaly_types_by_smart[place] or ""
+                l.anomalies_by_smart[place][id]=true
+                l.smart_by_anomalies[id]=place
+            end
+        end
+    end
 end
 
 -- Whether a campfire is near was asked several times a second of all the campfires of the world.
@@ -520,20 +593,118 @@ local function climbing()
     end
 end
 
+-- Every trader read a list of goods the moment he appeared, 25-40 ms at once. It is read when somebody comes to talk,
+-- behind the opening of the dialog.
+local function goods_when_asked()
+    local mod=trade_manager
+    if not mod or not mod.trade_init then return end
+    local configs,known
+    for i=1,20 do
+        local n,v=debug.getupvalue(mod.trade_init,i)
+        if n=="config_by_name" then configs=v elseif n=="tm" then known=i end
+    end
+    if not configs or not known then return end
+    setmetatable(configs,{__index=function(t,cfg)
+        local ini=cfg and ini_file(cfg)
+        if ini then rawset(t,cfg,ini) end
+        return ini
+    end})
+    local whole=mod.trade_init
+    mod.trade_init=function(npc,cfg)
+        if not db.actor then return end
+        local _,tm=debug.getupvalue(whole,known)
+        local id=npc:id()
+        if tm[id] and tm[id].cfg_ltx==cfg then return end
+        tm[id]={cfg_ltx=cfg}
+    end
+end
+
+-- Work with an anomaly took any of those that are loaded. They used to be the ones of the location, now a scientist of
+-- the marshes asked to be led to the Red Forest. Going through the list gives those of this location again, and by name
+-- any of the world can still be found.
+local function anomalies_of_here()
+    local list,of,at
+    local function here_only()
+        local now,t=level.name(),time_global()
+        if list and of==now and t-at<5000 and t>=at then return list end
+        list,of,at={},now,t
+        local me,near,best=db.actor:position()
+        for name,binder in pairs(db.anomaly_by_name) do
+            local o=binder.object
+            if o then
+                if alife():level_name(game_graph():vertex(o:game_vertex_id()):level_id())==now then list[name]=binder end
+                local far=o:position():distance_to_sqr(me)
+                if not best or far<best then near,best=name,far end
+            end
+        end
+        if not next(list) and near then list[near]=db.anomaly_by_name[near] end
+        return setmetatable(list,{__index=db.anomaly_by_name})
+    end
+    local places=setmetatable({},{__index=function(_,k)
+        if k=="anomaly_by_name" and db.actor then return here_only() end
+        return db[k]
+    end,__newindex=function(_,k,v) db[k]=v end})
+    for _,mod in ipairs({xr_effects,task_functor,warfare_monkeypatches}) do mod.db=places end
+end
+
+-- More places written in the numbers of the old locations: names of places in the news, the siren before an emission.
+-- And the map of the whole Zone for prices of travel is the world itself now.
+local function places_of_locations()
+    local function here(name,x,y,z) local o=level.place_of(name) return vector():set(x+o.x,y+o.y,z+o.z) end
+    for name,list in pairs(dynamic_news_helper.level_points) do
+        for _,p in ipairs(list) do
+            local v=here(name,p[1],p[2],p[3])
+            p[1],p[2],p[3]=v.x,v.y,v.z
+        end
+    end
+    global_position.from=function(o,level_id)
+        if level_id then return vector():set(o.x,o.y,o.z) end
+        if o.position and o.m_game_vertex_id then
+            o.global_position=vector():set(o.position.x,o.position.y,o.position.z)
+            return o.global_position
+        end
+    end
+    local SIREN={zaton={115,8,184},jupiter={-50,16,198}}
+    local function siren(sound)
+        if not sound then return end
+        if sound:playing() then sound:stop() end
+        local name=level.name()
+        local p=SIREN[name] or {147,15,-187}
+        sound:play_at_pos(db.actor,here(name,p[1],p[2],p[3]))
+        sound.volume=1
+    end
+    surge_manager.CSurgeManager.play_siren_sound=function(self) siren(self.blowout_sounds.siren) end
+    psi_storm_manager.CPsiStormManager.play_siren_sound=function(self) siren(self.siren_sound) end
+end
+
+-- The pack keeps the campfires that the player has left far behind and asks them for their place
+local function forget_campfires()
+    local binder=bind_campfire and bind_campfire.campfire_binder
+    if not binder then return end
+    local gone=binder.net_destroy
+    binder.net_destroy=function(self,...) gone(self,...) self.campfire=nil end
+end
+
 function on_game_start()
+    forget_campfires()
+    goods_when_asked()
+    anomalies_of_here()
     sounds_around()
     climbing()
     beasts_walk()
     crows_counted()
     anomalies_for_detectors()
+    anomalies_by_place()
     near_campfires()
     near_anomalies()
     goals_of_squads()
+    camps_without_radiation()
     -- jobs and covers of camps, paths, flights of helicopters
     for _,mod in ipairs({smart_terrain,cover_manager,se_smart_cover,move_mgr,heli_alife,heli_alife_warfare,se_legs,swm_legs}) do whole_world(mod) end
     safe_places()
     teleports()
     RegisterScriptCallback("actor_on_first_update",old_places)
+    RegisterScriptCallback("actor_on_first_update",places_of_locations)
     -- Hints and the screen of death stand in one large file that scripts change when it is read the first time. That took
     -- a second and a half at the first campfire or at death, here it is behind the loading screen.
     RegisterScriptCallback("actor_on_first_update",function() CScriptXmlInit():ParseFile("game_tutorials.xml") end)

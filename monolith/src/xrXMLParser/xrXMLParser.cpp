@@ -2,6 +2,7 @@
 #pragma hdrstop
 
 #include "xrXMLParser.h"
+#include "../xrCore/GammaSampler.h"
 
 extern void XMLLuaCallback(CXml &m_xml, LPCSTR xml_string);
 
@@ -121,6 +122,7 @@ void CXml::Load(LPCSTR path_alias, LPCSTR path, LPCSTR _xml_filename)
 void CXml::Load(LPCSTR path, LPCSTR xml_filename)
 {
 	xr_strcpy(m_xml_file_name, xml_filename);
+	const u64 from = CPU::QPC();
 	// Load and parse xml file
 
 	IReader* F = FS.r_open(path, xml_filename);
@@ -140,7 +142,11 @@ void CXml::Load(LPCSTR path, LPCSTR xml_filename)
 	}
 
 	m_root = m_Doc.FirstChildElement();
+	const u64 read = CPU::QPC();
 	XMLLuaCallback(*this, (LPCSTR)W.pointer());
+	if (GammaSampler::active())
+		if (const float ms = float(CPU::QPC() - from) * 1000.f / float(CPU::qpc_freq); ms > 10.f)
+			Msg("GRE layout: %.0f ms, of them scripts %.0f %s", ms, float(CPU::QPC() - read) * 1000.f / float(CPU::qpc_freq), xml_filename);
 }
 
 void CXml::LoadFromString(LPCSTR xml_string)

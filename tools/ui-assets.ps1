@@ -37,6 +37,10 @@ public static class Ui{
   using(var b=Sheet(8,g=>g.Clear(Color.White)))Save(b,dir+"clair_white.dds",false);
   // a soft shade to put letters on
   {int s=256;var p=new byte[s*8*4];for(int y=0;y<8;y++)for(int x=0;x<s;x++){float t=1-x/(s-1f);p[(y*s+x)*4+3]=(byte)(255*t*t*(3-2*t));}Dds(p,s,8,dir+"clair_shade.dds",false);}
+  // light that fades to the right
+  {int s=256;var p=new byte[s*8*4];for(int y=0;y<8;y++)for(int x=0;x<s;x++){float t=1-x/(s-1f);int q=(y*s+x)*4;p[q]=p[q+1]=p[q+2]=255;p[q+3]=(byte)(255*t);}Dds(p,s,8,dir+"clair_fade.dds",false);}
+  // dark at the top and at the foot of the screen
+  {int s=256;var p=new byte[8*s*4];for(int y=0;y<s;y++)for(int x=0;x<8;x++){float t=Math.Abs(y/(s-1f)*2-1);p[(y*8+x)*4+3]=(byte)(255*t*t*t);}Dds(p,8,s,dir+"clair_edge.dds",false);}
   // a thin line that fades to both ends
   {int s=512;var p=new byte[s*4*4];for(int y=0;y<4;y++)for(int x=0;x<s;x++){float t=(float)Math.Sin(Math.PI*x/(s-1));int q=(y*s+x)*4;p[q]=p[q+1]=p[q+2]=255;p[q+3]=(byte)(255*t);}Dds(p,s,4,dir+"clair_line.dds",false);}}
  // Plain pictures for the windows of the menu: clair_<name of the picture of the game>, and the list of them.
@@ -50,6 +54,15 @@ public static class Ui{
  static void Own(string ui,string id,string name,int v,int a=255){using var b=Sheet(8,g=>g.Clear(T(v,a)));Save(b,ui+name+".dds",false);own.Append("\t<file name=\"ui\\"+name+"\"><texture id=\"clair_"+id+"\" x=\"0\" y=\"0\" width=\"8\" height=\"8\"/></file>\r\n");}
  static void Line(string id,int b,int back,int e,int h,int v,int under,bool arrow=false){int k=0;foreach(int w in new[]{b,Math.Min(back,64),e}){int part=k++;Cell(id+new[]{"_b","_back","_e"}[part],w,h,r=>{Fill(r,T(v));if(under>0)Bar(r.X-1,r.Bottom-1,r.Width+2,2,T(under));if(arrow&&part==2)using(var c=new SolidBrush(T(200)))G.FillPolygon(c,new[]{new PointF(r.X+3,r.Y+h*.4f),new PointF(r.X+w-5,r.Y+h*.4f),new PointF(r.X+w/2f-1,r.Y+h*.68f)});});}}
  static void Frame(string id,int[] w,int[] h,int v,int edge){string[] n={"_lt","_t","_rt","_l","_back","_r","_lb","_b","_rb"};for(int k=0;k<9;k++){int x=k%3,y=k/3;Cell(id+n[k],w[x],h[y],r=>{Fill(r,T(v));var c=T(edge);if(x==0)Bar(r.X-1,r.Y-1,2,r.Height+2,c);if(x==2)Bar(r.Right-1,r.Y-1,2,r.Height+2,c);if(y==0)Bar(r.X-1,r.Y-1,r.Width+2,2,c);if(y==2)Bar(r.X-1,r.Bottom-1,r.Width+2,2,c);});}}
+ // The pages of settings: rows that fade to the right, buttons and switches with a little volume.
+ static void Shade(RectangleF r,int v0,int a0,int v1,int a1,float angle){var q=r;q.Inflate(3,3);using var b=new LinearGradientBrush(q,T(v0,a0),T(v1,a1),angle);G.FillRectangle(b,q);}
+ static void Pill(RectangleF r,Brush b,Pen p){using var o=new GraphicsPath();float d=r.Height;o.AddArc(r.X,r.Y,d,d,90,180);o.AddArc(r.Right-d,r.Y,d,d,270,180);o.CloseFigure();if(b!=null)G.FillPath(b,o);if(p!=null)G.DrawPath(p,o);}
+ static void Pages(){
+  foreach(var s in new[]{("_e",0),("_h",46),("_t",92),("_d",0)})Cell("opt_row"+s.Item1,320,36,r=>{if(s.Item2>0)Shade(r,255,s.Item2,255,0,0);if(s.Item1=="_t")Bar(r.X-1,r.Y+4,3,r.Height-8,T(255));});
+  foreach(var s in new[]{("_e",50,30,78),("_h",88,54,150),("_t",128,86,220),("_d",32,24,44)})Cell("opt_button"+s.Item1,300,60,r=>{Shade(r,s.Item2,255,s.Item3,255,90);using var p=new Pen(T(s.Item4),2);G.DrawRectangle(p,r.X+1,r.Y+1,r.Width-2,r.Height-2);Bar(r.X+2,r.Y+2,r.Width-4,1,T(255,34));});
+  foreach(var s in new[]{("_e",34,20,64),("_h",66,44,130),("_t",122,84,235),("_d",24,20,36)})Cell("opt_part"+s.Item1,160,50,r=>{Shade(r,s.Item2,255,s.Item3,255,90);using var p=new Pen(T(s.Item4),2);G.DrawRectangle(p,r.X+1,r.Y+1,r.Width-2,r.Height-2);});
+  foreach(var s in new[]{("_e",false,40,96,150),("_h",false,60,170,230),("_t",true,205,255,24),("_d",false,28,48,60)})Cell("opt_switch"+s.Item1,132,68,r=>{var q=r;q.Inflate(-6,-6);using var b=new LinearGradientBrush(r,T(s.Item3*(s.Item2?1:0)+(s.Item2?0:16)),T(s.Item3),90f);using var p=new Pen(T(s.Item4),3);Pill(q,b,p);float d=q.Height-16;using var k=new SolidBrush(T(s.Item5));G.FillEllipse(k,s.Item2?q.Right-d-8:q.X+8,q.Y+8,d,d);});
+ }
  public static void Plain(string ui,string descr){using var b=new Bitmap(1024,1024,PixelFormat.Format32bppArgb);using var g=Graphics.FromImage(b);G=g;g.SmoothingMode=SmoothingMode.AntiAlias;list=new StringBuilder("<!-- Made by tools/ui-assets.ps1 -->\r\n<w>\r\n\t<file name=\"ui\\clair_plain\">\r\n");cx=cy=2;row=0;
   Own(ui,"ui\\ui_background_new","clair_dark",9);Solid("ui_options_background",19);Solid("ui_inGame2_opt_main_window",19);Solid("ui_inGame2_picture_window",28);Solid("mcm_tab_background",27);Own(ui,"ui\\ui_console","clair_bright",255);Own(ui,"ui\\ui_noise","clair_none",0,0);
 Solid("banner",0,0);
@@ -65,6 +78,7 @@ Solid("banner",0,0);
   foreach(var s in new[]{("_e",210),("_h",255),("_t",255),("_d",80)})Cell("ui_inGame2_opt_slider_box"+s.Item1,21,16,r=>Bar(r.X+7,r.Y,7,16,T(s.Item2)));
   Frame("ui_icons_PDA_tooltips",new[]{32,32,32},new[]{32,32,32},24,70);Frame("ui_icons_PDA_dialog_frame",new[]{4,4,4},new[]{4,4,4},24,70);Frame("ui_stroketextbox",new[]{10,10,10},new[]{10,10,10},28,70);
   Frame("ui_inGame2_servers_list_frame",new[]{1,64,2},new[]{1,64,2},23,60);Frame("ui_inGame2_combobox",new[]{3,64,2},new[]{3,13,3},28,80);
+  Pages();
   Cell("ui_inGame2_message_box",677,267,r=>{Fill(r,T(22));using var p=new Pen(T(78),2);G.DrawRectangle(p,r.X,r.Y,r.Width-1,r.Height-1);});
   g.Flush();Save(b,ui+"clair_plain.dds",false);File.WriteAllText(descr+"clair_plain.xml",list+"\t</file>\r\n"+own+"</w>\r\n");Console.WriteLine("plain to row "+(cy+row));}
 }

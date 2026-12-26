@@ -1,4 +1,5 @@
 ﻿#include "stdafx.h"
+#include "GammaCoop.h"
 #include "missile.h"
 //.#include "WeaponHUD.h"
 #include "../xrphysics/PhysicsShell.h"
@@ -758,6 +759,7 @@ void CMissile::activate_physic_shell()
 	VERIFY(kinematics);
 	kinematics->CalculateBones_Invalidate();
 	kinematics->CalculateBones(TRUE);
+	GammaCoop::thrown(*this, m_throw_matrix, l_vel, a_vel);
 }
 
 void CMissile::net_Relcase(CObject* O)

@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #pragma hdrstop
+#include "GammaCompile.h"
 #include "GammaClouds.h"
 #include "GammaCloudsShader.h"
 #include "GammaHaze.h"
@@ -11,6 +12,7 @@
 #include <d3dcompiler.h>
 #include <string>
 #include <vector>
+#include "../../xrCore/GammaTables.h"
 
 namespace GammaClouds
 {
@@ -58,7 +60,7 @@ ID3DBlob* compile(const char* body, const char* entry, const char* target)
 {
 	const std::string text = std::string(GammaCloudsCommon) + body;
 	ID3DBlob *code = nullptr, *errors = nullptr;
-	if (FAILED(D3DCompile(text.c_str(), text.size(), "GammaClouds", nullptr, nullptr, entry, target, D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &code, &errors)))
+	if (FAILED(GammaCompile(text.c_str(), text.size(), "GammaClouds", nullptr, nullptr, entry, target, D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &code, &errors)))
 	{
 		Msg("! GRE clouds: %s: %s", entry, errors ? (LPCSTR)errors->GetBufferPointer() : "not compiled");
 		_RELEASE(code);
@@ -88,15 +90,14 @@ bool cube(Map& m, u32 side)
 
 void load()
 {
-	string_path path;
-	FS.update_path(path, "$game_config$", "gamma_ray\\clouds.ltx");
+	GammaTables::File file("clouds");
 	sorts.clear();
-	if (!FS.exist(path))
+	if (!file)
 	{
-		Msg("! GRE clouds: no table %s", path);
+		Msg("! GRE clouds: no table");
 		return;
 	}
-	CInifile ini(path);
+	CInifile& ini = *file.ini;
 	for (const auto& line : ini.r_section("weathers").Data)
 	{
 		Sort s;
@@ -276,6 +277,8 @@ const Fvector4* numbers() { return active() ? &c.eye : nullptr; }
 
 void step()
 {
+	static u32 seen = GammaTables::version;
+	if (GammaTables::again(seen)) load();
 	if (amount <= 0 || !g_pGameLevel || !g_pGamePersistent || Device.m_SecondViewport.IsSVPFrame() || RImplementation.o.dx10_msaa || !create()) return;
 	const Fvector eye = Device.vCameraPosition;
 	if (eye.distance_to(lastEye) > 300) fresh = true;

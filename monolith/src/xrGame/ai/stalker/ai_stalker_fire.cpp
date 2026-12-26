@@ -8,6 +8,7 @@
 
 #include "pch_script.h"
 #include "ai_stalker.h"
+#include "../../GammaCoop.h"
 #include "ai_stalker_impl.h"
 #include "../../script_entity_action.h"
 #include "../../inventory.h"
@@ -53,6 +54,7 @@
 
 #include "../../trajectories.h"
 #include "script_hit.h"
+#include "../../GammaRanks.h"
 #include "../../xrServerEntities/script_engine.h"
 
 using namespace StalkerSpace;
@@ -74,7 +76,7 @@ float g_dispersion_factor = 1.0f;
 float CAI_Stalker::GetWeaponAccuracy() const
 {
 	float base = PI / 180.f;
-	base *= m_fRankDisperison;
+	base *= m_fRankDisperison * GammaRanks::of(*this).spread;
 	CWeapon* W = smart_cast<CWeapon*>(inventory().ActiveItem());
 
 	if (!movement().path_completed())
@@ -264,7 +266,9 @@ void CAI_Stalker::g_WeaponBones(int& L, int& R1, int& R2)
 
 void CAI_Stalker::Hit(SHit* pHDS)
 {
-	//хит может меняться в зависимости от ранга (новички получают больше хита, чем ветераны)
+	if (GammaCoop::mates(ID(), pHDS->whoID)) return;
+	if (GammaCoop::hit(*this, *pHDS)) return;
+	//пїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅ пїЅ пїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅ пїЅпїЅ пїЅпїЅпїЅпїЅпїЅ (пїЅпїЅпїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅпїЅ, пїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅ)
 	SHit HDS = *pHDS;
 	HDS.add_wound = true;
 
@@ -276,7 +280,7 @@ void CAI_Stalker::Hit(SHit* pHDS)
 	//}
 	//-AVO
 
-	float hit_power = HDS.power * m_fRankImmunity;
+	float hit_power = HDS.power * m_fRankImmunity * GammaRanks::of(*this).damage;
 
 	if (strstr(Core.Params, "-dbgbullet"))
 		Msg("CAI_Stalker::Hit hit_type=%d | hit_power(%f)*m_fRankImmunity(%f) = %f", (u32)HDS.hit_type, HDS.power,
@@ -311,7 +315,7 @@ void CAI_Stalker::Hit(SHit* pHDS)
 			}
 		}
 
-		if (wounded()) //уже лежит => добивание
+		if (wounded()) //пїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅ => пїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅ
 		{
 			hit_power = 1000.f;
 		}
@@ -330,7 +334,7 @@ void CAI_Stalker::Hit(SHit* pHDS)
 				(HDS.initiator()->ID() != ID()) && !fis_zero(HDS.damage()) && brain().affect_cover())
 			{
 				agent_manager().location().add(
-					xr_new<CDangerCoverLocation>(cover, Device.dwTimeGlobal, DANGER_INTERVAL,
+					xr_new<CDangerCoverLocation>(cover, Device.dwTimeGlobal, GammaRanks::enabled ? u32(GammaRanks::of(*this).memory * 1000.f) : DANGER_INTERVAL,
 					                             DANGER_DISTANCE));
 			}
 		}

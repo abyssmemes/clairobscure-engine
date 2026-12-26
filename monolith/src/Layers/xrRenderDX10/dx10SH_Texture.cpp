@@ -251,6 +251,7 @@ void CTexture::ProcessStaging()
 
 void CTexture::prepare_view()
 {
+	if (!flags.bLoaded) Load(); // in the menu textures wait for their first use
 	if (flags.bLoadedAsStaging)
 		ProcessStaging();
 #if RENDER==R_R4

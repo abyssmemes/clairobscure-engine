@@ -131,6 +131,7 @@ public:
 
 	ref_rt rt_dof;
 	ref_rt rt_ui_pda;
+	ref_rt rt_doll; // a model in a window of the interface
 
 	ref_rt rt_blur_h_2;
 	ref_rt rt_blur_2;

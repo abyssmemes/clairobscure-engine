@@ -1,4 +1,5 @@
 ﻿#include "stdafx.h"
+#include "../../xrCore/GammaWork.h"
 
 #include "fhierrarhyvisual.h"
 #include "SkeletonCustom.h"
@@ -832,15 +833,51 @@ IC bool IsValuableToRender(dxRender_Visual* pVisual, bool isStatic, bool sm, Fma
 // A scope brings them near, so the distance is measured as it looks on the screen.
 int gre_far_poses = 66;
 
-static void PoseFor(CKinematics& body, const Fmatrix& place)
+static bool PoseIsGood(const CKinematics& body, const Fmatrix& place)
 {
 	if (gre_far_poses && body.PoseTime() && body.PoseTime() <= RDEVICE.dwTimeGlobal)
 	{
 		const float seen = RDEVICE.vCameraPosition.distance_to(place.c) * RDEVICE.fFOV / 75.f;
 		const float rest = _min((seen - 25.f) * 1.5f, float(gre_far_poses));
-		if (rest > 0.f && float(RDEVICE.dwTimeGlobal - body.PoseTime()) < rest) return;
+		if (rest > 0.f && float(RDEVICE.dwTimeGlobal - body.PoseTime()) < rest) return true;
 	}
-	body.CalculateBones(TRUE);
+	return false;
+}
+
+static void PoseFor(CKinematics& body, const Fmatrix& place)
+{
+	if (!PoseIsGood(body, place)) body.CalculateBones(TRUE);
+}
+// For rays: who is behind the back needs no pose of this very frame
+void PoseForRays(CKinematics& body, const Fmatrix& place, float away)
+{
+	const u32 now = RDEVICE.dwTimeGlobal, was = body.PoseTime();
+	if (was && was <= now && float(now - was) < _min(16.f + away * 4.f, 150.f)) return;
+	PoseFor(body, place);
+}
+
+// The bodies that were in the picture a moment ago get their poses on all free cores, before they are drawn one by one.
+int gre_poses_together = 1;
+void PoseTogether(const xr_vector<ISpatial*>& things)
+{
+	static xr_vector<CKinematics*> bodies;
+	if (!gre_poses_together || things.size() < 4) return;
+	UCalc_mtlock lock;
+	bodies.clear();
+	for (ISpatial* thing : things)
+	{
+		if (!(thing->spatial.type & STYPE_RENDERABLE)) continue;
+		IRenderable* one = thing->dcast_Renderable();
+		if (!one || !one->renderable.visual) continue;
+		dxRender_Visual* visual = (dxRender_Visual*)one->renderable.visual;
+		if (visual->Type != MT_SKELETON_ANIM) continue;
+		CKinematics* body = (CKinematics*)visual;
+		if (!body->PoseTime() || RDEVICE.dwTimeGlobal - body->PoseTime() > 200) continue;
+		if (PoseIsGood(*body, one->renderable.xform) || std::find(bodies.begin(), bodies.end(), body) != bodies.end()) continue;
+		if (body->startBones()) bodies.push_back(body);
+	}
+	GammaWork::parallel(bodies.size(), [](u32 i) { bodies[i]->placeBones(); });
+	for (CKinematics* body : bodies) body->finishBones();
 }
 
 void CRender::add_leafs_Dynamic(dxRender_Visual* pVisual)

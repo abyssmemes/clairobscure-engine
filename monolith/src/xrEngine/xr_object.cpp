@@ -486,6 +486,7 @@ Fvector CObject::get_new_local_point_on_mesh(u16& bone_id) const
 
 Fvector CObject::get_last_local_point_on_mesh(Fvector const& local_point, u16 const bone_id) const
 {
+	if (!CFORM()) return Position(); // on its way out of the scene
 	VERIFY(bone_id == u16(-1));
 
 	Fvector result;

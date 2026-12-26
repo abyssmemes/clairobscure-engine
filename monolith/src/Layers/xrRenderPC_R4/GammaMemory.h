@@ -7,6 +7,7 @@ namespace GammaMemory
 extern ECORE_API int limit; // MB of video memory for the whole game, 0 = what the card can give
 
 u32 textures(u32 wanted, u64 held); // MB the full textures may take now, of the wanted ones; held is in bytes
+u32 spare(); // MB nobody wants now, 0 when the card does not tell
 void update();
 void close();
 

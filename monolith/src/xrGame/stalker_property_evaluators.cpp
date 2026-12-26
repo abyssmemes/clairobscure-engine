@@ -340,6 +340,8 @@ _value_type CStalkerPropertyEvaluatorPanic::evaluate()
 	if (object().animation().global_selector())
 		return (false);
 
+	if (GammaRanks::running(object())) return (true);
+
 	u32 result = dwfChooseAction(2000, m_object->panic_threshold(), 0.f, 0.f, 0.f, m_object->g_Team(),
 	                             m_object->g_Squad(), m_object->g_Group(), 0, 1, 2, 3, 4, m_object, 300.f);
 	return (!!result);
@@ -466,7 +468,7 @@ _value_type CStalkerPropertyEvaluatorShouldThrowGrenade::evaluate()
 		return (false);
 
 	// do not throw grenades too often
-	if (object().last_throw_time() + object().throw_time_interval() >= Device.dwTimeGlobal)
+	if (object().last_throw_time() + u32(float(object().throw_time_interval()) * GammaRanks::of(object()).grenade) >= Device.dwTimeGlobal)
 		return (false);
 
 	// throw grenades only in case when we have them

@@ -1,0 +1,80 @@
+; Life of people without the player: why a squad goes somewhere, who owns a camp, what people remember. No table - nothing of this works
+
+[reasons] ; how strong a reason to go somewhere is, 0 switches it off
+on           = true
+range        = 700 ; metres, a goal so far away is worth half of a near one
+supply       = 1 ; food and cartridges, to a base
+rest         = 1.2 ; after losses, to a camp of their own
+loot         = 0.9 ; anomalies and bodies, stronger after an emission
+hunt         = 0.7 ; where the beasts live
+avenge       = 1.3 ; to those who killed their people
+help         = 1.5 ; to their people who called
+capture      = 0.8 ; a camp of an enemy or of nobody
+supply_hours = 24 ; hours the food lasts
+grief_hours  = 24 ; hours a loss is not forgiven
+wind_hours   = 6 ; hours after an emission when anomalies draw
+
+[characters] ; how much people of one rank differ from each other, 0 - all alike, 1 - brave ones and cowards
+strength     = 0.5
+
+[camps] ; whose land it is
+on           = true
+hold         = 3 ; hours to stand in a camp before it is taken
+empty        = 48 ; hours without its people before it belongs to nobody
+births       = true ; the owner calls its own people to the camp
+
+[news] ; what happens far away becomes known from those who saw it
+on           = true
+see          = 150 ; metres from which a squad sees a death
+hear         = 900 ; metres from which their people come to help
+help_rest    = 2 ; hours between two calls of one faction
+forget       = 36 ; hours a story goes around
+radio        = true ; stories that reached the friends of the player are heard on the radio
+radio_rest   = 1.5 ; hours between two stories on the radio
+
+[director] ; rest and trouble in turn, only squads that already live
+on           = true
+calm         = 14 ; minutes of quiet before somebody gets a reason to pass by
+rest         = 6 ; minutes of peace after a hard fight
+near         = 300 ; metres, never calls those who are nearer
+far          = 1300 ; metres, never calls those who are farther
+
+[conflicts] ; blood between two factions that are enemies anyway
+on           = true
+death        = 1 ; what a death adds
+camp         = 4 ; what a taken camp adds
+start        = 12 ; from here on it is a war: revenge and camps matter twice
+fade         = 0.25 ; what an hour takes away
+
+[memory] ; what a person remembers about the player
+on           = true
+people       = 200 ; not more acquaintances than this
+facts        = 6 ; not more stories of one person
+forget_days  = 20 ; small things are forgotten, blood is not
+healed       = 45 ; the player saved a wounded one
+fought       = 10 ; killed an enemy beside
+traded       = 2 ; once a day
+hit          = -8 ; the player shot at them
+killed       = -45 ; the player killed their friend
+told         = 0.4 ; part of it that the squad learns from the one who saw
+goodwill     = 12 ; how much the game counts one point of it
+
+[growth] ; how people grow without the player, in points of rank
+on           = true
+day          = 40 ; a day in the Zone
+camp         = 120 ; a taken camp
+person       = 1 ; share of the usual prize for a person
+beast        = 1 ; share of the usual prize for a beast
+lesson       = 1 ; how many times quicker the day teaches beside a master
+most         = 56000
+
+[growth_factions] ; how quickly a faction learns, 1 - as all
+stalker      = 1
+bandit       = 1
+csky         = 1
+dolg         = 1
+freedom      = 1
+killer       = 1
+army         = 1
+ecolog       = 1
+monolith     = 1

@@ -39,6 +39,8 @@ public:
 	int sss_refresh;
 	s8 sss_priority;
 	bool sss_is_playerlight;
+	bool bulb = false; // shines from inside of a lamp that is seen: only there the soft light around it is drawn
+	virtual void set_bulb(bool b) { bulb = b; }
 
 	light* omipart_parent;
 	float distance;

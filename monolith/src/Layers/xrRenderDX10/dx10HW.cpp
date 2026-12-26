@@ -2,6 +2,7 @@
 //////////////////////////////////////////////////////////////////////
 
 #include "stdafx.h"
+#include "../../xrEngine/GammaHost.h"
 #pragma hdrstop
 
 #pragma warning(disable:4995)
@@ -694,7 +695,10 @@ void CHW::Reset(HWND hwnd)
     cd.Windowed = bWindowed;
 #endif
 
-    m_pSwapChain->SetFullscreenState(!bWindowed, NULL);
+    // In a page of the editor both calls would only bring the window to the front and take the pointer
+    const bool own = !GammaHost::owner();
+    if (own) m_pSwapChain->SetFullscreenState(!bWindowed, NULL);
+    GammaHost::giveBack();
 
 #if defined(USE_DX11)
     selectResolution(cd.Width, cd.Height, bWindowed);
@@ -730,9 +734,9 @@ void CHW::Reset(HWND hwnd)
     mode.Height      = cd.Height;
     mode.Format      = cd.Format;
     mode.RefreshRate = cd_fs.RefreshRate;
-    CHK_DX(m_pSwapChain->ResizeTarget(&mode));
+    if (own) CHK_DX(m_pSwapChain->ResizeTarget(&mode));
 #elif defined(USE_DX10)
-    CHK_DX(m_pSwapChain->ResizeTarget(&desc));
+    if (own) CHK_DX(m_pSwapChain->ResizeTarget(&desc));
 #endif
 
 
@@ -845,6 +849,14 @@ extern void GetMonitorResolution(u32& horizontal, u32& vertical);
 void CHW::selectResolution(u32& dwWidth, u32& dwHeight, BOOL bWindowed)
 {
     fill_vid_mode_list(this);
+	if (GammaHost::owner())
+	{
+		RECT r;
+		GetClientRect(RDEVICE.m_hWnd, &r);
+		dwWidth = _max(u32(r.right), 320u);
+		dwHeight = _max(u32(r.bottom), 200u);
+		return;
+	}
 
     if (psCurrentVidMode[0] == 0 || psCurrentVidMode[1] == 0)
         GetMonitorResolution(psCurrentVidMode[0], psCurrentVidMode[1]);
@@ -1079,6 +1091,7 @@ BOOL CHW::support(D3DFORMAT fmt, DWORD type, DWORD usage)
 
 void CHW::updateWindowProps(HWND m_hWnd)
 {
+	if (GammaHost::owner() || strstr(Core.Params, "-gre_quiet")) return; // the editor keeps the window; a quiet copy stays aside
 	//	BOOL	bWindowed				= strstr(Core.Params,"-dedicated") ? TRUE : !psDeviceFlags.is	(rsFullscreen);
     BOOL bWindowed = (g_screenmode != 2);
 
@@ -1137,11 +1150,11 @@ void CHW::updateWindowProps(HWND m_hWnd)
     }
 
     ShowCursor(FALSE);
-    SetForegroundWindow(m_hWnd);
+    if (!GammaHost::owner()) SetForegroundWindow(m_hWnd); // the editor decides who has the keys
     RECT winRect;
     GetClientRect(m_hWnd, &winRect);
     MapWindowPoints(m_hWnd, nullptr, reinterpret_cast<LPPOINT>(&winRect), 2);
-    ClipCursor(&winRect);
+    GammaHost::clip(winRect);
 }
 
 

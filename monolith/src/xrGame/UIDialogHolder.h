@@ -49,6 +49,8 @@ public:
 	//dialogs
 	void OnExternalHideIndicators();
 	CUIDialogWnd* TopInputReceiver();
+	// A deleted window goes out of all lists
+	static void Forget(CUIWindow* wnd, LPCSTR name);
 	void AddDialogToRender(CUIWindow* pDialog);
 	void RemoveDialogToRender(CUIWindow* pDialog);
 	virtual void _BCL OnFrame();

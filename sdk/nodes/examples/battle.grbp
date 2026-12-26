@@ -1,0 +1,293 @@
+{
+	"about": "A hundred against a hundred around the player. Change the squads, their number and the distance",
+	"edges": [
+		[
+			1,
+			">",
+			2,
+			">"
+		],
+		[
+			2,
+			">",
+			4,
+			">"
+		],
+		[
+			4,
+			">",
+			3,
+			">"
+		],
+		[
+			3,
+			">",
+			7,
+			">"
+		],
+		[
+			8,
+			"value",
+			7,
+			"to"
+		],
+		[
+			5,
+			"who",
+			6,
+			"who"
+		],
+		[
+			6,
+			"place",
+			9,
+			"place"
+		],
+		[
+			9,
+			"place",
+			10,
+			"place"
+		],
+		[
+			10,
+			"place",
+			11,
+			"place"
+		],
+		[
+			6,
+			"place",
+			12,
+			"place"
+		],
+		[
+			12,
+			"place",
+			13,
+			"place"
+		],
+		[
+			13,
+			"place",
+			14,
+			"place"
+		],
+		[
+			7,
+			">Body",
+			11,
+			">"
+		],
+		[
+			11,
+			">",
+			15,
+			">"
+		],
+		[
+			15,
+			">",
+			14,
+			">"
+		],
+		[
+			14,
+			">",
+			16,
+			">"
+		],
+		[
+			11,
+			"leader",
+			15,
+			"who"
+		],
+		[
+			14,
+			"leader",
+			16,
+			"who"
+		],
+		[
+			6,
+			"place",
+			17,
+			"place"
+		],
+		[
+			17,
+			"place",
+			15,
+			"place"
+		],
+		[
+			17,
+			"place",
+			16,
+			"place"
+		]
+	],
+	"format": 2,
+	"id": "afd716a9-18d6-4298-ab40-26621885764e",
+	"nodes": [
+		{
+			"id": 1,
+			"op": "start",
+			"x": 60,
+			"y": 80
+		},
+		{
+			"id": 2,
+			"op": "delay",
+			"x": 240,
+			"y": 80,
+			"values": {
+				"seconds": "3"
+			}
+		},
+		{
+			"id": 3,
+			"op": "set_sides",
+			"x": 420,
+			"y": 80,
+			"values": {
+				"a": "stalker",
+				"b": "bandit",
+				"how": "enemy"
+			}
+		},
+		{
+			"id": 4,
+			"op": "message",
+			"x": 420,
+			"y": -120,
+			"values": {
+				"text": "Two armies meet",
+				"seconds": "5"
+			}
+		},
+		{
+			"id": 5,
+			"op": "player",
+			"x": -120,
+			"y": 300
+		},
+		{
+			"id": 6,
+			"op": "where",
+			"x": -120,
+			"y": 400
+		},
+		{
+			"id": 7,
+			"op": "loop",
+			"x": 640,
+			"y": 80
+		},
+		{
+			"id": 8,
+			"op": "get_number",
+			"x": 460,
+			"y": 240,
+			"values": {
+				"name": "squads"
+			}
+		},
+		{
+			"id": 9,
+			"op": "shift",
+			"x": 260,
+			"y": 300,
+			"values": {
+				"x": "-45",
+				"z": "0"
+			}
+		},
+		{
+			"id": 10,
+			"op": "near",
+			"x": 460,
+			"y": 320,
+			"values": {
+				"radius": "20"
+			}
+		},
+		{
+			"id": 11,
+			"op": "squad_make",
+			"x": 880,
+			"y": 80,
+			"values": {
+				"squad": "stalker_sim_squad_advanced"
+			}
+		},
+		{
+			"id": 12,
+			"op": "shift",
+			"x": 260,
+			"y": 480,
+			"values": {
+				"x": "45",
+				"z": "0"
+			}
+		},
+		{
+			"id": 13,
+			"op": "near",
+			"x": 460,
+			"y": 480,
+			"values": {
+				"radius": "20"
+			}
+		},
+		{
+			"id": 14,
+			"op": "squad_make",
+			"x": 1400,
+			"y": 80,
+			"values": {
+				"squad": "bandit_sim_squad_advanced"
+			}
+		},
+		{
+			"id": 15,
+			"op": "squad_go",
+			"x": 1140,
+			"y": 80,
+			"values": {
+				"how": "run"
+			}
+		},
+		{
+			"id": 16,
+			"op": "squad_go",
+			"x": 1660,
+			"y": 80,
+			"values": {
+				"how": "run"
+			}
+		},
+		{
+			"id": 17,
+			"op": "near",
+			"x": 900,
+			"y": 320,
+			"values": {
+				"radius": "12"
+			}
+		}
+	],
+	"of": {
+		"kind": "world",
+		"name": ""
+	},
+	"serial": 17,
+	"vars": [
+		{
+			"name": "squads",
+			"type": "number",
+			"value": "50"
+		}
+	]
+}

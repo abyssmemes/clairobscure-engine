@@ -273,7 +273,7 @@ int luabind::detail::class_rep::gettable(lua_State* L)
 	{
 		tbl.get(L);
 		lua_pushvalue(L, 2);
-		lua_gettable(L, -2);
+		lua_rawget(L, -2);
 		if (!lua_isnil(L, -1)) 
 		{
 			lua_remove(L, -2); // more table
@@ -285,7 +285,7 @@ int luabind::detail::class_rep::gettable(lua_State* L)
 // Then look in the class' table for this member
 	obj->crep()->get_table(L);
 	lua_pushvalue(L, 2);
-	lua_gettable(L, -2);
+	lua_rawget(L, -2);
 
 	if (!lua_isnil(L, -1)) 
 	{
@@ -1293,7 +1293,7 @@ int luabind::detail::class_rep::lua_class_gettable(lua_State* L)
 	assert(tbl.is_valid());
 	tbl.get(L);
 	lua_pushvalue(L, 2);
-	lua_gettable(L, -2);
+	lua_rawget(L, -2);
 	if (!lua_isnil(L, -1)) 
 	{
 		lua_remove(L, -2); // remove table
@@ -1304,7 +1304,7 @@ int luabind::detail::class_rep::lua_class_gettable(lua_State* L)
 	// then look in the class' table
 	crep->get_table(L);
 	lua_pushvalue(L, 2);
-	lua_gettable(L, -2);
+	lua_rawget(L, -2);
 
 	if (!lua_isnil(L, -1)) 
 	{
@@ -1433,6 +1433,11 @@ int luabind::detail::class_rep::static_class_gettable(lua_State* L)
 
 	if (j != crep->m_static_constants.end())
 	{
+		// Kept with the functions of the class: the next time it is found there, without comparing strings.
+		crep->get_default_table(L);
+		lua_pushvalue(L, 2);
+		lua_pushnumber(L, j->second);
+		lua_rawset(L, -3);
 		lua_pushnumber(L, j->second);
 		return 1;
 	}

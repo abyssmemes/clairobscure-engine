@@ -1,0 +1,7 @@
+{
+	"name": "Scatter",
+	"about": "Puts many models or things around the selected object: turned and scaled at random, on the ground",
+	"author": "Clair Obscure",
+	"version": "1.0",
+	"needs": []
+}

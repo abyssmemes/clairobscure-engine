@@ -1,4 +1,5 @@
 #include "stdafx.h"
+#include "GammaHost.h"
 
 #include "../Include/xrRender/DrawUtils.h"
 #include "render.h"
@@ -98,7 +99,7 @@ void CRenderDevice::Reset(bool precache)
 		seqResolutionChanged.Process(rp_ScreenResolutionChanged);
 	}
 
-	if (g_screenmode == 1)
+	if (g_screenmode == 1 && !GammaHost::owner())
 	{
 		u32 w, h;
 		GetMonitorResolution(w, h);
@@ -111,7 +112,7 @@ void CRenderDevice::Reset(bool precache)
 	RECT winRect;
 	GetClientRect(m_hWnd, &winRect);
 	MapWindowPoints(m_hWnd, nullptr, reinterpret_cast<LPPOINT>(&winRect), 2);
-	ClipCursor(&winRect);
+	GammaHost::clip(winRect);
 #endif
 
 	m_imgui.OnDeviceResetEnd();

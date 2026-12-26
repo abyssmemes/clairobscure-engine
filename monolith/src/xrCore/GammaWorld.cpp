@@ -66,11 +66,11 @@ void open()
 
 const xr_vector<Location>& places(LPCSTR level)
 {
-	static shared_str known;
-	static xr_vector<Location> list;
-	if (known.size() && known == level) return list;
-	known = level;
-	list.clear();
+	// Things of different levels are asked about by turns, so every level is remembered.
+	static xr_map<shared_str, xr_vector<Location>> all;
+	const auto known = all.find(level);
+	if (known != all.end()) return known->second;
+	xr_vector<Location>& list = all[level];
 	string_path inside, name;
 	strconcat(sizeof(inside), inside, level, "\\", "world.ltx");
 	if (!FS.exist(name, "$game_levels$", inside)) return list;
@@ -92,12 +92,11 @@ const xr_vector<Location>& places(LPCSTR level)
 
 int owner(LPCSTR level, u32 game_vertex)
 {
-	static shared_str known;
-	static xr_vector<u8> list;
-	if (!known.size() || known != level)
+	static xr_map<shared_str, xr_vector<u8>> all;
+	const auto known = all.find(level);
+	xr_vector<u8>& list = known != all.end() ? known->second : all[level];
+	if (known == all.end())
 	{
-		known = level;
-		list.clear();
 		string_path inside, name;
 		strconcat(sizeof(inside), inside, level, "\\", "vertices.bin");
 		if (FS.exist(name, "$game_levels$", inside))

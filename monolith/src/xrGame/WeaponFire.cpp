@@ -4,6 +4,7 @@
 
 #include "stdafx.h"
 #include "Weapon.h"
+#include "GammaCoop.h"
 #include "ParticlesObject.h"
 #include "entity.h"
 #include "actor.h"
@@ -126,6 +127,8 @@ void CWeapon::FireTrace(const Fvector& P, const Fvector& D)
 		FireBullet(P, D, fire_disp, l_cartridge, H_Parent()->ID(), ID(), SendHit, iAmmoElapsed);
 	}
 
+	GammaCoop::fired(*this, P, D);
+
 	StartShotParticles();
 
 	if (m_bLightShotEnabled)
@@ -142,6 +145,19 @@ void CWeapon::FireTrace(const Fvector& P, const Fvector& D)
 	--iAmmoElapsed;
 
 	VERIFY((u32)iAmmoElapsed == m_magazine.size());
+}
+
+// A shot that was made on the computer of a friend: all that is seen and heard, but it hurts nobody
+void CWeapon::echo_shot(const Fvector& P, const Fvector& D)
+{
+	if (!H_Parent() || m_ammoTypes.empty()) return;
+	CCartridge one;
+	one.Load(*m_ammoTypes[_min(u32(m_ammoType), u32(m_ammoTypes.size() - 1))], m_ammoType);
+	OnShot();
+	const float spread = GetFireDispersion(true);
+	for (int i = 0; i < one.param_s.buckShot; ++i) FireBullet(P, D, spread, one, H_Parent()->ID(), ID(), false, iAmmoElapsed);
+	StartShotParticles();
+	if (m_bLightShotEnabled) Light_Start();
 }
 
 void CWeapon::StopShooting()

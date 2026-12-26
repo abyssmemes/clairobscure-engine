@@ -1,0 +1,92 @@
+; Who of the beasts gives way to whom. Read by the engine near the player and by gre_beasts.script far from him.
+; The strength of a pack is the strength of one by the count, by the edge of its kind over the other kind.
+
+[rules]
+gives_way = 0.65        ; with less than this share of the other's strength a pack runs
+calms = 0.85            ; and comes back to itself only above this share
+
+smell = 25              ; metres, so near a body is noticed without seeing it
+
+[power]                 ; one beast. Those who are not here fear nobody and are nobody's prey
+rat = 0.7
+tushkano = 0.7
+dog = 3
+cat = 4
+flesh = 4
+boar = 7
+pseudodog = 7
+snork = 8
+fracture = 8
+psysucker = 12
+bloodsucker = 16
+burer = 22
+controller = 24
+lurker = 24
+chimera = 40
+giant = 50
+
+[edge]                  ; the circle: chimera over the mind, the mind over the giant, the giant over chimera
+chimera-controller = 1.9
+chimera-burer = 1.7
+chimera-snork = 1.6
+controller-giant = 2.2
+burer-giant = 2.2
+giant-chimera = 1.4
+giant-snork = 1.6
+giant-boar = 1.5
+controller-dog = 2
+controller-pseudodog = 2
+controller-snork = 1.6
+bloodsucker-giant = 1.3
+bloodsucker-chimera = 1.15
+bloodsucker-controller = 0.8
+boar-dog = 1.2
+pseudodog-cat = 1.3
+cat-rat = 2.5
+cat-tushkano = 2.5
+
+[hunts]                 ; whom it eats alive. The prey knows it and is afraid
+chimera = flesh, boar, dog, pseudodog, snork, cat
+giant = flesh, boar, snork
+bloodsucker = flesh, boar, dog
+lurker = flesh, boar, dog
+snork = flesh, rat, tushkano
+pseudodog = flesh, rat, tushkano, cat
+dog = flesh, rat, tushkano, cat
+cat = rat, tushkano
+
+[land]                  ; holds its place and drives strangers away
+chimera = true
+giant = true
+bloodsucker = true
+lurker = true
+snork = true
+burer = true
+controller = true
+pseudodog = true
+dog = true
+boar = true
+
+[carrion]               ; eats the dead, so many bodies a day by one beast; near the player it is also the size of a bite
+rat = 0.5
+tushkano = 0.3
+dog = 2
+cat = 1
+flesh = 2
+boar = 2
+pseudodog = 3
+snork = 3
+bloodsucker = 2
+lurker = 4
+chimera = 6
+giant = 8
+
+[wander]                ; share of the great walks across the Zone
+dog = 4
+flesh = 3
+boar = 3
+pseudodog = 2
+snork = 2
+bloodsucker = 1
+chimera = 1
+giant = 1

@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #pragma hdrstop
+#pragma comment(lib, "Synchronization.lib")
 
 typedef struct TTAPI_WORKER_PARAMS
 {
@@ -18,8 +19,6 @@ static DWORD ttapi_threads_count = 0;
 static DWORD ttapi_assigned_workers = 0;
 static LPTTAPI_WORKER_PARAMS ttapi_worker_params = NULL;
 
-static DWORD ttapi_dwFastIter = 0;
-static DWORD ttapi_dwSlowIter = 0;
 
 struct
 {
@@ -30,42 +29,12 @@ struct
 DWORD WINAPI ttapiThreadProc(LPVOID lpParameter)
 {
 	LPTTAPI_WORKER_PARAMS pParams = (LPTTAPI_WORKER_PARAMS)lpParameter;
-	DWORD i, dwFastIter = ttapi_dwFastIter, dwSlowIter = ttapi_dwSlowIter;
 
 	while (TRUE)
 	{
-		// Wait
-
-		// Fast
-		for (i = 0; i < dwFastIter; ++i)
-		{
-			if (pParams->vlFlag == 0)
-			{
-				// Msg( "0x%8.8X Fast %u" , dwId , i );
-				goto process;
-			}
-			_mm_pause();
-		}
-
-		// Moderate
-		for (i = 0; i < dwSlowIter; ++i)
-		{
-			if (pParams->vlFlag == 0)
-			{
-				// Msg( "0x%8.8X Moderate %u" , dwId , i );
-				goto process;
-			}
-			SwitchToThread();
-		}
-
-		// Slow
-		while (pParams->vlFlag)
-		{
-			Sleep(100);
-			//Msg( "Shit" );
-		}
-
-	process:
+		// A short wait goes round here, for a longer one the thread sleeps and leaves its core to others
+		for (int i = 0; pParams->vlFlag && i < 1000; ++i) _mm_pause();
+		for (LONG busy = 1; pParams->vlFlag;) WaitOnAddress(&pParams->vlFlag, &busy, sizeof(busy), INFINITE);
 
 		pParams->vlFlag = 1;
 
@@ -114,50 +83,6 @@ DWORD ttapi_Init(_processor_info* ID)
 	// System Info
 	ttapi_workers_count = ID->n_cores;
 
-	SetPriorityClass(GetCurrentProcess(), REALTIME_PRIORITY_CLASS);
-
-	DWORD i, dwNumIter;
-	volatile DWORD dwDummy = 1;
-	LARGE_INTEGER liFrequency, liStart, liEnd;
-
-	QueryPerformanceFrequency(&liFrequency);
-
-	// Get fast spin-loop timings
-	dwNumIter = 100000000;
-
-	QueryPerformanceCounter(&liStart);
-	for (i = 0; i < dwNumIter; ++i)
-	{
-		if (dwDummy == 0)
-			goto process1;
-		_mm_pause();
-	}
-process1:
-	QueryPerformanceCounter(&liEnd);
-
-	// We want 1/25 (40ms) fast spin-loop
-	ttapi_dwFastIter = (DWORD)((dwNumIter * liFrequency.QuadPart) / ((liEnd.QuadPart - liStart.QuadPart) * 25));
-	//Msg( "fast spin-loop iterations : %u" , ttapi_dwFastIter );
-
-	// Get slow spin-loop timings
-	dwNumIter = 10000000;
-
-	QueryPerformanceCounter(&liStart);
-	for (i = 0; i < dwNumIter; ++i)
-	{
-		if (dwDummy == 0)
-			goto process2;
-		SwitchToThread();
-	}
-process2:
-	QueryPerformanceCounter(&liEnd);
-
-	// We want 1/2 (500ms) slow spin-loop
-	ttapi_dwSlowIter = (DWORD)((dwNumIter * liFrequency.QuadPart) / ((liEnd.QuadPart - liStart.QuadPart) * 2));
-	//Msg( "slow spin-loop iterations : %u" , ttapi_dwSlowIter );
-
-	SetPriorityClass(GetCurrentProcess(), HIGH_PRIORITY_CLASS);
-
 	// Check for override from command line
 	char szSearchFor[] = "-max-threads";
 	char* pszTemp = strstr(GetCommandLine(), szSearchFor);
@@ -182,15 +107,7 @@ process2:
 
 	char szThreadName[64];
 	DWORD dwThreadId = 0;
-	DWORD dwAffinitiMask = ID->affinity_mask;
-	DWORD dwCurrentMask = 0x01;
-
-	// Setting affinity
-	while (! (dwAffinitiMask & dwCurrentMask))
-		dwCurrentMask <<= 1;
-
-	SetThreadAffinityMask(GetCurrentThread(), dwCurrentMask);
-	//Msg("Master Thread Affinity Mask : 0x%8.8X" , dwCurrentMask );
+	// No thread is tied to a core: Windows knows better which one is free
 
 	// Creating threads
 	for (DWORD i = 0; i < ttapi_threads_count; i++)
@@ -201,14 +118,6 @@ process2:
 		if ((ttapi_threads_handles[i] = CreateThread(NULL, 0, &ttapiThreadProc, &ttapi_worker_params[i], 0, &dwThreadId)
 		) == NULL)
 			return 0;
-
-		// Setting affinity
-		do
-			dwCurrentMask <<= 1;
-		while (! (dwAffinitiMask & dwCurrentMask));
-
-		SetThreadAffinityMask(ttapi_threads_handles[i], dwCurrentMask);
-		//Msg("Helper Thread #%u Affinity Mask : 0x%8.8X" , i + 1 , dwCurrentMask );
 
 		// Setting thread name
 		sprintf_s(szThreadName, "Helper Thread #%u", i);
@@ -248,7 +157,7 @@ VOID ttapi_RunAllWorkers()
 
 		// Starting all workers except the last
 		for (DWORD i = 0; i < ttapi_thread_workers; ++i)
-			_InterlockedExchange(&ttapi_worker_params[i].vlFlag, 0);
+			_InterlockedExchange(&ttapi_worker_params[i].vlFlag, 0), WakeByAddressSingle((PVOID)&ttapi_worker_params[i].vlFlag);
 
 		// Running last worker in current thread
 		ttapi_worker_params[ttapi_thread_workers].lpWorkerFunc(
@@ -256,8 +165,8 @@ VOID ttapi_RunAllWorkers()
 
 		// Waiting task queue to become empty
 		//Start = __rdtsc();
-		while (ttapi_queue_size.size)
-			_mm_pause();
+		for (DWORD i = 0; ttapi_queue_size.size; ++i)
+			if (i < 20000) _mm_pause(); else SwitchToThread();
 		//Stop = __rdtsc();
 		//Msg( "Wait: %u ticks" , Stop - Start );
 	}
@@ -279,7 +188,7 @@ VOID ttapi_Done()
 	for (DWORD i = 0; i < ttapi_threads_count; i++)
 	{
 		ttapi_worker_params[i].lpWorkerFunc = NULL;
-		_InterlockedExchange(&ttapi_worker_params[i].vlFlag, 0);
+		_InterlockedExchange(&ttapi_worker_params[i].vlFlag, 0), WakeByAddressSingle((PVOID)&ttapi_worker_params[i].vlFlag);
 	}
 
 	// Waiting threads for completion

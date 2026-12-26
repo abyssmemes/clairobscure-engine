@@ -12,7 +12,7 @@ async function call(name,args={},reject=false){
 try{
   await client.connect(new StdioClientTransport({command:process.execPath,args:[join(import.meta.dirname,'server.mjs')]}));
   const {tools}=await client.listTools();
-  assert.equal(tools.length,22);
+  assert.equal(tools.length,42);
   const plan=await call('sdk_progress',{stage:0});
   assert.equal(plan.stages.length,11);
   assert.equal(plan.stages[0].items.length,plan.stages[0].total);
@@ -42,20 +42,20 @@ try{
   assert.match((await call('sdk_inventory')).repositories['.'],/^[a-f0-9]{40}$/);
   const weather=await call('sdk_weather',{filter:'Azimuth'});
   assert.ok(weather.fields.some(f=>f.name==='Azimuth' && f.presets.length===5));
-  assert.ok((await call('sdk_find',{scope:'gamma',symbol:'GammaPlayRun'})).hits.length);
-  assert.match((await call('sdk_read',{scope:'gamma',file:'engine/GammaPlay.h',count:10})).lines.flat().join(' '),/namespace GammaPlay/);
-  for(const file of ['engine/../README.md','engine/.git/config','engine/C:/users/a.h','README.md','engine/file.h:stream'])
+  assert.ok((await call('sdk_find',{scope:'gamma',symbol:'GammaDatabase'})).hits.length);
+  assert.match((await call('sdk_read',{scope:'gamma',file:'sdk/cook/GammaPaths.h',count:30})).lines.flat().join(' '),/namespace GammaCore/);
+  for(const file of ['sdk/ix/../README.md','sdk/ix/.git/config','sdk/ix/C:/users/a.h','README.md','sdk/ix/file.h:stream'])
     await call('sdk_read',{scope:'gamma',file},true);
   await call('sdk_verify',{level:'../zaton',dataset:'built'},true);
   if(process.argv.includes('--local')){
     const formats=await call('sdk_formats');
-    assert.equal(formats.versions.axr.XRCL_PRODUCTION_VERSION,14);
+    assert.equal(formats.versions.monolith.XRCL_PRODUCTION_VERSION,14);
     const hit=await call('sdk_find',{scope:'ix',symbol:'CLSID_EDITOR_LEVEL'});
     assert.ok(hit.hits.some(s=>s.includes('scene.cpp')));
     const {datasets,layers}=await call('sdk_level',{level:'zaton'});
     assert.ok(layers.includes('scene_object.part'));
     for(const dataset of ['source','built']){
-      assert.equal(datasets[dataset]['level.ai'].version,formats.versions.axr.XRAI_CURRENT_VERSION);
+      assert.equal(datasets[dataset]['level.ai'].version,formats.versions.monolith.XRAI_CURRENT_VERSION);
       const check=await call('sdk_verify',{level:'zaton',dataset});
       assert.match(check.report,/Verification of the level: passed/);
     }

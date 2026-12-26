@@ -28,7 +28,7 @@ codex mcp get gamma_ray_sdk
 | `sdk_level(level)` | Слои .part и заголовки локальных данных до и после сборки. |
 | `sdk_verify(level, dataset)` | Существующая команда XRF level verify. Возвращает результат и предупреждения. |
 
-Области поиска — `ix`, `monolith`, `axr`, `gamma`, `design`. Например, найти `CLSID_EDITOR_LEVEL` в `ix` и прочитать `src/Editors/LevelEditor/Editor/Scene/scene.cpp` с 748-й строки. Для локального стенда использовать `zaton` и `source` или `built`. Каталоги — `.build/gre-sdk/{source/gamedata,gamedata}/levels`. Не передавать путь вместо имени уровня. Для проверки всех восьми инструментов с подготовленными локальными данными запустить `node tools/sdk-mcp/check.mjs --local`. Тест включает отказы для выхода за разрешённые пути.
+Области поиска — `ix`, `monolith`, `gamma`, `design`. Например, найти `CLSID_EDITOR_LEVEL` в `ix` и прочитать `src/Editors/LevelEditor/Editor/Scene/scene.cpp` с 748-й строки. Для локального стенда использовать `zaton` и `source` или `built`. Каталоги — `.build/gre-sdk/{source/gamedata,gamedata}/levels`. Не передавать путь вместо имени уровня. Для проверки всех восьми инструментов с подготовленными локальными данными запустить `node tools/sdk-mcp/check.mjs --local`. Тест включает отказы для выхода за разрешённые пути.
 
 Инструменты `sdk_*` только читают.
 
@@ -45,6 +45,10 @@ codex mcp get gamma_ray_sdk
 | `editor_edit` | Добавить, переместить, удалить, переименовать, изменить свойство. До 500 операций сразу. |
 | `editor_select`, `editor_camera`, `editor_view` | Выделение, камера, снимок окна. |
 | `editor_open`, `editor_undo`, `editor_save` | Открыть уровень или файл, отменить и вернуть, сохранить. |
+| `editor_properties`, `editor_interface`, `editor_timeline`, `editor_mixer`, `editor_places`, `editor_tuning`, `editor_factions`, `editor_mods`, `editor_regions`, `editor_nature`, `editor_land`, `editor_hand`, `editor_material`, `editor_import` | Свойства вещей и людей, окна игры, шкала времени, микшер, места мира (лагеря, логова, аномалии, события, маршруты), таблицы графики, погоды и поведения, фракции и отношения, связи модов, регионы большого мира, кисти природы, земля между локациями, материалы и импорт из Blender. |
+| `editor_projects` | Проекты: список, открыть, создать из шаблона, собрать игру или мод, проверить ссылки. |
+| `editor_extensions` | [Расширения](../../sdk/extensions/README.md): включить, создать, вызвать инструмент расширения. |
+| `editor_ways` | Места старта двух сторон и сетка ходьбы новой карты. |
 | `editor_compile`, `editor_play` | Сборка уровня и запуск игры. |
 
 Живая проверка на копии проекта с Кордоном: `node tools/sdk-mcp/check-editor.mjs`. Лог последнего запуска — в `.build/gre-check-sdk/last-logs`.

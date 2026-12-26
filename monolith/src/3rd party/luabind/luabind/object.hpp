@@ -125,10 +125,14 @@ namespace luabind
 #else
 					error_callback_fun e = get_error_callback();
 					if (e) e(L);
+					if (errors_pass()) { lua_pop(L, 1); lua_pushnil(L); }
+					else
+					{
 	
 					assert(0 && "the lua function threw an error and exceptions are disabled."
 						"if you want to handle this error use luabind::set_error_callback()");
 					std::terminate();
+					}
 #endif
 				}
 				detail::lua_reference ref;
@@ -1206,10 +1210,14 @@ private:
 #else
 				error_callback_fun e = get_error_callback();
 				if (e) e(L);
+				if (errors_pass()) { lua_pop(L, 1); lua_pushnil(L); }
+				else
+				{
 	
 				assert(0 && "the lua function threw an error and exceptions are disabled."
 					"if you want to handle this error use luabind::set_error_callback()");
 				std::terminate();
+				}
 #endif
 			}
 			detail::lua_reference ref;
@@ -1328,10 +1336,14 @@ private:
 #else
 				error_callback_fun e = get_error_callback();
 				if (e) e(L);
+				if (errors_pass()) { lua_pop(L, 1); lua_pushnil(L); }
+				else
+				{
 	
 				assert(0 && "the lua function threw an error and exceptions are disabled."
 					"if you want to handle this error use luabind::set_error_callback()");
 				std::terminate();
+				}
 #endif
 			}
 		}
@@ -1351,10 +1363,14 @@ private:
 #else
 				error_callback_fun e = get_error_callback();
 				if (e) e(L);
+				if (errors_pass()) { lua_pop(L, 1); lua_pushnil(L); }
+				else
+				{
 	
 				assert(0 && "the lua function threw an error and exceptions are disabled."
 					"if you want to handle this error use luabind::set_error_callback()");
 				std::terminate();
+				}
 #endif
 			}
 			detail::lua_reference ref;

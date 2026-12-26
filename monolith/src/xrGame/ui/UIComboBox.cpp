@@ -219,6 +219,43 @@ void CUIComboBox::OnBtnClicked()
 
 void CUIComboBox::ShowList(bool bShow)
 {
+	// no longer than what is in it
+	if (bShow && !m_list_frame.IsShown() && m_list_box.GetSize())
+	{
+		const u32 rows = _min((u32)m_iListHeight, m_list_box.GetSize());
+		const float all = m_list_box.GetItemHeight() * rows + 2.f;
+		if (rows < (u32)m_iListHeight || m_list_box.GetHeight() < all)
+		{
+			if (rows < (u32)m_iListHeight) m_list_box.SetFixedScrollBar(false);
+			m_list_box.SetWndSize(Fvector2().set(m_list_box.GetWidth(), all));
+			m_list_frame.SetWndSize(Fvector2().set(m_list_frame.GetWidth(), all));
+			m_list_box.ForceUpdate();
+		}
+	}
+	const float high = m_list_box.GetHeight();
+	Fvector2 at = GetWndPos();
+	if (bShow && !m_up)
+	{
+		Frect r;
+		GetAbsoluteRect(r);
+		if (r.top + CB_HEIGHT + high > UI_BASE_HEIGHT - 4.f && r.top > high)
+		{
+			m_up = true;
+			SetWndPos(Fvector2().set(at.x, at.y - high));
+			m_frameLine.SetWndPos(Fvector2().set(0.f, high));
+			m_text.SetWndPos(Fvector2().set(m_text.GetWndPos().x, high));
+			m_list_frame.SetWndPos(Fvector2().set(0.f, 0.f));
+		}
+	}
+	else if (!bShow && m_up)
+	{
+		m_up = false;
+		SetWndPos(Fvector2().set(at.x, at.y + high));
+		m_frameLine.SetWndPos(Fvector2().set(0.f, 0.f));
+		m_text.SetWndPos(Fvector2().set(m_text.GetWndPos().x, 0.f));
+		m_list_frame.SetWndPos(Fvector2().set(0.f, CB_HEIGHT));
+	}
+
 	if (bShow)
 	{
 		SetHeight(m_text.GetHeight() + m_list_box.GetHeight());

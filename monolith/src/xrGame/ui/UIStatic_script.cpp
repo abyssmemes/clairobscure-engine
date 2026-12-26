@@ -6,6 +6,8 @@ using namespace luabind;
 
 #pragma optimize("s",on)
 
+static void lines_offset(CUILines* lines, float x, float y) { lines->m_TextOffset.set(x, y); }
+
 void CUIStatic::script_register(lua_State* L)
 {
 	module(L)
@@ -16,7 +18,8 @@ void CUIStatic::script_register(lua_State* L)
 		.def("SetTextST", &CUILines::SetTextST)
 		.def("GetText", &CUILines::GetText)
 		.def("SetElipsis", &CUILines::SetEllipsis)
-		.def("SetTextColor", &CUILines::SetTextColor),
+		.def("SetTextColor", &CUILines::SetTextColor)
+		.def("SetTextOffset", &lines_offset),
 
 
 		class_<CUIStatic, CUIWindow>("CUIStatic")

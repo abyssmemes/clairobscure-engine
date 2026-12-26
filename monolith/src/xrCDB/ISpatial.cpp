@@ -3,8 +3,8 @@
 #include "ispatial.h"
 #include "../xrengine/render.h"
 
-#ifdef DEBUG
 #include "../xrengine/xr_object.h"
+#ifdef DEBUG
 #include "../xrengine/PS_Instance.h"
 #endif
 
@@ -86,7 +86,6 @@ void ISpatial::spatial_unregister()
 	{
 		// remove
 		spatial.space->remove(this);
-		spatial.node_ptr = NULL;
 		spatial.sector = NULL;
 	}
 	else
@@ -108,8 +107,7 @@ void ISpatial::spatial_move()
 
 		//*** check if we are supposed to correct it's spatial location
 		if (spatial_inside()) return; // ???
-		spatial.space->remove(this);
-		spatial.space->insert(this);
+		spatial.space->move(this);
 	}
 	else
 	{
@@ -146,7 +144,13 @@ void ISpatial_NODE::_remove(ISpatial* S)
 {
 	S->spatial.node_ptr = NULL;
 	xr_vector<ISpatial*>::iterator it = std::find(items.begin(), items.end(), S);
-	VERIFY(it!=items.end());
+	if (it == items.end())
+	{
+		// Erasing here would throw a neighbour out of the node
+		CObject* object = S->dcast_CObject();
+		Msg("! GRE space: %s is not in its node", object ? object->cName().c_str() : "a thing");
+		return;
+	}
 	items.erase(it);
 	S->spatial.space->stat_objects --;
 }
@@ -291,9 +295,26 @@ void ISpatial_DB::_insert(ISpatial_NODE* N, Fvector& n_C, float n_R)
 	}
 }
 
+// Particles move from another thread: between leaving a node and entering the next one nobody may touch the object
+void ISpatial_DB::move(ISpatial* S)
+{
+	cs.Enter();
+	if (S->spatial.node_ptr)
+	{
+		remove(S);
+		insert(S);
+	}
+	cs.Leave();
+}
+
 void ISpatial_DB::insert(ISpatial* S)
 {
 	cs.Enter();
+	if (S->spatial.node_ptr)
+	{
+		cs.Leave();
+		return;
+	}
 #ifdef DEBUG
 	stat_insert.Begin	();
 
@@ -345,7 +366,11 @@ void ISpatial_DB::_remove(ISpatial_NODE* N, ISpatial_NODE* N_sub)
 	else if (N_sub == N->children[5]) octant = 5;
 	else if (N_sub == N->children[6]) octant = 6;
 	else if (N_sub == N->children[7]) octant = 7;
-	VERIFY(octant<8);
+	if (octant >= 8)
+	{
+		Msg("! GRE space: an empty node is already gone");
+		return;
+	}
 	VERIFY(N_sub->_empty());
 	_node_destroy(N->children[octant]);
 
@@ -360,6 +385,11 @@ void ISpatial_DB::remove(ISpatial* S)
 	stat_remove.Begin	();
 #endif
 	ISpatial_NODE* N = S->spatial.node_ptr;
+	if (!N)
+	{
+		cs.Leave();
+		return;
+	}
 	N->_remove(S);
 
 	// Recurse

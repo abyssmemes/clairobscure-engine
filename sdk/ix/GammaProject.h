@@ -11,6 +11,7 @@ class Project {
     std::string id, name, start;
     std::vector<std::string> regions;
     std::string requested;
+    bool wide=false,alone=false; // the project stands on the whole seamless world and changes its scripts, settings and things
     static bool identifier(const std::string& s) {
         return !s.empty() && s.size()<=63 &&
             s.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789_-")==std::string::npos;
@@ -30,7 +31,9 @@ public:
         std::ifstream file("project.gamma.json",std::ios::binary|std::ios::ate);
         if (!file || file.tellg()<=0 || file.tellg()>1024*1024) return false;
         file.seekg(0);
-        const Json doc=Json::parse(file,nullptr,false);
+        Json doc=Json::parse(file,nullptr,false);
+        file.close();
+        addScene(doc);
         if (!resolve(doc)) return false;
         if (strstr(Core.Params,"-gamma-verify-tabs")) {
             Project check;
@@ -51,6 +54,26 @@ public:
         return true;
     }
 private:
+    // A project of the big world opens as a scene as well. It is made at the first opening, empty
+    static void addScene(Json& doc) {
+        if (!doc.is_object() || !doc.contains("world") || !doc["world"].is_boolean() || !doc["world"].get<bool>() || !doc.contains("regions") || !doc["regions"].is_array() || !doc["regions"].empty()) return;
+        namespace fs=std::filesystem;
+        std::error_code ec;
+        const auto scene=fs::path("rawdata/levels/world.level");
+        fs::create_directories(scene.parent_path()/"world",ec);
+        if (!fs::exists(scene,ec)) {
+            std::ofstream out(scene,std::ios::binary);
+            out<<"[build_params]\r\n light_jitter_samples = 9\r\n light_pixel_per_meter = 10.000000\r\n light_quality = 1\r\n light_quality_reserved = 0\r\n light_rms = 4\r\n light_rms_zero = 4\r\n reserved_0 = 0.000000\r\n reserved_1 = 0.000000\r\n reserved_2 = 0.000000\r\n reserved_3 = 0.000000\r\n reserved_4 = 0.000000\r\n reserved_5 = 0.000000\r\n smooth_angle = 75.000000\r\n weld_distance = 0.000000\r\n\r\n"
+                "[camera]\r\n hpb = 0.000000, -0.350000, 0.000000\r\n pos = -170.000000, 30.000000, -130.000000\r\n\r\n[guid]\r\n guid_g0 = "<<(GetTickCount64()*7919+4871)<<"\r\n guid_g1 = "<<(__rdtsc()>>8)<<
+                "\r\n\r\n[level_options]\r\n bop = \"\"\r\n game_type = 126\r\n level_path = world\r\n level_prefix = world\r\n light_hemi_quality = 3\r\n light_sun_quality = 3\r\n map_version = 1.0\r\n version = 12\r\n version_bp = 9\r\n\r\n[level_tag]\r\n create_time = 0\r\n owner = coe\r\n\r\n[version]\r\n value = 5\r\n";
+            if (!out) return;
+        }
+        FS.rescan_path((fs::current_path()/"rawdata"/"levels"/"").string().c_str(),true);
+        doc["regions"]={"world"};
+        doc["start"]="world";
+        std::ofstream out("project.gamma.json",std::ios::binary|std::ios::trunc);
+        out<<doc.dump(2)<<"\n";
+    }
     bool resolve(const Json& doc) {
         if (!doc.is_object() || !doc.contains("version") || !doc["version"].is_number_integer() ||
             doc["version"]!=2 || !doc.contains("tags") || !doc["tags"].is_array() ||
@@ -70,6 +93,8 @@ private:
         if (libs["objects"]!="rawdata/objects" || libs["levels"]!="rawdata/levels" || libs["game"]!="gamedata" ||
             !mounted("$objects$","rawdata/objects") || !mounted("$maps$","rawdata/levels") ||
             !mounted("$game_data$","gamedata")) return false;
+        alone=doc.contains("own") && doc["own"].is_boolean() && doc["own"].get<bool>();
+        wide=doc.contains("world") && doc["world"].is_boolean() && doc["world"].get<bool>();
         std::set<std::string> seen;
         regions.clear();
         for (const auto& entry:doc["regions"]) {
@@ -81,7 +106,7 @@ private:
             if (!FS.exist(filename)) return false;
             regions.push_back(region);
         }
-        if (!seen.count(start)) return false;
+        if (!seen.count(start) && !(wide && start.empty())) return false;
         Msg("GRE project: id=%s regions=%u start=%s",id.c_str(),unsigned(regions.size()),start.c_str());
         return true;
     }
@@ -93,6 +118,8 @@ public:
         }
         ImGui::EndMenu();
     }
+    bool world() const { return wide; }
+    bool own() const { return alone; } // a game of its own, without settings and scripts of GAMMA
     const char* currentRegion() const {
         if (LTools->m_LastFileName.empty()) return nullptr;
         std::error_code ec;
@@ -111,12 +138,13 @@ public:
             Msg("! GRE Play: select the start level %s",start.c_str());
             return nullptr;
         }
+        if (wide) return start.c_str(); // its ground is ready, the scene lies over it
         const auto output=fs::path("gamedata/levels")/start;
         const auto source=fs::path("rawdata/levels")/start;
         // An imported level can run before its first build.
         string_path shipped;
         if (!fs::exists(output/"level",ec) && FS.exist(shipped,"$game_levels$",(start+"\\level").c_str())) {
-            Msg("! GRE Play: %s is not built yet. The game shows the original without your edits",start.c_str());
+            Msg("! GRE Play: %s is not built yet. The game shows the original walls and light",start.c_str());
             return start.c_str();
         }
         auto stamp=fs::last_write_time(scene,ec);
@@ -129,11 +157,12 @@ public:
         if (ec) return nullptr;
         for (auto file:{"level","level.geom","level.cform","level.ai","level.ltx"}) {
             const auto path=output/file;
-            if (!fs::is_regular_file(path,ec) || !fs::file_size(path,ec) || ec ||
-                fs::last_write_time(path,ec)<stamp || ec) {
-                Msg("! GRE Play: missing or stale %s",file);
+            if (!fs::is_regular_file(path,ec) || !fs::file_size(path,ec) || ec) {
+                Msg("! GRE Play: missing %s",file);
                 return nullptr;
             }
+            // Things come from the scene by themselves (GammaSceneSync.h), only walls and light wait for a build
+            if (fs::last_write_time(path,ec)<stamp) Msg("! GRE Play: %s is older than the scene, new walls and light need a build",file);
         }
         return start.c_str();
     }
@@ -161,7 +190,19 @@ public:
         FS.update_path(filename,"$maps$",(requested+".level").c_str());
         requested.clear();
         if (!FS.exist(filename)) { Msg("! GRE: missing project level %s",filename); return; }
+        // The ground of a level keeps its picture in the folder of the level
+        string_path folder;
+        FS.update_path(folder,_game_levels_,(std::filesystem::path(filename).stem().string()+"\\").c_str());
+        if (FS.path_exist("$gre_level_textures$")) FS.get_path("$gre_level_textures$")->_set_root(folder);
+        else FS.append_path("$gre_level_textures$",folder,nullptr,false);
         ExecCommand(COMMAND_LOAD,xr_string(filename));
+        // A level that was just taken from the game has no camera of its own: look at the first thing of it
+        auto& camera=UI->CurrentView().m_Camera;
+        auto& things=Scene->ListObj(OBJCLASS_SPAWNPOINT);
+        if (camera.GetPosition().magnitude()<5 && !things.empty()) {
+            const Fvector at=things.front()->GetPosition();
+            camera.Set(0,-.35f,0,at.x,at.y+2,at.z-3);
+        }
     }
 };
 }

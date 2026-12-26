@@ -1,4 +1,6 @@
 #include "stdafx.h"
+#include "../../GammaBeasts.h"
+#include "../../Level.h"
 #include "monster_corpse_memory.h"
 #include "BaseMonster/base_monster.h"
 #include "../../memory_manager.h"
@@ -39,6 +41,22 @@ void CMonsterCorpseMemory::update()
 		}
 	}
 
+
+	// and by smell, when nobody is around to fight with
+	if (next_smell < Device.dwTimeGlobal && !monster->EnemyMan.get_enemy())
+	{
+		next_smell = Device.dwTimeGlobal + 4000 + ::Random.randI(2000);
+		if (const float reach = GammaBeasts::nose(*monster))
+		{
+			xr_vector<CObject*> around;
+			Level().ObjectSpace.GetNearest(around, monster->Position(), reach, monster);
+			for (CObject* one : around)
+			{
+				const CEntityAlive* body = smart_cast<const CEntityAlive*>(one);
+				if (body && !body->g_Alive() && body->m_fFood >= 1) add_corpse(body);
+			}
+		}
+	}
 	// удалить устаревших врагов
 	remove_non_actual();
 }

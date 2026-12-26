@@ -1,4 +1,6 @@
 #include "stdafx.h"
+#include "GammaHost.h"
+#include "CameraManager.h"
 #include "GammaThanks.h"
 #include "../xrCDB/frustum.h"
 #include "xr_ioconsole.h"
@@ -146,7 +148,7 @@ void CRenderDevice::End(void)
 
 			// A game that works in the background is never told that its window became active,
 			// so nothing would take it off this pause.
-			if (g_pGamePersistent->GameType() == 1 && !(psDeviceFlags2.test(rsAlwaysActive) && g_screenmode != 2)) //haCk
+			if (g_pGamePersistent->GameType() == 1 && !GammaHost::owner() && !(psDeviceFlags2.test(rsAlwaysActive) && g_screenmode != 2)) //haCk
 			{
 				WINDOWINFO wi;
 				GetWindowInfo(m_hWnd, &wi);
@@ -459,7 +461,7 @@ void CRenderDevice::on_idle()
 	Statistic->RenderTOTAL_Real.FrameStart();
 	Statistic->RenderTOTAL_Real.Begin();
 
-	if (b_is_Active && Begin())
+	if (b_is_Active && !GammaHost::hidden() && Begin())
 	{
 		START_PROFILE("Process seqRender");
 		seqRender.Process(rp_Render);
@@ -529,6 +531,9 @@ void CRenderDevice::on_idle()
 #endif
 	if (!b_is_Active)
 		Sleep(1);
+	// Another page of the editor is in front: the world goes on, but does not take the whole processor
+	else if (GammaHost::hidden() && !dwPrecacheFrame)
+		Sleep(8);
 }
 
 #ifdef INGAME_EDITOR
@@ -620,10 +625,10 @@ void CRenderDevice::Run()
 	thread_spawn(mt_Thread, "X-RAY Secondary thread", 0, this);
 	thread_spawn(mt_DiscordThread, "X-RAY Discord thread", 0, 0);
 	// Message cycle
+	GammaSampler::start("main");
 	seqAppStart.Process(rp_AppStart);
 
 	m_pRender->ClearTarget();
-	GammaSampler::start("main");
 	message_loop();
 	seqAppEnd.Process(rp_AppEnd);
 	// Stop Balance-Thread
@@ -783,9 +788,10 @@ void CRenderDevice::OnWM_Activate(WPARAM wParam, LPARAM lParam)
 	BOOL fMinimized = (BOOL)HIWORD(wParam);
 	BOOL bActive = ((fActive != WA_INACTIVE) && (!fMinimized)) ? TRUE : FALSE;
 
-	if (psDeviceFlags2.test(rsAlwaysActive) && g_screenmode != 2)
+	if (GammaHost::owner() || psDeviceFlags2.test(rsAlwaysActive) && g_screenmode != 2)
 	{
 		Device.b_is_Active = TRUE;
+		if (gamma_eye.on) return; // the pointer is free, there is nothing to take or give back
 
 		if (Device.b_hide_cursor != bActive)
 		{
@@ -799,7 +805,7 @@ void CRenderDevice::OnWM_Activate(WPARAM wParam, LPARAM lParam)
 					RECT winRect;
 					GetClientRect(m_hWnd, &winRect);
 					MapWindowPoints(m_hWnd, nullptr, reinterpret_cast<LPPOINT>(&winRect), 2);
-					ClipCursor(&winRect);
+					GammaHost::clip(winRect);
 				}
 				pInput->OnAppActivate();
 			}
@@ -833,7 +839,7 @@ void CRenderDevice::OnWM_Activate(WPARAM wParam, LPARAM lParam)
 				RECT winRect;
 				GetClientRect(m_hWnd, &winRect);
 				MapWindowPoints(m_hWnd, nullptr, reinterpret_cast<LPPOINT>(&winRect), 2);
-				ClipCursor(&winRect);
+				GammaHost::clip(winRect);
 			}
 #endif // #ifndef DEDICATED_SERVER
 		}

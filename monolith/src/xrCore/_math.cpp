@@ -188,16 +188,17 @@ u64 __fastcall GetCLK(void)
 		u64 start, end;
 		u32 dwStart, dwTest;
 
-		SetPriorityClass(GetCurrentProcess(), REALTIME_PRIORITY_CLASS);
-
 		// Detect Freq
 		dwTest = timeGetTime();
 		do { dwStart = timeGetTime(); }
 		while (dwTest == dwStart);
 		start = GetCLK();
-		while (timeGetTime() - dwStart < 1000);
+		const u64 from = QPC();
+		while (timeGetTime() - dwStart < 50);
 		end = GetCLK();
-		clk_per_second = end - start;
+		LARGE_INTEGER per;
+		QueryPerformanceFrequency(&per);
+		clk_per_second = u64(double(end - start) * double(per.QuadPart) / double(QPC() - from));
 
 		// Detect RDTSC Overhead
 		clk_overhead = 0;
@@ -218,8 +219,6 @@ u64 __fastcall GetCLK(void)
 			qpc_overhead += QPC() - start - dummy;
 		}
 		qpc_overhead /= 256;
-
-		SetPriorityClass(GetCurrentProcess(), HIGH_PRIORITY_CLASS);
 
 		clk_per_second -= clk_overhead;
 		clk_per_milisec = clk_per_second / 1000;

@@ -72,6 +72,7 @@ public:
 	virtual void set_hud_mode(bool b) = 0;
 	virtual bool get_hud_mode() = 0;
 	virtual void set_is_playerlight(bool b) = 0;
+	virtual void set_bulb(bool) {} // shines from inside of a lamp that is seen
 	virtual ~IRender_Light();
 };
 

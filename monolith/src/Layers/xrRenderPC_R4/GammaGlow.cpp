@@ -7,6 +7,7 @@
 #include "../../xrCore/GammaWorld.h"
 #include <string>
 #include <vector>
+#include "../../xrCore/GammaTables.h"
 
 namespace GammaGlow
 {
@@ -39,15 +40,13 @@ void load()
 {
 	loaded = true;
 	list.clear();
-	string_path path, map;
-	FS.update_path(path, "$game_config$", "gamma_ray\\glow.ltx");
-	FS.update_path(map, "$game_config$", "gamma_ray\\mist.ltx");
-	if (!FS.exist(path))
+	GammaTables::File file("glow"), map("mist");
+	if (!file || !map)
 	{
-		Msg("! GRE glow: no table %s", path);
+		Msg("! GRE glow: no table");
 		return;
 	}
-	CInifile ini(path), areas(map);
+	CInifile &ini = *file.ini, &areas = *map.ini;
 	for (const auto& line : ini.r_section("list").Data)
 	{
 		LPCSTR s = *line.first;
@@ -114,7 +113,8 @@ void adjust(CEnvironment& env)
 {
 	current = Air();
 	if (!GammaWorld::active() || amount <= 0) return;
-	if (!loaded) load();
+	static u32 seen = 0;
+	if (GammaTables::again(seen) || !loaded) load();
 	auto& now = *env.CurrentEnv;
 	const float hour = env.GetGameTime() / 3600.f;
 	const u32 day = GammaLuck::day(hour);

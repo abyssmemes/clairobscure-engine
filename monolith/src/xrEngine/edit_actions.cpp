@@ -97,12 +97,12 @@ namespace text_editor
 			STRCONCAT ( loc, ".", itoa( GetACP(), code_page, 10 ) );
 			setlocale ( LC_ALL, loc );*/
 
-			static _locale_t current_locale = _create_locale(LC_ALL, "");
+			static _locale_t current_locale = _create_locale(LC_ALL, ".1251");
 
 			if (pInput->get_dik_name(m_dik, buff, sizeof(buff)))
 			{
 				// demonized: add extra check for russian letters
-				if (std::isalpha(buff[0], std::locale("")) || _isalpha_l(buff[0], current_locale) || buff[0] == char(-1)) // "ÿ" = -1
+				if (_isalpha_l(buff[0], current_locale) || buff[0] == char(-1)) // "ÿ" = -1
 				{
 					_strlwr_l(buff, current_locale);
 					c = buff[0];

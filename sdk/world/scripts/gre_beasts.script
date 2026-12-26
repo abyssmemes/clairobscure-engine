@@ -1,0 +1,384 @@
+-- Life far from the player: who gives way to whom, who hunts, who walks away over the whole Zone and who eats
+-- the dead. The same table of beasts works in the engine near the player (GammaBeasts).
+-- The pack let squads fight only in places with more than 38 of them, elsewhere enemies stood side by side.
+-- Here two squads that met decide once: the weaker one leaves, equals fight a little, and then both rest.
+
+CELL=150            -- metres, a cell of the net the squads are kept in
+MEET=45             -- so near two squads far from the player notice each other
+FRIGHT=60           -- the same for beasts near the player, who then also get a new den
+REST=4              -- game hours without new fights after one
+WALK_EVERY={4,8}    -- game hours between the great walks
+BODIES=40           -- not more bodies far from the player in the whole world
+BODY_DAYS=2         -- then nothing is left of a body anyway
+EATER=250           -- metres from a den to a body that is still eaten from it
+SMELL=800           -- metres a hungry pack goes for a body
+
+local ini=ini_file("gamma_ray\\beasts.ltx")
+local power,edge,hunts,land,carrion,wander={},{},{},{},{},{}
+local gives_way=.65
+local cells,where={},{}         -- the net: cell = {squad = true}, squad = cell
+local rest,home,bodies={},{},{} -- squad = hour, squad = den after a walk, body = {x,y,z,left,hour}
+local next_walk,gone,keep=nil,{},nil
+local places                    -- all camps: {camp,x,z}
+count={meetings=0,left=0,fights=0,dead=0,walks=0,eaten=0,spread=0}
+
+local function read(section,to,number)
+    if not ini:section_exist(section) then return end
+    for i=0,ini:line_count(section)-1 do
+        local _,k,v=ini:r_line_ex(section,i,"","")
+        to[k]=number and tonumber(v) or v
+    end
+end
+
+local start
+function hours()
+    start=start or level.get_start_time()
+    return game.get_game_time():diffSec(start)/3600
+end
+
+-- Kind of a creature by its section, "human" for people
+local kinds={}
+local function kind_of(o)
+    local s=o:section_name()
+    if not kinds[s] then kinds[s]=ini_sys:r_string_ex(s,"species") or "human" end
+    return kinds[s]
+end
+
+local function is_beast(squad) return is_squad_monster[squad.player_id] and true or false end
+
+-- Those who belong to a story, a task or the player live by other rules
+local function free(squad)
+    local id=squad.id
+    return SIMBOARD.squads[id] and squad.common and not get_object_story_id(id) and not sim_offline_combat.task_squads[id]
+        and not axr_companions.companion_squads[id] and not squad:get_script_target() and squad:npc_count()>0
+end
+
+-- Strength, kind and count
+local function pack(squad)
+    local sum,n,kind,most=0,0,nil,-1
+    for m in squad:squad_members() do
+        local o=alife_object(m.id)
+        if o then
+            local k=kind_of(o)
+            local p=power[k] or (IsStalker(nil,o:clsid()) and 9+math.min(o:rank(),50000)/1500) or 6
+            sum,n=sum+p,n+1
+            if p>most then most,kind=p,k end
+        end
+    end
+    return sum,kind,n
+end
+
+local function spot(squad)
+    if squad.online and squad:npc_count()>0 then local c=alife_object(squad:commander_id()) if c then return c.position end end
+    return squad.position
+end
+
+local function put(squad,p)
+    local key=math.floor(p.x/CELL)*4096+math.floor(p.z/CELL)
+    local id,old=squad.id,where[squad.id]
+    if old==key then return key end
+    if old and cells[old] then cells[old][id]=nil end
+    cells[key]=cells[key] or {}
+    cells[key][id],where[id]=true,key
+    return key
+end
+local function drop(id) local c=where[id] if c and cells[c] then cells[c][id]=nil end where[id]=nil end
+
+local function near(squad,p,far,f)
+    local key=put(squad,p)
+    for i=-1,1 do for j=-1,1 do
+        local cell=cells[key+i*4096+j]
+        if cell then for id in pairs(cell) do if id~=squad.id then
+            local s=alife_object(id)
+            if not s or not SIMBOARD.squads[id] then drop(id)
+            else
+                local q=spot(s)
+                if (q.x-p.x)^2+(q.z-p.z)^2<far*far and math.abs(q.y-p.y)<15 and f(s,q) then return s end
+            end
+        end end end
+    end end
+end
+
+-- For the life of people (clair_life)
+function power_of(squad) return (pack(squad)) end
+function may_move(squad) return (rest[squad.id] or 0)<hours() and free(squad) or false end
+function bodies_near(p,far) for _,b in pairs(bodies) do if (b[1]-p.x)^2+(b[3]-p.z)^2<far*far then return true end end return false end
+
+function forget_places() places=nil end -- the author has added, moved or taken away one
+local function all_places()
+    if places then return places end
+    places={}
+    for id,v in pairs(SIMBOARD.smarts) do local p=v.smrt.position places[#places+1]={v.smrt,p.x,p.z} end
+    return places
+end
+
+-- Sends a squad to a camp as the pack does it
+function go(squad,camp)
+    camp:on_reach_target(squad)
+    squad.assigned_target_id,squad.current_target_id,squad.current_action,squad.__lock=camp.id,nil,0,nil
+end
+
+-- A camp between two distances, away from the given place if there is one, fit for this squad
+local function find(squad,least,most,from,only)
+    local p=spot(squad)
+    local list,beast={},is_beast(squad)
+    for _,c in ipairs(all_places()) do
+        local dx,dz=c[2]-p.x,c[3]-p.z
+        local d=dx*dx+dz*dz
+        if d>least*least and d<most*most and (not from or dx*(p.x-from.x)+dz*(p.z-from.z)>0) and (not only or only(c)) then
+            local camp=c[1]
+            if not camp.disabled and simulation_objects.available_by_id[camp.id] and (not beast or (camp.props and (camp.props.lair or 0)>0))
+                then list[#list+1]={camp,d} end
+        end
+    end
+    table.sort(list,function(a,b) return a[2]<b[2] end)
+    -- a few of the nearest, or anything within a long walk
+    for try=1,8 do
+        if #list==0 then return end
+        local i=math.random(least>1000 and #list or math.min(#list,5))
+        local camp=list[i][1]
+        if camp:target_precondition(squad) then return camp end
+        table.remove(list,i)
+    end
+end
+
+-- A camp near a place that the squad may go to, not nearer to it than least
+function near_camp(squad,x,z,most,least)
+    return find(squad,0,4000,nil,function(c) local d=(c[2]-x)^2+(c[3]-z)^2 return d<most*most and d>(least or 0)^2 end)
+end
+
+-- The den after a walk, asked by gre_world when a pack looks for a goal
+function den(squad) return home[squad.id] and alife_object(home[squad.id]) end
+
+local function leave(squad,from)
+    local camp=find(squad,250,1800,from) or find(squad,250,1800)
+    if not camp then return false end
+    go(squad,camp)
+    if is_beast(squad) then home[squad.id]=camp.id end
+    count.left=count.left+1
+    return true
+end
+
+local function remember(o,p)
+    local n,oldest,at=0,nil,1e9
+    for id,b in pairs(bodies) do n=n+1 if b[5]<at then oldest,at=id,b[5] end end
+    if n>=BODIES then local b=alife_object(oldest) if b and not b.online then safe_release_manager.release(b) end bodies[oldest]=nil end
+    bodies[o.id]={p.x,p.y,p.z,1,hours()}
+end
+
+-- One of the squad dies. The body stays where it fell.
+local function kill(squad,by)
+    local list={}
+    for m in squad:squad_members() do if not get_object_story_id(m.id) then list[#list+1]=m.id end end
+    if #list==0 then return end
+    local o,killer=alife_object(list[math.random(#list)]),alife_object(by:commander_id())
+    if not o or not killer then return end
+    local p=vector():set(squad.position)
+    if IsStalker(nil,killer:clsid()) then
+        local prize=IsStalker(nil,o:clsid()) and 30+o:rank()/100 or 20+(power[kind_of(o)] or 1)*4
+        if clair_life then prize=clair_life.prize(prize,IsStalker(nil,o:clsid())) end
+        killer:set_rank(math.max(killer:rank(),math.min(killer:rank()+math.ceil(prize),56000)))
+        if IsStalker(nil,o:clsid()) and squad:npc_count()>1 then dynamic_news_manager.get_dynamic_news():SOSBattleOffline(squad,by) end
+    end
+    game_relations.offline_npc_on_death(o,killer)
+    keep=o.id
+    o:on_death(killer)
+    keep=nil
+    count.dead=count.dead+1
+    remember(o,p)
+    -- the hungry ones around smell it
+    for id in pairs(SIMBOARD.squads) do
+        local s=alife_object(id)
+        if s and not s.online and is_beast(s) and (rest[id] or 0)<hours() and free(s) then
+            local q=s.position
+            if (q.x-p.x)^2+(q.z-p.z)^2<SMELL*SMELL then
+                local _,k=pack(s)
+                if carrion[k] and carrion[k]>=1 then
+                    local camp=find(s,0,SMELL+EATER,nil,function(c) return (c[2]-p.x)^2+(c[3]-p.z)^2<EATER*EATER end)
+                    if camp then go(s,camp) rest[id]=hours()+REST break end
+                end
+            end
+        end
+    end
+end
+
+local function alive(squad) return SIMBOARD.squads[squad.id] and squad:npc_count()>0 end
+
+-- Both sides decide once
+local function meet(a,b)
+    local pa,ka,na=pack(a)
+    local pb,kb,nb=pack(b)
+    if na==0 or nb==0 then return end
+    local ba,bb=is_beast(a),is_beast(b)
+    local hostile
+    if ba and bb then
+        if ka==kb or not power[ka] or not power[kb] then return end
+        hostile=(hunts[ka] and hunts[ka][kb]) and a.id or (hunts[kb] and hunts[kb][ka]) and b.id
+        if not hostile and not (land[ka] or land[kb]) then return end
+        pa,pb=pa*(edge[ka.."-"..kb] or 1),pb*(edge[kb.."-"..ka] or 1)
+    else
+        if not game_relations.is_factions_enemies(a:get_squad_community(),b:get_squad_community()) then return end
+        hostile=true
+    end
+    local now=hours()
+    rest[a.id],rest[b.id]=now+REST*(.7+math.random()*.6),now+REST*(.7+math.random()*.6)
+    count.meetings=count.meetings+1
+    local weak,strong,part=a,b,pa/pb
+    if part>1 then weak,strong,part=b,a,1/part end
+    local pw,ps=vector():set(weak.position),vector():set(strong.position)
+    if part<gives_way then
+        -- the hunter or the armed one may still catch somebody
+        if (hostile==true or hostile==strong.id) and math.random()<.3 then kill(weak,strong) end
+        if alive(weak) then leave(weak,ps) end
+    elseif hostile then
+        count.fights=count.fights+1
+        if math.random()<.6 then kill(weak,strong) end
+        if alive(weak) and math.random()<.35 then kill(strong,weak) end
+        if alive(weak) then leave(weak,ps) end
+    else -- two strangers on one land show their teeth and part
+        leave(weak,ps)
+    end
+end
+
+local function eat(squad,p,kind,n,now)
+    if not carrion[kind] then return end
+    for id,b in pairs(bodies) do
+        if (b[1]-p.x)^2+(b[3]-p.z)^2<EATER*EATER then
+            local o=alife_object(id)
+            if not o then bodies[id]=nil
+            elseif not o.online then
+                b[4]=b[4]-n*carrion[kind]*math.min(now-(b[6] or now),1)/24
+                b[6]=now
+                if b[4]<=0 then
+                    safe_release_manager.release(o)
+                    bodies[id],count.eaten=nil,count.eaten+1
+                end
+                return
+            end
+        end
+    end
+end
+
+local function squad_on_update(squad)
+    if not squad.squad_members or squad:clsid()~=clsid.online_offline_group_s or squad:npc_count()==0 then return end
+    local p,now=spot(squad),hours()
+    put(squad,p)
+    local beast=is_beast(squad)
+    if squad.online then
+        -- the engine makes them run, here they get another den to run to
+        if beast and (rest[squad.id] or 0)<now and free(squad) then
+            local pa,ka=pack(squad)
+            if not power[ka] then return end
+            near(squad,p,FRIGHT,function(s,q)
+                if not s.online or not is_beast(s) then return end
+                local pb,kb=pack(s)
+                if ka~=kb and power[kb] and pa*(edge[ka.."-"..kb] or 1)<gives_way*pb*(edge[kb.."-"..ka] or 1) then
+                    rest[squad.id]=now+REST
+                    leave(squad,q)
+                    return true
+                end
+            end)
+        end
+        return
+    end
+    if not free(squad) then return end
+    if beast and next(bodies) then local _,k,n=pack(squad) eat(squad,p,k,n,now) end
+    if (rest[squad.id] or 0)>now or ui_options.get("alife/general/offline_combat")=="off" then return end
+    local other=near(squad,p,MEET,function(s) return not s.online and (rest[s.id] or 0)<now and free(s) and
+        (beast and is_beast(s) or game_relations.is_factions_enemies(squad:get_squad_community(),s:get_squad_community())) end)
+    if other then meet(squad,other) end
+end
+
+-- A herd of one kind goes to live somewhere else, by its own feet
+function walk()
+    local list,sum={},0
+    local me=db.actor:position()
+    for id in pairs(SIMBOARD.squads) do
+        local s=alife_object(id)
+        if s and not s.online and is_beast(s) and free(s) and s.position:distance_to(me)>400 then
+            local _,k=pack(s)
+            if wander[k] then list[#list+1]={s,k} sum=sum+wander[k] end
+        end
+    end
+    local r=math.random()*sum
+    for _,v in ipairs(list) do
+        r=r-wander[v[2]]
+        if r<=0 then
+            local first,kind=v[1],v[2]
+            local camp=find(first,1500,6000)
+            if not camp then return end
+            local n,p=0,vector():set(first.position)
+            for _,w in ipairs(list) do
+                if w[2]==kind and n<4 and w[1].position:distance_to(p)<900 then
+                    local c=n==0 and camp or find(w[1],1000,7000,nil,function(c) return (c[2]-camp.position.x)^2+(c[3]-camp.position.z)^2<500*500 end)
+                    if c then go(w[1],c) home[w[1].id]=c.id n=n+1 end
+                end
+            end
+            count.walks,count.spread=count.walks+1,count.spread+n
+            printf("GRE beasts: %s packs of %s go %s m away",n,kind,math.floor(p:distance_to(camp.position)))
+            return
+        end
+    end
+end
+
+-- From the engine: nothing is left of this body
+function eaten(id) gone[id]=true end
+
+local slow=0
+local function actor_on_update()
+    if gre_coop and gre_coop.guest() then return end -- the host counts it
+    local t=time_global()
+    if t<slow then return end
+    slow=t+3000
+    local now=hours()
+    if not next_walk then next_walk=now+math.random()*WALK_EVERY[1] end
+    if now>next_walk then next_walk=now+math.random(WALK_EVERY[1],WALK_EVERY[2]) walk() end
+    for id in pairs(gone) do
+        local o,se=level.object_by_id(id),alife_object(id)
+        if not o or not se then gone[id]=nil
+        elseif o:position():distance_to(db.actor:position())>35 then
+            if release_body_manager.get_release_body_manager():can_release(o) then safe_release_manager.release(se) count.eaten=count.eaten+1 end
+            gone[id],bodies[id]=nil,nil
+        end
+    end
+    for id,b in pairs(bodies) do
+        local o=alife_object(id)
+        if not o then bodies[id]=nil
+        elseif now-b[5]>BODY_DAYS*24 and not o.online then safe_release_manager.release(o) bodies[id]=nil end
+    end
+    for id in pairs(home) do if not SIMBOARD.squads[id] then home[id],rest[id]=nil,nil end end
+end
+
+-- For checks and the editor: resting squads, new dens, bodies, hour of the next walk
+function state()
+    local n={0,0,0}
+    for i,t in ipairs({rest,home,bodies}) do for _ in pairs(t) do n[i]=n[i]+1 end end
+    return n[1],n[2],n[3],next_walk
+end
+
+local function save_state(m) m.gre_beasts={rest=rest,home=home,bodies=bodies,next_walk=next_walk} end
+local function load_state(m)
+    local s=m.gre_beasts
+    if s then rest,home,bodies,next_walk=s.rest or {},s.home or {},s.bodies or {},s.next_walk end
+end
+
+function on_game_start()
+    if level.name()=="fake_start" then return end
+    read("power",power,true) read("land",land) read("carrion",carrion,true) read("wander",wander,true) read("edge",edge,true)
+    local list={} read("hunts",list)
+    for k,v in pairs(list) do hunts[k]={} for prey in string.gmatch(v,"[%w_]+") do hunts[k][prey]=true end end
+    gives_way=ini:r_float_ex("rules","gives_way") or gives_way
+
+    -- its own fights are switched off, the setting of the player still works for ours
+    local options=ui_options
+    sim_offline_combat.ui_options=setmetatable({get=function(what)
+        if what=="alife/general/offline_combat" then return "off" end
+        return options.get(what)
+    end},{__index=options})
+    local release=safe_release_manager.release
+    safe_release_manager.release=function(o) if keep and o and o.id==keep then return end return release(o) end
+    RegisterScriptCallback("squad_on_update",squad_on_update)
+    RegisterScriptCallback("actor_on_update",actor_on_update)
+    RegisterScriptCallback("save_state",save_state)
+    RegisterScriptCallback("load_state",load_state)
+end

@@ -21,8 +21,12 @@
 #include "agent_enemy_manager.h"
 #include "inventory_item.h"
 #include "smart_cover.h"
+#include "stalker_decision_space.h"
+#include "sight_manager.h"
+#include "sight_action.h"
 
 using namespace StalkerSpace;
+using namespace StalkerDecisionSpace;
 
 const float start_fire_angle_difference = PI_DIV_8;
 
@@ -65,12 +69,30 @@ void CStalkerActionCombatBase::fire()
 		aim_ready();
 		return;
 	}
+	if (GammaRanks::aiming(object(), *object().memory().enemy().selected()))
+	{
+		aim_ready();
+		return;
+	}
+	if (GammaRanks::wants_to_move(object())) m_storage->set_property(eWorldPropertyInCover, false);
 
 	u32 min_queue_size, max_queue_size, min_queue_interval, max_queue_interval;
 	float distance = enemy_position.distance_to(object_position);
 	select_queue_params(distance, min_queue_size, max_queue_size, min_queue_interval, max_queue_interval);
 	object().CObjectHandler::set_goal(eObjectActionFire1, object().best_weapon(), min_queue_size, max_queue_size,
 	                                  min_queue_interval, max_queue_interval);
+}
+
+bool CStalkerActionCombatBase::suppress()
+{
+	const CEntityAlive* enemy = object().memory().enemy().selected();
+	Fvector place;
+	if (!enemy || !GammaRanks::wants_to_suppress(object(), *enemy, place)) return (false);
+	object().sight().setup(CSightAction(SightManager::eSightTypePosition, place, true));
+	u32 low, high, least, most;
+	select_queue_params(place.distance_to(object().Position()), low, high, least, most);
+	object().CObjectHandler::set_goal(eObjectActionFire1, object().best_weapon(), low, high, least, most);
+	return (true);
 }
 
 void CStalkerActionCombatBase::aim_ready()
@@ -237,6 +259,13 @@ void CStalkerActionCombatBase::select_queue_params(const float& distance, u32& m
 				max_queue_interval = object().auto_max_queue_interval_close();
 			}
 		}
+	}
+	// the green ones hold the trigger, the old hands shoot short
+	const float burst = GammaRanks::of(object()).burst;
+	if (max_queue_size > 1 && !fsimilar(burst, 1.f))
+	{
+		min_queue_size = _max(1u, u32(iFloor(float(min_queue_size) * burst + .5f)));
+		max_queue_size = _max(min_queue_size, u32(iFloor(float(max_queue_size) * burst + .5f)));
 	}
 }
 

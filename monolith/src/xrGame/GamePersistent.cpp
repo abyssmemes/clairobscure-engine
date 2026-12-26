@@ -1,4 +1,6 @@
 #include "pch_script.h"
+#include "GammaLive.h"
+#include "GammaCoop.h"
 #include "gamepersistent.h"
 #include "../xrEngine/fmesh.h"
 #include "../xrEngine/xr_ioconsole.h"
@@ -138,8 +140,17 @@ void CGamePersistent::RegisterModel(IRenderVisual* V)
 				if (*(bd.game_mtl_name))
 				{
 					bd.game_mtl_idx = GMLib.GetMaterialIdx(*bd.game_mtl_name);
-					R_ASSERT2(GMLib.GetMaterialByIdx(bd.game_mtl_idx)->Flags.is(SGameMtl::flDynamic),
-					          "Required dynamic game material");
+					if (bd.game_mtl_idx >= GMLib.CountMaterial())
+					{
+						Msg("! GRE: no material [%s] of the bone [%s]", *bd.game_mtl_name, *bd.name);
+						bd.game_mtl_idx = def_idx;
+						continue;
+					}
+					if (!GMLib.GetMaterialByIdx(bd.game_mtl_idx)->Flags.is(SGameMtl::flDynamic))
+					{
+						Msg("! GRE: material [%s] of the bone [%s] is one for the ground, a thing takes the usual one", *bd.game_mtl_name, *bd.name);
+						bd.game_mtl_idx = def_idx;
+					}
 				}
 				else
 				{
@@ -203,6 +214,7 @@ void CGamePersistent::Disconnect()
 void CGamePersistent::OnGameStart()
 {
 	__super::OnGameStart();
+	FS.read_ahead("$game_config$", "items\\trade\\"); // each trader opens a list of goods when first met
 	UpdateGameType();
 }
 
@@ -633,6 +645,8 @@ extern CUISequencer* g_tutorial2;
 
 void CGamePersistent::OnFrame()
 {
+	GammaLive::frame();
+	GammaCoop::frame();
 	if (Device.dwPrecacheFrame == 5 && m_intro_event.empty())
 	{
 		m_intro_event.bind(this, &CGamePersistent::game_loaded);
@@ -860,7 +874,7 @@ static BOOL bEntryFlag = TRUE;
 
 void CGamePersistent::OnAppActivate()
 {
-	bool bIsMP = (g_pGameLevel && Level().game && GameID() != eGameIDSingle);
+	bool bIsMP = (g_pGameLevel && Level().game && (GameID() != eGameIDSingle || GammaCoop::on()));
 	bIsMP &= !Device.Paused();
 
 	if (!bIsMP)
@@ -879,7 +893,7 @@ void CGamePersistent::OnAppDeactivate()
 {
 	if (!bEntryFlag) return;
 
-	bool bIsMP = (g_pGameLevel && Level().game && GameID() != eGameIDSingle);
+	bool bIsMP = (g_pGameLevel && Level().game && (GameID() != eGameIDSingle || GammaCoop::on()));
 
 	bRestorePause = FALSE;
 
@@ -958,7 +972,7 @@ void CGamePersistent::LoadTitle(bool change_tip, shared_str map_name)
 
 bool CGamePersistent::CanBePaused()
 {
-	return IsGameTypeSingle() || (g_pGameLevel && Level().IsDemoPlay());
+	return IsGameTypeSingle() && !GammaCoop::on() || (g_pGameLevel && Level().IsDemoPlay());
 }
 
 void CGamePersistent::SetPickableEffectorDOF(bool bSet)

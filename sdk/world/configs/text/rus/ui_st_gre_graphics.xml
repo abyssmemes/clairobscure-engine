@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="windows-1251"?>
 <string_table>
 	<string id="ui_mcm_menu_gre_graphics">
-		<text>Clair Obscure</text>
+		<text>Графика: эффекты и лучи</text>
 	</string>
 	<string id="ui_mcm_gre_graphics_set">
 		<text>Количество эффектов</text>
@@ -179,5 +179,56 @@
 	</string>
 	<string id="ui_mcm_gre_graphics_halo">
 		<text>Мягкий свет вокруг ламп</text>
+	</string>
+	<string id="ui_mcm_gre_graphics_bodies">
+		<text>Тела</text>
+	</string>
+	<string id="ui_mcm_gre_graphics_gore">
+		<text>Отрыв конечностей</text>
+	</string>
+	<string id="gre_graphics_gore_lst_0">
+		<text>Выключен</text>
+	</string>
+	<string id="gre_graphics_gore_lst_1">
+		<text>Включён</text>
+	</string>
+	<string id="ui_mcm_gre_graphics_inventory_person">
+		<text>Персонаж в инвентаре</text>
+	</string>
+	<string id="gre_graphics_inventory_person_lst_0">
+		<text>Не показывать</text>
+	</string>
+	<string id="gre_graphics_inventory_person_lst_1">
+		<text>Показывать</text>
+	</string>
+	<string id="ui_mcm_gre_graphics_rays">
+		<text>Трассировка лучей</text>
+	</string>
+	<string id="ui_mcm_gre_graphics_rays_head">
+		<text>Трассировка лучей (GeForce RTX, Radeon RX 6000 и новее)</text>
+	</string>
+	<string id="gre_graphics_rays_lst_0">
+		<text>Выключена</text>
+	</string>
+	<string id="gre_graphics_rays_lst_1">
+		<text>Лучи: тени, свет и отражения</text>
+	</string>
+	<string id="gre_graphics_rays_lst_2">
+		<text>Трассировка пути: весь рассеянный свет</text>
+	</string>
+	<string id="ui_mcm_gre_graphics_rays_sun">
+		<text>Тени солнца лучами</text>
+	</string>
+	<string id="ui_mcm_gre_graphics_rays_light">
+		<text>Рассеянный свет лучами</text>
+	</string>
+	<string id="ui_mcm_gre_graphics_rays_mirrors">
+		<text>Отражения лучами</text>
+	</string>
+	<string id="ui_mcm_gre_graphics_rays_bounces">
+		<text>Трассировка пути: число отскоков</text>
+	</string>
+	<string id="ui_mcm_gre_graphics_rays_reach">
+		<text>Дальность лучей, метры</text>
 	</string>
 </string_table>

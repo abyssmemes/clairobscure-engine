@@ -1,0 +1,94 @@
+{
+	"about": "Money for every beast that the player kills",
+	"edges": [
+		[
+			1,
+			"killer",
+			3,
+			"a"
+		],
+		[
+			2,
+			"who",
+			3,
+			"b"
+		],
+		[
+			1,
+			">",
+			4,
+			">"
+		],
+		[
+			3,
+			"yes",
+			4,
+			"condition"
+		],
+		[
+			4,
+			">True",
+			5,
+			">"
+		],
+		[
+			5,
+			">",
+			6,
+			">"
+		]
+	],
+	"format": 2,
+	"id": "7d413a45-ab07-48bf-afa1-b02367cdb240",
+	"nodes": [
+		{
+			"id": 1,
+			"op": "beast_dies",
+			"x": 60,
+			"y": 80
+		},
+		{
+			"id": 2,
+			"op": "player",
+			"x": 60,
+			"y": 260
+		},
+		{
+			"id": 3,
+			"op": "same",
+			"x": 280,
+			"y": 200
+		},
+		{
+			"id": 4,
+			"op": "if",
+			"x": 460,
+			"y": 80
+		},
+		{
+			"id": 5,
+			"op": "money",
+			"x": 660,
+			"y": 80,
+			"values": {
+				"amount": "500"
+			}
+		},
+		{
+			"id": 6,
+			"op": "message",
+			"x": 860,
+			"y": 80,
+			"values": {
+				"text": "500 roubles for the beast",
+				"seconds": "4"
+			}
+		}
+	],
+	"of": {
+		"kind": "world",
+		"name": ""
+	},
+	"serial": 6,
+	"vars": []
+}

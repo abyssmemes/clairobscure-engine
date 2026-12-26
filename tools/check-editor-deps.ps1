@@ -1,6 +1,6 @@
 #requires -Version 7.0
 # Inspect the deployed PE files. Keep the two DLL search roots separate:
-# the editor and the Play worker deliberately have different xrGame builds.
+# the editor and the builder of levels lie apart.
 [CmdletBinding()]
 param()
 $ErrorActionPreference='Stop'
@@ -12,7 +12,7 @@ $dir="$vs\VC\Tools\MSVC\$toolset\bin\Hostx64\x64"
 $dump=(Get-Item -LiteralPath "$dir\dumpbin.exe").FullName
 $roots=@(
     @{Name='Editor'; Path="$build\ix-out\bin\RelWithDebInfo"; Required='GammaRayEditor.exe','xrECore.dll','xrGame.dll','xrSE_Factory.dll'},
-    @{Name='Play'; Path="$build\gre-source\bin\GammaXR"; Required='GammaPlayHost.exe','GammaCook.exe','GammaXR.dll','xrRender_R4.dll','xrGame.dll','xrScripts.dll'},
+    @{Name='Builder'; Path="$build\gre-cook"; Required=@('GammaCook.exe')},
     @{Name='Forge'; Path="$build\xrf-tools\target\release"; Required=@('xrf-cli.exe')}
 )
 $bad='(?i)godot|gdextension|orchestrator|^(actor|level|particle|shader)editor\.exe$'

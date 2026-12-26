@@ -2,6 +2,7 @@
 // Local MCP bridge. One JSON object per line over a named pipe. Requests run
 // on the editor thread between frames, through the same scene, history and
 // document API as the user's own actions.
+#include "../xrEUI/xrUITheme.h"
 #include <functional>
 #include <map>
 #include <mutex>
@@ -15,8 +16,20 @@ ECORE_API void IXQuietDialogs(bool quiet);
 namespace GammaSDK {
 class Bridge {
     using Json=nlohmann::json;
+public:
     // Release code has no unwinding, so report failures by value.
     using Task=std::function<bool(Json& reply,std::string& error)>;
+    static Task placesTask(const Json& args); // GammaPlaces.h
+    static Task landTask(const Json& args); // GammaLand.h
+    static Task handTask(const Json& args); // GammaHand.h
+    static void fly(const Fvector& to,const Fvector& angles,double seconds); // GammaHand.h
+    static Task regionsTask(const Json& args); // GammaWorld.h
+    static Task natureTask(const Json& args); // GammaNature.h
+    static Task modsTask(const Json& args); // GammaMods.h
+    static Task tuningTask(const Json& args); // GammaTuning.h
+    static Task factionsTask(const Json& args); // GammaFactions.h
+    static inline std::map<std::string,std::function<Task(const Json&)>> more; // operations of the files that stand above
+private:
     HANDLE pipe=INVALID_HANDLE_VALUE;
     bool connected=false,awake=false;
     std::string input,output;
@@ -27,6 +40,7 @@ class Bridge {
     static inline std::mutex logLock;
     static inline std::vector<std::string> problems;
 
+public:
     static std::string utf8(const char* text) {
         if (!text) return {};
         const int size=int(strlen(text));
@@ -38,6 +52,7 @@ class Bridge {
         WideCharToMultiByte(CP_UTF8,0,wide.data(),int(wide.size()),out.data(),int(out.size()),nullptr,nullptr);
         return out;
     }
+private:
     static std::string native(const std::string& text) {
         return Platform::UTF8_to_CP1251(xr_string(text.c_str())).c_str();
     }
@@ -467,6 +482,7 @@ class Bridge {
             direction.normalize().getHP(h,p);
             angles.set(h,p,0);
         }
+        if (args.contains("seconds") && args["seconds"].is_number() && args["seconds"]>0.) { fly(position,angles,args["seconds"]); reply={{"flies",true}}; return true; }
         camera.Set(angles,position);
         UI->RedrawScene();
         reply={{"position",array(camera.GetPosition())},{"direction",array(camera.GetDirection())}};
@@ -502,7 +518,17 @@ class Bridge {
         return !relative.empty() && *relative.begin()!=".." && !relative.is_absolute();
     }
     static Task open(const Json& args) {
-        const auto level=text(args,"level"),file=text(args,"file"),model=text(args,"model");
+        const auto level=text(args,"level"),model=text(args,"model");
+        auto file=text(args,"file");
+        // A new blueprint, empty or from a ready one
+        if (const auto fresh=text(args,"blueprint");!fresh.empty()) {
+            const auto path=Blueprint::create(fresh.c_str(),text(args,"example"));
+            if (path.empty()) return once([](Json&,std::string& error) {
+                error="A new blueprint needs a free name of small Latin letters, an example is one of:";
+                for (auto& e:Blueprint::examples()) error+=" "+e.first;
+            });
+            file="rawdata/blueprints/"+path.filename().string();
+        }
         if (!level.empty()) return [level,requested=false](Json& reply,std::string& error) mutable {
             if (!requested) {
                 if (auto reason=Workspace::get().busy();!reason.empty()) { error=reason; return true; }
@@ -549,10 +575,30 @@ class Bridge {
             return true;
         };
     }
+    // A value of a wrong kind would close the editor: its JSON has no exceptions
+    static std::string wrong(const std::string& op,const Json& args) {
+        static const std::map<std::string,std::pair<const char*,const char*>> rules={ // flags and numbers
+            {"timeline",{" play stop rest "," length track time "}},{"mixer",{" show mute solo "," volume lows highs reverb room echo delay duck_by "}},
+            {"interface",{" delete blueprint save ",""}},{"theme",{" light ",""}},{"material",{""," surface "}},{"assets",{""," x y offset limit "}}};
+        const auto rule=rules.find(op);
+        if (rule==rules.end()) return {};
+        for (auto& [key,value]:args.items()) {
+            const auto name=" "+key+" ";
+            if (strstr(rule->second.first,name.c_str()) && !value.is_boolean()) return key+" is true or false";
+            if (strstr(rule->second.second,name.c_str()) && !value.is_number()) return key+" is a number";
+        }
+        if (op=="material") for (auto* key:{"texture","shader"}) if (args.contains(key) && !args[key].is_string()) return std::string(key)+" is a text";
+        if (op=="timeline" && args.contains("value") && (!args["value"].is_array() || std::any_of(args["value"].begin(),args["value"].end(),[](auto& v){ return !v.is_number(); }))) return "value is a list of numbers";
+        return {};
+    }
+public:
     static Task start(const std::string& op,const Json& args) {
+        if (auto why=wrong(op,args);!why.empty()) return once([why](Json&,std::string& error){ error=why; });
+        if (const auto it=more.find(op);it!=more.end()) return it->second(args);
         if (op=="status") return once([](Json& reply,std::string&){ reply=summary(); });
         if (op=="find") return once([args](Json& reply,std::string& error){ find(args,reply,error); });
         if (op=="library") return once([args](Json& reply,std::string& error){ library(args,reply,error); });
+        if (op=="assets") return once([args](Json& reply,std::string& error){ Catalog::get().serve(args,reply,error); });
         if (op=="inspect") return scene([args](Json& reply,std::string& error){ return inspect(args,reply,error); });
         if (op=="edit") return scene([args](Json& reply,std::string& error){ return edit(args,reply,error); });
         if (op=="select") return scene([args](Json& reply,std::string& error){ return select(args,reply,error); });
@@ -574,7 +620,7 @@ class Bridge {
         if (op=="capture") return capture(args);
         if (op=="compile") return scene([args](Json& reply,std::string& error) {
             const auto mode=text(args,"mode");
-            if (mode!="build" && mode!="light" && mode!="verify") error="mode must be build, light or verify";
+            if (mode!="build" && mode!="light" && mode!="verify" && mode!="ways") error="mode must be build, light, ways or verify";
             else if (Scene->IsUnsaved()) error="Save the level first";
             else if (playing()) error="Stop the game first";
             else if (!Workspace::get().compile(mode.c_str())) error="The build did not start";
@@ -583,15 +629,77 @@ class Bridge {
         });
         if (op=="play") return scene([](Json& reply,std::string& error) {
             if (playing()) error="The game is already running";
-            else if (Scene->IsUnsaved()) error="Save the level first";
             else if (!Workspace::get().play()) error="Play did not start";
             else reply={{"playing",true}};
+            return error.empty();
+        });
+        // The running game: opens its page, starts the whole world, runs a piece of Lua in the scene
+        if (op=="world") return once([](Json& reply,std::string& error) {
+            if (playing()) { error="The game is already running"; return; }
+            if (!worldFolder()) { error="The whole world is not prepared"; return; }
+            Workspace::get().openGame()->start("");
+            reply={{"starting",true}};
+        });
+        if (op=="live") {
+            auto answer=std::make_shared<std::pair<int,std::string>>(0,"");
+            if (!stage.link.open()) return once([](Json&,std::string& error){ error="The game is not running or still loads"; });
+            stage.link.run(text(args,"code"),[answer](bool ok,const std::string& t){ *answer={ok?1:2,t}; });
+            return [answer,until=GetTickCount64()+15000](Json& reply,std::string& error) {
+                if (!answer->first && GetTickCount64()<until) return false;
+                if (!answer->first) { error="The game does not answer"; return true; }
+                if (answer->first==2) error=answer->second;
+                else { auto json=Json::parse(answer->second,nullptr,false); reply={{"answer",json.is_discarded()?Json(answer->second):json}}; }
+                return true;
+            };
+        }
+        if (op=="interface") return once([args](Json& reply,std::string& error) {
+            if (const auto name=text(args,"new");!name.empty() && Interface::create(name.c_str()).empty()) { error="This name can not be used"; return; }
+            for (auto* key:{"new","open"}) if (const auto name=text(args,key);!name.empty()) { openWindow(name); reply={{"opened",name}}; return; }
+            auto* page=dynamic_cast<Interface*>(Workspace::get().current());
+            if (page) page->serve(args,reply,error); else error="Open an interface first";
+        });
+        if (op=="timeline") return once([args](Json& reply,std::string& error){ Timeline::get().serve(args,reply,error); });
+        if (op=="mixer") return once([args](Json& reply,std::string& error){ Mixer::get().serve(args,reply,error); });
+        if (op=="places") return placesTask(args);
+        if (op=="land") return landTask(args);
+        if (op=="hand") return handTask(args);
+        if (op=="regions") return regionsTask(args);
+        if (op=="nature") return natureTask(args);
+        if (op=="mods") return modsTask(args);
+        if (op=="tuning") return tuningTask(args);
+        if (op=="factions") return factionsTask(args);
+        if (op=="properties") return once([args](Json& reply,std::string& error){ GammaSDK::Properties::get().serve(args,reply,error); if (error.empty()) Workspace::get().showThing(); });
+        // The look of the editor: {"light":true} or false, {} tells it
+        if (op=="theme") return once([args](Json& reply,std::string&) {
+            auto& theme=CUIThemeManager::Get();
+            if (args.contains("light")) theme.Switch(args.value("light",false)?1:0);
+            reply={{"light",(theme.Wanted<0?theme.ThemeID:theme.Wanted)==1}};
+        });
+        // The surfaces of the opened model: {} tells them, {surface,texture,shader,relief,shine,kind,bump,detail,repeat} changes one
+        if (op=="material") return once([args](Json& reply,std::string& error) {
+            auto* look=Workspace::get().material();
+            if (!look) { error="Open a model first"; return; }
+            if (args.contains("surface") && !look->set(args.value("surface",0),args,error)) return;
+            reply={{"model",look->name()},{"surfaces",look->tell()},{"unsaved",look->dirty()}};
+        });
+        if (op=="import") return once([args](Json& reply,std::string& error) {
+            const std::filesystem::path file(reinterpret_cast<const char8_t*>(text(args,"file").c_str()));
+            std::error_code bad;
+            if (!std::filesystem::is_regular_file(file,bad) || !Importer::get().drop(file)) error="Give a .glb, .blend or .bsp file";
+            else reply={{"importing",file.filename().string()}};
+        });
+        // {map} puts an imported map on the scene, {} finds where people walk from the start points
+        if (op=="ways") return scene([args](Json& reply,std::string& error) {
+            if (playing()) error="Stop the game first";
+            else if (const auto name=text(args,"map");!name.empty()) Importer::place(native(name),reply,error);
+            else Ways::find(reply,error);
             return error.empty();
         });
         if (op=="stop") return once([](Json& reply,std::string&){ stopGame(); reply={{"playing",playing()}}; });
         return {};
     }
 
+private:
     void drop() {
         DisconnectNamedPipe(pipe);
         connected=false;
@@ -676,7 +784,7 @@ public:
             Json reply;
             std::string error;
             if (task(reply,error)) finish(std::move(reply),error);
-            else if (GetTickCount64()-started>120000) finish({},"The editor did not finish in two minutes");
+            else if (GetTickCount64()-started>300000) finish({},"The editor did not finish in five minutes");
         } else if (awake && output.empty()) {
             awake=false;
             if (SDL_GetMouseFocus()!=g_AppInfo.Window) EDevice->b_is_Active=!!psDeviceFlags.test(rsDeviceActive);

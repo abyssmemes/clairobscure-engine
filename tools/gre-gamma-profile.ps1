@@ -11,7 +11,7 @@ function Get-GreGammaProfile([string]$ProfileRoot){
     if(!$layers.Count){throw "No active layers in $list"}
     $roots=@("$source\Gamma\overwrite")
     foreach($name in $layers){
-        if(!$names.Add($name) -or !$name -or $name -in '.','..' -or $name -match '[\\/:=;|]|[^\x20-\x7e]'){
+        if(!$names.Add($name) -or !$name -or $name -in '.','..' -or $name -match '[\\/:=;|]|[\x00-\x1f]'){
             throw "Invalid, duplicate or unsupported MO2 layer [$name]"
         }
         $dir="$source\Gamma\mods\$name"
@@ -36,7 +36,7 @@ function Get-GreGammaProfile([string]$ProfileRoot){
         }
     }
     $order=@('db')
-    $descriptor=Get-Content -LiteralPath "$source\Anomaly\fsgame.ltx" -Encoding ascii
+    $descriptor=Get-Content -LiteralPath "$source\Anomaly\fsgame.ltx" -Encoding utf8
     foreach($line in $descriptor){
         if($line -match '^\s*\$arch_dir_\w+\$\s*=[^|]+\|[^|]+\|\s*\$arch_dir\$\s*\|\s*([^\\|\s]+)\\'){
             $order+="db\$($Matches[1])"
@@ -54,7 +54,7 @@ function Get-GreGammaProfile([string]$ProfileRoot){
     if(!$packs.Count -or $archives.Count -ne $packs.Count){throw 'Check Anomaly archive search paths'}
     $loose.Reverse()
     foreach($path in @($archives)+$loose.ToArray()){
-        if($path -match '[^\x20-\x7e]|[;=|]' -or $path.Length -ge 256){throw "Unsupported AXR mount path $path"}
+        if($path -match '[\x00-\x1f]|[;=|]' -or $path.Length -ge 256){throw "Unsupported AXR mount path $path"}
     }
     $view=[ordered]@{}
     foreach($root in $roots){
@@ -99,26 +99,32 @@ function Set-GreGammaCharacter($Profile,[string]$Workspace,[Collections.IDiction
         if($key -and $left.Contains($key)){$lines[$i]="        $key = $($left[$key])";$left.Remove($key)}
     }
     foreach($entry in $left.GetEnumerator()){$lines.Insert($from+1,"        $($entry.Key) = $($entry.Value)")}
+    # nobody sees how much health an enemy has, unless the player asks for it in the settings
+    for($i=0;$i -lt $lines.Count;$i++){if($lines[$i] -match '^\s*video/hud/show_enemy_health\s*='){$lines[$i]='        video/hud/show_enemy_health      = false'}}
     $configs=[IO.Directory]::CreateDirectory("$Workspace/gamedata/configs").FullName
     [IO.File]::WriteAllLines("$configs/axr_options.ltx",$lines,$latin)
 }
 
 # Read-only mounts for the editor, the level importer and the engine. $Above adds
 # folders over GAMMA, the last one wins.
-function Get-GreGammaMounts($Profile,[string[]]$Above=@()){
+# With -Library a game of its own takes only pictures, models, sounds and shaders from GAMMA, $Above stands whole.
+function Get-GreGammaMounts($Profile,[string[]]$Above=@(),[switch]$Library){
     $i=0
+    if($Library){'$gre_library$ = true|false|on|'}
     foreach($path in $Profile.Archives){'$gre_pack_'+($i++)+'$ = false|false|'+$path+'|'}
+    $loose=@($Profile.Loose).Count
     foreach($path in @($Profile.Loose)+$Above){
-        if($path -match '[^\x20-\x7e]|[;=|]'){throw "Unsupported mount path $path"}
+        if($Library -and $i -eq $loose+@($Profile.Archives).Count){'$gre_library_end$ = false|false|off|'}
+        if($path -match '[\x00-\x1f]|[;=|]'){throw "Unsupported mount path $path"}
         '$gre_layer_'+($i++)+'$ = true|false|'+$path+'|'
     }
 }
 
 # fsgame.ltx for our Monolith engine. It writes to its working folder only.
-function Get-GreMonolithFileSystem($Profile,[string[]]$Above=@()){
+function Get-GreMonolithFileSystem($Profile,[string[]]$Above=@(),[switch]$Library){
     foreach($line in $Profile.Descriptor){
         if($line -match '^\s*\$app_data_root\$'){'$app_data_root$ = true|false|$fs_root$|appdata\';continue}
-        if($line -match '^\s*\$game_data\$\s*='){Get-GreGammaMounts $Profile $Above}
+        if($line -match '^\s*\$game_data\$\s*='){Get-GreGammaMounts $Profile $Above -Library:$Library}
         if($line -match '^\s*\$' -and $line -notmatch '^\s*\$arch_dir'){$line}
     }
 }
@@ -128,27 +134,4 @@ function Get-GreGammaUserSettings($Profile){
     $file=@("$($Profile.Root)\Gamma\overwrite")+@($Profile.Layers|ForEach-Object {"$($Profile.Root)\Gamma\mods\$_"})+"$($Profile.Root)\Anomaly" |
         ForEach-Object {"$_\appdata\user.ltx"} | Where-Object {[IO.File]::Exists($_)} | Select-Object -First 1
     if($file){Get-Content -LiteralPath $file | Where-Object {$_ -notmatch '^\s*(vid_mode|rs_fullscreen|rs_screenmode|rs_v_sync|keypress_on_start|cl_|sv_|mm_|r3_msaa|snd_volume|bind|unbind)'}}
-}
-
-function New-GreGammaFileSystem($Profile,[string]$Workspace){
-    $workspaceRoot=(Resolve-Path -LiteralPath $Workspace -ErrorAction Stop).Path
-    if($workspaceRoot.StartsWith($Profile.Root+'\',[StringComparison]::OrdinalIgnoreCase) -or
-       $workspaceRoot -eq $Profile.Root){throw 'Use a separate GRE workspace'}
-    $i=0
-    $engineData=[IO.Path]::GetFullPath("$PSScriptRoot/../Advanced-X-Ray/Game/CallOfPripyat/gamedata")
-    if(![IO.File]::Exists("$engineData/configs/AdvancedXRay.ltx")){throw 'Missing AXR configuration'}
-    $mounts=@(
-        '$gre_axr_settings$ = true|false|'+$engineData+'\|'
-        foreach($path in $Profile.Archives){'$gre_pack_'+($i++)+'$ = false|false|'+$path+'|'}
-        foreach($path in $Profile.Loose){'$gre_layer_'+($i++)+'$ = true|false|'+$path+'|'}
-        '$gre_gamma$ = false|false|$fs_root$|gamedata\'
-    )
-    $descriptor=foreach($line in $Profile.Descriptor){
-        if($line -match '^\s*\$app_data_root\$'){'$app_data_root$ = true|false|$fs_root$|mfs_userdata\';continue}
-        if($line -match '^\s*\$game_data\$\s*='){$mounts}
-        if($line -match '^\s*\$' -and $line -notmatch '^\s*\$arch_dir'){$line}
-    }
-    if(!($descriptor -match '^\$gre_gamma\$')){throw 'Missing Anomaly game_data alias'}
-    ";GRE GAMMA $($Profile.Root)"
-    $descriptor
 }

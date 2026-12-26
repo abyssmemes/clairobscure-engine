@@ -2,6 +2,7 @@
 #include "../xrRender/FBasicVisual.h"
 #include "../../xrCore/stream_reader.h"
 #include <atomic>
+#include <vector>
 
 // Geometry of the level is cut into chunks by place. A chunk is read from disk when
 // the player looks at it (with a margin) or a shadow needs it, and is released later.
@@ -29,6 +30,33 @@ void buffer(bool alternative, bool vertices, u32 offset, u32 count, u32 stride);
 void add(IRender_Mesh* mesh, dxRender_Visual* owner, u32 vertices, u32 indices, bool alternative);
 void finish();
 void close();
+
+// For the rays, see GammaRays. The numbers of chunks and what is told of them stay the same while the level lives.
+struct RayPart
+{
+	u32 first, count, base; // indices in the chunk; base is added to them
+	Shader* shader;
+};
+struct RayTree
+{
+	const Fmatrix* place;
+	u32 chunk, part;
+	Fvector middle;
+	float size;
+};
+struct RayChunk
+{
+	bool trees;
+	u32 stride, vertices, indices; // bytes
+	const D3DVERTEXELEMENT9* format;
+	const std::vector<RayPart>* parts;
+	const std::vector<Fsphere>* places; // of the parts
+	Fbox box;
+};
+u32 rayChunks();
+bool rayChunk(u32 i, RayChunk& out); // false for the simple copies that throw shadows
+const std::vector<RayTree>& rayTrees();
+bool rayRead(u32 i, std::vector<u8>& vertices, std::vector<u8>& indices); // one thread besides the main one
 
 void update();
 // The geometry to draw now, or null when it has not arrived yet.

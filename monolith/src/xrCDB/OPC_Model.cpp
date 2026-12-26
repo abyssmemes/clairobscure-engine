@@ -207,6 +207,16 @@ bool OPCODE_Model::Build(const OPCODECREATE& create)
 		NbDegenerate);
 	// We continue nonetheless.... 
 
+	if (create.NoLeaf && !create.Quantized && !create.KeepOriginal && create.NbTris > 1 &&
+		create.Rules == (SPLIT_COMPLETE | SPLIT_SPLATTERPOINTS | SPLIT_GEOMCENTER))
+	{
+		mNoLeaf = true;
+		mQuantized = false;
+		auto* tree = CNEW(AABBNoLeafTree)();
+		mTree = tree;
+		return tree->Build(Tris, (const Point*)create.Verts, create.NbTris);
+	}
+
 	// 2) Build a generic AABB Tree.
 	mSource = CNEW(AABBTree)();
 	CHECKALLOC(mSource);

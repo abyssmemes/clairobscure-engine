@@ -1,0 +1,6 @@
+-- Repair and improvement of things: who can do it and for how much
+function can_repair_item(section, condition, who) return true end
+function can_afford_repair_item(section, condition, who) return true end
+function question_repair_item(section, condition, can, who) return "" end
+function effect_repair_item(section, condition) end
+function effect_upgrade_item(item, upgrade) end

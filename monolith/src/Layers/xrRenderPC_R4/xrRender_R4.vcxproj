@@ -736,14 +736,17 @@
     <ClCompile Include="GammaFrameLog.cpp" />
     <ClCompile Include="GammaGeometry.cpp" />
     <ClCompile Include="GammaTextures.cpp" />
+    <ClCompile Include="GammaSmall.cpp" />
     <ClCompile Include="GammaMemory.cpp" />
     <ClCompile Include="GammaHaze.cpp" />
     <ClCompile Include="GammaAir.cpp" />
     <ClCompile Include="GammaMist.cpp" />
+    <ClCompile Include="GammaCompile.cpp" />
     <ClCompile Include="GammaStageDraw.cpp" />
     <ClCompile Include="GammaClouds.cpp" />
     <ClCompile Include="GammaWater.cpp" />
     <ClCompile Include="GammaBounce.cpp" />
+    <ClCompile Include="GammaRays.cpp" />
     <ClCompile Include="GammaScale.cpp" />
     <ClCompile Include="GammaFocus.cpp" />
     <ClCompile Include="GammaLamps.cpp" />

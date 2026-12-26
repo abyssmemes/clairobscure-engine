@@ -92,6 +92,7 @@ protected:
 public:
 	// XXX nitrocaster: make not public
 	CUIMainIngameWnd* UIMainIngameWnd;
+	xr_vector<CUIMainIngameWnd*> left_windows;
 	CUIMessagesWindow* m_pMessagesWnd;
 
 	CUIGameCustom();

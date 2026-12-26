@@ -452,8 +452,17 @@ void CCameraManager::UpdatePPEffectors()
 
 extern float psHUD_FOV;
 
+ENGINE_API GammaEye gamma_eye;
+
 void CCameraManager::ApplyDevice(float _viewport_near)
 {
+	if (gamma_eye.on)
+	{
+		m_cam_info.p.set(gamma_eye.place);
+		m_cam_info.d.set(gamma_eye.look);
+		m_cam_info.r.crossproduct(Fvector().set(0, 1, 0), m_cam_info.d).normalize_safe();
+		m_cam_info.n.crossproduct(m_cam_info.d, m_cam_info.r).normalize_safe();
+	}
 	// Device params
 	Device.mView.build_camera_dir(m_cam_info.p, m_cam_info.d, m_cam_info.n);
 	Device.mInvView.invert(Device.mView);

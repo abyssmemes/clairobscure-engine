@@ -8,6 +8,8 @@
 
 #include "pch_script.h"
 #include "script_storage.h"
+#include "../xrGame/GammaLive.h"
+#include "../xrCore/GammaSampler.h"
 #include "script_thread.h"
 #include "../xrCore/mezz_stringbuffer.h"
 #include <stdarg.h>
@@ -297,6 +299,27 @@ static void put_function(lua_State* state, u8 const* buffer, u32 const buffer_si
 #endif //-USE_LUAJIT_ONE
 
 
+// require() looks for files on the disk, but the folders of mods are joined only by the engine
+static int layered_module(lua_State* L)
+{
+	string_path name, file;
+	xr_strcpy(name, luaL_checkstring(L, 1));
+	for (char* c = name; *c; ++c)
+		if (*c == '.' || *c == '/') *c = '\\';
+	if (!FS.exist(file, "$game_scripts$", name, ".lua"))
+	{
+		lua_pushfstring(L, "\n\tno file '%s.lua' in the scripts of mods", name);
+		return 1;
+	}
+	IReader* text = FS.r_open(file);
+	if (!text) return 0;
+	string_path chunk;
+	xr_sprintf(chunk, "@%s", file);
+	const int bad = luaL_loadbuffer(L, static_cast<const char*>(text->pointer()), text->length(), chunk);
+	FS.r_close(text);
+	return bad ? ::lua_error(L) : 1;
+}
+
 CScriptStorage::CScriptStorage()
 {
 	m_current_thread = 0;
@@ -391,6 +414,76 @@ bool LoadKernelScriptToGlobal(lua_State* L, const char* name)
 };
 
 BOOL lua_debug = FALSE;
+// Which functions of the scripts take the time, in the log every ten seconds. Only with GRE_LUA and GRE_SAMPLER.
+namespace GammaLua
+{
+lua_State* machine;
+xr_map<xr_string, u32> own, with;
+u32 total, told;
+void look(lua_State* L, lua_Debug*)
+{
+	lua_sethook(L, nullptr, 0, 0);
+	++total;
+	xr_vector<xr_string> seen;
+	lua_Debug d;
+	for (int i = 0; i < 14 && lua_getstack(L, i, &d); ++i)
+	{
+		lua_getinfo(L, "Sln", &d);
+		const char* file = strrchr(d.short_src, '\\');
+		string512 text;
+		if (seen.empty()) { xr_sprintf(text, "%s:%d %s", file ? file + 1 : d.short_src, d.currentline, d.name ? d.name : ""); ++own[text]; }
+		xr_sprintf(text, "%s:%d %s", file ? file + 1 : d.short_src, d.linedefined, d.name ? d.name : "");
+		if (std::find(seen.begin(), seen.end(), text) == seen.end()) { seen.push_back(text); ++with[text]; }
+	}
+	if (GetTickCount() - told < 10000) return;
+	told = GetTickCount();
+	for (auto* all : {&own, &with})
+	{
+		xr_vector<std::pair<u32, xr_string>> list;
+		for (auto& i : *all) list.push_back({i.second, i.first});
+		std::sort(list.rbegin(), list.rend());
+		for (u32 i = 0; i < list.size() && i < 50; ++i) Msg("GRE lua: %s %5.1f%% %s", all == &own ? "own" : "with", 100.f * list[i].first / total, list[i].second.c_str());
+		all->clear();
+	}
+	total = 0;
+}
+void start(lua_State* L)
+{
+	machine = L;
+	GammaSampler::script = [] { lua_sethook(machine, look, LUA_MASKCOUNT, 1); };
+}
+}
+
+// Scripts open files by names written with the letters of the game
+static int with_path(lua_State* L)
+{
+	const int n = lua_gettop(L);
+	for (int i = 1; i <= n; ++i)
+		if (lua_type(L, i) == LUA_TSTRING && lua_objlen(L, i) < sizeof(string_path) / 2)
+		{
+			string_path name;
+			xr_strcpy(name, lua_tostring(L, i));
+			GammaLetters::path(name, sizeof(name));
+			lua_pushstring(L, name);
+			lua_replace(L, i);
+		}
+	lua_pushvalue(L, lua_upvalueindex(1));
+	lua_insert(L, 1);
+	lua_call(L, n, LUA_MULTRET);
+	return lua_gettop(L);
+}
+static void names_from_scripts(lua_State* L)
+{
+	for (const auto& one : {std::pair{"io", "open"}, std::pair{"io", "lines"}, std::pair{"os", "remove"}, std::pair{"os", "rename"}})
+	{
+		lua_getglobal(L, one.first);
+		lua_getfield(L, -1, one.second);
+		lua_pushcclosure(L, with_path, 1);
+		lua_setfield(L, -2, one.second);
+		lua_pop(L, 1);
+	}
+}
+
 void CScriptStorage::reinit()
 {
 	if (m_virtual_machine)
@@ -411,6 +504,8 @@ void CScriptStorage::reinit()
 
 #ifndef USE_LUAJIT_ONE
 	luaL_openlibs(lua());
+	names_from_scripts(lua());
+	if (getenv("GRE_LUA")) GammaLua::start(lua());
 	if (strstr(Core.Params, "-nojit"))
 		luaJIT_setmode(lua(), 0, LUAJIT_MODE_ENGINE | LUAJIT_MODE_OFF);
 #else // USE_LUAJIT_ONE
@@ -426,12 +521,13 @@ void CScriptStorage::reinit()
     luajit::open_lib(lua(), LUA_JITLIBNAME, luaopen_jit);
 	luajit::open_lib(lua(), LUA_BITLIBNAME, luaopen_bit);
 	luajit::open_lib(lua(), LUA_FFILIBNAME, luaopen_ffi);
+	names_from_scripts(lua());
 
 #ifdef DEBUG
     luajit::open_lib(lua(), LUA_DBLIBNAME, luaopen_debug);
 #else //!DEBUG
 
-    if (strstr(Core.Params, "-dbg"))
+    if (strstr(Core.Params, "-dbg") || strstr(Core.Params, "-gre_live"))
         luajit::open_lib(lua(), LUA_DBLIBNAME, luaopen_debug);
 #endif //-DEBUG
 
@@ -446,6 +542,11 @@ void CScriptStorage::reinit()
 	}
 
 #endif //!USE_LUAJIT_ONE
+	lua_getglobal(lua(), "package");
+	lua_getfield(lua(), -1, "loaders");
+	lua_pushcfunction(lua(), layered_module);
+	lua_rawseti(lua(), -2, int(lua_objlen(lua(), -2)) + 1);
+	lua_pop(lua(), 2);
 	bool isDebugEnabled = lua_debug;
 	luaopen_lua_extensions(lua(), isDebugEnabled);
 	disable_os_funcs(lua());
@@ -764,7 +865,7 @@ bool CScriptStorage::load_buffer(lua_State* L, LPCSTR caBuffer, size_t tSize, LP
 	if (l_iErrorCode)
 	{
 //#ifdef DEBUG
-		if (strstr(Core.Params, "-dbg")) print_output(L,caScriptName,l_iErrorCode);
+		if (GammaLive::on() || strstr(Core.Params, "-dbg")) print_output(L,caScriptName,l_iErrorCode);
 //#endif //-DEBUG
 		on_error(L);
 		return (false);
@@ -979,6 +1080,21 @@ bool CScriptStorage::do_file(LPCSTR caScriptName, LPCSTR caNameSpaceName)
 		scriptLength = strlen(scriptContents);
 	}
 
+	// Some scripts read all settings of the game anew only to look into them. They are in memory already
+	{
+		static const std::string copy = "ini_file(\"system.ltx\")", ready = "system_ini()";
+		std::string text(scriptContents, scriptLength);
+		size_t at = text.find(copy);
+		if (at != std::string::npos)
+		{
+			for (; at != std::string::npos; at = text.find(copy, at)) text.replace(at, copy.size(), ready);
+			unlocalizerResult.swap(text);
+			scriptContents = unlocalizerResult.c_str();
+			scriptLength = unlocalizerResult.size();
+			unlocalPerformed = true;
+		}
+	}
+
 	strconcat(sizeof(l_caLuaFileName), l_caLuaFileName, "@", caScriptName);
 
 	bool bufferLoaded = false;
@@ -1027,7 +1143,7 @@ bool CScriptStorage::do_file(LPCSTR caScriptName, LPCSTR caNameSpaceName)
 	if (l_iErrorCode)
 	{
 //#ifdef DEBUG
-		if (strstr(Core.Params, "-dbg")) print_output(lua(),caScriptName,l_iErrorCode);
+		if (GammaLive::on() || strstr(Core.Params, "-dbg")) print_output(lua(),caScriptName,l_iErrorCode);
 //#endif
 		on_error(lua());
 		lua_settop(lua(), start);
@@ -1191,6 +1307,7 @@ bool CScriptStorage::print_output(lua_State* L, LPCSTR caScriptFileName, int iEr
 {
 	if (iErorCode)
 		print_error(L, iErorCode);
+	if (iErorCode && iErorCode != LUA_YIELD && GammaLive::on()) GammaLive::caught(L);
 
 	LPCSTR S = "see call_stack for details!";
 

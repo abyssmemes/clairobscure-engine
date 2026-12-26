@@ -7,6 +7,7 @@
 ////////////////////////////////////////////////////////////////////////////
 
 #include "stdafx.h"
+#include "GammaCoop.h"
 #include "../xrCore/GammaSampler.h"
 #include "GammaMemo.h"
 #include "GammaPlace.h"
@@ -166,6 +167,7 @@ void CALifeUpdateManager::update_scheduled(bool init_ef)
 void CALifeUpdateManager::update()
 {
 	update_switch();
+	if (GammaCoop::guest()) return; // the host lives for all
 	if (GammaWorld::active())
 	{
 		// Squads keep their old pace, but a few come every time instead of all twenty at every eighth.
@@ -297,6 +299,33 @@ bool CALifeUpdateManager::change_level(NET_Packet& net_packet)
 {
 	if (m_changing_level)
 		return (false);
+
+	// A game of a few locations has ways to those that were left out
+	{
+		const u32 start = net_packet.r_tell();
+		GameGraph::_GRAPH_ID game;
+		u32 where;
+		net_packet.r(&game, sizeof(game));
+		net_packet.r(&where, sizeof(where));
+		net_packet.r_seek(start);
+		const auto& map = ai().game_graph();
+		if (!map.valid_vertex_id(game) || !GammaWorld::active() && map.vertex(game)->level_id() == ai().level_graph().level_id() && !ai().level_graph().valid_vertex_id(where))
+		{
+			Msg("! GRE: this map has no place %u, the player stays", u32(game));
+			return false;
+		}
+		if (ai().game_graph().valid_vertex_id(game))
+		{
+			const auto& level = ai().game_graph().header().level(ai().game_graph().vertex(game)->level_id());
+			string_path name, file;
+			strconcat(sizeof(name), name, *level.name(), "\\level");
+			if (!FS.exist(file, "$game_levels$", name))
+			{
+				Msg("! GRE: the level %s is not in this game", *level.name());
+				return false;
+			}
+		}
+	}
 
 	if (GammaWorld::active() && graph().actor()->m_holderID == 0xffff)
 	{

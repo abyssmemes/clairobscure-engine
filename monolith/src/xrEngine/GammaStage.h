@@ -20,6 +20,9 @@ struct GammaStage
 		float size = 0; // of its ball on the stage; 0 keeps metres and stands with the feet at the point
 		IRenderVisual* made = nullptr;
 		bool ready = false, failed = false, hidden = false;
+		bool again = false; // other motions were given
+		float pose = -1; // seconds from the beginning of the motion where it stays for ever, -1 lives
+		float pace = 0; // metres a second at which the feet of its motion do not slide
 	};
 	xr_vector<Model> models;
 	shared_str scenery; // file in configs, made by tools/menu-scene.mjs
@@ -34,12 +37,15 @@ struct GammaStage
 	xr_vector<float> ground; // heights of the scenery, a metre between them, from -Ground to Ground
 	enum { Ground = 100 };
 	float reach = 60; // half of the side of the square that casts shadows
+	float aspect = 0; // of the window, 0 - as the screen
 	bool hold = false; // no new models now, the renderer is in the middle of something
 	bool slow = false; // one new model for a picture
 	bool on = false, still = false; // still: the last picture of the game, without colours, instead of the stage
 };
 
 extern ENGINE_API GammaStage gamma_stage;
+// The same for a window of the interface: drawn into the texture $user$clair_doll, that any picture of a window may show
+extern ENGINE_API GammaStage gamma_doll;
 
 // The picture while a world is read: things of the game to turn around, a sign that breathes and per cent.
 struct ENGINE_API GammaLoading

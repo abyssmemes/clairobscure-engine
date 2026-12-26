@@ -61,8 +61,6 @@ try {
     if(!$ConfigureOnly){
         if ($WithRuntime) {
             & "$PSScriptRoot/editor-forge.ps1" -Jobs $Jobs
-            & "$PSScriptRoot/build.ps1" -SkipProbe -Jobs $Jobs -Rebuild:$Rebuild
-            & "$PSScriptRoot/link-gre-xray.ps1"
         }
         $clean=@(if ($Rebuild) { '--clean-first' })
         & $cm --build $out @clean --target @targets --config RelWithDebInfo -- /m:1 /nr:false "/p:CL_MPCount=$Jobs" /v:minimal *> .build/ix-build.log

@@ -23,6 +23,15 @@ LPCSTR r_stringZ(IReader* self)
 	return (*temp);
 }
 
+// All that is left of the file. Letter by letter it takes a call for each.
+LPCSTR r_text(IReader* self)
+{
+	static xr_string text;
+	text.assign((LPCSTR)self->pointer(), self->elapsed());
+	self->advance(self->elapsed());
+	return text.c_str();
+}
+
 bool r_bool(IReader* self)
 {
 	return (!!self->r_u8());
@@ -68,6 +77,7 @@ void CScriptReader::script_register(lua_State* L)
 		.def("r_dir", &IReader::r_dir)
 		.def("r_sdir", &IReader::r_sdir)
 		.def("r_stringZ", &r_stringZ)
+		.def("r_text", &r_text)
 		.def("r_elapsed", &IReader::elapsed)
 		.def("r_advance", &IReader::advance)
 		.def("r_eof", &r_eof)

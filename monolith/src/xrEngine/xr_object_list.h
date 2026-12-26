@@ -40,6 +40,7 @@ public:
 	typedef xr_vector<SRelcasePair> RELCASE_CALLBACK_VEC;
 	RELCASE_CALLBACK_VEC m_relcase_callbacks;
 
+	void forget(CObject* gone); // nobody remembers it any more, for one that is destroyed past the queue
 	void relcase_register(RELCASE_CALLBACK, int*);
 	void relcase_unregister(int*);
 

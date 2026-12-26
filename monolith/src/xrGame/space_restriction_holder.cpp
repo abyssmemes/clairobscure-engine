@@ -206,6 +206,9 @@ void CSpaceRestrictionHolder::unregister_restrictor(CSpaceRestrictor* space_rest
 
 IC void CSpaceRestrictionHolder::collect_garbage()
 {
+	// What is thrown away has waited for minutes, so it need not be looked for at every removed anomaly.
+	if (Device.dwTimeGlobal - m_garbage_time < 1000) return;
+	m_garbage_time = Device.dwTimeGlobal;
 	RESTRICTIONS::iterator I = m_restrictions.begin(), J;
 	RESTRICTIONS::iterator E = m_restrictions.end();
 	for (; I != E;)

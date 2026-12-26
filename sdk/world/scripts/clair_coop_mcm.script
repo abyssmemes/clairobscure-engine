@@ -1,0 +1,18 @@
+-- The page of playing with friends in the settings. The choices are console commands, the engine keeps them in user.ltx.
+local function yes_no(id) return {id = id, type = "list", val = 2, cmd = "coop_" .. id, no_str = true, content = {{0, "clair_no"}, {1, "clair_yes"}}} end
+local function track(id, a, b, step) return {id = id, type = "track", val = 2, cmd = "coop_" .. id, min = a, max = b, step = step} end
+local function title(id) return {id = "title_" .. id, type = "title", text = "ui_mcm_clair_coop_" .. id, align = "l", clr = {255, 200, 175, 75}} end
+local function microphones()
+	local list = {{"usual", "clair_usual_microphone"}}
+	clair_net.microphones(function(name) list[#list + 1] = {name, name} end)
+	return list
+end
+function on_mcm_load()
+	if not clair_net then return end
+	return {id = "clair_coop", sh = true, gr = {
+		title("world"), track("most", 2, 30, 1), yes_no("friendly_fire"), yes_no("map_show"), yes_no("router"),
+		title("words"), {id = "words_key", type = "key_bind", val = 2, def = DIK_keys.DIK_RETURN},
+		title("sound"), yes_no("voice"), yes_no("voice_open"), {id = "talk", type = "key_bind", val = 2, def = DIK_keys.DIK_C},
+		track("voice_volume", 0, 2, .1), track("voice_reach", 5, 150, 5), track("voice_threshold", 0, .1, .005),
+		{id = "voice_device", type = "list", val = 0, cmd = "coop_voice_device", no_str = true, content = {microphones}}}}
+end

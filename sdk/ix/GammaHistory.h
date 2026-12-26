@@ -9,7 +9,7 @@ struct Asset;
 // relative to document edits, which only retain affected values.
 class History {
 public:
-    enum class Kind { Scene,Document,Environment };
+    enum class Kind { Scene,Document,Environment,Property };
     struct Step {
         Kind kind;
         void* owner;

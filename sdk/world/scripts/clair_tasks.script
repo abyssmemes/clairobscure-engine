@@ -1,0 +1,162 @@
+-- One world has one list of tasks. The host counts them; a friend sees the same list, may take a task, give it up or bring
+-- it to its end in a talk, and everybody gets the money. Without friends the lists work as they always did.
+
+local C = gre_coop
+local function guest() return C.guest() end
+local function manager() return task_manager.get_task_manager() end
+
+-- --- the host: the whole list when something in it has changed
+local told, looked = "", 0
+local function list()
+	local all = {}
+	for id, k in pairs(manager().task_info) do
+		local rest = k.stage == 255
+		all[id] = {rest = rest, stage = k.stage, title = not rest and k.current_title or nil, descr = not rest and k.current_descr or nil,
+			target = not rest and k.current_target or nil, giver = k.task_giver_id}
+	end
+	return all
+end
+local function key(all)
+	local names = {}
+	for id, k in pairs(all) do names[#names + 1] = id .. "|" .. tostring(k.stage) .. tostring(k.title) .. #tostring(k.descr) .. tostring(k.target) end
+	table.sort(names)
+	return table.concat(names, "\n")
+end
+local function tell(to)
+	local all = list()
+	local k = key(all)
+	if not to and k == told then return end
+	if not to then told = k end
+	C.send("tasks", all, to)
+end
+
+-- --- a friend: the list of the host over our own
+local own = {} -- the words of the host about each task
+local ends = {} -- how a task that has gone from the list ended
+local function here(id) -- the number of a body or a thing of the host in this game
+	if not id then return end
+	local h = clair_net.here(id)
+	if h ~= 65535 and h ~= 0 then return h end
+	return alife_object(id) and id or nil -- the world came from the host, those who are far have the same numbers
+end
+local function take(id, k)
+	local mine = manager().task_info
+	local t = mine[id] or task_objects.CGeneralTask(id)
+	mine[id] = t
+	t.stage, t.task_giver_id, t.current_target = k.stage, k.giver, here(k.target)
+	t.current_title, t.current_descr = k.title or t.current_title, k.descr or t.current_descr
+	if k.rest then t.status = "completed" return end
+	t.status = "selected"
+	t.inited_time = t.inited_time or game.get_game_time()
+	local e, new = db.actor:get_task(id, true), false
+	if not e then
+		new, e = true, CGameTask()
+		e:set_id(id)
+		e:set_type(t.storyline and task.storyline or task.additional)
+		e:set_priority(t.prior)
+		e:set_icon_name(t.icon)
+		e:add_complete_func("clair_tasks.complete")
+		e:add_fail_func("clair_tasks.fail")
+	end
+	e:set_title(game.translate_string(t.current_title or ""))
+	e:set_description(game.translate_string(t.current_descr or ""))
+	if new then
+		if t.current_target then e:set_map_location(t.spot) e:set_map_object_id(t.current_target) end
+		db.actor:give_task(e, 0, false, 0)
+	elseif own[id] and own[id].target ~= k.target then
+		if t.current_target then e:change_map_location(t.spot, t.current_target) else e:remove_map_locations(false) end
+	end
+	t.t = e
+end
+C.on("tasks", function(all)
+	if not guest() or not db.actor then return end
+	for id, k in pairs(all) do
+		local e = manager().task_info[id]
+		if not own[id] or not e or own[id].title ~= k.title or own[id].descr ~= k.descr or own[id].target ~= k.target or own[id].stage ~= k.stage then
+			if task_manager.task_ini:section_exist(id) then take(id, k) end
+		end
+	end
+	for id, t in pairs(manager().task_info) do
+		if (not all[id] or all[id].rest) and db.actor:get_task(id, true) then ends[id] = ends[id] or "fail" t.last_check_task = ends[id] end
+		if not all[id] and not db.actor:get_task(id, true) then manager().task_info[id] = nil end
+	end
+	own = all
+end)
+C.on("task_end", function(t)
+	if guest() then
+		ends[t.id] = t.how
+		local k = manager().task_info[t.id]
+		if k then k.last_check_task = t.how end
+		if t.money and t.money > 0 and db.actor then
+			db.actor:give_money(t.money)
+			news_manager.relocate_money(db.actor, "in", t.money)
+		end
+	end
+end)
+function complete(id) return ends[id] == "complete" end
+function fail(id) return ends[id] == "fail" end
+
+-- --- what a friend does with a task is done by the host
+local may = {give = true, set_task_completed = true, set_task_failed = true, set_task_cancelled = true}
+C.on("task", function(t)
+	if not C.host() or not may[t.what] or type(t.id) ~= "string" or not task_manager.task_ini:section_exist(t.id) then return end
+	local m = manager()
+	if t.what == "give" then
+		local k = m.task_info[t.id]
+		if not k or k.stage == 255 then m:give_task(t.id, tonumber(t.giver)) end
+	elseif m.task_info[t.id] then m[t.what](m, t.id) end
+end)
+
+local function on_update()
+	if not C.active() then told, own, ends = "", {}, {} return end
+	local now = time_global()
+	if now < looked + 1000 and now > looked then return end
+	looked = now
+	if C.host() then tell() end
+end
+local function event(what, who) if what == "here" and C.host() then tell(who) end end
+
+function on_game_start()
+	if not C or not clair_net then return end
+	C.announce()
+	RegisterScriptCallback("actor_on_update", on_update)
+	RegisterScriptCallback("coop_event", event)
+	if task_manager.clair_shared then return end
+	task_manager.clair_shared = true
+	local M = task_manager.CRandomTask
+	local give = M.give_task
+	M.give_task = function(self, id, giver)
+		if not guest() then return give(self, id, giver) end
+		C.send("task", {what = "give", id = id, giver = giver and clair_net.there(giver) ~= 65535 and clair_net.there(giver) or giver})
+	end
+	for _, name in ipairs({"set_task_completed", "set_task_failed", "set_task_cancelled"}) do
+		local before = M[name]
+		M[name] = function(self, id)
+			if not guest() then return before(self, id) end
+			C.send("task", {what = name, id = id})
+		end
+	end
+	local think = M.update
+	M.update = function(self) if not guest() then return think(self) end end
+	-- the words of the host are enough for tasks that came with the world too
+	for _, f in ipairs({{"task_complete", "complete"}, {"task_fail", "fail"}}) do
+		local before = task_manager[f[1]]
+		task_manager[f[1]] = function(id) if guest() then return ends[id] == f[2] end return before(id) end
+	end
+	local done = task_manager.task_callback
+	task_manager.task_callback = function(t, state)
+		local id = t:get_id()
+		if guest() then
+			if state == task.fail or state == task.completed then
+				if state == task.fail then news_manager.send_task(db.actor, "fail", t) end
+				if not (own[id] and own[id].rest) then manager().task_info[id] = nil end
+				own[id], ends[id] = nil, nil
+			end
+			return
+		end
+		if not C.host() or not (state == task.fail or state == task.completed) then return done(t, state) end
+		local money = db.actor:money()
+		done(t, state)
+		C.send("task_end", {id = id, how = state == task.completed and "complete" or "fail", money = db.actor:money() - money})
+	end
+end

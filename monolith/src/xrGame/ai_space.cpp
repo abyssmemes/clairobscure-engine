@@ -13,6 +13,7 @@
 #include "graph_engine.h"
 #include "ef_storage.h"
 #include "ai_space.h"
+#include "../xrCore/GammaWork.h"
 #include "cover_manager.h"
 #include "cover_point.h"
 #include "script_engine.h"
@@ -112,6 +113,8 @@ void CAI_Space::load(LPCSTR level_name)
 
 	m_level_graph = xr_new<CLevelGraph>();
 	game_graph().set_current_level(current_level.id());
+	const auto& cross = game_graph().cross_table();
+	GammaWork::readAhead(&cross.vertex(0), size_t(cross.header().level_vertex_count()) * sizeof(cross.vertex(0)));
 	R_ASSERT2(cross_table().header().level_guid() == level_graph().header().guid(),
 	          "cross_table doesn't correspond to the AI-map");
 	R_ASSERT2(cross_table().header().game_guid() == game_graph().header().guid(),

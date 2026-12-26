@@ -161,6 +161,9 @@ public:
 	// Static particles
 	DEFINE_VECTOR(CParticlesObject*, POVec, POIt);
 	POVec m_StaticParticles;
+	xr_vector<Fvector> static_places; // where they stand, they do not tell it themselves
+public:
+	bool silence(bool sound, const Fvector& p); // a sound or particles of the built level at this place, asked by the editor
 	game_cl_GameState* game = nullptr;
 	bool m_bGameConfigStarted = false;
 	bool game_configured = false;
@@ -249,6 +252,7 @@ public:
 	models_set* prefetched_models = nullptr;
     bool PostponedSpawn(u16 id);
 	void ProcessSpawnEvents();
+	void read_near_ahead();
 	void read_model_ahead(LPCSTR name, bool hands = false);
 	static void ProcessPrefetchEvents(void* args);
 	void SortSpawnEventsQueue();

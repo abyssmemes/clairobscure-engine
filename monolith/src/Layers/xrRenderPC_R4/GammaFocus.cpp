@@ -1,4 +1,5 @@
 #include "stdafx.h"
+#include "GammaCompile.h"
 #include "GammaFocus.h"
 #include "GammaFocusShader.h"
 #include "../../xrEngine/igame_persistent.h"
@@ -54,7 +55,7 @@ ID3D11ComputeShader* compile(LPCSTR entry)
 {
 	ID3DBlob *code = nullptr, *errors = nullptr;
 	ID3D11ComputeShader* made = nullptr;
-	if (FAILED(D3DCompile(GammaFocusShader, strlen(GammaFocusShader), "GammaFocus", nullptr, nullptr, entry, "cs_5_0", D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &code, &errors)))
+	if (FAILED(GammaCompile(GammaFocusShader, strlen(GammaFocusShader), "GammaFocus", nullptr, nullptr, entry, "cs_5_0", D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &code, &errors)))
 		Msg("! GRE focus: %s: %s", entry, errors ? (LPCSTR)errors->GetBufferPointer() : "not compiled");
 	else
 		HW.pDevice->CreateComputeShader(code->GetBufferPointer(), code->GetBufferSize(), nullptr, &made);

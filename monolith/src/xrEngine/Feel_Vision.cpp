@@ -127,6 +127,9 @@ namespace Feel
 			Frustum
 		);
 
+		around = r_spatial;
+		around_frame = Device.dwFrame;
+
 		// Determine visibility for dynamic part of scene
 		seen.clear_and_reserve();
 		for (u32 o_it = 0; o_it < r_spatial.size(); o_it++)
@@ -181,8 +184,9 @@ namespace Feel
 		o_trace(P, dt, vis_threshold);
 	}
 
-	void Vision::o_trace(Fvector& P, float dt, float vis_threshold)
+	void Vision::o_trace(Fvector& P, float frame_dt, float vis_threshold)
 	{
+		const u32 now = Device.dwTimeGlobal;
 		RQR.r_clear();
 		xr_vector<feel_visible_Item>::iterator I = feel_visible.begin(), E = feel_visible.end();
 		for (; I != E; I++)
@@ -191,6 +195,15 @@ namespace Feel
 			{
 				I->fuzzy = -1;
 				continue;
+			}
+
+			float dt = frame_dt;
+			if (!feel_vision_urgent(I->O))
+			{
+				const u32 rest = 2000 + ((u32(size_t(I->O) >> 5) ^ u32(size_t(this) >> 5)) & 2047); // not all at once
+				if (I->looked && now >= I->looked && now - I->looked < rest) continue;
+				if (I->looked) dt = _max(dt, _min(float(now - I->looked) * 0.001f, 1.f));
+				I->looked = now;
 			}
 
 			// verify relation
@@ -271,8 +284,18 @@ namespace Feel
 				}
 				// Log("Vis",feel_params.vis);
 				r_spatial.clear_not_free();
-				if (feel_params.vis >= vis_threshold)
+				// Whoever stands in the way is in the field of view too, so there is no need to search the whole world.
+				if (feel_params.vis >= vis_threshold && around_frame != Device.dwFrame)
 					g_SpatialSpace->q_ray(r_spatial, 0, STYPE_VISIBLEFORAI, P, D, f);
+				else if (feel_params.vis >= vis_threshold)
+					for (ISpatial* body : around)
+					{
+						Fvector to;
+						to.sub(body->spatial.sphere.P, P);
+						const float along = to.dotproduct(D), radius = body->spatial.sphere.R;
+						if (along < -radius || along > f + radius) continue;
+						if (to.square_magnitude() - along * along <= radius * radius) r_spatial.push_back(body);
+					}
 
 				RD.flags = CDB::OPT_ONLYFIRST;
 

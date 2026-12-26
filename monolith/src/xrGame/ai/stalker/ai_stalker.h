@@ -12,6 +12,7 @@
 #include "../../object_handler.h"
 #include "../../AI_PhraseDialogManager.h"
 #include "../../step_manager.h"
+#include "../../GammaRanks.h"
 #include "../../../xrServerEntities/script_export_space.h"
 
 #ifdef DEBUG
@@ -295,6 +296,9 @@ public:
 	bool undetected_anomaly();
 	bool inside_anomaly();
 
+public:
+	GammaRanks::Mind mind;
+
 private:
 	bool m_can_kill_member;
 	bool m_can_kill_enemy;
@@ -319,8 +323,8 @@ public:
 	virtual bool feel_touch_contact(CObject* O);
 	virtual bool feel_touch_on_contact(CObject* O);
 
-	//флаги, какие действия совершал актер по отношению к сталкеру
-	//(помог, атаковал и т.д.)
+	//пїЅпїЅпїЅпїЅпїЅ, пїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅ пїЅпїЅ пїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅ пїЅ пїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅ
+	//(пїЅпїЅпїЅпїЅпїЅ, пїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅ пїЅ пїЅ.пїЅ.)
 	Flags32 m_actor_relation_flags;
 
 	// ALife

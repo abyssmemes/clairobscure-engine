@@ -1,0 +1,1094 @@
+# Nodes of blueprints. One block is one node, a project may add its own files in rawdata/blueprints/nodes.
+#
+# [id] Group / Name        the group and the name in the menu, words after | are found by the search too
+# about: what it does
+# in: pins to the left     name:type=default, types: number flag text place object any; with ! there is no pin, only a
+#                          value in the node: !name:number, !key, !section, !sound, !particles, !weather, !choice(a|b)
+# out: pins to the right   > or >Name is the way of the run
+# run: Lua of a step       $name an input, $out.name = an output, $>Name goes that way, $node the number of the node,
+#                          $keep.name lives as long as the graph, $mine.name as long as this run, $next is the node after, B is gre_bp, c.self is the object of the graph
+# is: Lua of a value       one expression for the only output, such a node has no run
+# on: event                name(arguments) of a script callback; of: number of the argument the event is about;
+#                          take: Lua that may return false to let the event pass
+# when: Lua of a condition the event comes when it turns true
+
+[start] Events / Start | begin play
+about: Once, when the graph begins to live: in a new game or when the object appears
+out: >
+on: @start
+
+[every] Events / Every | tick timer
+about: Again and again after so many seconds
+in: !seconds:number=5
+out: >
+on: @every
+take: if not B.every(c, $node, $seconds) then return false end
+
+[when] Events / When true | condition
+about: When the condition becomes true
+in: condition:flag=false
+out: >
+when: $condition
+
+[enter] Events / Someone comes near | overlap trigger zone radius
+about: When the object comes into the circle
+in: who:object, place:place, radius:number=5
+out: >
+when: B.far(B.where($who), $place) <= $radius
+
+[leave] Events / Someone goes away | overlap trigger zone radius
+in: who:object, place:place, radius:number=5
+out: >
+when: B.where($who) and B.far(B.where($who), $place) > $radius
+
+[clock] Events / Hour comes | time
+in: !hour:number=21
+out: >
+when: level.get_time_hours() == math.floor($hour)
+
+[key] Events / Key is pressed | input
+in: !key:text=K
+out: >
+on: on_key_press(key)
+take: if key ~= B.key($key) then return false end
+
+[told] Events / Event from a graph | custom
+about: Another graph or this one has sent an event with this name
+in: !name:text=event
+out: >, number:number, who:object
+on: @told(number, who)
+
+[person_dies] Events / Person dies | death killed npc stalker
+out: >, who:object, killer:object
+on: npc_on_death_callback(who, killer)
+of: 1
+
+[person_hurt] Events / Person is hurt | hit damage npc stalker
+out: >, who:object, by:object, power:number
+on: npc_on_hit_callback(who, power, way, by)
+of: 1
+
+[person_appears] Events / Person appears | spawn npc stalker
+about: A person near the player gets a body
+out: >, who:object
+on: npc_on_net_spawn(who)
+of: 1
+
+[person_used] Events / Player talks to a person | use dialog
+out: >, who:object
+on: npc_on_use(who)
+of: 1
+
+[beast_dies] Events / Beast dies | death killed monster mutant
+out: >, who:object, killer:object
+on: monster_on_death_callback(who, killer)
+of: 1
+
+[beast_hurt] Events / Beast is hurt | hit damage monster mutant
+out: >, who:object, by:object, power:number
+on: monster_on_hit_callback(who, power, way, by)
+of: 1
+
+[beast_appears] Events / Beast appears | spawn monster mutant
+out: >, who:object
+on: monster_on_net_spawn(who)
+of: 1
+
+[thing_used] Events / Thing is used | press door button
+out: >, thing:object
+on: physic_object_on_use_callback(thing)
+of: 1
+
+[anomaly_works] Events / Anomaly works | zone
+out: >, anomaly:object, who:object
+on: anomaly_on_before_activate(anomaly, who)
+of: 1
+take: if not B.steps_in($node, anomaly, who) then return false end
+
+[player_hurt] Events / Player is hurt | hit damage actor
+out: >, by:object, power:number
+on: actor_on_hit_callback(actor, power, way, by)
+
+[player_takes] Events / Player takes a thing | pick item
+out: >, thing:object
+on: actor_on_item_take(thing)
+of: 1
+
+[player_drops] Events / Player drops a thing | item
+out: >, thing:object
+on: actor_on_item_drop(thing)
+of: 1
+
+[player_uses] Events / Player uses a thing | eat item
+out: >, section:text
+on: actor_on_item_use(thing, section)
+
+[player_shoots] Events / Player shoots | fire weapon
+out: >, weapon:object
+on: actor_on_weapon_fired(actor, weapon)
+
+[player_sleeps] Events / Player sleeps
+out: >, hours:number
+on: actor_on_sleep(hours)
+
+[emission] Events / Emission begins | surge blowout
+out: >
+when: surge_manager.is_started()
+
+[if] Flow / Branch | if condition
+in: >, condition:flag=true
+out: >True, >False
+run: if $condition then $>True end $>False
+
+[steps] Flow / Sequence | order then
+about: First, then second, then third
+in: >
+out: >First, >Second, >Third
+run: $mine.at = again and $mine.at + 1 or 1 if $mine.at < 3 then B.back(t, $node) end if $mine.at == 1 then $>First elseif $mine.at == 2 then $>Second else $>Third end
+
+[loop] Flow / For loop | repeat count
+in: >, from:number=1, to:number=10
+out: >Body, >Done, index:number
+run: $out.index = again and $out.index + 1 or $from if $out.index <= $to then B.back(t, $node) $>Body end $>Done
+
+[each] Flow / For each near | loop objects around
+about: The body runs for everyone who is near the place
+in: >, place:place, radius:number=30, !what:choice(person|beast|thing|anomaly)
+out: >Body, >Done, who:object
+run: if not again then $mine.list = B.around($place, $radius, $what) end $out.who = table.remove($mine.list) if $out.who then B.back(t, $node) $>Body end $>Done
+
+[delay] Flow / Delay | wait timer
+about: Goes on after so many seconds, also after saving and loading
+in: >, seconds:number=2
+out: >
+run: return B.wait(t, $seconds, $next)
+
+[once] Flow / Do once | first
+in: >
+out: >
+run: if $keep.done then return end $keep.done = true
+
+[times] Flow / Do so many times | do n
+in: >, count:number=3
+out: >
+run: $keep.count = ($keep.count or 0) + 1 if $keep.count > $count then return end
+
+[flip] Flow / Flip flop | toggle
+in: >
+out: >A, >B
+run: $keep.b = not $keep.b if $keep.b then $>A end $>B
+
+[chance] Flow / Chance | random probability
+in: >, percent:number=50
+out: >Yes, >No
+run: if math.random() * 100 < $percent then $>Yes end $>No
+
+[tell] Flow / Send an event | custom call dispatch
+about: Starts "Event from a graph" with this name in all graphs
+in: >, !name:text=event, number:number=0, who:object
+out: >
+run: B.tell($name, $number, $who)
+
+[player] Objects / Player | actor
+out: who:object
+is: 0
+
+[self] Objects / Self | this owner
+about: The object this graph lives on
+out: who:object
+is: c.self
+
+[find] Objects / Object by name | story reference
+in: !name:text
+out: who:object
+is: B.find($name)
+
+[nearest] Objects / Nearest | closest
+in: place:place, radius:number=50, !what:choice(person|beast|thing|anomaly)
+out: who:object
+is: B.nearest($place, $radius, $what, c.self)
+
+[exists] Objects / Is here | valid online
+in: who:object
+out: yes:flag
+is: (B.object($who) ~= nil)
+
+[alive] Objects / Is alive
+in: who:object
+out: yes:flag
+is: B.alive($who)
+
+[same] Objects / Is the same
+in: a:object, b:object
+out: yes:flag
+is: ($a == $b)
+
+[health] Objects / Health
+in: who:object
+out: health:number
+is: B.health($who)
+
+[name] Objects / Name
+in: who:object
+out: name:text
+is: B.called($who)
+
+[kind] Objects / Kind | type person beast thing
+in: who:object
+out: kind:text
+is: B.kind($who)
+
+[side] Objects / Side | faction community
+in: who:object
+out: side:text
+is: B.side($who)
+
+[has] Objects / Has a thing | inventory item
+in: who:object, !thing:section=medkit
+out: yes:flag
+is: B.carries($who, $thing)
+
+[distance] Objects / Distance | far
+in: a:object, b:object
+out: metres:number
+is: B.far(B.where($a), B.where($b))
+
+[create] World / Create | spawn person beast item
+about: A person, a beast or a thing by its section. Around: somewhere in this radius
+in: >, !section:section=sim_default_stalker_0, place:place, around:number=0
+out: >, who:object
+run: $out.who = B.create($section, $place, $around)
+
+[remove] World / Remove | delete destroy
+in: >, who:object
+out: >
+run: B.remove($who)
+
+[move] World / Put to a place | teleport move
+in: >, who:object, place:place
+out: >
+run: B.put($who, $place)
+
+[hurt] World / Hurt | damage hit
+in: >, who:object, power:number=0.3, by:object
+out: >
+run: B.damage($who, $power, $by)
+
+[kill] World / Kill
+in: >, who:object, by:object
+out: >
+run: B.kill($who, $by)
+
+[set_health] World / Set health | heal
+in: >, who:object, health:number=1
+out: >
+run: B.set_health($who, $health)
+
+[relate] World / Set relation | enemy friend goodwill
+in: >, a:object, b:object, !how:choice(enemy|neutral|friend)
+out: >
+run: B.relate($a, $b, $how)
+
+[give] World / Give to the player | item reward
+in: >, !section:section=medkit, count:number=1
+out: >
+run: B.give($section, $count)
+
+[money] World / Give money | reward roubles
+in: >, amount:number=1000
+out: >
+run: db.actor:give_money($amount)
+
+[message] Show / Message | print text tip
+in: >, text:text=Hello, !seconds:number=4
+out: >
+run: B.message($text, $seconds)
+
+[news] Show / News | tip pda
+in: >, from:text=Zone, text:text=News
+out: >
+run: B.news($from, $text)
+
+[sound] Show / Sound | play audio
+about: At the place, or straight in the ears when there is no place
+in: >, !sound:sound=anomaly\electra_blast1, place:place
+out: >
+run: B.sound($sound, $place)
+
+[bus_volume] Sound / Volume of a bus | mixer audio fade
+about: Louder or quieter than in the mixer: 0 as it is there, -60 silence
+in: >, !bus:text=Music, volume:number=-12, !seconds:number=1
+out: >
+run: B.bus_volume($bus, $volume, $seconds)
+
+[bus_mute] Sound / Mute a bus | mixer audio silence
+in: >, !bus:text=Music, mute:flag=true
+out: >
+run: B.bus_mute($bus, $mute)
+
+[sound_mood] Sound / Mood of the mixer | snapshot audio
+about: The whole mixer goes over to a mood, without a name back to the usual one
+in: >, !mood:text=, !seconds:number=2
+out: >
+run: B.sound_mood($mood, $seconds)
+
+[particles] Show / Particles | effect fx
+in: >, !effect:particles=anomaly2\electra2_blast, place:place
+out: >
+run: B.particles($effect, $place)
+
+[hour] Weather / Hour | time
+out: hour:number
+is: level.get_time_hours()
+
+[set_hour] Weather / Set the hour | time
+in: >, hour:number=12
+out: >
+run: B.hour($hour)
+
+[weather] Weather / Set the weather
+in: >, !weather:weather=w_clear1
+out: >
+run: level.set_weather($weather, true)
+
+[surge] Weather / Start an emission | surge blowout
+in: >
+out: >
+run: surge_manager.start_surge()
+
+[place] Places / Place | position vector
+in: !x:number, !y:number, !z:number
+out: place:place
+is: {$x, $y, $z}
+
+[where] Places / Place of an object | position location
+in: who:object
+out: place:place
+is: B.where($who)
+
+[looks] Places / Where the player looks | aim
+out: place:place
+is: B.look_place()
+
+[near] Places / Somewhere near | random place around
+in: place:place, radius:number=10
+out: place:place
+is: B.near_place($place, $radius)
+
+[shift] Places / Shift a place | offset add
+in: place:place, !x:number, !y:number, !z:number
+out: place:place
+is: B.shift($place, $x, $y, $z)
+
+[number] Values / Number
+in: !value:number=1
+out: value:number
+is: $value
+
+[text] Values / Text | string
+in: !value:text
+out: value:text
+is: $value
+
+[flag] Values / Yes or no | boolean
+in: !value:flag=true
+out: value:flag
+is: $value
+
+[add] Values / Add | plus + math
+in: a:number=0, b:number=1
+out: result:number
+is: ($a + $b)
+
+[sub] Values / Subtract | minus - math
+in: a:number=0, b:number=1
+out: result:number
+is: ($a - $b)
+
+[mul] Values / Multiply | * math
+in: a:number=1, b:number=2
+out: result:number
+is: ($a * $b)
+
+[div] Values / Divide | / math
+in: a:number=1, b:number=2
+out: result:number
+is: B.div($a, $b)
+
+[random] Values / Random number
+in: from:number=1, to:number=10, !whole:flag=true
+out: result:number
+is: B.random($from, $to, $whole)
+
+[compare] Values / Compare | less more equal
+in: a:number=0, !how:choice(<|<=|==|~=|>=|>), b:number=0
+out: yes:flag
+is: B.compare($a, $how, $b)
+
+[same_text] Values / Same text | equal string
+in: a:text, b:text
+out: yes:flag
+is: ($a == $b)
+
+[and] Values / And
+in: a:flag=true, b:flag=true
+out: yes:flag
+is: ($a and $b)
+
+[or] Values / Or
+in: a:flag=false, b:flag=false
+out: yes:flag
+is: ($a or $b)
+
+[not] Values / Not
+in: a:flag=false
+out: yes:flag
+is: (not $a)
+
+[join] Values / Join texts | string concat
+in: a:text, b:text
+out: text:text
+is: ($a .. $b)
+
+
+[get_number] Variables / Get
+in: !name:variable
+out: value:number
+is: c.vars[$name]
+
+[set_number] Variables / Set
+in: >, !name:variable, value:number=0
+out: >
+run: c.vars[$name] = $value
+
+[get_flag] Variables / Get
+in: !name:variable
+out: value:flag
+is: c.vars[$name]
+
+[set_flag] Variables / Set
+in: >, !name:variable, value:flag=false
+out: >
+run: c.vars[$name] = $value
+
+[get_text] Variables / Get
+in: !name:variable
+out: value:text
+is: c.vars[$name]
+
+[set_text] Variables / Set
+in: >, !name:variable, value:text
+out: >
+run: c.vars[$name] = $value
+
+[get_object] Variables / Get
+in: !name:variable
+out: value:object
+is: c.vars[$name]
+
+[set_object] Variables / Set
+in: >, !name:variable, value:object
+out: >
+run: c.vars[$name] = $value
+
+[get_place] Variables / Get
+in: !name:variable
+out: value:place
+is: c.vars[$name]
+
+[set_place] Variables / Set
+in: >, !name:variable, value:place
+out: >
+run: c.vars[$name] = $value
+
+[call_script] Scripts / Call a function | lua script old code condition effect
+about: Runs a function of any script of the game. Drag it out of Scripts in the library. Who goes first when it is given
+in: >, !function:text, who:object, first:text, second:text, third:text
+out: >, yes:flag, number:number, text:text, object:object
+run: local got = B.call($function, $who, $first, $second, $third) $out.yes = got and true or false $out.number = tonumber(got) or 0 $out.text = type(got) ~= "userdata" and B.text(got) or "" $out.object = type(got) == "userdata" and got.id and type(got.id) == "function" and got:id() or nil
+
+[ui_pressed] Events / Button of an interface | press click window ui check input
+about: A button is pressed, a check mark is changed or a text is entered in a window made in the interface editor
+in: !interface:text, !part:text
+out: >
+on: gre_ui_pressed(window, name)
+take: if window ~= $interface or name ~= $part then return false end
+
+[ui_closed] Events / Interface is closed | window ui
+in: !interface:text
+out: >
+on: gre_ui_closed(window)
+take: if window ~= $interface then return false end
+
+[ui_show] Interface / Show an interface | open window ui menu hud
+in: >, !interface:text
+out: >
+run: gre_ui.show($interface)
+
+[ui_hide] Interface / Close an interface | hide window ui
+in: >, !interface:text
+out: >
+run: gre_ui.hide($interface)
+
+[ui_text] Interface / Write into an interface | set text label window ui
+in: >, !interface:text, !part:text, text:text=
+out: >
+run: gre_ui.set_text($interface, $part, $text)
+
+[ui_value] Interface / Fill a bar | set value progress check window ui
+about: The value of a bar, or 1 and 0 for a check mark
+in: >, !interface:text, !part:text, value:number=50
+out: >
+run: gre_ui.set_value($interface, $part, $value)
+
+[ui_picture] Interface / Change a picture | set texture image window ui
+in: >, !interface:text, !part:text, !texture:text
+out: >
+run: gre_ui.set_picture($interface, $part, $texture)
+
+[ui_person] Interface / Show a living person | model 3d doll character window ui
+about: The person stands inside a picture of the window as they look now, the mouse turns them
+in: >, !interface:text, !part:text, who:object
+out: >
+run: gre_ui.set_model($interface, $part, B.object($who))
+
+[ui_model] Interface / Show a model | 3d doll thing window ui
+about: Any model of the project inside a picture of the window, with a weapon in the hands when it has them
+in: >, !interface:text, !part:text, !model:text, weapon:text=
+out: >
+run: gre_ui.set_model($interface, $part, $model, $weapon)
+
+[ui_part] Interface / Show or hide a part | visible window ui
+in: >, !interface:text, !part:text, shown:flag=true
+out: >
+run: gre_ui.show_part($interface, $part, $shown)
+
+[ui_read] Interface / Text of a part | get input window ui
+in: !interface:text, !part:text
+out: text:text
+is: gre_ui.get_text($interface, $part)
+
+[ui_on] Interface / Is it marked | get check window ui
+in: !interface:text, !part:text
+out: on:flag
+is: gre_ui.is_on($interface, $part)
+
+[ui_shown] Interface / Is an interface open | visible window ui
+in: !interface:text
+out: open:flag
+is: gre_ui.is_shown($interface)
+
+[time_moment] Events / Moment of a timeline | cutscene event track
+about: A timeline has come to a moment with this name
+in: !timeline:text, !moment:text
+out: >
+on: gre_time_moment(line, name)
+take: if line ~= $timeline or name ~= $moment then return false end
+
+[time_end] Events / Timeline is over | cutscene finished
+in: !timeline:text
+out: >
+on: gre_time_end(line)
+take: if line ~= $timeline then return false end
+
+[time_play] Timeline / Play a timeline | start cutscene animation
+in: >, !timeline:text, from:number=0
+out: >
+run: gre_time.play($timeline, $from)
+
+[time_stop] Timeline / Stop a timeline | cutscene animation
+in: >, !timeline:text
+out: >
+run: gre_time.stop($timeline)
+
+[time_on] Timeline / Does it play | cutscene
+in: !timeline:text
+out: on:flag
+is: gre_time.is_playing($timeline)
+
+[talk_topic] Events / Topic of a conversation | dialog talk quest npc ask
+about: A line the player can choose when talking. It is there while Shown is on. Name one person or leave it empty for everyone
+in: !person:text, topic:text=Any work?, shown:flag=true
+out: >, who:object
+on: @topic(who)
+of: 1
+take: if not gre_talk.is(B.id(who), $person) or not $shown then return false end t.topic = $topic
+
+[task_over] Events / Task is over | quest done failed complete
+in: !task:text, !how:choice(done|failed)
+out: >
+on: gre_task_over(name, state)
+take: if name ~= $task or state ~= $how then return false end
+
+[talk_say] Talk / Say | dialog phrase answer choice npc
+about: The person says the words and the player chooses an answer. Without answers the talk simply goes on
+in: >, words:text=Hello, one:text, two:text, three:text, four:text
+out: >, >One, >Two, >Three, >Four
+run: return gre_talk.say(c, t, $words, {$one, $two, $three, $four}, {(function() $>One end)(), (function() $>Two end)(), (function() $>Three end)(), (function() $>Four end)(), $next})
+
+[talk_start] Talk / Start a conversation | dialog npc speak
+about: The person speaks to the player first. Put Say after it
+in: >, who:object
+out: >
+run: return gre_talk.start(c, t, $who, $next)
+
+[talk_over] Talk / End the conversation | dialog close
+in: >
+out: >
+run: gre_talk.over()
+
+[task_give] Tasks / Give a task | quest mission journal
+about: The task appears in the PDA, the target gets a mark on the map
+in: >, !task:text, title:text=New task, words:text, target:object, !main:flag=false
+out: >
+run: gre_task.give($task, $title, $words, $target, $main)
+
+[task_change] Tasks / Change a task | quest update stage target
+about: Empty words stay as they were
+in: >, !task:text, title:text, words:text, target:object
+out: >
+run: gre_task.change($task, $title, $words, $target)
+
+[task_done] Tasks / Task is done | quest complete finish
+in: >, !task:text
+out: >
+run: gre_task.over($task, true)
+
+[task_fail] Tasks / Task is failed | quest lose
+in: >, !task:text
+out: >
+run: gre_task.over($task, false)
+
+[task_is] Tasks / How is a task | quest state taken done
+in: !task:text, !state:choice(taken|done|failed|never)
+out: yes:flag
+is: gre_task.state($task) == $state
+
+[place_event] Places / Something happens at a place | world event fight hunt robbers swarm
+about: A fight, a hunt, robbers or a swarm has just begun at a place of the window Places
+out: >, kind:text, place:number
+on: clair_place_event(kind, place, camp)
+
+[place_start] Places / Start an event at a place | world fight hunt robbers swarm
+about: The number of a place is seen in the window Places
+in: >, place:number=1, !event:choice(fight|hunt|robbers|swarm)
+out: >
+run: if clair_places then clair_places.event($place, $event) end
+
+[place_where] Places / Where a place is | position camp lair
+in: place:number=1
+out: where:place
+is: clair_places and clair_places.position($place)
+
+[place_alive] Places / How many live at a place | camp lair squad population
+in: place:number=1
+out: people:number
+is: clair_places and clair_places.alive($place) or 0
+
+[arrived] Events / Person has arrived | go route walk npc
+about: Someone sent by a blueprint is at the place, or at a point of a route
+out: >, who:object, point:number, last:flag
+on: clair_person_arrived(who, point, last)
+of: 1
+
+[ai_go] People / Go to a place | npc walk run move order
+about: Persons still fight and hide on the way. The order holds until Let go
+in: >, who:object, place:place, !how:choice(walk|run|sprint)
+out: >
+run: gre_people.go($who, $place, $how)
+
+[ai_guard] People / Guard a place | npc stay post
+in: >, who:object, place:place, !pose:choice(guard|ward|hide|patrol|threat)
+out: >
+run: gre_people.guard($who, $place, $pose)
+
+[ai_follow] People / Follow | npc companion escort
+in: >, who:object, whom:object, near:number=3
+out: >
+run: gre_people.follow($who, $whom, $near)
+
+[ai_route] People / Walk a route | npc patrol path waypoints
+about: The route is drawn in the window Places
+in: >, who:object, !route:text, !how:choice(walk|run), rest:number=5
+out: >
+run: gre_people.route($who, $route, $how, $rest)
+
+[ai_attack] People / Attack | npc fight hunt kill
+in: >, who:object, whom:object
+out: >
+run: gre_people.attack($who, $whom)
+
+[ai_cover] People / Hide from | npc cover danger flee
+in: >, who:object, from:place
+out: >
+run: gre_people.cover($who, $from)
+
+[ai_pose] People / Stand and do | npc animation pose wait
+in: >, who:object, !pose:choice(guard|ward|hide|sit_ass|sit_knee|sleep|binocular|hello|caution|threat|hands_up|eat_bread|play_guitar)
+out: >
+run: gre_people.stay($who, $pose)
+
+[ai_free] People / Let go | npc release own mind
+about: The person or the beast lives by its own mind again
+in: >, who:object
+out: >
+run: gre_people.free($who)
+
+[ai_decide] People / Decide | utility ai think behaviour tree choose reason
+about: Goes to the strongest reason above zero. What is done now has a bonus, so nobody rushes about
+in: >, one:number, two:number, three:number, four:number, five:number, !stay:number=0.1, !only_new:flag=true
+out: >One, >Two, >Three, >Four, >Five, >None
+run: $keep.mind = $keep.mind or {} local n, fresh = gre_people.decide($keep.mind, {$one, $two, $three, $four, $five}, $stay) if fresh or not $only_new then if n == 1 then $>One elseif n == 2 then $>Two elseif n == 3 then $>Three elseif n == 4 then $>Four elseif n == 5 then $>Five else $>None end end
+
+[ai_reason] People / Reason | utility curve weight score map range
+about: A number between low and high becomes a reason from 0 to 1 times weight. Low above high turns it over
+in: value:number, low:number=0, high:number=1, weight:number=1
+out: reason:number
+is: clamp(B.div($value - $low, $high - $low), 0, 1) * $weight
+
+[ai_if] People / Reason if | utility condition weight score
+in: condition:flag, weight:number=1
+out: reason:number
+is: ($condition and $weight or 0)
+
+[ai_enemy] People / Enemy of | npc target best
+in: who:object
+out: enemy:object
+is: gre_people.enemy($who)
+
+[ai_sees] People / Sees | npc vision
+in: who:object, whom:object
+out: yes:flag
+is: gre_people.sees($who, $whom)
+
+[ai_danger] People / What alarms him | npc danger noise place
+in: who:object
+out: place:place
+is: gre_people.danger($who)
+
+[ai_wounded] People / Is wounded | npc
+in: who:object
+out: yes:flag
+is: gre_people.hurt($who)
+
+[ai_friends] People / How many friends near | npc allies count
+in: who:object, radius:number=20
+out: count:number
+is: gre_people.friends($who, $radius)
+
+[ai_rank] People / Experience | npc rank
+in: who:object
+out: rank:number
+is: gre_people.rank($who)
+
+[ai_doing] People / What he does | npc order state
+in: who:object, !what:choice(own|go|follow|stay|route|attack|waits)
+out: yes:flag
+is: gre_people.doing($who) == $what
+
+[route_point] Places / Point of a route | waypoint path
+in: !route:text, number:number=1
+out: place:place
+is: gre_people.route_point($route, $number)
+
+[squad_make] A-Life / Create a squad | spawn group faction
+about: A squad that then lives by itself in the world
+in: >, !squad:section=stalker_sim_squad_novice, place:place
+out: >, leader:object
+run: $out.leader = gre_people.squad($squad, $place)
+
+[squad_go] A-Life / Lead a squad to a place | go attack walk run group
+about: Everyone in the squad goes there and fights on the way
+in: >, who:object, place:place, !how:choice(walk|run|sprint)
+out: >
+run: gre_people.squad_go($who, $place, $how)
+
+[squad_let_go] A-Life / Let everyone in a squad go | release group
+in: >, who:object
+out: >
+run: gre_people.squad_let_go($who)
+
+[squad_send] A-Life / Send a squad to a camp | smart terrain target travel
+about: The number of a place of the window Places or the name of a camp of the pack
+in: >, who:object, !camp:text=1
+out: >
+run: gre_people.send($who, $camp)
+
+[squad_free] A-Life / Let a squad go | smart terrain release
+in: >, who:object
+out: >
+run: gre_people.recall($who)
+
+[side_count] A-Life / How many live in a faction | population count
+in: !faction:choice(stalker|bandit|dolg|freedom|csky|killer|army|ecolog|monolith|renegade|greh|isg|zombied)
+out: people:number
+is: gre_people.count($faction)
+
+[sides] A-Life / Relation of factions | goodwill war
+in: a:text=dolg, b:text=freedom
+out: relation:number
+is: gre_people.sides($a, $b)
+
+[set_sides] A-Life / Set the relation of factions | war peace alliance
+in: >, a:text=dolg, b:text=freedom, !how:choice(enemy|neutral|friend)
+out: >
+run: gre_people.set_sides($a, $b, $how)
+
+[look_set] Graphics / Take a look | tuning set preset mist clouds
+about: A set of the window Tuning. Empty is the usual look
+in: >, !set:text
+out: >
+run: gre_people.set_look($set)
+
+[look_value] Graphics / Change a value of the look | tuning mist clouds smoke cold air glow
+about: One line of a table of the window Tuning, for example mist / mist / low. Empty gives it back
+in: >, !table:choice(mist|clouds|cold|air|smoke|glow|beasts|people), !section:text=mist, !line:text=low, value:text=0.05
+out: >
+run: gre_people.tune($table, $section, $line, $value)
+
+[screen_effect] Graphics / Screen effect | postprocess ppe colour blur
+in: >, !effect:text=blink.ppe, number:number=8800, !forever:flag=false
+out: >
+run: level.add_pp_effector($effect, $number, $forever)
+
+[screen_over] Graphics / End a screen effect | postprocess ppe
+in: >, number:number=8800
+out: >
+run: level.remove_pp_effector($number)
+
+[shake] Graphics / Shake the camera | effect cam
+in: >, !effect:text=camera_effects\earthquake.anm, number:number=8801
+out: >
+run: level.add_cam_effector($effect, $number, false, "")
+
+[fov] Graphics / Angle of view | fov camera zoom
+in: >, degrees:number=75
+out: >
+run: gre_people.console("fov", $degrees)
+
+[game_speed] World / Speed of time | slow motion pause
+in: >, times:number=0.3
+out: >
+run: gre_people.console("time_factor", clamp($times, 0.05, 5))
+
+[rain] Weather / Rain now | wet storm
+out: strength:number
+is: level.rain_factor()
+
+[weather_soft] Weather / Change the weather slowly | fade
+in: >, !weather:weather=w_rain1
+out: >
+run: level.set_weather($weather, false)
+
+[degrees] Weather / Degrees outside | cold snow frost temperature
+about: Below zero the rain becomes snow. Under -90 the usual cold comes back
+in: >, degrees:number=-5
+out: >
+run: gre_people.console("gre_degrees", $degrees)
+
+[push] Physics / Push | force impulse throw
+in: >, who:object, x:number=0, up:number=1, z:number=0
+out: >
+run: gre_people.push($who, $x, $up, $z)
+
+[gravity] Physics / Gravity | fall weight
+in: >, force:number=19.62
+out: >
+run: gre_people.console("ph_gravity", $force)
+
+[blast] Physics / Explosion | explode grenade bomb
+in: >, place:place, !thing:section=grenade_rgd5
+out: >
+run: gre_people.blast($place, $thing)
+
+[speed_of] Physics / Speed | velocity moves
+in: who:object
+out: speed:number
+is: B.speed($who)
+
+[sound_loop] Sound / Play on and on | loop music ambient
+in: >, !name:text=loop, !sound:sound, place:place, volume:number=1
+out: >
+run: gre_people.loop($name, $sound, $place, $volume)
+
+[sound_hush] Sound / Stop playing | loop music silence
+in: >, !name:text=loop
+out: >
+run: gre_people.hush($name)
+
+[camp_taken] A-Life / A camp is taken | capture owner war land
+about: People of one faction have taken a camp from their enemies, near the player or far away
+out: >, camp:text, by:text, from:text
+on: clair_camp_taken(camp, by, from)
+
+[war_between] A-Life / A war begins or ends | conflict blood peace
+about: So much blood was shed between two factions that they hunt each other
+out: >, a:text, b:text, begins:flag
+on: clair_war(a, b, begins)
+
+[he_remembers] People / A person remembers something | memory acquaintance feeling
+about: Healed, fought beside, traded, hit, killed: a person has learned something new about the player
+out: >, who:object, what:text, feeling:number
+on: clair_remembers(who, what, feeling)
+
+[ai_why] A-Life / Why the squad goes | reason goal supply rest loot hunt avenge help capture passing
+about: The reason of the squad of this person: supply, rest, loot, hunt, avenge, help, capture, passing or walk
+in: who:object
+out: why:text
+is: clair_life and clair_life.why(B.id($who)) or ""
+
+[camp_owner] A-Life / Whose camp it is | owner land faction
+about: The faction that holds the camp, empty when nobody does
+in: !camp:text
+out: owner:text
+is: clair_life and SIMBOARD.smarts_by_names[$camp] and clair_life.owner(SIMBOARD.smarts_by_names[$camp].id) or ""
+
+[ai_feeling] People / What a person thinks of the player | memory relation friend
+about: From -100, a blood enemy, to 100, a friend. 0 for a stranger
+in: who:object
+out: feeling:number
+is: clair_life and clair_life.feeling(B.id($who)) or 0
+
+[ai_remember] People / Let a person remember | memory acquaintance
+about: As if this has just happened between the person and the player
+in: >, who:object, !what:choice(healed|fought|traded|hit|killed)
+out: >
+run: if clair_life then clair_life.remember(B.object($who), $what) end
+
+[ai_trait] People / Character | trait brave greedy loyal
+about: From -1 to 1, the same from birth to death
+in: who:object, !what:choice(brave|greedy|loyal)
+out: how:number
+is: clair_life and clair_life.trait(B.id($who), ({brave=0,greedy=1,loyal=2})[$what]) or 0
+
+[ai_grow] People / Give experience | rank growth
+about: Points of rank, more or less of them by the table of growth
+in: >, who:object, points:number=100
+out: >
+run: if clair_life then clair_life.grow(B.id($who), $points) end
+
+[limb_off] People / Tear off a limb | gore cut arm leg head
+about: As a strong hit does: a dead body loses the part, a living one also drops the weapon, runs or falls
+in: >, who:object, !joint:choice(bip01_head|bip01_l_upperarm|bip01_r_upperarm|bip01_l_forearm|bip01_r_forearm|bip01_l_hand|bip01_r_hand|bip01_l_thigh|bip01_r_thigh|bip01_l_calf|bip01_r_calf|bip01_tail), force:number=1
+out: >
+run: if clair and clair.cut then clair.cut(B.object($who), $joint, $force) end
+
+# Playing with friends
+[coop_come] Friends / A friend has come | coop multiplayer player joined
+out: >, name:text
+on: coop_event(what, line, name)
+take: if what ~= "here" then return false end
+
+[coop_left] Friends / A friend has left | coop multiplayer player disconnected
+out: >, name:text
+on: coop_event(what, line, name)
+take: if what ~= "left" then return false end
+
+[coop_fell] Friends / The player falls | coop multiplayer death down
+about: The player does not die while friends are here, but lies and gets up near them
+out: >
+on: coop_fell()
+
+[coop_word] Friends / Somebody says | coop chat message
+out: >, who:text, text:text
+on: coop_chat(who, text)
+
+[coop_told] Friends / Event from a friend | coop multiplayer replicated custom
+about: Comes in the games of all friends when one of them sends an event to everybody
+in: !name:text=event
+out: >, number:number
+on: @told(number, who)
+
+[coop_open] Friends / Open the world | coop multiplayer host server start
+about: Friends may come by the invitation, the choices of the player are taken from the settings
+in: >
+out: >
+run: gre_coop.open()
+
+[coop_close] Friends / Close the world | coop multiplayer stop leave
+in: >
+out: >
+run: clair_net.leave()
+
+[coop_say] Friends / Say to friends | coop chat message
+in: >, text:text=
+out: >
+run: gre_coop.chat($text)
+
+[coop_tell] Friends / Send an event to everybody | coop multiplayer replicate multicast
+in: >, !name:text=event, number:number=0
+out: >
+run: gre_coop.tell_all($name, $number)
+
+[coop_fire] Friends / Friendly fire | coop multiplayer damage team
+in: >, on:flag=true
+out: >
+run: gre_coop.friendly_fire($on)
+
+[coop_on] Friends / Are friends here | coop multiplayer active
+out: yes:flag
+is: gre_coop.active()
+
+[coop_owner] Friends / Is this the game of the host | coop multiplayer authority server
+about: The world is counted by the host. True also while the player is alone
+out: yes:flag
+is: not gre_coop.guest()
+
+[coop_count] Friends / Players in the world | coop multiplayer number
+out: number:number
+is: #gre_coop.players() + 1
+
+[coop_near] Friends / Nearest player | coop multiplayer closest
+in: place:place
+out: who:object
+is: gre_coop.nearest($place)
+
+# A match of two sides, its rules stand in gamma_ray\match.ltx
+[match_begin] Match / Begin a match | deathmatch team bots round game mode
+about: Two sides fight from the starts of the map. So many people on every side, bots among them; 0 for an empty map
+in: >, size:number=5
+out: >
+run: gre_match.begin($size > 0 and $size or nil)
+
+[match_finish] Match / End the match | deathmatch stop
+in: >
+out: >
+run: gre_match.finish()
+
+[match_side] Match / Choose a side | deathmatch team join
+in: >, side:number=1
+out: >
+run: gre_match.choose($side)
+
+[match_bots] Match / Call bots | deathmatch team add bot
+about: So many bots will be on this side. Only the host calls them
+in: >, side:number=1, count:number=5
+out: >
+run: gre_match.call($side, $count)
+
+[match_buy] Match / Buy | deathmatch shop weapon money
+in: >, !thing:section=medkit
+out: >
+run: gre_match.buy($thing)
+
+[match_score] Match / Score of a side | deathmatch kills points
+in: side:number=1
+out: score:number
+is: gre_match.state() and gre_match.state().score[$side] or 0
+
+[match_left] Match / Time left | deathmatch clock seconds round
+out: seconds:number
+is: gre_match.left()
+
+[match_killed] Match / Somebody is killed | deathmatch frag death score
+out: >, killer:text, who:text, killer_side:number, side:number
+on: match_kill(killer, who, killer_side, side)
+
+[match_round] Match / A round begins | deathmatch start
+out: >, round:number
+on: match_round(round)
+
+[match_over] Match / A round is over | deathmatch win winner
+about: The number of the side that won, 0 for a draw
+out: >, side:number
+on: match_over(side)

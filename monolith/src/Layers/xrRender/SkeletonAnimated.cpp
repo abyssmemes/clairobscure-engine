@@ -255,7 +255,7 @@ void CKinematicsAnimated::LL_FadeCycle(u16 part, float falloff, u8 mask_channel 
 		B.set_falloff_state();
 		B.blendFalloff = falloff;
 		//B.blendAccrue		= B.timeCurrent;
-		if (B.stop_at_end) B.stop_at_end_callback = FALSE; // callback не должен приходить!
+		if (B.stop_at_end) B.stop_at_end_callback = FALSE; // callback пїЅпїЅ пїЅпїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅ!
 	}
 }
 
@@ -955,7 +955,7 @@ void CKinematicsAnimated::LL_BoneMatrixBuild(u16 bone_id, CBoneInstance& bi, con
 	Fmatrix RES;
 	RES.mk_xform(Result.Q, Result.T);
 	
-	if (LL_GetBoneVisible(bone_id))
+	if (closeCuts || LL_GetBoneVisible(bone_id)) // a lost limb keeps its place for the legs on the ground and for physics
 	{
 		bi.mTransform.mul_43(*parent, RES);
 		bi.mTransformHidden.set(bi.mTransform);

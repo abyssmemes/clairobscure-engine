@@ -1,8 +1,10 @@
 #include "stdafx.h"
 #pragma hdrstop
+#include "GammaCompile.h"
 #include "GammaWater.h"
 #include "GammaWaterShader.h"
 #include "GammaClouds.h"
+#include "GammaRays.h"
 #include "GammaFrameLog.h"
 #include "GammaKeepState.h"
 #include "../../xrEngine/environment.h"
@@ -44,7 +46,7 @@ std::vector<Fvector> splashes;
 struct Edit { const char *shader, *line, *put; };
 const Edit edits[] = {
 	{"ssfx_water_ssr", "float4 main( vf I ) : SV_Target\n", "%s"},
-	{"ssfx_water_ssr", "refl_skybox = SSFX_calc_sky(vreflect) * G_SSR_WATER_SKY_REFLECTION;", "refl_skybox = gammaSky(SSFX_calc_sky(vreflect) * G_SSR_WATER_SKY_REFLECTION, vreflect);"},
+	{"ssfx_water_ssr", "refl_skybox = SSFX_calc_sky(vreflect) * G_SSR_WATER_SKY_REFLECTION;", "refl_skybox = gammaReal(gammaSky(SSFX_calc_sky(vreflect) * G_SSR_WATER_SKY_REFLECTION, vreflect), PosTc);"},
 	{"ssfx_water", "float4 main( vf I ) : SV_Target\n", "%s"},
 	{"ssfx_water", "\tWaves_Normal += float3(Ripples, 0) * is_raining;\n",
 		"\tWaves_Normal += float3(Ripples, 0) * is_raining;\n\tfloat3 gammaAt = I.v2point_w + eye_position;\n\tfloat2 gammaRing = gammaRings(gammaAt);\n\tWaves_Normal.xy += gammaRing * .12;\n"},
@@ -76,7 +78,7 @@ bool createWet()
 	auto build = [](const char* entry, const char* target)
 	{
 		ID3DBlob *code = nullptr, *errors = nullptr;
-		if (FAILED(D3DCompile(GammaWetDraw, sizeof(GammaWetDraw) - 1, "GammaWet", nullptr, nullptr, entry, target, D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &code, &errors)))
+		if (FAILED(GammaCompile(GammaWetDraw, sizeof(GammaWetDraw) - 1, "GammaWet", nullptr, nullptr, entry, target, D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &code, &errors)))
 			Msg("! GRE wet: %s", errors ? (LPCSTR)errors->GetBufferPointer() : "not compiled");
 		_RELEASE(errors);
 		return code;
@@ -121,7 +123,7 @@ bool create()
 	tried = true;
 	auto* d = HW.pDevice;
 	ID3DBlob *code = nullptr, *errors = nullptr;
-	if (FAILED(D3DCompile(GammaWaterRings, sizeof(GammaWaterRings) - 1, "GammaWater", nullptr, nullptr, "ringCS", "cs_5_0", D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &code, &errors)))
+	if (FAILED(GammaCompile(GammaWaterRings, sizeof(GammaWaterRings) - 1, "GammaWater", nullptr, nullptr, "ringCS", "cs_5_0", D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &code, &errors)))
 		Msg("! GRE water: %s", errors ? (LPCSTR)errors->GetBufferPointer() : "not compiled");
 	bool ok = code && SUCCEEDED(d->CreateComputeShader(code->GetBufferPointer(), code->GetBufferSize(), nullptr, &shader));
 	_RELEASE(code);
@@ -356,7 +358,8 @@ void bind()
 	const Fvector eye = Device.vCameraPosition;
 	const float on = _min(amount, 1.f);
 	v[0].set((c.then[0] + Side / 2) * Cell, (c.then[1] + Side / 2) * Cell, 1 / (Side * Cell), awake > Device.dwTimeGlobal ? on * 9.f : 0.f);
-	v[1].set(clampr(e.wind_velocity / 900.f, 0.f, 1.f), 1 - on, 0, 0);
+	ID3D11ShaderResourceView* mirror = GammaRays::water();
+	v[1].set(clampr(e.wind_velocity / 900.f, 0.f, 1.f), 1 - on, mirror ? 1.f : 0.f, 0);
 	Fvector sun = Fvector().invert(e.sun_dir);
 	sun.normalize_safe();
 	const float strongest = _max(e.sun_color.x, _max(e.sun_color.y, e.sun_color.z));
@@ -372,8 +375,8 @@ void bind()
 	if (FAILED(HW.pContext->Map(data, 0, D3D11_MAP_WRITE_DISCARD, 0, &map))) return;
 	CopyMemory(map.pData, v, sizeof(v));
 	HW.pContext->Unmap(data, 0);
-	ID3D11ShaderResourceView* views[] = {reads[front], dataView, GammaClouds::dome(), cloud.view};
-	HW.pContext->PSSetShaderResources(Slot, 4, views);
+	ID3D11ShaderResourceView* views[] = {reads[front], dataView, GammaClouds::dome(), cloud.view, mirror};
+	HW.pContext->PSSetShaderResources(Slot, 5, views);
 }
 
 void close()

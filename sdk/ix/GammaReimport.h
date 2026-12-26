@@ -22,7 +22,7 @@ class Reimport {
             }
             auto path=(root/relative).lexically_normal();
             const auto ext=path.extension().wstring();
-            if (_wcsicmp(ext.c_str(),L".group") && _wcsicmp(ext.c_str(),L".grw") && _wcsicmp(ext.c_str(),L".object") && !TextDocument::accepts(path)) return;
+            if (_wcsicmp(ext.c_str(),L".group") && _wcsicmp(ext.c_str(),L".grw") && _wcsicmp(ext.c_str(),L".grbp") && _wcsicmp(ext.c_str(),L".object") && !TextDocument::accepts(path)) return;
             std::lock_guard<std::mutex> guard(mutex);
             pending[path]=GetTickCount64()+180;
             notified.notify_one();

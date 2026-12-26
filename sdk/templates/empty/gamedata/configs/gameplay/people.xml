@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="windows-1251"?>
+<xml>
+	<character id="actor">
+		<class>actor</class>
+		<specific_character>actor</specific_character>
+	</character>
+	<specific_character id="actor" no_random="1">
+		<name>Player</name>
+		<icon>ui_inGame2_Hero</icon>
+		<bio></bio>
+		<class>actor</class>
+		<community>actor</community>
+		<rank>0</rank>
+		<reputation>0</reputation>
+		<money min="0" max="0" infinitive="0"/>
+		<visual>actors\stalker_hero\stalker_hero_1</visual>
+		<supplies></supplies>
+	</specific_character>
+	<character id="person">
+		<class>person</class>
+		<specific_character>person</specific_character>
+	</character>
+	<specific_character id="person" no_random="1">
+		<name>Stranger</name>
+		<icon>ui_inGame2_Hero</icon>
+		<bio></bio>
+		<class>person</class>
+		<community>stalker</community>
+		<rank>100</rank>
+		<reputation>0</reputation>
+		<money min="0" max="0" infinitive="0"/>
+		<visual>actors\stalker_hero\stalker_hero_1</visual>
+		<snd_config></snd_config>
+		<supplies></supplies>
+	</specific_character>
+</xml>

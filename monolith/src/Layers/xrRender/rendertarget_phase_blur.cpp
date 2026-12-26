@@ -628,10 +628,12 @@ void CRenderTarget::phase_ssfx_sss()
 
 };
 
+// The lamps of this effect live here between frames, a deleted one leaves by itself
+light* LightSlot[8];
+
 void CRenderTarget::phase_ssfx_sss_ext(light_Package& LP)
 {
 	static shared_str strLights("lights_data");
-	static light* LightSlot[8];
 	static u32 sss_currentframe;
 	void* LightData = nullptr;
 	Fvector4 Lights_Array[8];

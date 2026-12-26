@@ -22,6 +22,8 @@ if(LAND){
     for(let j=1;j<gz-1;j++)for(let i=1;i<gx-1;i++){const q=j*gx+i;if(Math.min(road[q],road[q+1],road[q+gx],road[q+gx+1])>18||kind[q]===4)continue;
         const X0c=Math.ceil((GX+i*G)/CELL),X1c=Math.ceil((GX+(i+1)*G)/CELL),Z0c=Math.ceil((GZ+j*G)/CELL),Z1c=Math.ceil((GZ+(j+1)*G)/CELL);if(Math.max(Math.abs(Y[q]-Y[q+1]),Math.abs(Y[q]-Y[q+gx]),Math.abs(Y[q+1]-Y[q+gx+1]),Math.abs(Y[q+gx]-Y[q+gx+1]))>G*.85)continue;
         for(let x=X0c;x<X1c;x++)for(let z=Z0c;z<Z1c;z++){if(taken.has(key(x,z)))continue;const a=(x*CELL-GX)/G-i,b=(z*CELL-GZ)/G-j;if((road[q]*(1-a)+road[q+1]*a)*(1-b)+(road[q+gx]*(1-a)+road[q+gx+1]*a)*b>16)continue;cx.push(x);cz.push(z);y.push((Y[q]*(1-a)+Y[q+1]*a)*(1-b)+(Y[q+gx]*(1-a)+Y[q+gx+1]*a)*b);}}
+    // Clearings beside the roads, found by world-wild.mjs
+    if(fs.existsSync(`${LAND}/wild.bin`)){const w=rd('wild.bin',Int32Array),h=new Float32Array(w.buffer,w.byteOffset,w.length),had=cx.length;for(let i=0;i<w.length;i+=3){if(taken.has(key(w[i],w[i+1])))continue;cx.push(w[i]);cz.push(w[i+1]);y.push(h[i+2]);}console.log('cells of the clearings',cx.length-had);}
     L={n:'land',count:cx.length,cx:Int32Array.from(cx),cz:Int32Array.from(cz),y:Float32Array.from(y),land:true};maps.push(L);total+=L.count;for(let i=0;i<L.count;i++){x0=Math.min(x0,cx[i]);x1=Math.max(x1,cx[i]);z0=Math.min(z0,cz[i]);z1=Math.max(z1,cz[i]);lo=Math.min(lo,y[i]);hi=Math.max(hi,y[i]);}
     console.log('cells on the roads',L.count);
 }
@@ -51,5 +53,7 @@ if(L){
 }
 createHash('md5').update(out.subarray(56)).digest().copy(out,40);
 fs.writeFileSync(OUT,out);
+// The rooms are to be added again after these cells
+{const J=JSON.parse(fs.readFileSync(WORLD,'utf8'));if('cells' in J){delete J.cells;fs.writeFileSync(WORLD,JSON.stringify(J,null,1));}}
 let last=-1;for(let i=0;i<total;i++){const v=out.readUInt32LE(56+i*NODE+22);if(v<last)throw Error('Not sorted');if(v===last)double++;last=v;}
 console.log('floors above one another',double,'size',(out.length/2**20).toFixed(0),'MB');

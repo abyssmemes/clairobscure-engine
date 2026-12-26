@@ -1,0 +1,88 @@
+-- A living model inside a window of the interface: the player in the inventory, a person one talks to, a thing to look at.
+-- The engine draws it into the texture $user$clair_doll, here is who stands there, how the light falls and how the mouse turns it.
+-- One model at a time; nothing is drawn and no memory is taken while nobody shows it.
+local box, body, key, yaw, at, turning, asked
+local first = 2.85
+
+local function stage(f) -- the menu keeps its own stage
+	clair.window(true)
+	local ok, why = pcall(f)
+	clair.window(false)
+	if not ok then printf("! gre_doll: %s", why) end
+end
+local function bare(v) return (v:gsub("%.ogf$", "")) end
+local function area(w) local r = Frect() w:GetAbsoluteRect(r) return r.x1, r.y1, r.x2 - r.x1, r.y2 - r.y1 end
+local function motions(gun)
+	local n = gun and ini_sys:r_float_ex(gun, "animation_slot") or 0
+	return string.format("norm_idle_0+norm_torso_%d_idle_1,norm_idle_0+norm_torso_0_idle_1,norm_idle_0,stand_idle_0,idle,stand_idle", n)
+end
+
+-- what: an object of the game or the name of a model; gun: the section of a weapon for the hands
+function put(what, gun)
+	if not box or not clair then return end
+	local thing = type(what) == "string"
+	local v = bare(thing and what or what:get_visual_name())
+	if not thing and gun == nil then
+		local item = what:active_item()
+		if not (item and IsWeapon(item)) then item = what:item_in_slot(3) or what:item_in_slot(2) end -- put away: the main one
+		gun = item and IsWeapon(item) and item:section() or false
+	end
+	if gun and not (ini_sys:r_string_ex(gun, "visual") and ini_sys:line_exist(gun, "position")) then gun = false end
+	local name = v .. "|" .. tostring(gun)
+	if key == name then return end
+	key = name
+	stage(function()
+		clair.drop_models()
+		body = clair.model(v, motions(gun), "")
+		clair.act(body, motions(gun))
+		if gun then clair.hold(body, gun) end
+		clair.place(body, 0, 0, 0, yaw, 0, 0)
+	end)
+end
+
+-- Opens the picture: w is any static of a window
+function show(w, what, gun)
+	if not clair or not clair.window then return false end
+	hide()
+	box, key, yaw, at, turning = w, nil, first, nil, false
+	w:InitTexture("$user$clair_doll")
+	w:SetStretchTexture(true)
+	w:SetTextureRect(Frect():set(0, 0, 720, 1080))
+	local _, _, a, b = area(w)
+	stage(function()
+		clair.clear()
+		for k, v in pairs({fog = 0, sky = 0, colour = 1, reach = 2.2, power = 2.6, around = 0.42, rim = 1.3, wind = 0, grain = 0, shade = 0}) do clair.set(k, v) end
+		clair.sun(0.55, -0.75, 0.6)
+		clair.camera(0, 1.0, -3.9, 0, 0.93, 0, 29)
+		clair.aspect(a * (device().width / 1024) / math.max(1, b * (device().height / 768)))
+		clair.show(true)
+	end)
+	put(what, gun)
+	return true
+end
+
+-- Every picture while it is open: the mouse turns the model
+function update()
+	if not box or not body then return end
+	local c = GetCursorPosition()
+	local x, y, a, b = area(box)
+	local over = c.x > x and c.x < x + a and c.y > y and c.y < y + b
+	if clair.held(0) and at and ((over and not asked) or turning) then
+		turning = true
+		yaw = yaw - (c.x - at) * 0.012
+		stage(function() clair.place(body, 0, 0, 0, yaw, 0, 0) end)
+	else turning = false end
+	asked = clair.held(0) and not turning -- a press that began elsewhere does not turn it
+	at = c.x
+end
+
+function hide()
+	if not box then return end
+	box, body, key = nil, nil, nil
+	stage(function() clair.show(false) clair.clear() end)
+end
+function shown() return box ~= nil end
+
+function on_game_start()
+	RegisterScriptCallback("actor_on_net_destroy", hide)
+end

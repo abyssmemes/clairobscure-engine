@@ -129,8 +129,15 @@ void CSector::traverse(CFrustum& F, _scissor& R_scissor)
 
 	// Search visible portals and go through them
 	sPoly S, D;
+	if (m_portal_spheres.size() != m_portals.size())
+	{
+		m_portal_spheres.clear();
+		for (CPortal* portal : m_portals) m_portal_spheres.push_back(portal->S);
+	}
 	for (u32 I = 0; I < m_portals.size(); I++)
 	{
+		// Early-out sphere
+		if (!F.testSphere_dirty(m_portal_spheres[I].P, m_portal_spheres[I].R)) continue;
 		if (m_portals[I]->marker == PortalTraverser.i_marker) continue;
 
 		CPortal* PORTAL = m_portals[I];
@@ -147,9 +154,6 @@ void CSector::traverse(CFrustum& F, _scissor& R_scissor)
 			if (pSector == this) continue;
 			if (pSector == PortalTraverser.i_start) continue;
 		}
-
-		// Early-out sphere
-		if (!F.testSphere_dirty(PORTAL->S.P, PORTAL->S.R)) continue;
 
 		// SSA	(if required)
 		if (PortalTraverser.i_options & CPortalTraverser::VQ_SSA)

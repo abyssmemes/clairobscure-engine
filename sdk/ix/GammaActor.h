@@ -1,5 +1,6 @@
 #pragma once
 #include "GammaMotion.h"
+#include "GammaMaterial.h"
 #include "Viewports/IViewport.h"
 
 namespace GammaSDK {
@@ -52,9 +53,12 @@ public:
     }
 };
 
+inline std::function<void(const std::string& material)> tellGame; // the running game shows a changed material at once
 class ActorPreview final : public Asset {
     ActorView& view;
     MotionSettings settings;
+    Material material;
+    std::string trouble;
     void applySpeed() {
         if (current<0) return;
         const float speed=settings.speed(view.animated,clips[current].id);
@@ -95,7 +99,12 @@ class ActorPreview final : public Asset {
         UI->RedrawScene();
     }
 public:
-    explicit ActorPreview(ActorView& source):view(source) {
+    Material& look() { return material; }
+    bool play(const std::string& name) {
+        for (int i=0;i<int(clips.size());++i) if (!_stricmp(clips[i].name.c_str(),name.c_str())) { play(i); return true; }
+        return false;
+    }
+    ActorPreview(ActorView& source,const char* name):view(source),material(history,this,name) {
         auto* a=view.animated;
         if (!a) return;
         for (u16 slot=0;slot<a->LL_MotionsSlotCount();++slot) {
@@ -127,8 +136,29 @@ public:
         }
         if (!clips.empty()) play((std::max)(0,selected));
     }
-    bool dirty() override { return settings.dirty(); }
-    bool save() override { return settings.write(view.animated,true); }
+    bool dirty() override { return settings.dirty() || material.dirty(); }
+    bool save() override {
+        if (settings.dirty() && !settings.write(view.animated,true)) return false;
+        if (!material.dirty()) return true;
+        trouble.clear();
+        if (!material.save(trouble)) return false;
+        for (auto& one:material.news) if (tellGame) tellGame(one);
+        material.news.clear();
+        // The view shows the model with its new pictures
+        // So do the things of the scene: the old model leaves the memory with its last user
+        std::vector<CLE_Visual*> users;
+        for (auto* one:Scene->ListObj(OBJCLASS_SPAWNPOINT)) {
+            auto* v=static_cast<CSpawnPoint*>(one)->m_SpawnData.m_Visual;
+            if (v && v->source && v->source->visual_name.size() && !_stricmp(*v->source->visual_name,material.name().c_str())) users.push_back(v);
+        }
+        for (auto* v:users) ::Render->model_Delete(v->visual,true);
+        ::Render->model_Delete(view.visual,true);
+        view.load(material.name().c_str());
+        for (auto* v:users) v->OnChangeVisual();
+        if (view.animated && current>=0) play(current);
+        UI->RedrawScene();
+        return true;
+    }
     void tools() override {
         if (ImGui::Button("Frame model")) view.frame();
         if (current<0) return;
@@ -146,8 +176,13 @@ public:
         if (active->playing) UI->RedrawScene();
     }
     void inspect() override {
-        if (!view.rig) return;
+        if (!trouble.empty()) ImGui::TextWrapped("%s",trouble.c_str());
+        if (!view.rig) { material.draw(); return; }
         if (ImGui::BeginTabBar("Actor tools")) {
+            if (!material.empty() && ImGui::BeginTabItem("Materials")) {
+                material.draw();
+                ImGui::EndTabItem();
+            }
             if (!clips.empty() && ImGui::BeginTabItem("Animations")) {
                 ImGui::TextUnformatted(clips[current].name.c_str());
                 const auto id=clips[current].id;

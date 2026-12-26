@@ -1,4 +1,5 @@
 #include "stdafx.h"
+#include "GammaHost.h"
 #include "resource.h"
 #include "dedicated_server_only.h"
 
@@ -69,8 +70,22 @@ PROTECT_API void CRenderDevice::Initialize()
 		SetRect(&rc, 0, 0, 640, 480);
 		AdjustWindowRect(&rc, m_dwWindowStyle, FALSE);
 
+		if (const HWND owner = GammaHost::owner())
+		{
+			const RECT r = GammaHost::place();
+			m_hWnd = CreateWindowEx(WS_EX_TOOLWINDOW, wndclass, "Clair Obscure Engine", m_dwWindowStyle = WS_POPUP,
+				r.left, r.top, r.right - r.left, r.bottom - r.top, owner, 0, hInstance, 0L);
+			b_is_Active = TRUE; // the editor brings the window out later, the loading does not wait for it
+		}
 		// Create the render window
-		m_hWnd = CreateWindowEx(WS_EX_TOPMOST,
+		// A copy for checks (-gre_quiet) works aside: it is not seen, takes neither the mouse nor the front, and gives way to others
+		else if (strstr(Core.Params, "-gre_quiet"))
+		{
+			SetPriorityClass(GetCurrentProcess(), BELOW_NORMAL_PRIORITY_CLASS);
+			m_hWnd = CreateWindowEx(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, wndclass, "Clair Obscure Engine", m_dwWindowStyle = WS_POPUP, -8000, 0, 640, 360, 0L, 0, hInstance, 0L);
+			b_is_Active = TRUE;
+		}
+		else m_hWnd = CreateWindowEx(WS_EX_TOPMOST,
 		                        wndclass, "Clair Obscure Engine", m_dwWindowStyle,
 		                        /*rc.left, rc.top, */CW_USEDEFAULT, CW_USEDEFAULT,
 		                        (rc.right - rc.left), (rc.bottom - rc.top), 0L,

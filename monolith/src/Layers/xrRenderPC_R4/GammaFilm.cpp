@@ -43,7 +43,10 @@ bool ok(HRESULT result, LPCSTR what)
 bool open(LPCSTR file, int megabits)
 {
 	wchar_t path[MAX_PATH];
-	MultiByteToWideChar(CP_ACP, 0, file, -1, path, MAX_PATH);
+	string_path name;
+	xr_strcpy(name, file);
+	GammaLetters::path(name, sizeof(name));
+	MultiByteToWideChar(CP_UTF8, 0, name, -1, path, MAX_PATH);
 	const u32 rate = GammaFilm::rate;
 	IMFAttributes* wish = nullptr;
 	IMFMediaType *to = nullptr, *from = nullptr;
@@ -280,7 +283,11 @@ void savePicture(ID3D11Texture2D* screen)
 	_RELEASE(copy);
 }
 
-void shot(LPCSTR file) { xr_strcpy(still, file); }
+void shot(LPCSTR file)
+{
+	xr_strcpy(still, file);
+	GammaLetters::path(still, sizeof(still));
+}
 
 void frame()
 {

@@ -15,6 +15,9 @@ R_occlusion::~R_occlusion(void)
 
 void R_occlusion::occq_create(u32 limit)
 {
+#ifdef USE_DX11
+	++born;
+#endif
 	enabled = strstr(Core.Params, "-no_occq") ? FALSE : TRUE;
 	pool.reserve(limit);
 	used.reserve(limit);
@@ -101,6 +104,11 @@ bool R_occlusion::occq_ready(u32 ID)
 	occq_result fragments;
 	return HW.pContext->GetData(used[ID].Q, &fragments, sizeof(fragments), D3D11_ASYNC_GETDATA_DONOTFLUSH) != S_FALSE;
 }
+
+void R_occlusion::occq_drop(u32& ID)
+{
+	if (enabled && ID < used.size() && used[ID].Q) giveBack(ID);
+}
 #endif
 
 R_occlusion::occq_result R_occlusion::occq_get(u32& ID)
@@ -136,7 +144,12 @@ R_occlusion::occq_result R_occlusion::occq_get(u32& ID)
 	if (hr == D3DERR_DEVICELOST) fragments = 0xffffffff;
 
 	if (0 == fragments) RImplementation.stats.o_culled ++;
+	giveBack(ID);
+	return fragments;
+}
 
+void R_occlusion::giveBack(u32& ID)
+{
 	// insert into pool (sorting in decreasing order)
 	_Q& Q = used[ID];
 	if (pool.empty()) pool.push_back(Q);
@@ -151,5 +164,4 @@ R_occlusion::occq_result R_occlusion::occq_get(u32& ID)
 	used[ID].Q = 0;
 	fids.push_back(ID);
 	ID = 0;
-	return fragments;
 }

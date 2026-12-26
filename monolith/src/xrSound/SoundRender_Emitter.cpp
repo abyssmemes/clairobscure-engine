@@ -5,9 +5,11 @@
 #include "soundrender_core.h"
 #include "soundrender_source.h"
 #include "soundrender_targetA.h"
+#include "GammaMixer.h"
 
 extern u32 psSoundModel;
 extern float psSoundVEffects;
+XRSOUND_API extern float psSoundCull;
 
 void CSoundRender_Emitter::set_position(const Fvector& pos)
 {
@@ -41,6 +43,8 @@ CSoundRender_Emitter::CSoundRender_Emitter(void)
 	bStopping = FALSE;
 	bRewind = FALSE;
 	iPaused = 0;
+	bus = -1;
+	bus_stamp = 0;
 	fTimeStarted = 0.0f;
 	fTimeToStop = 0.0f;
 	fTimeToPropagade = 0.0f;
@@ -48,6 +52,12 @@ CSoundRender_Emitter::CSoundRender_Emitter(void)
 	starting_delay = 0.f;
 	priority_scale = 1.f;
 	m_cur_handle_cursor = 0;
+}
+
+bool CSoundRender_Emitter::audible()
+{
+	if (bus_stamp != GammaMixer::current()) bus = GammaMixer::bus(source()->file_name(), owner_data->s_type == st_Music, bus_stamp);
+	return !GammaMixer::on || smooth_volume * GammaMixer::gain(bus) >= psSoundCull;
 }
 
 CSoundRender_Emitter::~CSoundRender_Emitter(void)

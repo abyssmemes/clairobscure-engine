@@ -1,4 +1,5 @@
 #include "stdafx.h"
+#include "GammaStageDraw.h"
 #include "GammaScale.h"
 #include "GammaHaze.h"
 #include "GammaLamps.h"
@@ -556,6 +557,7 @@ CRenderTarget::CRenderTarget()
 			rt_Generic_temp.create("$user$generic_temp", w, h, D3DFMT_A8R8G8B8, RImplementation.o.dx10_msaa ? SampleCount : 1);
 		}
 
+		rt_doll.create("$user$clair_doll", GammaStageDraw::DollWide, GammaStageDraw::DollTall, D3DFMT_A8R8G8B8);
 		rt_dof.create(r2_RT_dof, w, h, RImplementation.o.dx11_hdr10 ? D3DFMT_A16B16G16R16F : D3DFMT_A8R8G8B8);
 
 		if (RImplementation.o.dx11_hdr10) {

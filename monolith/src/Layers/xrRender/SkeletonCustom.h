@@ -143,6 +143,7 @@ protected:
 	s32 UCalc_Visibox;
 	bool UCalc_ThisFrame;
 
+	bool closeCuts = false;
 	Flags64 visimask;
 	Flags64 hidden_bones;
 
@@ -275,11 +276,18 @@ public:
 	void LL_SetBoneVisible(u16 bone_id, BOOL val, BOOL bRecursive);
 	u64 _BCL LL_GetBonesVisible() { return visimask.get(); }
 	void LL_SetBonesVisible(u64 mask);
+	void LL_CloseCuts(bool on) { closeCuts = on; }
+	void closeLost();
 
 	// Main functionality
 	virtual void CalculateBones(BOOL bForceExact = FALSE); // Recalculate skeleton
 	void CalculateBones_Invalidate();
-	u32 PoseTime() const { return UCalc_Time; }
+	// The same in three steps for many bodies at once: the first and the last on the main thread, one by one,
+	// placeBones on any core. The first tells whether there is anything to place, and whether it may be done apart.
+	bool startBones();
+	void placeBones();
+	void finishBones() { if (Update_Callback) Update_Callback(this); }
+	u32 _BCL PoseTime() const override { return UCalc_Time; }
 
 	void Callback(UpdateCallback C, void* Param)
 	{

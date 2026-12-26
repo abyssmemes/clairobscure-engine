@@ -94,6 +94,8 @@ local function watch() -- tells why nothing happens
     said=at; beat=time_continual()
 end
 function on_game_start()
+    -- hints of the pack stop the time until somebody closes them
+    if npe_mcm then local get=npe_mcm.npe_get_setting; npe_mcm.npe_get_setting=function(g,n) if g=="general" and n=="enable" then return false end return get(g,n) end end
     AddUniqueCall(watch)
     RegisterScriptCallback("actor_on_update",tick)
     RegisterScriptCallback("on_before_surge",function(flags) flags.allow=false end)

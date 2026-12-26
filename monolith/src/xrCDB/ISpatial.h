@@ -204,6 +204,7 @@ public:
 	//void							destroy			();
 	void insert(ISpatial* S);
 	void remove(ISpatial* S);
+	void move(ISpatial* S);
 	void update(u32 nodes = 8);
 	BOOL verify();
 

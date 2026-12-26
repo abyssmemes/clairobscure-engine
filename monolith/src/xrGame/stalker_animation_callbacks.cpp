@@ -115,6 +115,9 @@ static void _BCL callback_rotation_blend(CBoneInstance* const bone)
 
 void CStalkerAnimationManager::assign_bone_callbacks()
 {
+	gre_bones_apart[0] = &callback_rotation;
+	gre_bones_apart[1] = &callback_rotation_blend;
+
 	IKinematics* kinematics = smart_cast<IKinematics*>(m_visual);
 	VERIFY(kinematics);
 

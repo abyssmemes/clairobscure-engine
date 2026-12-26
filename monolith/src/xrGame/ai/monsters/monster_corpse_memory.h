@@ -7,6 +7,7 @@ class CMonsterCorpseMemory
 {
 	CBaseMonster* monster;
 	TTime time_memory;
+	u32 next_smell = 0;
 
 	CORPSE_MAP m_objects;
 

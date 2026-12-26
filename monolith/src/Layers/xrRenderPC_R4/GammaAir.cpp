@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "../../xrCore/GammaCold.h"
 #pragma hdrstop
+#include "GammaCompile.h"
 #include "GammaAir.h"
 #include "GammaAirShader.h"
 #include "GammaCold.h"
@@ -21,6 +22,7 @@
 #include <string>
 #include <unordered_map>
 #include <vector>
+#include "../../xrCore/GammaTables.h"
 
 extern Fvector4 ps_ssfx_wind_grass;
 extern float ps_r2_sun_lumscale, ps_r2_sun_lumscale_hemi;
@@ -91,7 +93,7 @@ ID3DBlob* compile(const char* body, const char* entry, const char* target)
 {
 	const std::string text = std::string(GammaAirCommon) + body;
 	ID3DBlob *code = nullptr, *errors = nullptr;
-	if (FAILED(D3DCompile(text.c_str(), text.size(), "GammaAir", nullptr, nullptr, entry, target,
+	if (FAILED(GammaCompile(text.c_str(), text.size(), "GammaAir", nullptr, nullptr, entry, target,
 		D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &code, &errors)))
 	{
 		Msg("! GRE air: %s: %s", entry, errors ? (LPCSTR)errors->GetBufferPointer() : "not compiled");
@@ -358,7 +360,7 @@ void lamps(const Fvector& eye)
 	for (u32 i = 0; i < count; ++i)
 		still_[i] = close[i]->position.distance_to(eye) > .6f && close[i]->range > 3 ? rests(close[i]) : 0.f;
 	before.swap(seen);
-	u32 still = 0;
+	u32 still = 0, bulbs = 0;
 	// The lamps that hang somewhere come first: insects gather around them, not around the torch of the player.
 	for (int pass = 0; pass < 2; ++pass)
 		for (u32 i = 0, n = pass ? still : 0; i < count; ++i)
@@ -370,12 +372,13 @@ void lamps(const Fvector& eye)
 			const bool spot = l.flags.type == IRender_Light::SPOT;
 			c.lampDir[n].set(l.direction.x, l.direction.y, l.direction.z, spot ? _cos(l.cone * .5f) : -2.f);
 			c.lampColor[n].set(l.color.r, l.color.g, l.color.b, still_[i]);
+			if (l.bulb && n < 6) bulbs |= 1 << n;
 			++n;
 			if (!pass) ++still;
 		}
 	c.world[2] = count;
 	c.world[3] = 0; // these have insects of their own
-	c.moths.set(0, float(_min(still, 6u)), halo, 0);
+	c.moths.set(0, float(_min(still, 6u)), halo, float(bulbs));
 }
 
 void send()
@@ -435,16 +438,15 @@ std::vector<Area> areas;
 
 void load()
 {
-	string_path path;
-	FS.update_path(path, "$game_config$", "gamma_ray\\air.ltx");
+	GammaTables::File file("air");
 	for (Rule& r : table) r = Rule();
 	areas.clear();
-	if (!FS.exist(path))
+	if (!file)
 	{
-		Msg("! GRE air: no table %s", path);
+		Msg("! GRE air: no table");
 		return;
 	}
-	CInifile ini(path);
+	CInifile& ini = *file.ini;
 	auto number = [&](LPCSTR s, LPCSTR k, float d) { return ini.line_exist(s, k) ? ini.r_float(s, k) : d; };
 	auto four = [&](LPCSTR s, LPCSTR k, float x, float y, float z, float w)
 	{
@@ -584,6 +586,8 @@ void clear()
 
 void step()
 {
+	static u32 seen = GammaTables::version;
+	if (GammaTables::again(seen)) load();
 	if (!on() || !create())
 	{
 		fresh = true;

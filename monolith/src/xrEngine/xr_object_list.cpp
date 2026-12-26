@@ -276,6 +276,20 @@ void CObjectList::Update(bool bForce)
 	// Destroy
 	if (!destroy_queue.empty())
 	{
+		// What belongs to the removed goes with them. All are looked over once here, not once for each removed object.
+		for (size_t known = 0; known != destroy_queue.size();)
+		{
+			known = destroy_queue.size();
+			for (Objects* list : {&objects_active, &objects_sleeping})
+				for (size_t i = 0; i < list->size(); ++i)
+				{
+					CObject* O = (*list)[i];
+					CObject* parent = O->H_Parent();
+					if (!parent || !parent->getDestroy() || O->getDestroy()) continue;
+					Msg("setDestroy called, but not-destroyed child found parent[%d] child[%d]", parent->ID(), O->ID(), Device.dwFrame);
+					O->setDestroy(TRUE);
+				}
+		}
 		// Info
 		for (Objects::iterator oit = objects_active.begin(); oit != objects_active.end(); oit++)
 			for (int it = destroy_queue.size() - 1; it >= 0; it--)
@@ -297,9 +311,9 @@ void CObjectList::Update(bool bForce)
 			for (; dIt != dIte; ++dIt)
 			{
 				(*It).m_Callback(*dIt);
-				g_hud->net_Relcase(*dIt);
 			}
 		}
+		for (CObject* gone : destroy_queue) g_hud->net_Relcase(gone);
 
 		// Destroy
 		for (int it = destroy_queue.size() - 1; it >= 0; it--)
@@ -539,6 +553,16 @@ void CObjectList::Destroy(CObject* O)
 	g_pGamePersistent->ObjectPool.destroy(O);
 }
 
+void CObjectList::forget(CObject* gone)
+{
+	for (Objects* list : {&objects_active, &objects_sleeping})
+		for (size_t i = 0; i < list->size(); ++i)
+			if ((*list)[i] != gone) (*list)[i]->net_Relcase(gone);
+	Sound->object_relcase(gone);
+	for (SRelcasePair& pair : m_relcase_callbacks) pair.m_Callback(gone);
+	g_hud->net_Relcase(gone);
+}
+
 void CObjectList::relcase_register(RELCASE_CALLBACK cb, int* ID)
 {
 #ifdef DEBUG
@@ -590,33 +614,7 @@ void CObjectList::register_object_to_destroy(CObject* object_to_destroy)
 #ifdef DEBUG
 	VERIFY(!registered_object_to_destroy(object_to_destroy));
 #endif
-	destroy_queue.push_back(object_to_destroy);
-
-	Objects::iterator it = objects_active.begin();
-	Objects::iterator it_e = objects_active.end();
-	for (; it != it_e; ++it)
-	{
-		CObject* O = *it;
-		if (!O->getDestroy() && O->H_Parent() == object_to_destroy)
-		{
-			Msg("setDestroy called, but not-destroyed child found parent[%d] child[%d]", object_to_destroy->ID(),
-			    O->ID(), Device.dwFrame);
-			O->setDestroy(TRUE);
-		}
-	}
-
-	it = objects_sleeping.begin();
-	it_e = objects_sleeping.end();
-	for (; it != it_e; ++it)
-	{
-		CObject* O = *it;
-		if (!O->getDestroy() && O->H_Parent() == object_to_destroy)
-		{
-			Msg("setDestroy called, but not-destroyed child found parent[%d] child[%d]", object_to_destroy->ID(),
-			    O->ID(), Device.dwFrame);
-			O->setDestroy(TRUE);
-		}
-	}
+	destroy_queue.push_back(object_to_destroy); // its children are found in Update
 }
 
 #ifdef DEBUG

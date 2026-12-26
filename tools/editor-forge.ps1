@@ -1,5 +1,6 @@
 #requires -Version 7.0
 # Build the GRE compiler with the same group semantics as LevelEditor.
+# With its GPU part: the light and the NPC grid are traced by the card where it has ray tracing.
 param([ValidateRange(1,16)][int]$Jobs=4)
 $ErrorActionPreference='Stop'
 $build=[IO.Path]::GetFullPath("$PSScriptRoot/../.build")
@@ -33,7 +34,8 @@ try {
     $alpha='crates/xrf-dds/src/file/dds_sdk_alpha_decoder.rs'
     $sectors='crates/xrf-rawdata/src/level/build/level_build_sectors.rs'
     $collector='crates/xrf-level-compiler/src/geometry/collision/geometry_collector.rs'
-    if ((git rev-parse HEAD) -ne $rev -or (git diff --name-only HEAD -- . ":(exclude)$file" ":(exclude)$impostors" ":(exclude)$lights" ":(exclude)$alpha" ":(exclude)$sectors" ":(exclude)$collector")) {
+    $classes='crates/xrf-spawn/src/data/meta/cls_id.rs'
+    if ((git rev-parse HEAD) -ne $rev -or (git diff --name-only HEAD -- . ":(exclude)$file" ":(exclude)$impostors" ":(exclude)$lights" ":(exclude)$alpha" ":(exclude)$sectors" ":(exclude)$collector" ":(exclude)$classes")) {
         throw 'Expected the pinned Forge tree without unrelated changes'
     }
     $upstream=(git show "HEAD:$file") -join [char]10
@@ -116,11 +118,37 @@ try {
     if ($current -ceq $upstream) {
         [IO.File]::WriteAllText((Join-Path $src $collector),$patch+[char]10)
     } elseif ($current -cne $patch) {throw 'Local changes to Forge vertex collector'}
+    # The table knows the sections of Call of Pripyat only. A project has its own people and things,
+    # the editor lists them with their classes in the file that XRF_SECTIONS names.
+    $upstream=(git show "HEAD:$classes") -join [char]10
+    $current=(Get-Content -LiteralPath $classes -Encoding utf8) -join [char]10
+    $patch=$upstream.Replace("    SECTION_TO_CLS_ID.get(section_name).cloned().ok_or_else(|| {",@'
+    static LISTED: std::sync::OnceLock<Vec<(String, String)>> = std::sync::OnceLock::new();
+    let listed: &Vec<(String, String)> = LISTED.get_or_init(|| {
+      std::env::var_os("XRF_SECTIONS")
+        .and_then(|path| std::fs::read_to_string(path).ok())
+        .unwrap_or_default()
+        .lines()
+        .filter_map(|line| line.split_once(' '))
+        .map(|(name, class)| (name.to_owned(), class.trim().to_owned()))
+        .collect()
+    });
+
+    SECTION_TO_CLS_ID.get(section_name).cloned().or_else(|| {
+      let (_, class) = listed.iter().find(|(name, _)| name == section_name)?;
+
+      Self::from_class_name(class).or_else(|| Self::from_class_name(&format!("{class}_S")))
+    }).ok_or_else(|| {
+'@.Replace([string][char]13,'').TrimEnd())
+    if ($patch -ceq $upstream) {throw 'Forge classes changed'}
+    if ($current -ceq $upstream) {
+        [IO.File]::WriteAllText((Join-Path $src $classes),$patch+[char]10)
+    } elseif ($current -cne $patch) {throw 'Local changes to Forge classes'}
     if (!(Test-Path "$build/rustup/toolchains/$rust-x86_64-pc-windows-msvc/bin/rustc.exe")) {
         rustup toolchain install $rust --profile minimal --no-self-update
         if ($LASTEXITCODE) {throw 'Cannot install pinned Rust toolchain'}
     }
-    cargo "+$rust" build --release --locked --no-default-features -p xrf-cli -j $Jobs *> "$build/xrf-build.log"
+    cargo "+$rust" build --release --locked -p xrf-cli -j $Jobs *> "$build/xrf-build.log"
     if ($LASTEXITCODE) {throw 'Forge build failed. See .build/xrf-build.log'}
     Get-Item 'target/release/xrf-cli.exe'
 } finally {

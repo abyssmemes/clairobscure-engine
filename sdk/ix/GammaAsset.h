@@ -1,4 +1,5 @@
 #pragma once
+#include "GammaTheme.h"
 #include "GammaPublication.h"
 #include "GammaHistory.h"
 

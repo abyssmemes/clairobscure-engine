@@ -629,6 +629,9 @@ protected:
 
 	//òðàññèðîâàíèå ïîëåòà ïóëè
 	virtual void FireTrace(const Fvector& P, const Fvector& D);
+public:
+	void echo_shot(const Fvector& P, const Fvector& D);
+protected:
 	virtual float GetWeaponDeterioration();
 
 	virtual void FireStart();

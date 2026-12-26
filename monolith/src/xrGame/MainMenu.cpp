@@ -1,4 +1,5 @@
 #include "stdafx.h"
+#include "../xrEngine/GammaHost.h"
 #include "MainMenu.h"
 #include "UI/UIDialogWnd.h"
 #include "ui/UIMessageBoxEx.h"
@@ -302,7 +303,8 @@ bool CMainMenu::ReloadUI()
 		CleanInternals();
 	}
 	::luabind::functor<void> ours;
-	if (ai().script_engine().functor("clair_menu.install", ours)) ours();
+	string_path own;
+	if (FS.exist(own, "$game_scripts$", "clair_menu.script") && ai().script_engine().functor("clair_menu.install", ours)) ours();
 	DLL_Pure* dlg = NEW_INSTANCE(TEXT2CLSID("MAIN_MNU"));
 	if (!dlg)
 	{
@@ -547,7 +549,7 @@ void CMainMenu::OnDeviceCreate()
 	RECT winRect;
 	GetClientRect(Device.m_hWnd, &winRect);
 	MapWindowPoints(Device.m_hWnd, nullptr, reinterpret_cast<LPPOINT>(&winRect), 2);
-	ClipCursor(&winRect);
+	GammaHost::clip(winRect);
 }
 
 

@@ -51,6 +51,7 @@ bool g_b_ClearGameCaptions = false;
 CUIGameCustom::~CUIGameCustom()
 {
 	delete_data(CustomStatics);
+	delete_data(left_windows);
 	g_b_ClearGameCaptions = false;
 }
 
@@ -81,10 +82,13 @@ void CUIGameCustom::OnFrame()
 	m_pMessagesWnd->Update();
 }
 
+bool g_show_captions = true; // pictures and words that scripts put over the screen, a cut-scene goes without them
+
 void CUIGameCustom::Render()
 {
-	for (StaticDrawableWrapper* item : CustomStatics)
-		item->Draw();
+	if (g_show_captions)
+		for (StaticDrawableWrapper* item : CustomStatics)
+			item->Draw();
 	Window->Draw();
 	CEntity* pEntity = smart_cast<CEntity*>(Level().CurrentEntity());
 	if (pEntity)
@@ -268,7 +272,9 @@ void CUIGameCustom::UnLoad()
 	xr_delete(ActorMenu);
 	xr_delete(PdaMenu);
 	xr_delete(Window);
-	xr_delete(UIMainIngameWnd);
+	// Scripts keep this window (ActorMenu.get_maingame) and read it after a new size of the screen: it lives to the end
+	if (UIMainIngameWnd) left_windows.push_back(UIMainIngameWnd);
+	UIMainIngameWnd = nullptr;
 	xr_delete(m_pMessagesWnd);
 }
 
@@ -441,6 +447,7 @@ void CMapListHelper::Load()
 	{
 		if (arch.hSrcFile)
 			continue; // skip if loaded
+		if (!arch.header || !arch.header->line_exist("header", "level_name")) continue;
 		const char* levelName = arch.header->r_string("header", "level_name");
 		const char* levelVersion = arch.header->r_string("header", "level_ver");
 		FS.LoadArchive(arch, tempRoot);

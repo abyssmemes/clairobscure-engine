@@ -10,6 +10,7 @@
 #include "../xrEngine/Environment.h"
 #include "../xrEngine/IGame_Persistent.h"
 #include "../xrCore/GammaCold.h"
+#include "../xrCore/GammaTables.h"
 
 namespace GammaBreath
 {
@@ -44,10 +45,10 @@ u32 looked = 0;
 void load()
 {
 	loaded = true;
-	string_path path;
-	FS.update_path(path, "$game_config$", "gamma_ray\\cold.ltx");
-	if (!FS.exist(path)) return;
-	CInifile ini(path);
+	kinds.clear();
+	GammaTables::File file("cold");
+	if (!file) return;
+	CInifile& ini = *file.ini;
 	if (!ini.section_exist("beasts")) return;
 	for (const auto& line : ini.r_section("beasts").Data)
 	{
@@ -124,7 +125,8 @@ void frame()
 	GammaCold::bodies.clear();
 	if (GammaCold::breath < .02f && clouds.empty()) return;
 	if (!g_pGamePersistent || !g_pGameLevel) return;
-	if (!loaded) load();
+	static u32 seen = 0;
+	if (GammaTables::again(seen) || !loaded) load();
 	const float dt = Device.fTimeDelta;
 	if (dt <= 0 || dt > .5f) return;
 	const Fvector eye = Device.vCameraPosition;

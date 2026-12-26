@@ -7,6 +7,7 @@
 ////////////////////////////////////////////////////////////////////////////
 
 #include "stdafx.h"
+#include "GammaCoop.h"
 #include "xrServer_Objects_ALife.h"
 #include "alife_simulator.h"
 #include "alife_schedule_registry.h"
@@ -133,8 +134,11 @@ bool CSE_ALifeDynamicObject::synchronize_location()
 // so such objects live only around the player. Zones stay: they cost little, reach far, and many scripts rely on them.
 static bool far_away(CSE_ALifeDynamicObject* object, float farther)
 {
-	if (!GammaWorld::active() || smart_cast<CSE_ALifeSpaceRestrictor*>(object)) return false;
-	return object->alife().graph().actor()->o_Position.distance_to(object->o_Position) > 250.f * farther;
+	// The first look at the world comes before its geometry is there. Everything of all locations used to appear then.
+	if (!GammaWorld::active() &&
+		GammaWorld::places(*ai().game_graph().header().level(object->alife().graph().level().level_id()).name()).empty()) return false;
+	if (smart_cast<CSE_ALifeSpaceRestrictor*>(object)) return false;
+	return GammaCoop::away(object->o_Position) > 250.f * farther;
 }
 
 void CSE_ALifeDynamicObject::try_switch_online()
@@ -165,7 +169,7 @@ void CSE_ALifeDynamicObject::try_switch_online()
 		return;
 	}
 
-	if (alife().graph().actor()->o_Position.distance_to(o_Position) > alife().online_distance())
+	if (GammaCoop::away(o_Position) > alife().online_distance())
 	{
 		on_failed_switch_online();
 		return;
@@ -186,7 +190,7 @@ void CSE_ALifeDynamicObject::try_switch_offline()
 		return;
 	}
 
-	if (alife().graph().actor()->o_Position.distance_to(o_Position) <= alife().offline_distance())
+	if (GammaCoop::away(o_Position) <= alife().offline_distance())
 		return;
 
 	alife().switch_offline(this);

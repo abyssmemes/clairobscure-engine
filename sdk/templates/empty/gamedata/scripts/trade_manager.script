@@ -1,0 +1,3 @@
+-- Prices of a trader: 1 is the full price
+function get_buy_discount(id) return 1 end
+function get_sell_discount(id) return 1 end

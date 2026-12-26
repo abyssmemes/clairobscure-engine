@@ -1,6 +1,7 @@
 #include "pch_script.h"
 #include "../xrEngine/xr_ioconsole.h"
 #include "../xrEngine/xr_ioc_cmd.h"
+#include "GammaCoop.h"
 #include "../xrEngine/customhud.h"
 #include "../xrEngine/fdemorecord.h"
 #include "../xrEngine/fdemoplay.h"
@@ -917,6 +918,7 @@ public:
 			return;
 		}
 
+		if (GammaCoop::visitor(true)) return;
 		// Counting the memory walks through millions of blocks and stopped the game at every save.
 
 		string_path S, S1;
@@ -984,6 +986,7 @@ public:
 
 	virtual void Execute(LPCSTR args)
 	{
+		if (GammaCoop::visitor(false)) return;
 		string_path saved_game;
 		strncpy_s(saved_game, sizeof(saved_game), args, _MAX_PATH - 1);
 
@@ -2322,10 +2325,31 @@ public:
 
 #include "GammaMemo.h"
 #include "GammaSquad.h"
+#include "GammaRanks.h"
+#include "GammaBeasts.h"
+#include "GammaGore.h"
+#include "GammaTalk.h"
 void CCC_RegisterCommands()
 {
 	extern ENGINE_API int gre_ai_budget;
 	CMD4(CCC_Integer, "gre_ai_budget", &gre_ai_budget, 0, 66); // milliseconds of a frame for the thoughts of all creatures, 0 as before
+	CMD4(CCC_Integer, "gre_beasts", &GammaBeasts::enabled, 0, 1); // beasts give way to the stronger, hunt and fear by the table
+	static int inventory_person = 1;
+	CMD4(CCC_Integer, "gre_inventory_person", &inventory_person, 0, 1); // the player stands beside the bag, read by the scripts
+	CMD3(CCC_String, "coop_name", GammaCoop::player_name, 64);
+	CMD4(CCC_Integer, "coop_most", &GammaCoop::most, 2, 30); // players in one world, with the host
+	CMD4(CCC_Integer, "coop_friendly_fire", &GammaCoop::hurting, 0, 1);
+	CMD4(CCC_Integer, "coop_map_show", &GammaCoop::shown, 0, 1); // friends see me on their maps
+	CMD4(CCC_Integer, "coop_port", &GammaCoop::port, 1024, 65535);
+	CMD4(CCC_Integer, "coop_router", &GammaCoop::router, 0, 1); // the router at home is asked to let friends in
+	CMD4(CCC_Integer, "coop_voice", &GammaTalk::enabled, 0, 1);
+	CMD4(CCC_Integer, "coop_voice_open", &GammaTalk::open_microphone, 0, 1);
+	CMD4(CCC_Float, "coop_voice_volume", &GammaTalk::volume, 0.f, 2.f);
+	CMD4(CCC_Float, "coop_voice_reach", &GammaTalk::reach, 5.f, 150.f);
+	CMD4(CCC_Float, "coop_voice_threshold", &GammaTalk::threshold, 0.f, .2f);
+	CMD3(CCC_String, "coop_voice_device", GammaTalk::device, 128);
+	CMD4(CCC_Integer, "gre_gore", &GammaGore::enabled, 0, 2); // limbs come off, 2 also writes to the log
+	CMD4(CCC_Integer, "gre_ranks", &GammaRanks::enabled, 0, 2); // experience of fighters, 2 also writes to the log
 	CMD4(CCC_Integer, "gre_squads", &GammaSquad::enabled, 0, 2); // squads keep a front and go around the enemy, 2 also writes to the log
 	CMD4(CCC_Integer, "gre_ai_rest", &GammaMemo::rest, 0, 1000); // milliseconds, how long an answer of the scripts about another creature is kept
 	//Not needed for a singleplayer-only mod

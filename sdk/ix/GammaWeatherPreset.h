@@ -4,7 +4,7 @@
 #include <map>
 
 namespace GammaSDK {
-#include "../../engine/GammaWeatherProfile.inl"
+#include "GammaWeatherProfile.inl"
 
 inline constexpr const char* shaftModes[]={"Renderer settings","Screen space","Volumetric","Combined"};
 static_assert(std::size(shaftModes)==WeatherProfile::schema[WeatherProfile::ShaftMode][1]+1);

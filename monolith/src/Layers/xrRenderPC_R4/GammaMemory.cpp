@@ -55,6 +55,12 @@ u32 textures(u32 wanted, u64 held)
 	return allowed;
 }
 
+u32 spare()
+{
+	const u64 all = limit ? _min(given, u64(limit) << 20) : given, taken = used + Reserve;
+	return all > taken ? u32((all - taken) >> 20) : 0;
+}
+
 void update()
 {
 	const u32 now = Device.dwTimeContinual;

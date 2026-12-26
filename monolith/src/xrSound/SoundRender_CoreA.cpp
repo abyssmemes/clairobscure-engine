@@ -3,6 +3,7 @@
 
 #include "soundrender_coreA.h"
 #include "soundrender_targetA.h"
+#include "GammaMixer.h"
 
 #include "../xrEngine/pure.h"
 #include "../xrEngine/XR_IOConsole.h"
@@ -167,8 +168,9 @@ void CSoundRender_CoreA::_initialize(int stage)
 	deviceSpecifier = alcGetString(pDevice, ALC_DEVICE_SPECIFIER);
 
 	// Create context
-	const ALCint filmed[] = {ALC_FREQUENCY, FilmRate, 0x1990, 0x1501, 0x1991, 0x1402, 0}; // stereo of 16 bits
-	pContext = alcCreateContext(pDevice, filmDevice ? filmed : NULL);
+	const ALCint filmed[] = {ALC_FREQUENCY, FilmRate, 0x1990, 0x1501, 0x1991, 0x1402, 0x20003, 6, 0}; // stereo of 16 bits
+	const ALCint plain[] = {0x20003, 6, 0}; // reverb and echo of six places for a sound
+	pContext = alcCreateContext(pDevice, filmDevice ? filmed : plain);
 	if (filmDevice && pContext)
 	{
 		filmClock.Start();
@@ -224,6 +226,7 @@ void CSoundRender_CoreA::_initialize(int stage)
 
 	if (stage == 1) //first initialize
 	{
+		GammaMixer::start(pDevice);
 		// Pre-create targets
 		CSoundRender_Target* T = 0;
 		for (u32 tit = 0; tit < u32(psSoundTargets); tit++)
@@ -266,6 +269,7 @@ void CSoundRender_CoreA::_clear()
 		T->_destroy();
 		xr_delete(T);
 	}
+	GammaMixer::stop();
 	// Reset the current context to NULL.
 	alcMakeContextCurrent(NULL);
 	// Release the context and the device.

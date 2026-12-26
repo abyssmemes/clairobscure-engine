@@ -4,6 +4,7 @@
 #include "soundrender_TargetA.h"
 #include "soundrender_emitter.h"
 #include "soundrender_source.h"
+#include "GammaMixer.h"
 
 xr_vector<u8> g_target_temp_data;
 
@@ -12,6 +13,9 @@ CSoundRender_TargetA::CSoundRender_TargetA(): CSoundRender_Target()
 	cache_gain = 0.f;
 	cache_pitch = 1.f;
 	pSource = 0;
+	mixed = 0;
+	peakFirst = 0;
+	ZeroMemory(peaks, sizeof(peaks));
 }
 
 CSoundRender_TargetA::~CSoundRender_TargetA()
@@ -24,12 +28,13 @@ BOOL CSoundRender_TargetA::_initialize()
 	// initialize buffer
 	A_CHK(alGenBuffers (sdef_target_count, pBuffers));
 	alGenSources(1, &pSource);
+	mixed = 0;
 	ALenum error = alGetError();
 	if (AL_NO_ERROR == error)
 	{
 		A_CHK(alSourcei (pSource, AL_LOOPING, AL_FALSE));
 		A_CHK(alSourcef (pSource, AL_MIN_GAIN, 0.f));
-		A_CHK(alSourcef (pSource, AL_MAX_GAIN, 1.f));
+		A_CHK(alSourcef (pSource, AL_MAX_GAIN, 2.f)); // a bus of the mixer may make it louder, others are clamped below
 		A_CHK(alSourcef (pSource, AL_GAIN, cache_gain));
 		A_CHK(alSourcef (pSource, AL_PITCH, cache_pitch));
 		return TRUE;
@@ -165,7 +170,20 @@ void CSoundRender_TargetA::fill_parameters()
 	VERIFY2(m_pEmitter, SE->source()->file_name());
 	float _gain = m_pEmitter->smooth_volume;
 	clamp(_gain, EPS_S, 1.f);
-	if (!fsimilar(_gain, cache_gain, 0.01f))
+	if (GammaMixer::listens())
+	{
+		const auto& p = m_pEmitter->p_source;
+		const float away = m_pEmitter->b2D ? 0.f : SoundRender->listener_position().distance_to(p.position);
+		const float low = _max(p.min_distance, .01f);
+		const float near_ = low / (low + psSoundRolloff * (clampr(away, low, _max(low, p.max_distance)) - low));
+		ALint at = 0;
+		A_CHK(alGetSourcei(pSource, AL_BYTE_OFFSET, &at));
+		const u32 part = _min(u32(at) * Parts / _max(u32(buf_block), 1u), u32(sdef_target_count * Parts - 1));
+		GammaMixer::heard(m_pEmitter->bus, _gain * near_ * peaks[(peakFirst + part / Parts) % sdef_target_count][part % Parts], SE->source()->file_name());
+	}
+	_gain *= GammaMixer::gain(m_pEmitter->bus);
+	GammaMixer::attach(pSource, m_pEmitter->bus, mixed);
+	if (!fsimilar(_gain, cache_gain, GammaMixer::on ? 0.001f : 0.01f))
 	{
 		cache_gain = _gain;
 		A_CHK(alSourcef (pSource, AL_GAIN, _gain));
@@ -193,6 +211,20 @@ void CSoundRender_TargetA::fill_block(ALuint BufferID)
 	R_ASSERT(m_pEmitter);
 
 	m_pEmitter->fill_block(&g_target_temp_data.front(), buf_block);
+	// The oldest block of the queue goes away
+	float* loud = peaks[peakFirst];
+	peakFirst = (peakFirst + 1) % sdef_target_count;
+	ZeroMemory(loud, sizeof(peaks[0]));
+	if (GammaMixer::listens())
+	{
+		const short* wave_ = (const short*)&g_target_temp_data.front();
+		const u32 count = buf_block / 2;
+		for (u32 i = 0; i < count; i += 4)
+		{
+			float& top = loud[_min(i * Parts / count, u32(Parts - 1))];
+			top = _max(top, _abs(float(wave_[i])) / 32768.f);
+		}
+	}
 	ALuint format = (m_pEmitter->source()->m_wformat.nChannels == 1) ? AL_FORMAT_MONO16 : AL_FORMAT_STEREO16;
 	A_CHK(alBufferData(BufferID, format, &g_target_temp_data.front(), buf_block, m_pEmitter->source()->m_wformat.
 		nSamplesPerSec));

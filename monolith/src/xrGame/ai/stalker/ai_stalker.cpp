@@ -49,6 +49,7 @@
 #include "../../mt_config.h"
 #include "../../effectorshot.h"
 #include "../../visual_memory_manager.h"
+#include "../../GammaCoop.h"
 #include "../../enemy_manager.h"
 #include "../../../xrServerEntities/alife_human_brain.h"
 #include "profiler.h"
@@ -115,7 +116,7 @@ void CAI_Stalker::reinit()
 	animation().reinit();
 	//	movement().reinit				();
 
-	//загрузка спецевической звуковой схемы для сталкера согласно m_SpecificCharacter
+	//пїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅ m_SpecificCharacter
 	sound().sound_prefix(SpecificCharacter().sound_voice_prefix());
 
 #ifdef DEBUG_MEMORY_MANAGER
@@ -583,6 +584,7 @@ void CAI_Stalker::Die(CObject* who)
 	movement().on_death();
 
 	notify_on_wounded_or_killed(who);
+	agent_manager().squad.lost(*this);
 
 	SelectAnimation(XFORM().k, movement().detail().direction(), movement().speed());
 
@@ -601,7 +603,7 @@ void CAI_Stalker::Die(CObject* who)
 
 	inherited::Die(who);
 
-	//запретить использование слотов в инвенторе
+	//пїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅпїЅ пїЅ пїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅ
 	inventory().SetSlotsUseful(false);
 
 	if (inventory().GetActiveSlot() == NO_ACTIVE_SLOT)
@@ -715,7 +717,7 @@ BOOL CAI_Stalker::net_Spawn(CSE_Abstract* DC)
 	if (!g_Alive())
 		sound().set_sound_mask(u32(eStalkerSoundMaskDie));
 
-	//загрузить иммунитеты из модельки сталкера
+	//пїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅ пїЅпїЅ пїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅ
 	IKinematics* pKinematics = smart_cast<IKinematics*>(Visual());
 	VERIFY(pKinematics);
 	CInifile* ini = pKinematics->LL_UserData();
@@ -734,7 +736,7 @@ BOOL CAI_Stalker::net_Spawn(CSE_Abstract* DC)
 		}
 	}
 
-	//вычислить иммунета в зависимости от ранга
+	//пїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅ пїЅ пїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅ пїЅпїЅ пїЅпїЅпїЅпїЅпїЅ
 	static float novice_rank_immunity = pSettings->r_float("ranks_properties", "immunities_novice_k");
 	static float expirienced_rank_immunity = pSettings->r_float("ranks_properties", "immunities_experienced_k");
 
@@ -985,6 +987,7 @@ void CAI_Stalker::destroy_anim_mov_ctrl()
 
 void CAI_Stalker::UpdateCL()
 {
+	if (GammaCoop::drive(*this)) return;
 	START_PROFILE("stalker")
 		START_PROFILE("stalker/client_update")
 			VERIFY2(PPhysicsShell()||getEnabled(), *cName());
@@ -1084,10 +1087,12 @@ CPHDestroyable* CAI_Stalker::ph_destroyable()
 	return smart_cast<CPHDestroyable*>(character_physics_support());
 }
 
+#include "../../GammaCoop.h"
 #include "../../enemy_manager.h"
 
 void CAI_Stalker::shedule_Update(u32 DT)
 {
+	if (GammaCoop::rest(*this, DT)) return;
 	// Optimization update
 //	if (Device.dwFrame % 2) return;
 
@@ -1116,6 +1121,7 @@ void CAI_Stalker::shedule_Update(u32 DT)
 
 			if (g_Alive())
 			{
+				count_thought();
 				animation().play_delayed_callbacks();
 
 #ifndef USE_SCHEDULER_IN_AGENT_MANAGER
@@ -1329,6 +1335,15 @@ void CAI_Stalker::net_Relcase(CObject* O)
 
 	sight().remove_links(O);
 	movement().remove_links(O);
+
+	// The weapon chosen for the next fight can leave the world before the next choice
+	if (const CInventoryItem* item = smart_cast<CInventoryItem*>(O))
+	{
+		if (m_best_item_to_kill == item) m_best_item_to_kill = 0, m_item_actuality = false;
+		if (m_best_ammo == item) m_best_ammo = 0, m_item_actuality = false;
+		if (m_best_found_item_to_kill == item) m_best_found_item_to_kill = 0, m_item_actuality = false;
+		if (m_best_found_ammo == item) m_best_found_ammo = 0, m_item_actuality = false;
+	}
 
 	if (!g_Alive())
 		return;

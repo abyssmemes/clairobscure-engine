@@ -10,6 +10,7 @@
 #include "ai_space.h"
 #include "script_engine.h"
 #include "script_binder.h"
+#include "GammaLive.h"
 #include "xrServer_Objects_ALife.h"
 #include "script_binder_object.h"
 #include "script_game_object.h"
@@ -208,6 +209,8 @@ void CScriptBinder::shedule_Update(u32 time_delta)
 		}
 		catch (...)
 		{
+			Msg("! The scripts of an object stopped with an error");
+			if (GammaLive::on()) return; // the editor shows the error, the scene lives on
 			clear();
 		}
 	}

@@ -127,7 +127,10 @@ bool CLevel::net_start_client3()
 		deny_m_spawn = FALSE;
 		// Load level
 		if (ai().get_alife() && ai().alife().graph().actor())
+		{
 			GammaWorld::start = ai().alife().graph().actor()->o_Position;
+			read_near_ahead();
+		}
 		R_ASSERT2(Load(level_id), "Loading failed.");
 		map_data.m_level_geom_crc32 = 0;
 		if (!IsGameTypeSingle())
@@ -226,7 +229,6 @@ bool CLevel::net_start_client5()
 		{
 			//			g_pGamePersistent->LoadTitle		("st_loading_textures");
 			g_pGamePersistent->LoadTitle();
-			//Device.Resources->DeferredLoad	(FALSE);
 			Device.m_pRender->DeferredLoad(FALSE);
 			//Device.Resources->DeferredUpload	();
 			Device.m_pRender->ResourcesDeferredUpload();

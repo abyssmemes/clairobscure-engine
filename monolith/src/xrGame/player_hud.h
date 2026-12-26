@@ -332,6 +332,9 @@ public:
 	u32 script_anim_play(u8 hand, LPCSTR itm_name, LPCSTR anm_name, bool bMixIn = true, float speed = 1.f);
 	const shared_str& section_name() const { return m_sect_name; }
 	void OnFrame();
+	void near_in();
+	void near_out();
+	Fmatrix fine(const Fmatrix& what);
 	void net_Relcase(CObject* obj);
 
 	u8 script_anim_part;
@@ -375,6 +378,11 @@ public:
 	};
 
 	Fmatrix m_transform;
+	// Hands are counted from the eyes and moved into the world at the end, there they are rounded too much
+	Fvector m_eye = {0, 0, 0};
+	Fvector m_fine[6] = {};
+	int m_near = 0;
+	Fmatrix* near_matrix(int i);
 	Fmatrix m_transform_2;
 
 	Fmatrix m_attach_offset;

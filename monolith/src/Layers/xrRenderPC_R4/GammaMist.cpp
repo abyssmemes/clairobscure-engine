@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #pragma hdrstop
+#include "GammaCompile.h"
 #include "GammaMist.h"
 #include "GammaMistShader.h"
 #include "GammaClouds.h"
@@ -17,6 +18,7 @@
 #include <d3dcompiler.h>
 #include <string>
 #include <vector>
+#include "../../xrCore/GammaTables.h"
 
 namespace GammaMist
 {
@@ -93,7 +95,7 @@ ID3DBlob* compile(const char* body, const char* entry, const char* target)
 {
 	const std::string text = std::string(GammaMistCommon) + body;
 	ID3DBlob *code = nullptr, *errors = nullptr;
-	if (FAILED(D3DCompile(text.c_str(), text.size(), "GammaMist", nullptr, nullptr, entry, target, D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &code, &errors)))
+	if (FAILED(GammaCompile(text.c_str(), text.size(), "GammaMist", nullptr, nullptr, entry, target, D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &code, &errors)))
 	{
 		Msg("! GRE mist: %s: %s", entry, errors ? (LPCSTR)errors->GetBufferPointer() : "not compiled");
 		_RELEASE(code);
@@ -118,16 +120,15 @@ float between(float a, float b, float x)
 
 void load()
 {
-	string_path path;
-	FS.update_path(path, "$game_config$", "gamma_ray\\mist.ltx");
+	GammaTables::File file("mist");
 	table = Table();
 	areas.clear();
-	if (!FS.exist(path))
+	if (!file)
 	{
-		Msg("! GRE mist: no table %s", path);
+		Msg("! GRE mist: no table");
 		return;
 	}
-	CInifile ini(path);
+	CInifile& ini = *file.ini;
 	auto number = [&](LPCSTR k, float& v) { if (ini.line_exist("mist", k)) v = ini.r_float("mist", k); };
 	number("low", table.low);
 	number("height", table.height);
@@ -484,6 +485,8 @@ bool active() { return stepped == Device.dwFrame; }
 
 void step()
 {
+	static u32 seen = GammaTables::version;
+	if (GammaTables::again(seen)) load();
 	if (amount <= 0 || !g_pGameLevel || !g_pGamePersistent || Device.m_SecondViewport.IsSVPFrame() || RImplementation.o.dx10_msaa || !create())
 	{
 		if (!Device.m_SecondViewport.IsSVPFrame()) fresh = true;

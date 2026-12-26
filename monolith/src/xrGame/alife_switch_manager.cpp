@@ -7,6 +7,7 @@
 ////////////////////////////////////////////////////////////////////////////
 
 #include "stdafx.h"
+#include "GammaCoop.h"
 #include "alife_switch_manager.h"
 #include "xrServer_Objects_ALife.h"
 #include "alife_graph_registry.h"
@@ -238,6 +239,8 @@ void CALifeSwitchManager::switch_object(CSE_ALifeDynamicObject* I)
 		release(I);
 		return;
 	}
+
+	if (GammaCoop::tends(I)) return;
 
 	if (!synchronize_location(I))
 		return;

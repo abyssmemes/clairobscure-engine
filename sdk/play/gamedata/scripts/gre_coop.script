@@ -1,0 +1,349 @@
+-- One world for friends, the part for scripts. The engine (GammaCoop.cpp) carries people, beasts, shots and wounds; here are
+-- the clock and the weather of the host and words between games: gre_coop.on("name", f), gre_coop.send("name", {...}, to).
+-- Without friends this file only waits for the first word.
+local handlers = {}
+local N = clair_net
+
+function active() return N ~= nil and N.state() > 0 end
+function host() return N ~= nil and N.state() == 1 end
+function guest() return N ~= nil and N.state() == 2 end
+
+-- Tables as a text. What comes from another computer is only read, never run
+local function pack(v, out)
+	local t = type(v)
+	if t == "number" then out[#out + 1] = string.format("n%.10g;", v)
+	elseif t == "boolean" then out[#out + 1] = v and "y" or "x"
+	elseif t == "string" then out[#out + 1] = "s" .. #v .. ":" .. v
+	elseif t == "table" then
+		out[#out + 1] = "t"
+		for k, x in pairs(v) do
+			if type(x) ~= "function" and type(x) ~= "userdata" then pack(k, out) pack(x, out) end
+		end
+		out[#out + 1] = "e"
+	else out[#out + 1] = "0" end
+	return out
+end
+local function unpack_one(s, i, deep)
+	local c = s:sub(i, i)
+	if c == "n" then
+		local e = s:find(";", i, true)
+		return e and tonumber(s:sub(i + 1, e - 1)), e and e + 1 or #s + 1
+	elseif c == "y" then return true, i + 1
+	elseif c == "x" then return false, i + 1
+	elseif c == "0" then return nil, i + 1
+	elseif c == "s" then
+		local e = s:find(":", i, true)
+		local n = e and tonumber(s:sub(i + 1, e - 1))
+		if not n or n < 0 or e + n > #s then return nil, #s + 1 end
+		return s:sub(e + 1, e + n), e + n + 1
+	elseif c == "t" and deep < 12 then
+		local t = {}
+		i = i + 1
+		while i <= #s and s:sub(i, i) ~= "e" do
+			local k, v
+			k, i = unpack_one(s, i, deep + 1)
+			v, i = unpack_one(s, i, deep + 1)
+			if k ~= nil then t[k] = v end
+		end
+		return t, i + 1
+	end
+	return nil, #s + 1
+end
+
+function on(name, f) handlers[name] = f end
+-- to: a number of friends() or nothing: the host tells everybody, a guest tells the host
+function send(name, t, to) if active() then N.say(to or 0, name, table.concat(pack(t or {}, {}))) end end
+function heard(from, name, text)
+	local f = handlers[name]
+	if not f then return end
+	local t = unpack_one(text, 1, 0)
+	local ok, why = pcall(f, type(t) == "table" and t or {}, from)
+	if not ok then printf("! coop %s: %s", name, why) end
+end
+
+function friends()
+	local list = {}
+	if host() then N.people(function(line, name, body, ping, ready) list[#list + 1] = {line = line, name = name, body = body, ping = ping, ready = ready} end) end
+	return list
+end
+-- Bodies of the other players near us
+function players()
+	local list = {}
+	if active() then N.persons(function(id, name) list[#list + 1] = {id = id, name = name} end) end
+	return list
+end
+function is_player(id) for _, p in ipairs(players()) do if p.id == id then return true end end return false end
+
+-- --- what this player has chosen, console commands coop_...
+local function number(name) return get_console():get_integer("coop_" .. name) end
+function my_name()
+	local s = get_console():get_string("coop_name") or ""
+	if s:gsub("%s", "") == "" and db.actor and db.actor.character_name then s = db.actor:character_name() end
+	return s ~= "" and s or "Stalker"
+end
+function open()
+	if not N.open(number("port"), number("most") - 1, number("friendly_fire") == 1, my_name()) then return false end
+	if number("router") == 1 then N.ask_router("") end
+	return true
+end
+function join(text) return N.join((text:gsub("%s", "")), my_name()) end
+function friendly_fire(on)
+	exec_console_cmd("coop_friendly_fire " .. (on and 1 or 0))
+	if host() then N.friendly_fire(on) end
+end
+
+local rules
+local function rule(name, usual)
+	rules = rules or ini_file("gamma_ray\\coop.ltx")
+	if not (rules:section_exist("rules") and rules:line_exist("rules", name)) then return usual end
+	return type(usual) == "number" and rules:r_float("rules", name) or rules:r_string("rules", name)
+end
+
+-- --- words: the last of them are kept here, a window or the PDA shows them. coop_chat is told to the scripts
+words = {}
+local function hear(who, text, own)
+	words[#words + 1] = {who = who, text = text, own = own, at = game.time and game.time() or 0}
+	if #words > 100 then table.remove(words, 1) end
+	if SendScriptCallback then SendScriptCallback("coop_chat", who, text, own) end
+end
+local function clean(s) return (tostring(s or ""):gsub("%%c%[", "["):gsub("[%c]", " "):sub(1, 300)) end
+local function name_of(from)
+	for _, f in ipairs(friends()) do if f.line == from then return f.name end end
+	return "?"
+end
+function chat(text)
+	text = clean(text)
+	if not active() or text:gsub("%s", "") == "" then return end
+	if host() then send("chat", {who = my_name(), text = text}) hear(my_name(), text, true)
+	else send("chat", {text = text}) end
+end
+on("chat", function(t, from)
+	if host() then
+		local who = name_of(from)
+		for _, f in ipairs(friends()) do send("chat", {who = who, text = clean(t.text), own = f.line == from}, f.line) end
+		hear(who, clean(t.text))
+	else hear(clean(t.who), clean(t.text), t.own) end
+end)
+
+-- --- on the map only those are seen who let themselves be seen (coop_map_show). The host tells whose marks there are
+local show, marks, spots, told_show, told_marks = {}, {}, {}, nil, ""
+on("show", function(t, from) show[from] = t.on == true end)
+on("marks", function(t) if guest() then marks = t end end)
+local function draw_marks()
+	local wanted = {}
+	for _, m in pairs(marks) do
+		local id = guest() and N.here(m.id) or m.id
+		if id ~= 0 and id ~= 65535 and level.object_by_id(id) then wanted[id] = m.name end
+	end
+	local spot = rule("spot", "")
+	for id in pairs(spots) do
+		if not wanted[id] then
+			if level.map_has_object_spot(id, spot) ~= 0 then level.map_remove_object_spot(id, spot) end
+			spots[id] = nil
+		end
+	end
+	if spot == "" then return end
+	for id, name in pairs(wanted) do
+		if not spots[id] then level.map_add_object_spot(id, spot, name) spots[id] = true end
+	end
+end
+local function tell_marks()
+	local mine = number("map_show") == 1
+	if guest() then
+		if N.there(0) == 65535 then told_show = nil -- not in the world yet
+		elseif told_show ~= mine then told_show = mine send("show", {on = mine}) end
+	else
+		marks = {}
+		if mine and not N.down() then marks[1] = {id = 0, name = my_name()} end
+		for _, f in ipairs(friends()) do if show[f.line] and f.ready and f.body ~= 65535 then marks[#marks + 1] = {id = f.body, name = f.name} end end
+		local key = ""
+		for _, m in ipairs(marks) do key = key .. m.id .. m.name .. "|" end
+		if key ~= told_marks then told_marks = key send("marks", marks) end
+	end
+	draw_marks()
+end
+
+-- --- the bag. Things of the fallen one, but not what is worn, stay in it where the player lay. Only the host makes boxes
+local bag
+local function make_bag(t)
+	local section, me = rule("bag", ""), db.actor
+	if section == "" or not ini_file("system.ltx"):section_exist(section) then return end
+	local at = vector():set(t.x, t.y, t.z)
+	local from = t.body and level.object_by_id(t.body) or me
+	local o = alife():create(section, at, from:level_vertex_id(), from:game_vertex_id())
+	return o and o.id
+end
+on("bag", function(t, from)
+	if guest() then if bag then bag.theirs = t.id end return end
+	for _, f in ipairs(friends()) do if f.line == from then t.body = level.object_by_id(f.body) and f.body end end
+	if type(t.x) == "number" and type(t.y) == "number" and type(t.z) == "number" then send("bag", {id = make_bag(t)}, from) end
+end)
+local function leaves()
+	local me, list, worn, ini = db.actor, {}, {}, ini_file("system.ltx")
+	for s = 1, 16 do local it = me:item_in_slot(s) if it then worn[it:id()] = true end end
+	me:iterate_inventory(function(_, it)
+		local s = it:section()
+		if not worn[it:id()] and not me:is_on_belt(it) and not (ini:line_exist(s, "quest_item") and ini:r_bool(s, "quest_item")) and not s:find("^bolt") then list[#list + 1] = it:id() end
+	end, me)
+	return list
+end
+local function drop()
+	bag = nil
+	if rule("drop", "bag") ~= "bag" then return end
+	local list, p = leaves(), db.actor:position()
+	if #list == 0 then return end
+	bag = {things = list, till = time_global() + 6000}
+	if guest() then send("bag", {x = p.x, y = p.y, z = p.z}) else bag.id = make_bag({x = p.x, y = p.y, z = p.z}) end
+end
+local function fill_bag()
+	local id = bag.id or bag.theirs and N.here(bag.theirs)
+	local box = id and id ~= 65535 and level.object_by_id(id)
+	if box then
+		for _, i in ipairs(bag.things) do
+			local it = level.object_by_id(i)
+			if it and it:parent() and it:parent():id() == db.actor:id() then db.actor:transfer_item(it, box) end
+		end
+		if SendScriptCallback then SendScriptCallback("coop_bag", id) end
+	end
+	if box or time_global() > bag.till then bag = nil end
+end
+
+-- --- for graphs: the player nearest to a place, me among them, and events that start graphs in the games of all friends
+function nearest(place)
+	local best, near = db.actor, db.actor and db.actor:position():distance_to_sqr(place)
+	for _, p in ipairs(players()) do
+		local o = level.object_by_id(p.id)
+		local d = o and o:alive() and o:position():distance_to_sqr(place)
+		if d and (not near or d < near) then best, near = o, d end
+	end
+	return best
+end
+local function graphs(t) if gre_bp and type(t.name) == "string" then gre_bp.tell(t.name, tonumber(t.number) or 0) end end
+function tell_all(name, number)
+	send("graph", {name = name, number = number})
+	graphs({name = name, number = number})
+end
+on("graph", function(t, from)
+	graphs(t)
+	if host() then for _, f in ipairs(friends()) do if f.line ~= from then send("graph", t, f.line) end end end
+end)
+
+-- Nobody's death stops the world: the fallen one lies for a while and gets up near a living friend. A mod may choose the
+-- place and the wait: RegisterScriptCallback("coop_rise", function(t) t.place, t.health = ... end)
+local rising
+-- The eyes go down to the ground, then slowly turn to the one who did it. A mod may forbid it: t.look = false
+local function lie()
+	local me, t = db.actor, (time_global() - rising.from) / 1000
+	local a = math.min(t / .75, 1)
+	a = a * a
+	local feet, eye, way = me:position(), rising.eye, rising.way
+	local k = killer_of(rising)
+	if k and t > 1 then
+		local to = k:position():add(vector():set(0, 1, 0)):sub(vector():set(feet.x, feet.y + .35, feet.z)):normalize()
+		local b = math.min((t - 1) / 1.2, 1)
+		b = b * b * (3 - 2 * b)
+		way = vector():set(way.x + (to.x - way.x) * b, way.y + (to.y - way.y) * b, way.z + (to.z - way.z) * b)
+		if way:magnitude() < .05 then way = to end
+		way:normalize()
+	end
+	local at = vector():set(feet.x + (eye.x - feet.x) * (1 - a), eye.y + (feet.y + .35 - eye.y) * a, feet.z + (eye.z - feet.z) * (1 - a))
+	level.set_cam_custom_position_direction(at, vector():set(-math.atan2(way.x, way.z), math.asin(math.max(-1, math.min(1, way.y))), a * .6), 1, false)
+end
+function killer_of(r)
+	local k = r.killer and r.killer ~= 0 and r.killer ~= 65535 and level.object_by_id(r.killer)
+	return k or nil
+end
+-- How long the player will still lie; nothing: is on their feet
+function lying() return rising and math.max(0, (rising.at - time_global()) / 1000) or nil end
+local function fell(killer)
+	rising = {wait = rule("wait", 8), health = rule("health", .4), effect = rule("effect", "clair_fell.ppe"), killer = killer, from = time_global()}
+	rising.eye, rising.way = vector():set(device().cam_pos), vector():set(device().cam_dir)
+	if SendScriptCallback then SendScriptCallback("coop_fell", rising) end
+	if rising.drop ~= false then drop() end
+	rising.at = time_global() + rising.wait * 1000
+	exec_console_cmd("ai_ignore_actor on")
+	level.disable_input()
+	if rising.effect ~= "" then
+		level.add_pp_effector(rising.effect, 88050, true)
+		level.set_pp_effector_factor(88050, .01)
+		level.set_pp_effector_factor(88050, 1, 4)
+	end
+end
+local function rise()
+	local me, best, near = db.actor, nil, nil
+	for _, p in ipairs(players()) do
+		local o = level.object_by_id(p.id)
+		if o and o:alive() then
+			local d = o:position():distance_to_sqr(me:position())
+			if not best or d < near then best, near = o, d end
+		end
+	end
+	rising.place = best and level.vertex_position(best:level_vertex_id()) or nil
+	if SendScriptCallback then SendScriptCallback("coop_rise", rising) end
+	if rising.place then me:set_actor_position(rising.place) end
+	if rising.turn then me:set_actor_direction(rising.turn) end
+	me.health = rising.health
+	me.bleeding, me.radiation = 1, -1
+	rising = nil
+	level.remove_pp_effector(88050)
+	level.remove_cam_custom_position_direction()
+	level.enable_input()
+	exec_console_cmd("ai_ignore_actor off")
+	N.rise()
+end
+local looked = 0
+local function update()
+	if rising and time_global() > rising.at then rise() elseif rising and rising.look ~= false then lie() end
+	if not active() then
+		if next(spots) then marks = {} draw_marks() end
+		return
+	end
+	if bag then fill_bag() end
+	if host() then clock() end
+	if time_global() > looked + 1000 or time_global() < looked then looked = time_global() tell_marks() N.router() end
+end
+
+function event(what, who, text)
+	printf("* coop: %s %s %s", what, who, text)
+	if SendScriptCallback then SendScriptCallback("coop_event", what, who, text) end
+	if what == "fell" then fell(who) end
+	if what == "here" then told_show = nil told_marks = "" if host() then clock(true) end end
+	if what == "left" then show[who] = nil end
+	if what == "closed" and rising then
+		if db.actor and level.present() then rise() else rising = nil exec_console_cmd("ai_ignore_actor off") end
+	end
+	if what == "closed" then show, marks, told_show, told_marks, words, bag = {}, {}, nil, "", {}, nil end
+end
+
+-- The clock and the sky of the host
+local said = 0
+function clock(now)
+	local t = time_global()
+	if not now and t < said + 2000 then return end
+	said = t
+	local Y, M, D, h, m, s = 0, 0, 0, 0, 0, 0
+	Y, M, D, h, m, s = game.get_game_time():get(Y, M, D, h, m, s)
+	send("clock", {h = h, m = m, s = s, d = D, pace = level.get_time_factor(), sky = level.get_weather(), wfx = level.is_wfx_playing() and true or false})
+end
+on("clock", function(t)
+	if not guest() or not db.actor then return end
+	if level.get_time_factor() ~= t.pace then level.set_time_factor(t.pace) end
+	local Y, M, D, h, m, s = 0, 0, 0, 0, 0, 0
+	Y, M, D, h, m, s = game.get_game_time():get(Y, M, D, h, m, s)
+	local off = (t.h - h) * 60 + (t.m - m) + (t.d ~= D and (t.h < h and 1440 or t.h > h and -1440 or 0) or 0)
+	if off > 1 then level.change_game_time(0, math.floor(off / 60), off % 60) end
+	if t.sky ~= level.get_weather() and not level.is_wfx_playing() then level.set_weather(t.sky, false) end
+end)
+
+-- Scripts that listen to these events and start earlier call it themselves
+local known
+function announce()
+	if known or not AddScriptCallback then return end
+	known = true
+	for _, s in ipairs({"coop_event", "coop_fell", "coop_rise", "coop_chat", "coop_bag"}) do AddScriptCallback(s) end
+end
+function on_game_start()
+	if not RegisterScriptCallback then return end
+	announce()
+	RegisterScriptCallback("actor_on_update", update)
+end

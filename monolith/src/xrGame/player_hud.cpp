@@ -223,6 +223,7 @@ void attachable_hud_item::set_bone_visible(const shared_str& bone_name, BOOL bVi
 void attachable_hud_item::update(bool bForce)
 {
 	if (!bForce && m_upd_firedeps_frame == Device.dwFrame) return;
+	m_parent->near_in();
 	bool is_16x9 = UI().is_widescreen();
 
 	if (!!m_measures.m_prop_flags.test(hud_item_measures::e_16x9_mode_now) != is_16x9)
@@ -264,6 +265,7 @@ void attachable_hud_item::update(bool bForce)
 		ka->dcast_PKinematics()->CalculateBones_Invalidate();
 		ka->dcast_PKinematics()->CalculateBones(TRUE);
 	}
+	m_parent->near_out();
 }
 
 void attachable_hud_item::setup_firedeps(firedeps& fd)
@@ -323,7 +325,8 @@ bool attachable_hud_item::need_renderable()
 
 void attachable_hud_item::render()
 {
-	::Render->set_Transform(&m_item_transform);
+	Fmatrix place = m_parent->fine(m_item_transform);
+	::Render->set_Transform(&place);
 	::Render->add_Visual(m_model->dcast_RenderVisual());
 
 	m_parent_hud_item->render_hud_mode();
@@ -333,7 +336,7 @@ void attachable_hud_item::render()
 		for (auto& pair : *m_parent_hud_item->object().GetAttachments())
 		{
 			if (pair.second->GetType() == eSA_HUD)
-				pair.second->Render(m_model, &m_item_transform);
+				pair.second->Render(m_model, &place);
 		}
 	}
 }
@@ -921,9 +924,10 @@ void player_hud::render_hud()
 
 	if (!b_r0 && !b_r1) return;
 
-	::Render->set_Transform(&m_transform);
+	Fmatrix right = fine(m_transform), left = fine(m_transform_2);
+	::Render->set_Transform(&right);
 	::Render->add_Visual(m_model->dcast_RenderVisual());
-	::Render->set_Transform(&m_transform_2);
+	::Render->set_Transform(&left);
 	::Render->add_Visual(m_model_2->dcast_RenderVisual());
 
 	if (m_attached_items[0])
@@ -937,7 +941,8 @@ void player_hud::render_hud()
 
 	if (script_anim_item_model)
 	{
-		::Render->set_Transform(&m_item_pos);
+		Fmatrix place = fine(m_item_pos);
+		::Render->set_Transform(&place);
 		::Render->add_Visual(script_anim_item_model->dcast_RenderVisual());
 	}
 
@@ -951,11 +956,11 @@ void player_hud::render_hud()
 			{
 				// Left arm
 				if (att->GetParentBone() < 21)
-					att->Render(m_model_2->dcast_PKinematics(), &m_transform_2);
+					att->Render(m_model_2->dcast_PKinematics(), &left);
 
 				// Right arm
 				else
-					att->Render(m_model->dcast_PKinematics(), &m_transform);
+					att->Render(m_model->dcast_PKinematics(), &right);
 			}
 		}
 	}
@@ -1037,10 +1042,68 @@ const Fvector& player_hud::attach_pos(u8 part) const
 extern float g_freelook_z_offset;
 extern float psHUD_FOV;
 
+Fmatrix* player_hud::near_matrix(int i)
+{
+	switch (i)
+	{
+	case 0: return &m_transform;
+	case 1: return &m_transform_2;
+	case 2: return &m_item_pos;
+	default: return m_attached_items[i - 3] ? &m_attached_items[i - 3]->m_item_transform : nullptr;
+	}
+}
+
+void player_hud::near_in()
+{
+	if (m_near++) return;
+	for (int i = 0; i < 6; ++i)
+		if (Fmatrix* m = near_matrix(i))
+		{
+			Fvector was;
+			was.add(m_eye, m_fine[i]);
+			if (was.x == m->c.x && was.y == m->c.y && was.z == m->c.z) m->c = m_fine[i];
+			else m->c.sub(m_eye);
+		}
+}
+
+void player_hud::near_out()
+{
+	if (--m_near) return;
+	for (int i = 0; i < 6; ++i)
+		if (Fmatrix* m = near_matrix(i))
+		{
+			m_fine[i] = m->c;
+			m->c.add(m_eye);
+		}
+}
+
+// The same matrix with the part lost in rounding in its unused column, R_xforms::set_W takes it from there
+Fmatrix player_hud::fine(const Fmatrix& what)
+{
+	Fmatrix res = what;
+	res._14_ = res._24_ = res._34_ = 0;
+	for (int i = 0; i < 6; ++i)
+	{
+		if (near_matrix(i) != &what) continue;
+		Fvector was, lost;
+		was.add(m_eye, m_fine[i]);
+		if (was.x != what.c.x || was.y != what.c.y || was.z != what.c.z) break;
+		lost.sub(what.c, m_eye);
+		lost.sub(m_fine[i], lost);
+		res._14_ = lost.x;
+		res._24_ = lost.y;
+		res._34_ = lost.z;
+	}
+	return res;
+}
+
 void player_hud::update(const Fmatrix& cam_trans)
 {
+	near_in();
+	m_eye = cam_trans.c;
 	Fmatrix trans = cam_trans;
-	Fmatrix trans_b = cam_trans;
+	trans.c.set(0, 0, 0);
+	Fmatrix trans_b = trans;
 	CWeapon* wep = smart_cast<CWeapon*>(Actor()->inventory().ActiveItem());
 
 	float& control_factor = Actor()->freelook_cam_control;
@@ -1297,6 +1360,7 @@ void player_hud::update(const Fmatrix& cam_trans)
 		script_anim_offset_factor -= Device.fTimeDelta * 5.f;
 
 	clamp(script_anim_offset_factor, 0.f, 1.f);
+	near_out();
 }
 
 void player_hud::updateMovementLayerState()
@@ -1897,7 +1961,9 @@ void apply_nearwall(Fmatrix& transform, Fmatrix& nearwall, attachable_hud_item* 
 	nearwall.mulA_43(deltaInv);
 	nearwall.mulB_43(delta);
 	item->m_item_transform.mulB_43(nearwall);
+	g_player_hud->near_out(); // the pick asks for the place in the world
 	item->m_parent_hud_item->UpdatePick();
+	g_player_hud->near_in();
 }
 
 void player_hud::OnFrame()
@@ -1915,6 +1981,7 @@ void player_hud::OnFrame()
 	// If near-wall is in position mode...
 	if (g_nearwall == NW_POS)
 	{
+		near_in();
 		Fmatrix nearwall_0;
 
 		// If we have a main-hand item...
@@ -1966,6 +2033,7 @@ void player_hud::OnFrame()
 			CHudItem* parent = m_attached_items[SCOPE_ATTACH_IDX]->m_parent_hud_item;
 			m_attached_items[SCOPE_ATTACH_IDX]->m_item_transform.mulB_43(nearwall_0);
 		}
+		near_out();
 	}
 }
 

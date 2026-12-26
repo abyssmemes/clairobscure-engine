@@ -313,8 +313,12 @@ void CMapManager::ReloadSpots()
 	Locations_it it = Locations().begin();
 	Locations_it it_e = Locations().end();
 
+	// The old marks hang on the map of the old interface, which scripts keep alive
 	for (; it != it_e; ++it)
+	{
+		(*it).location->destroy();
 		(*it).location->LoadSpot((*it).location->spot_type, false);
+	}
 }
 
 Locations& CMapManager::Locations()

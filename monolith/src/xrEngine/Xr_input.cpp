@@ -1,4 +1,5 @@
 #include "stdafx.h"
+#include "CameraManager.h"
 #pragma hdrstop
 
 #include "xr_input.h"
@@ -189,6 +190,8 @@ BOOL b_altF4 = FALSE;
 
 void CInput::KeyUpdate()
 {
+	if (gamma_eye.on) return; // the free camera of the editor takes the keys itself
+
 	if (b_altF4) return;
 
 	HRESULT hr;
@@ -336,7 +339,7 @@ bool CInput::get_dik_name(int dik, LPSTR dest_str, int dest_sz)
 	if (0 == wcslen(wct))
 		return false;
 
-	int cnt = WideCharToMultiByte(CP_ACP, 0, keyname.wsz, -1, dest_str, dest_sz, NULL, NULL);
+	int cnt = GammaLetters::narrow(keyname.wsz, dest_str, dest_sz);
 	if (cnt <= 0)
 	{
 		Msg("! cant convert dik_name for dik[%d], prop=[%S]", dik, keyname.wsz);
@@ -370,6 +373,8 @@ BOOL CInput::iGetAsyncBtnState(int btn)
 
 void CInput::MouseUpdate()
 {
+	if (gamma_eye.on) return; // the free camera of the editor takes the keys itself
+
 	HRESULT hr;
 	DWORD dwElements = MOUSEBUFFERSIZE;
 	static const auto od = std::make_unique<DIDEVICEOBJECTDATA[]>(MOUSEBUFFERSIZE);

@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #pragma hdrstop
 #include "GammaTextures.h"
+#include "GammaSmall.h"
 #include "GammaMemory.h"
 #include "GammaFrameLog.h"
 #include "../xrRender/SH_Texture.h"
@@ -149,6 +150,15 @@ void read(Entry& e)
 	e.nextBytes = size;
 }
 
+// The computer is short of memory, with all its programs: a texture can wait, the game can not go on without the rest
+static int awaited = 0; // somebody stands and waits for a texture: it is read at once
+bool crowded()
+{
+	if (awaited) return false;
+	MEMORYSTATUSEX m = {sizeof(m)};
+	return GlobalMemoryStatusEx(&m) && m.ullAvailPageFile < (400ull << 20);
+}
+
 void work()
 {
 	std::unique_lock<std::mutex> lock(guard);
@@ -156,6 +166,11 @@ void work()
 	{
 		wake.wait(lock, [] { return stopping || !queue.empty(); });
 		if (stopping) return;
+		if (crowded())
+		{
+			wake.wait_for(lock, std::chrono::milliseconds(500), [] { return stopping || awaited; });
+			continue;
+		}
 		Ref e = queue.front();
 		queue.pop_front();
 		if (e->state != Entry::Queued || !e->owner) continue;
@@ -248,6 +263,32 @@ int first(u32 width, u32 height, u32 mips, bool cube, u32 fileSize)
 }
 
 bool skipped() { return wasSkipped; }
+
+ID3DBaseTexture* ready(LPCSTR file, int lod, u32& size)
+{
+	if (wantSide != SmallSide) return nullptr;
+	const GammaSmall::Found found = GammaSmall::find(file, lod);
+	if (!found.surface) return nullptr;
+	wasReduced = true;
+	reducedWidth = found.width;
+	reducedHeight = found.height;
+	size = found.bytes;
+	return found.surface;
+}
+
+void made(LPCSTR file, int lod, IReader& dds, ID3DBaseTexture* surface, u32 size)
+{
+	static const bool tell = !!getenv("GRE_SAMPLER");
+	if (tell && wantSide == SmallSide)
+	{
+		const u32* head = (const u32*)dds.pointer();
+		Msg("GRE missed: %u kb %ux%u levels %u format %c%c%c%c %u reduced %d %s", dds.length() / 1024, head[4], head[3], head[7],
+			head[21] ? char(head[21]) : '-', head[21] ? char(head[21] >> 8) : '-', head[21] ? char(head[21] >> 16) : '-', head[21] ? char(head[21] >> 24) : '-',
+			head[21] == MAKEFOURCC('D', 'X', '1', '0') ? head[32] : 0, wasReduced, file);
+	}
+	if (wantSide == SmallSide && wasReduced)
+		GammaSmall::keep(file, lod, dds.pointer(), dds.length(), surface, reducedWidth, reducedHeight, size);
+}
 
 ID3DBaseTexture* load(CTexture& texture, LPCSTR name, u32& size, bool& taken)
 {
@@ -343,7 +384,10 @@ bool need(CTexture& texture, bool wait)
 	std::unique_lock<std::mutex> lock(guard);
 	if (wait && (e->state == Entry::Queued || e->state == Entry::Loading))
 	{
+		++awaited;
+		wake.notify_all();
 		wake.wait(lock, [&] { return std::find(done.begin(), done.end(), e) != done.end(); });
+		--awaited;
 		collect();
 	}
 	return e->full || e->tiny;
@@ -423,5 +467,6 @@ void close()
 	threads.clear();
 	done.clear();
 	entries.clear();
+	GammaSmall::close();
 }
 }

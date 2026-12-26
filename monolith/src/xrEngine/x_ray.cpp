@@ -17,10 +17,12 @@
 #include "xr_ioconsole.h"
 #include "x_ray.h"
 #include "GammaStage.h"
+#include "GammaHost.h"
 #include "std_classes.h"
 #include "GameFont.h"
 #include "resource.h"
 #include "GammaThanks.h"
+#include "GammaPack.h"
 #include "LightAnimLibrary.h"
 #include "../xrcdb/ispatial.h"
 #include "Text_Console.h"
@@ -191,6 +193,20 @@ struct path_excluder_predicate
 
 extern float g_fTimeFactor;
 
+static void ReadSettingsAuth()
+{
+	string_path fname;
+	FS.update_path(fname, "$game_config$", "system.ltx");
+	xr_auth_strings_t tmp_ignore_pathes;
+	xr_auth_strings_t tmp_check_pathes;
+	fill_auth_check_params(tmp_ignore_pathes, tmp_check_pathes);
+
+	path_excluder_predicate tmp_excluder(&tmp_ignore_pathes);
+	CInifile::allow_include_func_t tmp_functor;
+	tmp_functor.bind(&tmp_excluder, &path_excluder_predicate::is_allow_include);
+	pSettingsAuth = xr_new<CInifile>(fname, TRUE, TRUE, FALSE, 0, tmp_functor);
+}
+
 PROTECT_API void InitSettings()
 {
 	string_path fname;
@@ -202,21 +218,7 @@ PROTECT_API void InitSettings()
 	CHECK_OR_EXIT(0 != pSettings->section_count(),
 	              make_string("Cannot find file %s.\nReinstalling application may fix this problem.", fname));
 
-	xr_auth_strings_t tmp_ignore_pathes;
-	xr_auth_strings_t tmp_check_pathes;
-	fill_auth_check_params(tmp_ignore_pathes, tmp_check_pathes);
-
-	path_excluder_predicate tmp_excluder(&tmp_ignore_pathes);
-	CInifile::allow_include_func_t tmp_functor;
-	tmp_functor.bind(&tmp_excluder, &path_excluder_predicate::is_allow_include);
-	pSettingsAuth = xr_new<CInifile>(
-		fname,
-		TRUE,
-		TRUE,
-		FALSE,
-		0,
-		tmp_functor
-	);
+	read_settings_auth = ReadSettingsAuth;
 
 	FS.update_path(fname, "$game_config$", "game.ltx");
 	pGameIni = xr_new<CInifile>(fname, TRUE);
@@ -588,8 +590,9 @@ void Startup()
 	// Initialize APP
 	extern u32 g_screenmode;
 	if (g_screenmode == 2) GammaThanks::close(); // nothing may lie over an exclusive screen
-	ShowWindow(Device.m_hWnd, SW_SHOWNORMAL);
+	if (!GammaHost::owner()) ShowWindow(Device.m_hWnd, strstr(Core.Params, "-gre_quiet") ? SW_SHOWNOACTIVATE : SW_SHOWNORMAL);
 	Device.Create();
+	GammaHost::giveBack();
 
 	LALib.OnCreate();
 	pApp = xr_new<CApplication>();
@@ -928,8 +931,11 @@ int APIENTRY WinMain_impl(HINSTANCE hInstance,
 #define STALKER_PRESENCE_MUTEX "Local\\STALKER-COP"
 
 	HANDLE hCheckPresenceMutex = INVALID_HANDLE_VALUE;
+	// Making a finished game does not disturb the one that runs
+	if (!getenv("GRE_PACK") && !strstr(lpCmdLine, "-gre_second"))
 	hCheckPresenceMutex = OpenMutex(READ_CONTROL, FALSE, STALKER_PRESENCE_MUTEX);
-	if (hCheckPresenceMutex == NULL)
+	if (getenv("GRE_PACK") || strstr(lpCmdLine, "-gre_second")) hCheckPresenceMutex = INVALID_HANDLE_VALUE;
+	else if (hCheckPresenceMutex == NULL)
 	{
 		// New mutex
 		hCheckPresenceMutex = CreateMutex(NULL, FALSE, STALKER_PRESENCE_MUTEX);
@@ -971,6 +977,7 @@ int APIENTRY WinMain_impl(HINSTANCE hInstance,
 
 	compute_build_id();
 	Core._initialize("xray", NULL, TRUE, fsgame[0] ? fsgame : NULL);
+	if (GammaPack::run()) ExitProcess(0);
 
 	InitSettings();
 	GammaThanks::names();
@@ -1444,6 +1451,7 @@ PROTECT_API void CApplication::LoadDraw()
 
 	if (g_appLoaded) return;
 	Device.dwFrame += 1;
+	if (GammaHost::owner()) return; // the editor shows how far it is
 
 
 	if (!Device.Begin()) return;
@@ -1592,6 +1600,7 @@ void CApplication::Level_Set(u32 L)
 			int num = ::Random.randI(count);
 			gen_logo_name(path, Levels[L].folder, num);
 		}
+		else path[0] = 0; // a level without a picture
 	}
 
 	if (path[0])
@@ -1617,6 +1626,7 @@ int CApplication::Level_ID(LPCSTR name, LPCSTR ver, bool bSet)
 		CLocatorAPI::archive& A = *it;
 		if (A.hSrcFile == NULL)
 		{
+			if (!A.header || !A.header->line_exist("header", "level_name")) continue; // not a pack of one level
 			LPCSTR ln = A.header->r_string("header", "level_name");
 			LPCSTR lv = A.header->r_string("header", "level_ver");
 			if (0 == stricmp(ln, name) && 0 == stricmp(lv, ver))
@@ -1663,6 +1673,7 @@ CInifile* CApplication::GetArchiveHeader(LPCSTR name, LPCSTR ver)
 	{
 		CLocatorAPI::archive& A = *it;
 
+		if (!A.header || !A.header->line_exist("header", "level_name")) continue; // not a pack of one level
 		LPCSTR ln = A.header->r_string("header", "level_name");
 		LPCSTR lv = A.header->r_string("header", "level_ver");
 		if (0 == stricmp(ln, name) && 0 == stricmp(lv, ver))
@@ -1790,7 +1801,7 @@ void doBenchmark(LPCSTR name)
 #pragma optimize("g", off)
 void CApplication::load_draw_internal()
 {
-	m_pRender->load_draw_internal(*this);
+	if (!GammaHost::owner()) m_pRender->load_draw_internal(*this);
 	/*
 	if(!sh_progress){
 	CHK_DX (HW.pDevice->Clear(0,0,D3DCLEAR_TARGET,D3DCOLOR_ARGB(0,0,0,0),1,0));

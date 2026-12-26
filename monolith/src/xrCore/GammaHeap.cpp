@@ -17,6 +17,7 @@ extern "C" __declspec(dllimport) USHORT NTAPI RtlCaptureStackBackTrace(ULONG ski
 namespace GammaHeap
 {
 bool on = false;
+u32 hold = 0;
 
 namespace
 {
@@ -167,8 +168,85 @@ void given(void* p)
 	inside = false;
 }
 
+namespace
+{
+struct Kept
+{
+	u8* p;
+	u32 size;
+	void* stack[Depth];
+	u32 depth;
+	bool told;
+};
+constexpr u32 Room = 40000;
+Kept* kept; // a ring
+u32 keptAt = 0;
+std::mutex keptGuard;
+
+void look(Kept& k)
+{
+	if (!k.p || k.told) return;
+	for (u32 i = 0; i + 4 <= k.size; i += 4)
+	{
+		const u32 value = *(u32*)(k.p + i);
+		if (value == 0xDDDDDDDD) continue;
+		k.told = true;
+		string4096 line = "";
+		char text[256];
+		GammaSampler::lock();
+		for (u32 n = 0; n < k.depth && n < 16; ++n)
+		{
+			name(k.stack[n], text);
+			text[80] = 0;
+			xr_strcat(line, text);
+			xr_strcat(line, " < ");
+		}
+		GammaSampler::unlock();
+		Msg("! GRE hold: %u bytes at %p were given back and then written, +%u is %08x. Given back by %s", k.size, k.p, i, value, line);
+		return;
+	}
+}
+}
+
+bool held(void* p, size_t size)
+{
+	if (inside || !p || size + 72 < hold || size > hold + 72) return false;
+	inside = true;
+	memset(p, 0xDD, size);
+	void* old;
+	{
+		std::lock_guard<std::mutex> lock(keptGuard);
+		Kept& k = kept[keptAt++ % Room];
+		look(k);
+		old = k.p;
+		k.p = (u8*)p;
+		k.size = u32(size);
+		k.told = false;
+		ULONG hash;
+		k.depth = RtlCaptureStackBackTrace(2, Depth, k.stack, &hash);
+	}
+	if (old) _aligned_free(old);
+	inside = false;
+	return true;
+}
+
 void start()
 {
+	if (const char* size = getenv("GRE_HOLD"); size && atoi(size) > 0)
+	{
+		kept = new Kept[Room]();
+		hold = atoi(size);
+		std::thread([]
+		{
+			inside = true;
+			for (;;)
+			{
+				Sleep(500);
+				std::lock_guard<std::mutex> lock(keptGuard);
+				for (u32 i = 0; i < Room; ++i) look(kept[i]);
+			}
+		}).detach();
+	}
 	const char* value = getenv("GRE_HEAP");
 	const u32 seconds = value ? atoi(value) : 0;
 	if (!seconds) return;

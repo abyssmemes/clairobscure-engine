@@ -1,0 +1,560 @@
+-- Runs blueprints: graphs drawn in the editor and built into bp_<name>.script. A graph works for the whole world or for
+-- every object of its kind, each has own variables. Runs, waits and variables go into saves.
+-- An object in a wire is its number, a place is {x, y, z}: both can be saved and never point at something that is gone.
+local LIMIT = 20000	-- steps of one run without a pause, more is a loop without an end
+graphs = graphs or {}
+local clock, last = 0, nil
+local ready = false
+local loaded = {}
+local heard = {}
+local watched	-- the graph open in the editor: {id = , key = , values = , way = }
+local halted	-- the run that stands on a stop: {g = , c = , t = , at = }
+local stepping = false
+local stops = {}
+local events = {}
+-- an event of ours is made known once, by whoever comes first
+function event(name) if not events[name] then events[name] = true AddScriptCallback(name) end end
+AddScriptCallback("gre_ui_pressed")
+AddScriptCallback("gre_ui_closed")
+AddScriptCallback("gre_time_moment")
+AddScriptCallback("gre_time_end")
+AddScriptCallback("gre_task_over")
+
+-- What nodes use -------------------------------------------------------------------------------------------------
+function object(id) return id and level.object_by_id(id) or nil end
+function id(o)
+	if type(o) == "number" then return o end
+	if not o then return end
+	if type(o.id) == "number" then return o.id end
+	return o:id()
+end
+function spot(p) return p and {p.x, p.y, p.z} end
+function vec(p)
+	if not p then error("there is no place", 0) end
+	return vector():set(p[1], p[2], p[3])
+end
+function where(who)
+	local o = object(who)
+	if o then return spot(o:position()) end
+	local se = who and alife_object(who)
+	return se and spot(se.position)
+end
+-- Metres a second. An object that is asked for the first time stands
+local went = {}
+function speed(who)
+	local o = object(who)
+	if not o then return 0 end
+	local w, now, p = went[who], time_global(), o:position()
+	if not w or now - w[1] > 2000 then went[who] = {now, vector():set(p), 0} return 0 end
+	if now - w[1] >= 100 then w[3] = p:distance_to(w[2]) / (now - w[1]) * 1000 w[1] = now w[2] = vector():set(p) end
+	return w[3]
+end
+function far(a, b)
+	if not (a and b) then return 100000 end
+	return math.sqrt((a[1] - b[1]) ^ 2 + (a[2] - b[2]) ^ 2 + (a[3] - b[3]) ^ 2)
+end
+function text(v)
+	if type(v) == "table" then return string.format("%s, %s, %s", math.floor(v[1] + .5), math.floor(v[2] + .5), math.floor(v[3] + .5)) end
+	if type(v) == "number" then return string.format("%.6g", v) end
+	if v == nil then return "" end
+	return tostring(v)
+end
+-- A function of any script by its name. Conditions, effects and dialogs of the game have their own order of arguments
+function call(name, who, ...)
+	local file, fn = name:match("^([%w_]+)%.([%w_]+)$")
+	local f
+	if file then f = _G[file] and _G[file][fn] else f = _G[name] end
+	if type(f) ~= "function" then error("there is no function " .. name, 0) end
+	local list, count = {}, 0
+	for i = 1, select("#", ...) do
+		local v = select(i, ...)
+		if v ~= "" then
+			count = i
+			if v == "true" then v = true elseif v == "false" then v = false elseif v == "nil" then v = nil else v = tonumber(v) or v end
+			list[i] = v
+		end
+	end
+	local o = who and object(who)
+	local got
+	if file == "xr_conditions" or file == "xr_effects" then got = f(db.actor, o, list)
+	elseif file and file:find("^dialog") then got = f(db.actor, o, unpack(list, 1, count))
+	elseif who then got = f(o, unpack(list, 1, count))
+	else got = f(unpack(list, 1, count)) end
+	return got
+end
+function called(who)
+	local o = object(who)
+	if not o then local se = who and alife_object(who) return se and se:name() or "nobody" end
+	if who == 0 or IsStalker(o) then return o:character_name() end
+	return o:name()
+end
+function kind(who)
+	local o = object(who)
+	if not o then return "" end
+	return who == 0 and "player" or IsStalker(o) and "person" or IsMonster(o) and "beast" or IsAnomaly(o) and "anomaly" or "thing"
+end
+function alive(who)
+	local o = object(who)
+	return o ~= nil and (who == 0 or IsStalker(o) or IsMonster(o)) and o:alive() or false
+end
+function health(who) local o = object(who) return o and o.health or 0 end
+function set_health(who, v)
+	local o = object(who)
+	if o and alive(who) then o.health = clamp(v, 0, 1) end
+end
+function damage(who, power, by)
+	local o = object(who)
+	if not (o and alive(who)) then return end
+	local h = hit()
+	h.draftsman, h.type, h.power, h.impulse = object(by) or o, hit.strike, power, 0
+	h.direction = vector():set(0, -1, 0)
+	h:bone(who == 0 and "bip01_spine" or IsStalker(o) and "bip01_spine" or "bip01_spine")
+	o:hit(h)
+end
+function kill(who, by)
+	local o = object(who)
+	if o and alive(who) then o:kill(object(by) or o) end
+end
+function create(section, p, around)
+	if not (p and ini_sys:section_exist(section)) then error("there is no section " .. tostring(section), 0) end
+	if around and around > 0 then p = near_place(p, around) end
+	-- A plain thing of GAMMA has no model of its own
+	local bare = (ini_sys:r_string_ex(section, "class") or ""):find("^O_PHYS") and not ini_sys:line_exist(section, "visual")
+	local se = gre_edits.put(section, vec(p), bare and [[dynamics\box\box_wood_01]] or nil)
+	return se and se.id
+end
+function remove(who)
+	local se = who and who ~= 0 and alife_object(who)
+	if not se then return end
+	-- A game of its own may have no such script
+	if safe_release_manager then safe_release_manager.release(se) else alife_release(se) end
+end
+function put(who, p)
+	local o = object(who)
+	if not (o and p) then return end
+	if who == 0 then db.actor:set_actor_position(vec(p))
+	elseif IsStalker(o) or IsMonster(o) then o:set_npc_position(vec(p))
+	else o:force_set_position(vec(p), true) end
+end
+-- A place around where one can stand
+function near_place(p, radius)
+	for _ = 1, 12 do
+		local a, r = math.random() * 6.2832, math.sqrt(math.random()) * radius
+		local q = vector():set(p[1] + math.cos(a) * r, p[2] + .5, p[3] + math.sin(a) * r)
+		local v = level.vertex_id(q)
+		if v and v < 4294967295 then
+			local at = level.vertex_position(v)
+			if far(spot(at), p) <= radius + 2 then return spot(at) end
+		end
+	end
+	return p
+end
+function shift(p, x, y, z) return p and {p[1] + x, p[2] + y, p[3] + z} end
+function div(a, b) if b == 0 then error("division by zero", 0) end return a / b end
+function random(a, b, whole) return whole and math.random(math.floor(a), math.max(math.floor(b), math.floor(a))) or a + math.random() * (b - a) end
+function compare(a, how, b)
+	if how == "<" then return a < b elseif how == "<=" then return a <= b elseif how == ">" then return a > b
+	elseif how == ">=" then return a >= b elseif how == "==" then return a == b end
+	return a ~= b
+end
+function look_place()
+	local ray = level.get_target_dist and level.get_target_dist() or 5
+	if ray > 200 then ray = 5 end -- into the sky: a place before the player
+	return spot(vector():set(device().cam_pos):add(vector():set(device().cam_dir):mul(ray)))
+end
+function around(p, radius, what)
+	local out = {}
+	level.iterate_nearest(vec(p), radius, function(o)
+		if o and not o:parent() then
+			local k = kind(o:id())
+			if what == "anything" or k == what or o:section() == what then out[#out + 1] = o:id() end
+		end
+	end)
+	return out
+end
+function nearest(p, radius, what, but)
+	local best, least
+	for _, who in ipairs(around(p, radius, what)) do
+		local d = far(where(who), p)
+		if who ~= but and (what ~= "person" and what ~= "beast" or alive(who)) and (not least or d < least) then best, least = who, d end
+	end
+	return best
+end
+function find(name)
+	local kept = names and names[name]
+	local se = kept and alife_object(kept)
+	if se and se:name() == name then return kept end
+	names = names or {}
+	if missing and missing[name] and missing[name] > time_global() then return end
+	for i = 1, 65534 do
+		se = alife():object(i)
+		if se and se:name() == name then names[name] = i return i end
+	end
+	missing = missing or {}
+	missing[name] = time_global() + 5000
+end
+function side(who)
+	local o = object(who)
+	return o and (who == 0 or IsStalker(o)) and character_community(o) or ""
+end
+function relate(a, b, how)
+	local x, y = object(a), object(b)
+	if not (x and y) then return end
+	local r = ({friend = game_object.friend, neutral = game_object.neutral, enemy = game_object.enemy})[how]
+	if a ~= 0 then x:set_relation(r, y) end
+	if b ~= 0 then y:set_relation(r, x) end
+end
+function message(s, seconds) actor_menu.set_msg(1, text(s), seconds) end
+function news(who, s) db.actor:give_game_news(who, text(s), "ui_inGame2_Radiopomehi", 0, 5000) end
+function sound(path, p, who)
+	if not getFS():exist("$game_sounds$", path .. ".ogg") then error("there is no sound " .. path, 0) end
+	local s = sound_object(path)
+	s:play_no_feedback(object(who) or db.actor, p and sound_object.s3d or sound_object.s2d, 0, p and vec(p) or vector(), 1, 1)
+end
+-- Buses of the mixer
+local function known(found, what, name) if not found then error("there is no " .. what .. " " .. tostring(name) .. " in the mixer", 0) end end
+function bus_volume(name, decibels, seconds) known(clair.bus_volume(name, decibels, seconds), "bus", name) end
+function bus_mute(name, on) known(clair.bus_mute(name, on), "bus", name) end
+function sound_mood(name, seconds) known(clair.sound_mood(name, seconds), "mood", name) end
+function particles(path, p)
+	local e = particles_object(path)
+	e:play_at_pos(vec(p))
+	level.add_call(function() return not e:playing() end, function() e:stop() end)
+end
+function give(section, count) for _ = 1, count do alife_create_item(section, db.actor) end end
+function hour(h)
+	local now = level.get_time_hours() * 60 + level.get_time_minutes()
+	level.change_game_time(0, 0, math.floor((h * 60 - now) % 1440))
+end
+function carries(who, section) local o = object(who) return o ~= nil and o:object(section) ~= nil end
+function key(name)
+	local k = DIK_keys["DIK_" .. name:upper()]
+	if not k then error("there is no key " .. name, 0) end
+	return k
+end
+-- True once in every so many seconds
+function every(c, node, seconds)
+	local n = node .. "due"
+	if not c.n[n] then c.n[n] = clock + seconds return false end
+	if clock < c.n[n] then return false end
+	c.n[n] = math.max(c.n[n] + seconds, clock)
+	return true
+end
+-- An anomaly tells about everyone in it many times a second, a graph hears it when somebody steps in
+local inside = {}
+function steps_in(node, zone, who)
+	local key = node .. ":" .. id(zone) .. ":" .. id(who)
+	local before = inside[key]
+	inside[key] = clock
+	return not before or clock - before > 2
+end
+-- After the body of a loop the run comes back to the node
+function back(t, node) t.stack[#t.stack + 1] = node end
+function wait(t, seconds, to)
+	t.left, t.at = seconds, to
+	t.sleeps = true
+end
+-- One graph tells the others
+function tell(name, number, who)
+	for _, g in pairs(graphs) do
+		for _, e in ipairs(g.events) do
+			if e.on == "@told" and e.name == name then
+				for _, c in pairs(g.live) do raise(g, c, e, number, who) end
+			end
+		end
+	end
+end
+
+-- Runs -----------------------------------------------------------------------------------------------------------
+function see(g, c, pin, v)
+	if watched and watched.id == g.id and (not watched.key or watched.key == c.key) then watched.values[pin] = v end
+	return v
+end
+
+local function fault(g, at, why)
+	g.fault = {node = at, text = tostring(why)}
+	printf("! Blueprint %s, node %s: %s", g.name, at, why)
+end
+local function broke(why)
+	if live and live.caught then live.caught(tostring(why)) end
+	return why
+end
+
+local function run(g, c, t)
+	local steps = 0
+	while true do
+		local at, again = t.at, t.again
+		t.again = nil
+		if not at then
+			at, again = table.remove(t.stack), true
+			if not at then return end
+			t.from = nil
+		end
+		if not again and (stepping or stops[g.id .. ":" .. at]) and not t.passed then
+			stepping = false
+			halted = {g = g, c = c, t = t, at = at}
+			t.at = at
+			if live then live.pause(true) live.let_go() end
+			return
+		end
+		t.passed = nil
+		local f = g.nodes[at]
+		if not f then return end
+		if watched and watched.id == g.id and (not watched.key or watched.key == c.key) then
+			watched.way[#watched.way + 1] = (t.from or 0) .. ">" .. at
+			if #watched.way > 400 then table.remove(watched.way, 1) end
+		end
+		t.at = nil
+		local ok, to = xpcall(function() return f(c, t, again) end, broke)
+		if not ok then return fault(g, at, to) end
+		t.from = at
+		if t.talks then -- goes on when the player has answered
+			t.talks = nil
+			return
+		end
+		if t.sleeps then
+			t.sleeps = nil
+			t.till, t.left = clock + t.left, nil
+			c.waits[#c.waits + 1] = t
+			return
+		end
+		t.at = to
+		steps = steps + 1
+		if steps > LIMIT then return fault(g, at, broke("the loop has no end")) end
+	end
+end
+
+function raise(g, c, e, ...)
+	local t = {stack = {}, v = {}, from = nil}
+	if e.take then
+		local ok, yes = xpcall(function(...) return e.take(c, t, ...) end, broke, ...)
+		if not ok then return fault(g, e.at, yes) end
+		if not yes then return end
+	end
+	t.at = e.at
+	run(g, c, t)
+end
+
+function go(g, c, t, to)
+	t.at = to
+	if graphs[g.id] == g and g.live[c.key] == c then run(g, c, t) end
+end
+function graph_of(c)
+	for _, g in pairs(graphs) do if g.live[c.key] == c then return g end end
+end
+-- What blueprints have to talk about with a person now
+function topics(who)
+	local out = {}
+	for _, g in pairs(graphs) do
+		for _, e in ipairs(g.events) do
+			if e.on == "@topic" then
+				local c
+				if g.of.kind == "world" then c = g.live.world else c = g.live[who] end
+				if c then
+					local t = {stack = {}, v = {}}
+					local ok, yes = xpcall(function() return e.take(c, t, who) end, broke)
+					if not ok then fault(g, e.at, yes)
+					elseif yes and t.topic then t.at = e.at out[#out + 1] = {g = g, c = c, t = t, at = e.at, text = t.topic} end
+				end
+			end
+		end
+	end
+	return out
+end
+
+local function fits(g, who)
+	local o = object(who)
+	if not o then return false end
+	local of = g.of
+	if of.kind == "section" then return o:section() == of.name end
+	if of.kind == "name" then
+		if o:name() == of.name then return true end
+		local placed = alife_storage_manager.get_state().gre_placed -- put by the scene, the game names it anew
+		return placed and placed[of.name] == o:id() or false
+	end
+	return kind(who) == of.kind and (IsStalker(o) or IsMonster(o)) and alive(who)
+end
+
+local function context(g, key, who)
+	local c = g.live[key]
+	if c then return c end
+	c = {key = key, self = who, vars = {}, n = {}, waits = {}}
+	local old = g.kept[key]
+	if old then
+		g.kept[key] = nil
+		c.vars, c.n, c.begun = old.vars, old.n, old.begun
+		for name, left in pairs(old.due or {}) do c.n[name] = clock + left end
+		for _, t in ipairs(old.waits) do t.till = clock + t.left t.left = nil c.waits[#c.waits + 1] = t end
+	end
+	for name, v in pairs(g.vars) do
+		if c.vars[name] == nil or type(c.vars[name]) ~= type(v) then c.vars[name] = v end
+	end
+	g.live[key] = c
+	return c
+end
+
+-- The object an event is about starts only the graphs of its own
+local function hear(name)
+	if heard[name] then return end
+	heard[name] = function(...)
+		if not ready then return end
+		for _, g in pairs(graphs) do
+			for _, e in ipairs(g.events) do
+				if e.on == name then
+					if g.of.kind == "world" then raise(g, context(g, "world"), e, ...)
+					elseif e.of then
+						local who = id((select(e.of, ...)))
+						local c = who and (g.live[who] or fits(g, who) and context(g, who, who))
+						if c then raise(g, c, e, ...) end
+					else for _, c in pairs(g.live) do raise(g, c, e, ...) end end
+				end
+			end
+		end
+	end
+	-- our own events may be announced by a script that starts later than the graph
+	if name:find("^clair_") then event(name) end
+	if name:find("^coop_") then gre_coop.announce() end
+	if name:find("^match_") then gre_match.announce() end
+	RegisterScriptCallback(name, heard[name])
+end
+
+-- bp_<name>.script comes here, also when it is built anew while the game runs: variables and waits go on
+function graph(g)
+	local old = graphs[g.id]
+	g.live, g.kept = old and old.live or {}, old and old.kept or loaded[g.id] or {}
+	loaded[g.id] = nil
+	for _, c in pairs(g.live) do
+		for name, v in pairs(g.vars) do
+			-- a new start value in the editor is felt at once where the graph has not changed it
+			if c.vars[name] == nil or type(c.vars[name]) ~= type(v) or old.vars[name] == c.vars[name] then c.vars[name] = v end
+		end
+	end
+	graphs[g.id] = g
+	if halted and halted.g.id == g.id then halted = nil end
+	for _, e in ipairs(g.events) do if e.on and e.on:sub(1, 1) ~= "@" then hear(e.on) end end
+end
+
+local looked, polled = 0, 0
+local function seek(g)
+	if g.of.kind == "world" then return context(g, "world") end
+	for who in pairs(g.live) do if not object(who) then g.kept[who] = pack(g.live[who]) g.live[who] = nil end end
+	level.iterate_nearest(db.actor:position(), 250, function(o)
+		if o and fits(g, o:id()) then context(g, o:id(), o:id()) end
+	end)
+end
+
+local function update()
+	local now = time_global()
+	if last and now > last then clock = clock + math.min(now - last, 1000) * .001 end
+	last = now
+	if not next(graphs) or halted then return end
+	ready = true
+	local slow, look = clock - polled >= .25, clock - looked >= 1
+	if slow then polled = clock end
+	if look then looked = clock end
+	for _, g in pairs(graphs) do
+		if look or not next(g.live) and g.of.kind == "world" then seek(g) end
+		for key, c in pairs(g.live) do
+			if not c.begun then
+				c.begun = true
+				for _, e in ipairs(g.events) do if e.on == "@start" then raise(g, c, e) end end
+			end
+			for i = #c.waits, 1, -1 do
+				local t = c.waits[i]
+				if t.till <= clock then table.remove(c.waits, i) run(g, c, t) end
+			end
+			for _, e in ipairs(g.events) do
+				if e.on == "@every" then raise(g, c, e)
+				elseif e.on == "@when" and slow then
+					local ok, yes = xpcall(function() return e.test(c, {stack = {}, v = {}}) end, broke)
+					if not ok then fault(g, e.at, yes) yes = false end
+					yes = yes and true or false
+					local was = c.n[e.at .. "was"] or false
+					c.n[e.at .. "was"] = yes
+					if yes and not was then raise(g, c, e) end
+				end
+			end
+		end
+	end
+end
+
+-- Saves ----------------------------------------------------------------------------------------------------------
+function pack(c)
+	local waits, n, due = {}, {}, {}
+	for k, v in pairs(c.n) do if k:sub(-3) == "due" then due[k] = v - clock else n[k] = v end end
+	for i, t in ipairs(c.waits) do waits[i] = {at = t.at, stack = t.stack, v = t.v, from = t.from, left = t.till - clock} end
+	return {vars = c.vars, n = n, due = due, begun = c.begun, waits = waits}
+end
+local function save(data)
+	local all = {}
+	for gid, g in pairs(graphs) do
+		local one = {}
+		for key, c in pairs(g.kept) do one[key] = c end
+		for key, c in pairs(g.live) do one[key] = pack(c) end
+		all[gid] = one
+	end
+	data.gre_bp = all
+	data.gre_mixer = clair.mixer_changed()
+end
+local function load(data)
+	loaded = data.gre_bp or {}
+	local first = true
+	for line in (data.gre_mixer or ""):gmatch("([^\n]*)\n") do
+		if first then clair.sound_mood(line, 0) first = false
+		else
+			local name, decibels, muted = line:match("^(.-)\t(.-)\t(.-)$")
+			if name then
+				clair.bus_volume(name, tonumber(decibels), 0)
+				if muted ~= "-1" then clair.bus_mute(name, muted == "1") end
+			end
+		end
+	end
+	for gid, g in pairs(graphs) do g.live, g.kept = {}, loaded[gid] or {} end
+end
+
+-- The editor -----------------------------------------------------------------------------------------------------
+-- What has happened in a graph since the last question
+function watch(gid, key)
+	local g = graphs[gid]
+	if not g then return gre_live.json({missing = true}) end
+	if not watched or watched.id ~= gid or watched.key ~= key then watched = {id = gid, key = key, values = {}, way = {}} end
+	local out = {way = watched.way, values = {}, who = {}, vars = {}, fault = g.fault, waits = {},
+		stands = halted and halted.g.id == gid and halted.at or nil}
+	watched.way = {}
+	for pin, v in pairs(watched.values) do out.values[pin] = type(v) == "number" and g.objects[pin] and called(v) or text(v) end
+	for k in pairs(g.live) do out.who[#out.who + 1] = {key = k, name = k == "world" and "World" or called(k)} end
+	local c = g.live[key] or g.live[next(g.live)]
+	if c then
+		for name, v in pairs(c.vars) do out.vars[name] = text(v) end
+		for _, t in ipairs(c.waits) do out.waits[#out.waits + 1] = t.at end
+	end
+	if not next(out.values) then out.values = nil end
+	if not next(out.vars) then out.vars = nil end
+	return gre_live.json(out)
+end
+function unwatch() watched = nil end
+function stop_at(list) stops = {} for _, s in ipairs(list) do stops[s] = true end end
+function go_on(step)
+	local h = halted
+	if not h then return "false" end
+	halted, stepping = nil, step
+	h.t.passed = true
+	run(h.g, h.c, h.t)
+	if not halted then stepping = false live.pause(false) end
+	return "true"
+end
+function restart(gid)
+	local g = graphs[gid]
+	if not g then return "false" end
+	if halted and halted.g == g then halted = nil live.pause(false) end
+	g.live, g.kept, g.fault = {}, {}, nil
+	return "true"
+end
+function forget(gid) graphs[gid] = nil end
+
+function on_game_start()
+	clair.mixer_reset()
+	RegisterScriptCallback("actor_on_update", update)
+	RegisterScriptCallback("save_state", save)
+	RegisterScriptCallback("load_state", load)
+end

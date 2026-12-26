@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #pragma hdrstop
+#include "GammaCompile.h"
 #include "GammaSmoke.h"
 #include "GammaSmokeShader.h"
 #include "GammaAir.h"
@@ -15,6 +16,7 @@
 #include <d3dcompiler.h>
 #include <string>
 #include <vector>
+#include "../../xrCore/GammaTables.h"
 
 namespace GammaSmoke
 {
@@ -71,16 +73,17 @@ struct Place
 
 void load()
 {
-	if (loaded) return;
+	static u32 seen = 0;
+	if (!GammaTables::again(seen) && loaded) return;
 	loaded = true;
-	string_path path;
-	FS.update_path(path, "$game_config$", "gamma_ray\\smoke.ltx");
-	if (!FS.exist(path))
+	kinds.clear();
+	GammaTables::File file("smoke");
+	if (!file)
 	{
-		Msg("! GRE smoke: no table %s", path);
+		Msg("! GRE smoke: no table");
 		return;
 	}
-	CInifile ini(path);
+	CInifile& ini = *file.ini;
 	auto number = [&](LPCSTR k, float& v) { if (ini.line_exist("smoke", k)) v = _max(ini.r_float("smoke", k), .01f); };
 	number("stays", leaves);
 	number("stays_outside", leavesOpen);
@@ -105,7 +108,7 @@ bool create()
 	gpu.tried = true;
 	auto* d = HW.pDevice;
 	ID3DBlob *code = nullptr, *errors = nullptr;
-	bool ok = SUCCEEDED(D3DCompile(GammaSmokeCells, sizeof(GammaSmokeCells) - 1, "GammaSmoke", nullptr, nullptr, "smokeCS", "cs_5_0",
+	bool ok = SUCCEEDED(GammaCompile(GammaSmokeCells, sizeof(GammaSmokeCells) - 1, "GammaSmoke", nullptr, nullptr, "smokeCS", "cs_5_0",
 		D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &code, &errors));
 	if (!ok) Msg("! GRE smoke: %s", errors ? (LPCSTR)errors->GetBufferPointer() : "not compiled");
 	ok = ok && SUCCEEDED(d->CreateComputeShader(code->GetBufferPointer(), code->GetBufferSize(), nullptr, &gpu.shader));
@@ -341,6 +344,7 @@ int kind(const shared_str& effect)
 void burn(int number, const Fvector& place, float seconds, bool started)
 {
 	if (number < 0 || amount <= 0 || !GammaWorld::active()) return;
+	if (number < 0 || number >= int(kinds.size())) return; // the table was changed in the editor
 	const Kind& k = kinds[number];
 	if ((!k.flows && !started) || place.distance_to_sqr(Device.vCameraPosition) > 20 * 20) return;
 	xrCriticalSectionGuard lock(guard);

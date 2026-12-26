@@ -82,7 +82,7 @@ local function refresh()
     gauge.rest:SetWndSize(vector2():set(a,gauge.height))
     gauge.textures:SetWndPos(vector2():set(gauge.x+a,gauge.y))
     gauge.textures:SetWndSize(vector2():set(b,gauge.height))
-    gauge.textures:SetTextureColor(all>card and card>0 and GetARGB(255,200,70,50) or GetARGB(255,200,175,75))
+    gauge.textures:SetTextureColor(all>card and card>0 and GetARGB(255,200,70,50) or GetARGB(255,215,215,215))
 end
 
 function make_gauge(box,handlers)
@@ -99,9 +99,9 @@ function make_gauge(box,handlers)
     g.back=strip(GetARGB(255,45,45,45))
     g.back:SetWndPos(vector2():set(g.x,g.y))
     g.back:SetWndSize(vector2():set(g.width,g.height))
-    g.rest=strip(GetARGB(255,120,120,110))
+    g.rest=strip(GetARGB(255,120,120,120))
     g.rest:SetWndPos(vector2():set(g.x,g.y))
-    g.textures=strip(GetARGB(255,200,175,75))
+    g.textures=strip(GetARGB(255,215,215,215))
     gauge=g
     refresh()
 end
@@ -123,11 +123,19 @@ function on_mcm_load()
         {id="set",type="preset",val=0,def="usual",
             content={{"off","off"},{"light","light"},{"usual","usual"},{"rich","rich"}},
             presets={off=all(0),light=all(0.5),usual=all(1),rich=all(1.5)}},
+        title("rays_head"),
+        {id="rays",type="list",val=2,cmd="gre_rays",content={{0,"0"},{1,"1"},{2,"2"}}},
+        slider("rays_sun",1),slider("rays_light",3),slider("rays_mirrors",3),
+        {id="rays_bounces",type="track",val=2,cmd="gre_rays_bounces",min=1,max=6,step=1},
+        {id="rays_reach",type="track",val=2,cmd="gre_rays_reach",min=40,max=400,step=10},
         title("particles"),
         slider("air_dust",2),slider("air_pollen",2),slider("air_leaves",2),slider("air_midges",2),slider("air_fireflies",2),slider("air_moths",2),
         title("sky"),
         slider("mist",3),slider("smoke",3),slider("clouds",1),
         {id="horizon",type="track",val=2,cmd="gre_horizon",min=1,max=8,step=0.5},
+        title("bodies"),
+        {id="gore",type="list",val=2,cmd="gre_gore",content={{0,"0"},{1,"1"}}},
+        {id="inventory_person",type="list",val=2,cmd="gre_inventory_person",content={{0,"0"},{1,"1"}}},
         title("grass"),
         metres("far_grass",500),
         title("light"),

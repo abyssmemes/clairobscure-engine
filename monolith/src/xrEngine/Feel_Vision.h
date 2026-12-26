@@ -19,6 +19,8 @@ namespace Feel
 	{
 	private:
 		xr_vector<CObject*> seen;
+		xr_vector<ISpatial*> around; // everybody in the field of view, good for the same frame only
+		u32 around_frame = 0;
 		xr_vector<CObject*> query;
 		xr_vector<CObject*> diff;
 		collide::rq_results RQR;
@@ -44,6 +46,7 @@ namespace Feel
 			float fuzzy; // note range: (-1[no]..1[yes])
 			float Cache_vis;
 			u16 bone_id;
+			u32 looked = 0; // when, milliseconds
 		};
 
 		xr_vector<feel_visible_Item> feel_visible;
@@ -74,6 +77,8 @@ namespace Feel
 		}
 
 		virtual bool feel_vision_isRelevant(CObject* O) = 0;
+		// Whether it matters at once that this one is seen or not. If it does not, one look in a few seconds is enough.
+		virtual bool feel_vision_urgent(CObject* O) { return true; }
 		virtual float feel_vision_mtl_transp(CObject* O, u32 element) = 0;
 	};
 };

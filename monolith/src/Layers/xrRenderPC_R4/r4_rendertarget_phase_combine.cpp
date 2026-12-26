@@ -8,6 +8,7 @@
 #include "GammaWater.h"
 #include "GammaFrameLog.h"
 #include "GammaBounce.h"
+#include "GammaRays.h"
 #include "GammaScale.h"
 #include "GammaFocus.h"
 #include "../../xrEngine/igame_persistent.h"
@@ -136,7 +137,11 @@ void CRenderTarget::phase_combine()
 	}
 
 	GammaFrameLog::mark("combine");
-	if (!_menu_pp) GammaBounce::draw();
+	if (!_menu_pp)
+	{
+		if (GammaRays::active() && GammaRays::light > 0) GammaRays::draw(); // knows the light from surfaces better
+		else GammaBounce::draw();
+	}
 
 	FLOAT ColorRGBA[4] = {0.0f, 0.0f, 0.0f, 0.0f};
 	// low/hi RTs

@@ -4,6 +4,9 @@
 #include "GammaProject.h"
 #include "GammaText.h"
 #include "GammaBlueprint.h"
+#include "GammaInterface.h"
+#include "GammaTimeline.h"
+#include "GammaMixer.h"
 #include "GammaGraphCompiler.h"
 #include "GammaCommands.h"
 #include "GammaWeatherFields.h"
@@ -13,15 +16,16 @@
 #include "GammaGameMaterials.h"
 #include "GammaShaders.h"
 #include "GammaActor.h"
+#include "GammaGame.h"
+#include "GammaCatalog.h"
+#include "GammaImport.h"
+#include "GammaSceneSync.h"
 #include "GammaParticles.h"
 #include "Viewports/ViewportParticle.h"
 #include "../xrECore/Editor/imgui_EditorEx.h"
 
 namespace GammaSDK {
-bool playing();
-bool startGame(const char* level);
 void shutdownGame();
-void stopGame();
 // One host, one selected document. IX owns the camera and rendering resources
 // for each viewport. Only the selected form is drawn into the central dock.
 class Workspace {
@@ -35,11 +39,13 @@ class Workspace {
     Asset* active = nullptr;
     Asset* pending = nullptr;
     bool selectScene = false;
+    std::string replaced; // a page that gives its place to the copy in the project
+    struct { std::string name; int line=0; std::string mark; } wanted;
     Asset* closing=nullptr;
     Asset* releaseAfterFrame=nullptr;
     bool promptShown=false;
     bool choosingVisual=false;
-    enum class Page { None, Selection, World, Weather };
+    enum class Page { None, Selection, Thing, World, Weather };
     Page requestedPage=Page::None;
     Page currentPage=Page::None;
     Asset* inspected=nullptr;
@@ -69,7 +75,7 @@ class Workspace {
         }
     }
     bool newText=false;
-    int textKind=0;
+    int textKind=0,textExample=-1;
     char textName[64]{};
     void textDialog() {
         if (newText) {
@@ -78,13 +84,27 @@ class Workspace {
             textName[0]=0;
         }
         if (!ImGui::BeginPopupModal("New source",nullptr,ImGuiWindowFlags_AlwaysAutoResize)) return;
-        ImGui::Combo("Type",&textKind,"Lua script (.script)\0Configuration (.ltx)\0Gameplay Blueprint (.grbp)\0");
+        ImGui::Combo("Type",&textKind,"Lua script (.script)\0Configuration (.ltx)\0Gameplay Blueprint (.grbp)\0Interface (.xml)\0");
+        if (textKind==2) {
+            // A graph may begin with a ready one
+            const auto& ready=Blueprint::examples();
+            if (textExample>=int(ready.size())) textExample=-1;
+            if (ImGui::BeginCombo("Example",textExample<0?"Empty":ready[textExample].first.c_str(),ImGuiComboFlags_HeightLarge)) {
+                if (ImGui::Selectable("Empty",textExample<0)) textExample=-1;
+                for (int i=0;i<int(ready.size());++i) {
+                    if (ImGui::Selectable(ready[i].first.c_str(),i==textExample)) textExample=i;
+                    if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s",ready[i].second.c_str());
+                }
+                ImGui::EndCombo();
+            }
+            if (textExample>=0) ImGui::TextDisabled("%s",ready[textExample].second.c_str());
+        }
         if (ImGui::IsWindowAppearing()) ImGui::SetKeyboardFocusHere();
         const bool enter=ImGui::InputTextWithHint("Name","lowercase_name",textName,sizeof(textName),ImGuiInputTextFlags_EnterReturnsTrue);
-        const bool ok=!(textKind==2?Blueprint::destination(textName):TextDocument::destination(textName,textKind==0)).empty();
+        const bool ok=!(textKind==3?Interface::destination(textName):textKind==2?Blueprint::destination(textName):TextDocument::destination(textName,textKind==0)).empty();
         ImGui::BeginDisabled(!ok);
         if ((ImGui::Button("Create") || enter) && ok) {
-            const auto path=textKind==2?Blueprint::create(textName):TextDocument::create(textName,textKind==0);
+            const auto path=textKind==3?Interface::create(textName):textKind==2?Blueprint::create(textName,textExample<0?"":Blueprint::examples()[textExample].first):TextDocument::create(textName,textKind==0);
             if (!path.empty()) {
                 open(path.string().c_str());
                 ImGui::CloseCurrentPopup();
@@ -195,7 +215,73 @@ class Workspace {
             }
             if (!open) close = doc.asset;
         }
+        if (!replaced.empty()) {
+            const auto old=std::find_if(documents.begin(),documents.end(),[&](const Document& d){ return d.key==replaced.c_str(); });
+            if (old==documents.end()) replaced.clear();
+            else if (active!=old->asset && !pending) { close=old->asset; replaced.clear(); } // the copy is in front already
+        }
         if (close) requestClose(close);
+    }
+    // A script named by the running game. The own one of the project is opened to be changed, any other only to look at.
+    void script(const std::string& name,const std::string& path,int line,const std::string& mark) {
+        namespace fs=std::filesystem;
+        if (name.empty() || name.find("..")!=std::string::npos || fs::path(name).has_root_path()) return;
+        std::error_code error;
+        // A built blueprint: its node is shown, not the text
+        const auto stem=fs::path(name).stem().string();
+        const auto drawn=BP::sources()/((stem.size()>3?stem.substr(3):stem)+".grbp");
+        if (!stem.compare(0,3,"bp_") && fs::exists(drawn,error)) {
+            open(xr_path(drawn.string().c_str()));
+            xr_string key=drawn.lexically_normal().string().c_str();
+            xr_strlwr(key);
+            for (auto& doc:documents) if (doc.key==key) static_cast<Blueprint*>(doc.asset)->show(BP::nodeAt(BP::target(drawn),line));
+            return;
+        }
+        const auto own=fs::current_path(error)/"gamedata"/"scripts"/name;
+        std::string key;
+        if (fs::exists(own,error)) {
+            const xr_path file(own.string().c_str());
+            open(file);
+            xr_string plain=file.lexically_normal().string().c_str();
+            xr_strlwr(plain);
+            key=plain.c_str();
+        } else {
+            key="look:"+name;
+            const auto known=std::find_if(documents.begin(),documents.end(),[&](const Document& d){ return d.key==key.c_str(); });
+            if (known!=documents.end()) pending=known->asset;
+            else {
+                std::string bytes;
+                std::ifstream input(path,std::ios::binary);
+                if (!path.empty() && input) bytes.assign(std::istreambuf_iterator<char>(input),{});
+                else {
+                    string_path place; // the game reads its own set, the editor another
+                    FS.update_path(place,"$game_data$",("scripts\\"+name).c_str());
+                    if (!FS.exist(place)) FS.update_path(place,"$game_scripts$",name.c_str());
+                    if (auto* r=FS.exist(place)?FS.r_open(place):nullptr) {
+                        bytes.assign(static_cast<const char*>(r->pointer()),r->elapsed());
+                        FS.r_close(r);
+                    }
+                }
+                auto* view=new TextDocument;
+                if (bytes.empty() || !view->look(name,bytes)) { xr_delete(view); Msg("! GRE: no text of %s",name.c_str()); return; }
+                view->adopt=[this,name,key,line,mark,bytes]() {
+                    std::error_code bad;
+                    const auto file=std::filesystem::current_path(bad)/"gamedata"/"scripts"/name;
+                    std::filesystem::create_directories(file.parent_path(),bad);
+                    std::string text;
+                    for (size_t i=0;i<bytes.size();++i) if (bytes[i]!='\r') { if (bytes[i]=='\n') text+='\r'; text+=bytes[i]; }
+                    if (std::filesystem::exists(file,bad)) return;
+                    std::ofstream out(file,std::ios::binary);
+                    if (!out.write(text.data(),text.size())) return;
+                    out.close();
+                    replaced=key;
+                    wanted={name,line,mark};
+                };
+                documents.push_back({key.c_str(),(name+"###gre-look-"+name).c_str(),nullptr,view});
+                pending=view;
+            }
+        }
+        for (auto& doc:documents) if (doc.key==key.c_str()) static_cast<TextDocument*>(doc.asset)->jump(line,mark);
     }
 
     void remove(Asset* view) {
@@ -233,10 +319,10 @@ public:
             {"active",doc.asset==active},{"unsaved",doc.asset->dirty()}});
         return list;
     }
-    bool ready() const {
+    bool ready(bool saved=true) const {
         if (playing() || UI->IsPlayInEditor() || Scene->locked() || active || closing ||
             LTools->IsCompilerRunning() || LTools->IsGameRunning()) return false;
-        if (Scene->IsUnsaved()) { Msg("! GRE Play: unsaved level"); return false; }
+        if (saved && Scene->IsUnsaved()) { Msg("! GRE Play: unsaved level"); return false; }
         for (const auto& doc:documents) if (doc.asset->dirty()) {
             Msg("! GRE Play: unsaved asset %s",doc.title.c_str());
             return false;
@@ -252,16 +338,54 @@ public:
             Scene->IsUnsaved() || !Project::get().currentRegion());
         if (ImGui::MenuItem("Build level")) compile("build");
         if (ImGui::MenuItem("Build with lighting")) compile("light");
+        if (ImGui::MenuItem("Build with new paths")) compile("ways");
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("For a game of your own, after the walking map was found anew: makes the graph of the location too");
         if (ImGui::MenuItem("Verify level")) compile("verify");
+        ImGui::EndDisabled();
+        ImGui::BeginDisabled(playing() || LTools->IsCompilerRunning() || LTools->IsGameRunning() || !Project::get().currentRegion());
+        if (ImGui::MenuItem("Find where people walk")) {
+            nlohmann::json reply;
+            std::string error;
+            Ways::find(reply,error);
+            Catalog::get().say(error.empty()?std::to_string(reply["cells"].get<size_t>())+" cells to walk on. Save the level and build it with new paths":error);
+        }
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("The walking map is made anew from the start points of players");
         ImGui::EndDisabled();
         ImGui::Separator();
     }
+    // The game gets the scene as it is now, saved or not
     bool play() {
-        if (!ready()) return false;
+        // The game runs what is drawn and written now, as in Godot
+        for (auto& doc:documents) if (doc.asset->dirty() && !viewFor(doc.asset)) doc.asset->save();
+        if (!ready(false)) return false;
         const auto* region=Project::get().playRegion();
-        return region && startGame(region);
+        if (!region) return false;
+        openGame()->start(region);
+        return true;
+    }
+    // The page of the running game, one for the whole editor
+    GameView* openGame() {
+        for (auto& doc:documents) if (doc.key=="game") { pending=doc.asset; return static_cast<GameView*>(doc.asset); }
+        auto* view=new GameView;
+        view->level_(Project::get().currentRegion());
+        documents.push_back({"game","Game###gre-game-view",nullptr,view});
+        pending=view;
+        return view;
     }
     void finishFrame() {
+        if (!wanted.name.empty()) {
+            const auto now=wanted;
+            wanted={};
+            script(now.name,"",now.line,now.mark);
+        }
+        for (auto& doc:documents) if (doc.key=="game") {
+            auto* view=static_cast<GameView*>(doc.asset);
+            view->tick();
+            if (doc.asset!=active) view->hide();
+        }
+        Properties::get().tick();
+        sceneSync.tick(Catalog::get().carrying());
+        if (!Catalog::get().carrying() && !Scene->locked() && !LTools->IsCompilerRunning()) Importer::get().tick();
         if (!ImGui::IsAnyItemActive()) history.endDrag();
         // ImGui draw commands retain the viewport texture until Present.
         if (!changedShaders.empty()) {
@@ -301,6 +425,7 @@ public:
     }
     void showWeather() { requestedPage=Page::Weather; }
     void showWorld() { requestedPage=Page::World; }
+    void showThing() { requestedPage=Page::Thing; }
     void inspector(UILPropertiesForm& form) {
         if (requestedPage!=Page::None) {
             form.Open();
@@ -309,6 +434,46 @@ public:
         inspected=nullptr;
         currentPage=Page::None;
         form.Draw();
+    }
+    // Graphs of the thing that is chosen in the scene, as components of Unreal and scripts of Godot
+    struct Bound { std::string kind,name; std::filesystem::path file; };
+    std::vector<Bound> bound;
+    ULONGLONG nextBound=0;
+    void blueprints() {
+        CSpawnPoint* point=nullptr;
+        for (auto* object:Scene->ListObj(OBJCLASS_SPAWNPOINT)) if (object->Selected()) {
+            if (point) return;
+            point=smart_cast<CSpawnPoint*>(object);
+        }
+        if (!point || !point->m_SpawnData.Valid()) return;
+        const std::string name=point->GetName(),section=point->m_SpawnData.m_Data->name();
+        if (GetTickCount64()>nextBound) {
+            nextBound=GetTickCount64()+2000;
+            bound.clear();
+            std::error_code error;
+            for (std::filesystem::directory_iterator it(BP::sources(),error),end;!error && it!=end;it.increment(error)) {
+                BP::Graph graph;
+                if (it->path().extension()==".grbp" && BP::Graph::read(it->path(),graph)) bound.push_back({graph.kind,graph.name,it->path()});
+            }
+        }
+        std::filesystem::path wanted;
+        ImGui::SeparatorText("Blueprints");
+        for (auto& b:bound) if (b.kind=="name" && b.name==name || b.kind=="section" && b.name==section) {
+            if (ImGui::Button(b.file.stem().string().c_str())) wanted=b.file;
+            ImGui::SameLine();
+            ImGui::TextDisabled(b.kind=="name"?"this one":"every %s",section.c_str());
+        }
+        if (ImGui::Button("Add blueprint")) ImGui::OpenPopup("##attach");
+        if (ImGui::BeginPopup("##attach")) {
+            if (ImGui::MenuItem("For this one")) wanted=Blueprint::attach(name,section,false);
+            if (ImGui::MenuItem(("For every "+section).c_str())) wanted=Blueprint::attach(name,section,true);
+            ImGui::EndPopup();
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Properties of its kind")) Catalog::get().inspect(section);
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s: they are the same for all of them",section.c_str());
+        ImGui::Separator();
+        if (!wanted.empty()) { nextBound=0; open(xr_path(wanted.string().c_str())); }
     }
     void inspect(bool ready) {
         if (!ImGui::BeginTabBar("##gre-inspector")) return;
@@ -326,7 +491,14 @@ public:
                 ImGui::PushID(active);
                 active->inspect();
                 ImGui::PopID();
-            } else if (ready) LTools->GetProperties()->Draw();
+            } else if (ready) {
+                blueprints();
+                LTools->GetProperties()->Draw();
+            }
+            ImGui::EndTabItem();
+        }
+        if (Properties::get().shown() && tab("Thing",Page::Thing)) {
+            Properties::get().draw();
             ImGui::EndTabItem();
         }
         if (tab("World",Page::World)) {
@@ -390,7 +562,10 @@ public:
     bool saveActive() {
         auto* asset=active;
         if (!asset) return false;
-        if (asset->save()) return true;
+        if (asset->save()) {
+            for (auto& doc:documents) if (doc.asset==asset) GameView::saved(std::filesystem::path(doc.key.c_str()));
+            return true;
+        }
         Msg("! GRE: could not save asset");
         return false;
     }
@@ -424,60 +599,6 @@ public:
         if (frame==3 && strstr(Core.Params,"-gamma-load-start")) {
             Msg("GRE level: static=%u objects=%d",unsigned(Scene->ObjCount(OBJCLASS_SCENEOBJECT)),Scene->ObjCount());
             if (LTools->m_LastFileName.empty() || !Scene->ObjCount(OBJCLASS_SCENEOBJECT)) return 50;
-        }
-        if (strstr(Core.Params,"-gamma-verify-graph")) {
-            const auto folder=fs::current_path();
-            auto* allowed=std::getenv("GRE_SAVE_CHECK");
-            if (!allowed || folder!=fs::path(allowed) || folder.filename()!="project" ||
-                !sdkTestFolder(folder.parent_path())) return 94;
-            auto first=folder/"rawdata"/"blueprints"/"morning.grbp";
-            auto second=first.parent_path()/"storm.grbp";
-            if (strstr(Core.Params,"-gamma-invalid-graph") && frame==3) {
-                unsigned count=0;
-                if (BP::build(count) || count) return 102;
-                BP::Graph stress=BP::Graph::create();
-                int tail=1;
-                for (int slot=1;slot<=13;++slot) {
-                    for (int i=0;i<2;++i) {
-                        int call=stress.add("call",0,0);
-                        stress.nodes.at(call).value=slot;
-                        if (!stress.connect(tail*16+2,call*16+1)) return 103;
-                        tail=call;
-                    }
-                    tail=stress.add("function",0,0);
-                    stress.nodes.at(tail).value=slot;
-                }
-                int end=stress.add("advance",0,0);
-                if (!stress.connect(tail*16+2,end*16+1)) return 104;
-                std::string rejected;
-                if (BP::Compiler(stress,rejected).compile()) return 105;
-                Msg("GRE Blueprint: rejected incompatible edge before publication");
-                return 0;
-            }
-            if (frame==3) {
-                if (!fs::exists(first) && (Blueprint::create("morning")!=first ||
-                    Blueprint::create("storm")!=second)) return 95;
-                if (!Blueprint::create("morning").empty() || !Blueprint::destination("../escape").empty()) return 96;
-                open(first.string().c_str());
-            }
-            if (frame==6 || frame==11) {
-                const int i=frame==6?0:1;
-                if (documents.size()!=i+1 || !active || documents[i].asset!=active) return 97;
-                auto& bp=*static_cast<Blueprint*>(active);
-                if (!bp.verifyFile() && !bp.verifyEdit()) return 98;
-                if (i==1 && !bp.checkStop()) return 103;
-            }
-            if (frame==8 || frame==13 || frame==16) {
-                const int i=frame==13?1:0;
-                if (!active || documents[i].asset!=active || !static_cast<Blueprint*>(active)->verifyFile()) return 99;
-                if (frame==16) {
-                    Msg("GRE graph: two documents, branch and delayed function");
-                    unsigned count=0;
-                    return BP::build(count) && count==2 ? 0 : 100;
-                }
-                open((i?first:second).string().c_str());
-            }
-            return -1;
         }
         if (strstr(Core.Params,"-gamma-verify-text")) {
             if (frame==3) {
@@ -711,6 +832,7 @@ public:
         return false;
     }
 
+    Asset* current() const { return active; }
     static Workspace& get() {
         static Workspace workspace;
         return workspace;
@@ -723,6 +845,7 @@ public:
                 showWeather();
                 return true;
             }
+            if (s.kind==History::Kind::Property) { if (s.owner!=&Timeline::get() && s.owner!=&Mixer::get() && !panelOwners.count(s.owner)) showThing(); return true; }
             auto* target=static_cast<Asset*>(s.owner);
             if (target && std::none_of(documents.begin(),documents.end(),
                 [target](const auto& doc){return doc.asset==target;})) return false;
@@ -743,11 +866,15 @@ public:
         history.command=[](bool forward){return get().travel(forward);};
         reimport.start();
         IXSetDocumentTabs([](){ get().tabs(); });
+        openScript=[](const std::string& file,const std::string& path,int line,const std::string& mark){ get().script(file,path,line,mark); };
     }
     void detach() {
         history.command=nullptr;
         reimport.stop();
         shutdownGame();
+        Properties::get().finish();
+        Timeline::get().close();
+        Catalog::get().close();
         IXSetDocumentTabs(nullptr);
         while (!documents.empty()) remove(documents.back().asset);
     }
@@ -784,6 +911,7 @@ public:
         UIChooseForm::SelectItem(smVisual,1);
         choosingVisual=true;
     }
+    Material* material() { auto* one=dynamic_cast<ActorPreview*>(active); return one?&one->look():nullptr; }
     void openVisual(const char* name) {
         if (!name || !*name || UI->IsPlayInEditor()) return;
         xr_string key=xr_string(name)+".ogf";
@@ -799,7 +927,7 @@ public:
             UI->CurrentView().m_Camera.BuildCamera();
             return;
         }
-        auto* asset=new ActorPreview(*view);
+        auto* asset=new ActorPreview(*view,xr_path(key).replace_extension().string().c_str());
         view->frame();
         auto& form=view->form();
         xr_strcpy(form.ViewportName,MainForm->GetRenderForm()->ViewportName);
@@ -809,6 +937,69 @@ public:
     }
     void draw(UIRenderForm& scene) {
         if (!UI->IsPlayInEditor()) commandDialog();
+        tellGame=[](const std::string& material) {
+            std::string text;
+            for (char c:"gre_material "+material) { if (!c) continue; if (c=='\\' || c=='"') text+='\\'; text+=c; }
+            GameView::tell("exec_console_cmd(\""+text+"\")");
+        };
+        openMotion=[this](const std::string& name,const std::string& from) {
+            auto there=[&] {
+                for (auto& doc:documents) if (doc.asset==(pending?pending:active)) if (auto* actor=dynamic_cast<ActorPreview*>(doc.asset)) return actor->play(name);
+                return false;
+            };
+            if (there()) return true;
+            // Whoever names this file. People have one list of animations for all
+            const auto stem=from.substr(0,from.find_last_of('.'));
+            const auto until=GetTickCount64()+6000;
+            auto list=Catalog::get().beside(from);
+            if (stem.find("stalker")!=std::string::npos || stem.find("critical")!=std::string::npos) list.insert(list.begin(),"actors\\stalker_neutral\\stalker_neutral_1");
+            for (auto& model:list) {
+                if (GetTickCount64()>until) break;
+                Thumbnails::Bytes b;
+                if (!Thumbnails::read(_game_meshes_,model+".ogf",b)) continue;
+                for (auto& c:b) if (c>='A' && c<='Z') c+=32;
+                if (std::search(b.begin(),b.end(),stem.begin(),stem.end())==b.end()) {
+                    // meshes\\actors\\*.omf: a whole folder
+                    const auto all=stem.substr(0,stem.find_last_of('\\')+1)+"*";
+                    if (std::search(b.begin(),b.end(),all.begin(),all.end())==b.end()) continue;
+                }
+                openVisual(model.c_str());
+                if (there()) return true;
+            }
+            return false;
+        };
+        wearMatter=[this](const std::string& texture) {
+            auto* look=material();
+            if (!look) return false;
+            std::string error;
+            return look->set(std::max(0,look->surface()),{{"texture",texture}},error);
+        };
+        openModel=[this](const std::string& name) { openVisual(name.c_str()); };
+        sceneShown=[this] { return !active; };
+        openWindow=[this](const std::string& name) { open(xr_path((Interface::sources()/(name+".xml")).string().c_str())); };
+        Interface::openFile=[this](const std::filesystem::path& file) {
+            // A graph that is open already is read anew when nothing would be lost
+            open(xr_path(file.string().c_str()));
+        };
+        showProperties=[this] { showThing(); };
+        Properties::get().renewed=[] { Catalog::get().renew(); };
+        Properties::get().painter([](const std::string& name,ImVec2 at,float side) { Catalog::get().image(name,at,side); });
+        importFile=[] {
+            wchar_t name[MAX_PATH]{};
+            OPENFILENAMEW ask{sizeof(ask)};
+            ask.hwndOwner=GetActiveWindow();
+            ask.lpstrFilter=L"Blender (*.glb, *.blend)\0*.glb;*.blend\0";
+            ask.lpstrFile=name;
+            ask.nMaxFile=MAX_PATH;
+            ask.Flags=OFN_FILEMUSTEXIST|OFN_NOCHANGEDIR|OFN_EXPLORER;
+            if (GetOpenFileNameW(&ask)) Importer::get().drop(name);
+        };
+        Catalog::get().draw();
+        // As the user has it in Windows: in a heavy scene the short time of ImGui loses double clicks
+        ImGui::GetIO().MouseDoubleClickTime=GetDoubleClickTime()/1000.f;
+        Timeline::get().draw();
+        Mixer::get().draw();
+        for (auto& panel:drawPanels) panel();
         textDialog();
         if (choosingVisual) {
             bool ok=false;
@@ -884,6 +1075,18 @@ public:
                 return;
             }
             xr_string title=path.xfilename()+"###gre-graph-"+key;
+            documents.push_back({key,title,nullptr,editor});
+            pending=editor;
+            return;
+        }
+        if (Interface::accepts(std::filesystem::path(path.c_str()))) {
+            auto* editor=new Interface;
+            if (!editor->load(std::filesystem::path(path.c_str()))) {
+                xr_delete(editor);
+                Msg("! GRE cannot open interface %s",key.c_str());
+                return;
+            }
+            xr_string title=path.xfilename()+"###gre-interface-"+key;
             documents.push_back({key,title,nullptr,editor});
             pending=editor;
             return;

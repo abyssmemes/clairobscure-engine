@@ -1,0 +1,52 @@
+{
+	"about": "In the evening the weather and the sound change",
+	"edges": [
+		[
+			1,
+			">",
+			2,
+			">"
+		],
+		[
+			2,
+			">",
+			3,
+			">"
+		]
+	],
+	"format": 2,
+	"id": "069d08eb-80c4-4469-a02a-b4d6b8961114",
+	"nodes": [
+		{
+			"id": 1,
+			"op": "clock",
+			"x": 60,
+			"y": 80,
+			"values": {
+				"hour": "21"
+			}
+		},
+		{
+			"id": 2,
+			"op": "weather",
+			"x": 260,
+			"y": 80
+		},
+		{
+			"id": 3,
+			"op": "message",
+			"x": 480,
+			"y": 80,
+			"values": {
+				"text": "The night comes",
+				"seconds": "5"
+			}
+		}
+	],
+	"of": {
+		"kind": "world",
+		"name": ""
+	},
+	"serial": 3,
+	"vars": []
+}

@@ -30,10 +30,10 @@ places.sort((a,b)=>b.m2-a.m2);const by={};for(const p of places)by[p.who[0]]=(by
 console.log('places',places.length,'m2',places.reduce((s,p)=>s+p.m2,0));for(const [k,v] of Object.entries(by).sort((a,b)=>b[1]-a[1]))console.log(' ',k,v);for(const p of places.slice(0,30))console.log(`  ${p.m2} m2 at ${p.x} ${p.y} ${p.z}: ${p.who}`);
 if(OUT)fs.writeFileSync(OUT,JSON.stringify(places));
 if(FIX){const GROUND=/terrain\\|\\(grnd|ground|asph|asf|road|water)/i,out=[];let count=0;
-    pictures(({l,i,hidden,name,ik,at})=>{if(!hidden||/fake/.test(name)||!GROUND.test(name))return;const tris=[];
+    pictures(({l,i,hidden,name,ik,at})=>{if(!hidden||/fake/.test(name)||!GROUND.test(name))return;const tris=[],where=new Set();
         for(let n=0;n+2<ik;n+=3){const T=[at(n),at(n+1),at(n+2)];let hit=false;const see=(q,y)=>{if(bad[q]&&Math.abs(y-got[q])<.8)hit=true;};fill(...T,see);
             // small ones between the middles of the metres
             if(!hit)for(const p of [...T,[0,1,2].map(e=>(T[0][e]+T[1][e]+T[2][e])/3)]){const x=Math.floor(p[0]-X0),z=Math.floor(p[2]-Z0);if(x>=0&&z>=0&&x<W&&z<D)see(z*W+x,p[1]);}
-            if(hit)tris.push(n/3);}
-        if(tris.length){out.push({n:l.n,i,tris});count+=tris.length;}});
+            if(hit){tris.push(n/3);where.add(`${Math.floor(((T[0][0]+T[1][0]+T[2][0])/3-X0)/896)}_${Math.floor(((T[0][2]+T[1][2]+T[2][2])/3-Z0)/896)}`);}}
+        if(tris.length){out.push({n:l.n,i,tris,at:[...where]});count+=tris.length;}});
     fs.writeFileSync(FIX,JSON.stringify(out));console.log('patches: pictures',out.length,'triangles',count);}

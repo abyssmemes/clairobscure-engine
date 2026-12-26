@@ -91,6 +91,7 @@ bool CLevel::Load_GameSpecific_After()
 				pStaticParticles->UpdateParent(transform, zero_vel);
 				pStaticParticles->Play(false);
 				m_StaticParticles.push_back(pStaticParticles);
+				static_places.push_back(transform.c);
 			}
 		}
 	});

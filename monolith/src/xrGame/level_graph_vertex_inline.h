@@ -82,6 +82,14 @@ IC CLevelGraph::ELineIntersections CLevelGraph::intersect(
 	float* x, float* y /* Output value: point of intersection */
 ) const
 {
+	// Lines are counted from the first point: six kilometres from the zero of the world products of two coordinates were
+	// wrong by metres.
+	const float ox = x1, oy = y1;
+	x1 = y1 = 0.f;
+	x2 -= ox; y2 -= oy;
+	x3 -= ox; y3 -= oy;
+	x4 -= ox; y4 -= oy;
+
 	float a1, a2, b1, b2, c1, c2; /* Coefficients of line eqns. */
 	float r1, r2, r3, r4; /* 'Sign' values */
 	float denom, num; /* Intermediate values */
@@ -134,10 +142,10 @@ IC CLevelGraph::ELineIntersections CLevelGraph::intersect(
 	if (fis_zero(denom)) return (LevelGraph::eLineIntersectionCollinear);
 
 	num = b1 * c2 - b2 * c1;
-	*x = num / denom;
+	*x = num / denom + ox;
 
 	num = a2 * c1 - a1 * c2;
-	*y = num / denom;
+	*y = num / denom + oy;
 
 	return (LevelGraph::eLineIntersectionIntersect);
 } /* lines_intersect */
@@ -150,6 +158,14 @@ IC CLevelGraph::ELineIntersections CLevelGraph::intersect_no_check(
 	float* x, float* y /* Output value: point of intersection */
 ) const
 {
+	// Lines are counted from the first point: six kilometres from the zero of the world products of two coordinates were
+	// wrong by metres.
+	const float ox = x1, oy = y1;
+	x1 = y1 = 0.f;
+	x2 -= ox; y2 -= oy;
+	x3 -= ox; y3 -= oy;
+	x4 -= ox; y4 -= oy;
+
 	float a1, a2, b1, b2, c1, c2; /* Coefficients of line eqns. */
 	float r1, r2, r3, r4; /* 'Sign' values */
 	float denom, num; /* Intermediate values */
@@ -191,8 +207,8 @@ IC CLevelGraph::ELineIntersections CLevelGraph::intersect_no_check(
 	// Check for equality
 	if (fis_zero(r1 * r2) && fis_zero(r3 * r4))
 	{
-		*x = x4;
-		*y = y4;
+		*x = x4 + ox;
+		*y = y4 + oy;
 		return (LevelGraph::eLineIntersectionEqual);
 	}
 
@@ -202,16 +218,16 @@ IC CLevelGraph::ELineIntersections CLevelGraph::intersect_no_check(
 	denom = a1 * b2 - a2 * b1;
 	if (fis_zero(denom))
 	{
-		*x = x4;
-		*y = y4;
+		*x = x4 + ox;
+		*y = y4 + oy;
 		return (LevelGraph::eLineIntersectionEqual);
 	}
 
 	num = b1 * c2 - b2 * c1;
-	*x = num / denom;
+	*x = num / denom + ox;
 
 	num = a2 * c1 - a1 * c2;
-	*y = num / denom;
+	*y = num / denom + oy;
 
 	return (LevelGraph::eLineIntersectionIntersect);
 } /* lines_intersect */

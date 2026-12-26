@@ -1,0 +1,13 @@
+-- One more button for the PDA. It is hidden until friends are here, see clair_friends.script
+function on_xml_read()
+	RegisterScriptCallback("on_xml_read", function(name, xml)
+		if not name:find("^ui\\pda[_%d]*%.xml$") then return end
+		local tab = xml:query("tab")[1]
+		if not tab or xml:query("button[id=eptClairWords]")[1] then return end
+		xml:insertFromXMLString([[<button x="544" y="0" width="79" height="27" id="eptClairWords" frame_mode="0">
+			<text align="c" vert_align="c" x="0" y="0" font="letterica16">clair_words</text>
+			<texture>ui_inGame2_pda_button</texture>
+			<text_color><t r="255" g="255" b="255"/><d r="255" g="255" b="255"/><e r="200" g="200" b="200"/><h r="170" g="170" b="170"/></text_color>
+		</button>]], tab, #tab.kids)
+	end)
+end

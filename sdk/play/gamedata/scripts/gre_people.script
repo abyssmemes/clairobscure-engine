@@ -1,0 +1,461 @@
+-- People and beasts who do what a blueprint tells them: go, follow, guard, hide, walk a route, attack, until they are
+-- let go. A person goes by the scheme "beh" of the pack, so he still sees enemies, fights and heals himself; a beast by the
+-- orders of the engine. An order outlives a save and the way out of the scene.
+gre_bp.event("clair_person_arrived")
+
+local orders = {}
+local FILE, SECTION = "scripts\\clair_people.ltx", "beh@clair"
+local PACE = {walk = {1000, 1001}, run = {0, 1000}, sprint = {0, 0}}
+local B = gre_bp
+
+local function condlist(name, v) return xr_logic.parse_condlist(nil, SECTION, name, tostring(v)) end
+
+-- The nearest cell where one can stand. A place without a height, or in the air over a slope, is taken from above
+local function ring(x, z, high, low)
+	for i = 0, 40 do for a = 0, i == 0 and 0 or 15 do
+		local r = i <= 20 and i or i * 2 - 20
+		local px, pz = x + math.cos(a * .3927) * r, z + math.sin(a * .3927) * r
+		local v = level.vertex_id(vector():set(px, high, pz))
+		if v and v < 4294967295 then
+			local q = level.vertex_position(v)
+			if math.abs(q.x - px) < 1 and math.abs(q.z - pz) < 1 and q.y > low then return v, q.y end
+		end
+	end end
+end
+local function cell(p)
+	local v, y
+	if p[2] then
+		v, y = ring(p[1], p[3], p[2] + .5, p[2] - 6)
+		if v and y - p[2] > 6 then v = nil end
+	end
+	if not v then v, y = ring(p[1], p[3], 500, -1000) p[2] = y end
+	return v
+end
+
+local function put(o, npc)
+	local st = db.storage[npc:id()]
+	if not (st and st.beh) then return end
+	local pace, b = PACE[o.how] or PACE.walk, st.beh
+	b.behavior_state = condlist("behavior_state", (o.kind == "stay") and "beh_wait" or "beh_move")
+	b.goto_target = condlist("target", o.who and "id:" .. o.who or "lvid:" .. (o.cell or npc:level_vertex_id()))
+	b.wait_cond = condlist("wait_anim", o.pose or "guard")
+	b.walk_dist, b.jog_dist = condlist("walk_dist", pace[1]), condlist("jog_dist", pace[2])
+	b.keep_distance = condlist("keep_dist", "near")
+	b.near_desired_dist = condlist("near_desired_dist", o.near or 1)
+	b.rally_lvid, b.assist_point, b.desired_target, b.target = nil, nil, nil, nil
+	o.told = true
+end
+
+-- Where one can really stand by this place
+local function aim(o, p)
+	o.cell = cell(p)
+	local q = o.cell and level.vertex_position(o.cell)
+	o.place = q and {q.x, q.y, q.z} or p
+end
+
+-- A game of its own has no logic of the pack: a small mind of its own then. The planner of the engine asks it when there
+-- is no enemy and no danger, so fights stay as they are
+local WORD = 7770001
+class "gre_has_order" (property_evaluator)
+function gre_has_order:__init() super(nil, "gre_has_order") end
+function gre_has_order:evaluate() return orders[self.object:id()] ~= nil end
+class "gre_do_order" (action_base)
+function gre_do_order:__init() super(nil, "gre_do_order") end
+function gre_do_order:initialize()
+	action_base.initialize(self)
+	self.object:set_item(object.idle, nil)
+	self.at, self.how = nil, nil
+end
+function gre_do_order:execute()
+	action_base.execute(self)
+	local npc, o = self.object, orders[self.object:id()]
+	if not o then return end
+	local stands = o.kind == "stay" or o.done or o.till ~= nil
+	local to, v = nil, o.cell
+	if o.who then
+		local t = level.object_by_id(o.who)
+		if t then to = t:position() v = t:level_vertex_id() end
+		stands = stands or not t or npc:position():distance_to(to) <= (o.near or 2)
+	end
+	local how = stands and "stand" or o.how or "walk"
+	if how ~= self.how then
+		self.how = how
+		npc:set_body_state(move.standing)
+		npc:set_mental_state(how == "sprint" and anim.panic or how == "run" and anim.danger or anim.free)
+		npc:set_movement_type(stands and move.stand or how == "walk" and move.walk or move.run)
+		npc:set_detail_path_type(move.line)
+		npc:set_path_type(game_object.level_path)
+	end
+	if not stands and v and v ~= self.at and npc:accessible(v) then self.at = v npc:set_dest_level_vertex_id(v) end
+	if stands then npc:set_sight(look.danger, nil, 0) else npc:set_sight(look.path_dir, nil, 0) end
+end
+local function mind(npc)
+	local m = npc:motivation_action_manager()
+	m:add_evaluator(WORD, gre_has_order())
+	local a = gre_do_order()
+	a:add_precondition(world_property(stalker_ids.property_alive, true))
+	a:add_precondition(world_property(stalker_ids.property_enemy, false))
+	a:add_precondition(world_property(stalker_ids.property_danger, false))
+	a:add_precondition(world_property(WORD, true))
+	a:add_effect(world_property(WORD, false))
+	m:add_action(WORD, a)
+	m:action(stalker_ids.action_alife_planner):add_precondition(world_property(WORD, false))
+end
+
+class "gre_person" (object_binder)
+function gre_person:__init(o) super(o) end
+function gre_person:reinit()
+	object_binder.reinit(self)
+	local o = self.object
+	db.storage[o:id()] = {object = o}
+	mind(o)
+	o:set_callback(callback.death, function(who, killer) orders[who:id()] = nil SendScriptCallback("npc_on_death_callback", who, killer) end)
+	o:set_callback(callback.hit, function(who, power, way, by, bone) SendScriptCallback("npc_on_hit_callback", who, power, way, by, bone) end)
+	o:set_callback(callback.use_object, function(who, by) SendScriptCallback("npc_on_use", who, by) end)
+end
+function gre_person:net_spawn(server)
+	if not object_binder.net_spawn(self, server) then return false end
+	SendScriptCallback("npc_on_net_spawn", self.object, server)
+	return true
+end
+function gre_person:net_destroy()
+	db.storage[self.object:id()] = nil
+	object_binder.net_destroy(self)
+end
+function init(o) o:bind_object(gre_person(o)) end
+
+local function begin(o, npc)
+	if IsStalker(npc) and not xr_logic then o.told = true return end
+	if IsMonster(npc) then
+		if not npc:get_script() then npc:script(true, "gre_people") end
+		o.told = true
+		o.asked = nil
+		return
+	end
+	local st = db.storage[npc:id()]
+	if not st then return end
+	if st.active_section ~= SECTION then
+		o.was = o.was or {st.ini_filename, st.section_logic, st.active_section}
+		xr_logic.set_new_scheme_and_logic(npc, "beh", SECTION, "logic", nil, FILE)
+	end
+	put(o, npc)
+end
+
+local function spot(p) return vector():set(p[1], p[2], p[3]) end
+local function target(o)
+	if o.who then
+		local t = level.object_by_id(o.who)
+		return t and t:position()
+	end
+	return o.place and spot(o.place)
+end
+
+local function arrived(o, npc)
+	if o.kind == "route" then
+		local n = #o.points
+		SendScriptCallback("clair_person_arrived", npc, o.i, o.i == n and not o.round)
+		if o.i < n or o.round then
+			o.i = o.i % n + 1
+			aim(o, o.points[o.i])
+			o.till = time_global() + (o.rest or 0) * 1000
+			o.told = nil
+			return
+		end
+	else SendScriptCallback("clair_person_arrived", npc, 1, true) end
+	o.done = true
+end
+
+local function step(o, npc)
+	if o.kind == "attack" then
+		local t = level.object_by_id(o.who)
+		if not (t and t:alive()) then
+			if t then arrived(o, npc) free(npc:id()) end
+			return
+		end
+		npc:enable_memory_object(t, true)
+		npc:make_object_visible_somewhen(t)
+	end
+	if o.till then
+		if time_global() < o.till then return end
+		o.till = nil
+	end
+	if IsStalker(npc) then
+		local st = db.storage[npc:id()]
+		if not o.told or not st or xr_logic and st.active_section ~= SECTION then begin(o, npc) end
+	else
+		if o.kind == "attack" and npc:best_enemy() then -- it hunts by itself
+			if npc:get_script() then npc:script(false, "gre_people") end
+			return
+		end
+		if not o.told or not npc:get_script() then begin(o, npc) end
+		local to = target(o)
+		local away = to and npc:position():distance_to(to) or 0
+		if o.done or o.kind == "stay" or away <= (o.near or 2) then -- without a word it would run on in circles
+			if o.asked ~= "stands" then o.asked = "stands" action(npc, anim(anim.stand_idle, 0), cond(cond.time_end, 3600000)) end
+		elseif not o.asked or o.asked == "stands" or to:distance_to(spot(o.asked)) > 3 or time_global() > o.again then
+			o.asked, o.again = {to.x, to.y, to.z}, time_global() + 4000
+			action(npc, move(o.how == "walk" and move.walk_fwd or move.run_fwd, to), cond(cond.move_end))
+		end
+	end
+	if o.done or o.kind == "stay" or o.kind == "attack" then return end
+	local to = target(o)
+	if to and npc:position():distance_to(to) <= (o.near or 1) + (IsMonster(npc) and 2 or 1.5) then
+		if o.kind == "follow" then return end
+		arrived(o, npc)
+	end
+end
+
+local function order(who, o)
+	local npc = B.object(who)
+	if not npc or who == 0 or not (IsStalker(npc) or IsMonster(npc)) then return end
+	orders[who] = o
+	if o.place then
+		aim(o, o.place)
+		if not o.cell then orders[who] = nil error("nobody can stand at this place", 0) end
+	end
+	step(o, npc)
+end
+
+function go(who, p, how) if p then order(who, {kind = "go", place = p, how = how}) end end
+function follow(who, whom, near) if whom then order(who, {kind = "follow", who = whom, near = near, how = "run"}) end end
+function stay(who, pose) order(who, {kind = "stay", pose = pose}) end
+function guard(who, p, pose) if p then order(who, {kind = "go", place = p, how = "run", pose = pose}) end end
+function attack(who, whom)
+	if not (B.object(whom) and B.object(who)) then return end
+	B.relate(who, whom, "enemy")
+	if whom ~= 0 then B.relate(whom, who, "enemy") end
+	order(who, {kind = "attack", who = whom, how = "run", near = 8})
+end
+-- The nearest cover from the danger
+function cover(who, from)
+	local npc = B.object(who)
+	if not (npc and from) then return end
+	local at, eye = npc:position(), spot(from)
+	local best
+	for _, r in ipairs({8, 15, 25}) do
+		best = npc:best_cover(at, eye, r, 2, 100)
+		if best then break end
+	end
+	if best then local q = best:position() order(who, {kind = "go", place = {q.x, q.y, q.z}, how = "sprint", pose = "hide"}) end
+end
+
+-- Routes stand in the same file as the places
+local function route_of(name)
+	local all = clair_places and clair_places.settings
+	if not all or not next(all) then
+		all = {}
+		if getFS():exist("$game_config$", "clair\\places.ltx") then
+			local ini = ini_file("clair\\places.ltx")
+			ini:section_for_each(function(s) if s:find("^route_") then all[s] = {name = ini:r_string_ex(s, "name"), points = ini:r_string_ex(s, "points"), round = ini:r_bool_ex(s, "round", true)} end return false end)
+		end
+	end
+	local function plain(s) return (tostring(s):lower():gsub("%s", "")) end -- the settings of the game lose spaces
+	for key, r in pairs(all) do
+		if key:find("^route_") and (plain(r.name) == plain(name) or key == "route_" .. name) then
+			local points = {}
+			for one in tostring(r.points):gmatch("[^,]+") do
+				local p = {}
+				for v in one:gmatch("[-%d%.]+") do p[#p + 1] = tonumber(v) end
+				if #p == 2 then p = {p[1], nil, p[2]} cell(p) end
+				if p[2] and p[3] then points[#points + 1] = p end
+			end
+			return points, tostring(r.round) ~= "false"
+		end
+	end
+end
+function route(who, name, how, rest)
+	local points, round = route_of(name)
+	if not points or #points == 0 then error("there is no route " .. tostring(name), 0) end
+	local o = object_place(who)
+	local first, away = 1, nil
+	for i, p in ipairs(points) do local d = o and B.far(o, p) or 0 if not away or d < away then first, away = i, d end end
+	order(who, {kind = "route", points = points, round = round, i = first, place = points[first], how = how, rest = rest})
+end
+function object_place(who) return B.where(who) end
+function route_point(name, i) local p = route_of(name) return p and p[math.max(1, math.min(#p, math.floor(i)))] end
+
+function free(who)
+	local o = orders[who]
+	orders[who] = nil
+	local npc = B.object(who)
+	if not (o and npc) then return end
+	if IsMonster(npc) then if npc:get_script() then npc:script(false, "gre_people") end return end
+	local st = db.storage[who]
+	if xr_logic and st and st.active_section == SECTION then
+		local squad = get_object_squad(npc)
+		local smart = squad and squad.smart_id and SIMBOARD.smarts[squad.smart_id]
+		smart = smart and smart.smrt
+		if smart and smart.npc_info and smart.npc_info[who] then smart:setup_logic(npc) else xr_logic.restore_scheme_and_logic(npc) end
+	end
+end
+function doing(who) local o = orders[who] return not o and "own" or o.done and "waits" or o.kind end
+
+-- What a person knows, for decisions
+function enemy(who) local o = B.object(who) local e = o and (IsStalker(o) or IsMonster(o)) and who ~= 0 and o:best_enemy() return e and e:id() or nil end
+function sees(who, whom)
+	local a, b = B.object(who), B.object(whom)
+	return a and b and a:see(b) or false
+end
+function danger(who) local o = B.object(who) local d = o and who ~= 0 and IsStalker(o) and o:best_danger() return d and B.spot(d:position()) or nil end
+function hurt(who) local o = B.object(who) return o and who ~= 0 and IsStalker(o) and o:wounded() or false end
+function friends(who, radius)
+	local o, n = B.object(who), 0
+	if not o then return 0 end
+	for _, id in ipairs(B.around(B.where(who), radius, "person")) do
+		if id ~= who and B.alive(id) and level.object_by_id(id):relation(o) ~= game_object.enemy then n = n + 1 end
+	end
+	return n
+end
+function rank(who) local o = B.object(who) return o and o.character_rank and o:character_rank() or 0 end
+-- The best of the reasons. What is done now stays unless another one is clearly better
+function decide(keep, list, stay_)
+	local best, most
+	for i, v in ipairs(list) do
+		if keep.choice == i then v = v + stay_ end
+		if v > 0 and (not most or v > most) then best, most = i, v end
+	end
+	local changed = best ~= keep.choice
+	keep.choice = best
+	return best, changed
+end
+
+-- Squads and factions ----------------------------------------------------------------------------------------------
+function squad(section, p)
+	if not (p and ini_sys:section_exist(section)) then error("there is no squad " .. tostring(section), 0) end
+	local v = cell(p)
+	if not v then error("nobody can stand at this place", 0) end
+	local at = level.vertex_position(v)
+	local gv = db.actor:game_vertex_id()
+	local se = alife_create(section, at, v, gv)
+	if not (se and se.create_npc) then error(tostring(section) .. " is not a squad", 0) end
+	se:create_npc(nil, at, v, gv)
+	SIMBOARD:setup_squad_and_group(se)
+	for m in se:squad_members() do SIMBOARD:setup_squad_and_group(alife_object(m.id)) end
+	return se:commander_id()
+end
+local function squad_of(who) local se = who and alife_object(who) return se and se.group_id and se.group_id ~= 65535 and alife_object(se.group_id) or nil end
+function squad_go(who, p, how)
+	local s = squad_of(who)
+	if not (s and p) then return end
+	local v = cell({p[1], p[2], p[3]})
+	if not v then error("nobody can stand at this place", 0) end
+	local i, w = 0, vector():set(p[1], p[2], p[3])
+	for m in s:squad_members() do
+		local at = {w.x + math.cos(i * 2.4) * (1 + i * .6), p[2], w.z + math.sin(i * 2.4) * (1 + i * .6)}
+		i = i + 1
+		local npc = level.object_by_id(m.id)
+		if npc then go(m.id, at, how) else -- not in the scene yet: the order waits for him
+			local o = {kind = "go", place = at, how = how}
+			aim(o, at)
+			orders[m.id] = o
+		end
+	end
+end
+function squad_let_go(who) local s = squad_of(who) if s then for m in s:squad_members() do free(m.id) end end end
+function send(who, smart)
+	local s = squad_of(who)
+	if not s then return end
+	local name = tonumber(smart) and "clair_place_" .. smart or smart
+	if not SIMBOARD.smarts_by_names[name] then error("there is no camp " .. tostring(smart), 0) end
+	s.scripted_target, s.rush_to_target = name, true
+end
+function recall(who) local s = squad_of(who) if s then s.scripted_target, s.rush_to_target = nil, nil end end
+function count(side)
+	local n = 0
+	for id in pairs(SIMBOARD.squads) do
+		local s = alife_object(id)
+		if s and s.player_id == side and s.npc_count then n = n + s:npc_count() end
+	end
+	return n
+end
+function sides(a, b) return relation_registry.community_relation(a, b) end
+function set_sides(a, b, how)
+	local v = ({enemy = -2000, neutral = 0, friend = 2000})[how]
+	local save = game_relations and game_relations.save_relation
+	for _, x in ipairs({a, "actor_" .. a}) do for _, y in ipairs({b, "actor_" .. b}) do
+		if x == a or y == b then
+			if save then pcall(save, x, y, v) else relation_registry.set_community_relation(x, y, v) relation_registry.set_community_relation(y, x, v) end
+		end
+	end end
+end
+
+-- The look of the world, physics --------------------------------------------------------------------------------
+local tuned, set_ = {}, ""
+function tune(name, section, key, value)
+	tuned[name .. "|" .. section .. "|" .. key] = value ~= "" and value or nil
+	clair.table_set(name, section, key, value)
+end
+function set_look(name) set_ = name clair.look(name) end
+function console(name, value)
+	if name:find("[;%s]") then return end
+	get_console():execute(name .. " " .. value)
+end
+function push(who, x, y, z)
+	local o = B.object(who)
+	if not o then return end
+	local shell = o:get_physics_shell()
+	if shell then shell:apply_force(x * 1000, y * 1000, z * 1000) return end
+	local h = hit()
+	h.draftsman, h.power, h.type, h.impulse = o, 0, hit.strike, math.sqrt(x * x + y * y + z * z) * 10
+	h.direction = vector():set(x, y, z):normalize()
+	o:hit(h)
+end
+function blast(p, section)
+	if not p then return end
+	local se = alife_create(section, spot(p), db.actor:level_vertex_id(), db.actor:game_vertex_id())
+	if not se then return end
+	local id, tries = se.id, 0
+	CreateTimeEvent("gre_blast", id, 0, function()
+		local o = level.object_by_id(id)
+		tries = tries + 1
+		if o then o:explode(0) end
+		return o ~= nil or tries > 200
+	end)
+end
+local loops = {}
+function loop(name, path, p, volume)
+	hush(name)
+	local s = sound_object(path)
+	loops[name] = s
+	if p then s:play_at_pos(db.actor, spot(p), 0, sound_object.s3d + sound_object.looped) else s:play(db.actor, 0, sound_object.s2d + sound_object.looped) end
+	s.volume = volume
+end
+function hush(name) if loops[name] then loops[name]:stop() loops[name] = nil end end
+
+local looked = 0
+local function update()
+	local now = time_global()
+	if now < looked then return end
+	looked = now + 300
+	for id, o in pairs(orders) do
+		local npc = level.object_by_id(id)
+		if npc then
+			if not npc:alive() then orders[id] = nil
+			else
+				local ok, why = pcall(step, o, npc)
+				if not ok then orders[id] = nil printf("! GRE people: %s", tostring(why)) end
+			end
+		else
+			o.told = nil
+			if not alife_object(id) then orders[id] = nil end
+		end
+	end
+end
+function on_game_start()
+	RegisterScriptCallback("actor_on_update", update)
+	RegisterScriptCallback("save_state", function(data)
+		local keep = {}
+		for id, o in pairs(orders) do
+			local c = {}
+			for k, v in pairs(o) do if k ~= "told" and k ~= "asked" and k ~= "till" and k ~= "again" then c[k] = v end end
+			keep[id] = c
+		end
+		data.gre_people = {orders = keep, tuned = tuned, look = set_}
+	end)
+	RegisterScriptCallback("load_state", function(data)
+		local d = data.gre_people or {}
+		orders, tuned = d.orders or {}, d.tuned or {}
+		set_look(d.look or "")
+		for where, v in pairs(tuned) do local a, b, c = where:match("^(.-)|(.-)|(.*)$") clair.table_set(a, b, c, v) end
+	end)
+end

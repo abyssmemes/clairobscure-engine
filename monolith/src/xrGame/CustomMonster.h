@@ -156,6 +156,10 @@ public:
 	{
 	};
 	virtual void shedule_Update(u32 DT);
+	virtual float shedule_Weight();
+	void count_thought(); // for the log
+	u32 m_thought_gap = 0; // how long ago the thought before was, milliseconds
+	virtual bool feel_vision_urgent(CObject* O);
 	virtual void UpdateCL();
 
 	// Network

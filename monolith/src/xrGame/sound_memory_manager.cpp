@@ -20,6 +20,7 @@
 #include "agent_manager.h"
 #include "agent_member_manager.h"
 #include "ai/stalker/ai_stalker.h"
+#include "GammaRanks.h"
 #include "profiler.h"
 #include "client_spawn_manager.h"
 #include "memory_manager.h"
@@ -147,7 +148,7 @@ void CSoundMemoryManager::feel_sound_new(CObject* object, int sound_type, CSound
 #endif
 
 	VERIFY(_valid(m_sound_threshold));
-	m_object->sound_callback(object, sound_type, position, sound_power);
+	if (m_object->sound_callback(object, sound_type, position, sound_power)) return;
 	VERIFY(_valid(m_sound_threshold));
 
 	update_sound_threshold();
@@ -156,6 +157,7 @@ void CSoundMemoryManager::feel_sound_new(CObject* object, int sound_type, CSound
 	if (!entity_alive->g_Alive())
 		return;
 
+	if (m_stalker) sound_power *= GammaRanks::of(*m_stalker).hearing;
 	VERIFY(_valid(sound_power));
 	if (is_sound_type(sound_type, SOUND_TYPE_WEAPON))
 		sound_power *= m_weapon_factor;

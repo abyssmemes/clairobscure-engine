@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #pragma hdrstop
+#include "GammaCompile.h"
 #include "GammaMeadow.h"
 #include "GammaTrees.h"
 #include "GammaOcclusion.h"
@@ -186,7 +187,7 @@ bool createGround()
 	auto build = [](const char* entry, const char* target)
 	{
 		ID3DBlob *code = nullptr, *errors = nullptr;
-		if (FAILED(D3DCompile(GroundLines, sizeof(GroundLines) - 1, "GammaMeadow", nullptr, nullptr, entry, target, D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &code, &errors)))
+		if (FAILED(GammaCompile(GroundLines, sizeof(GroundLines) - 1, "GammaMeadow", nullptr, nullptr, entry, target, D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &code, &errors)))
 			Msg("! GRE meadow: %s", errors ? (LPCSTR)errors->GetBufferPointer() : "not compiled");
 		_RELEASE(errors);
 		return code;

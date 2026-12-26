@@ -67,15 +67,14 @@ protected:
 	void _dec()
 	{
 		if (0 == p_) return;
-		p_->dwReference--;
-		if (0 == p_->dwReference) p_ = 0;
+		// Scripts are cleaned beside the main thread and let their strings go there. A lost count frees a string still in use
+		if (0 == _InterlockedDecrement(reinterpret_cast<volatile long*>(&p_->dwReference))) p_ = 0;
 	}
 
 public:
 	void _set(str_c rhs)
 	{
-		str_value* v = g_pStringContainer->dock(rhs);
-		if (0 != v) v->dwReference++;
+		str_value* v = g_pStringContainer->dock(rhs); // already counted
 		_dec();
 		p_ = v;
 	}
@@ -83,7 +82,7 @@ public:
 	void _set(shared_str const& rhs)
 	{
 		str_value* v = rhs.p_;
-		if (0 != v) v->dwReference++;
+		if (0 != v) _InterlockedIncrement(reinterpret_cast<volatile long*>(&v->dwReference));
 		_dec();
 		p_ = v;
 	}
@@ -108,6 +107,8 @@ public:
 		_set(rhs);
 	}
 
+	shared_str(shared_str&& rhs) noexcept : p_(rhs.p_) { rhs.p_ = 0; }
+
 	~shared_str() { _dec(); }
 
 	// assignment & accessors
@@ -121,6 +122,14 @@ public:
 	{
 		_set(rhs);
 		return (shared_str&)*this;
+	}
+
+	shared_str& operator=(shared_str&& rhs) noexcept
+	{
+		str_value* v = rhs.p_;
+		rhs.p_ = p_;
+		p_ = v;
+		return *this;
 	}
 
 	str_c operator*() const { return p_ ? p_->value : 0; }

@@ -22,9 +22,12 @@ for(const n in W){const dir=`${SRC}/${n}/gamedata/levels/${n}`,cutFile=`${CUTS}/
         const at=k=>{const p=V.p+(vs+g.readUInt16LE(P+k*2))*V.s;return [g.readFloatLE(p),g.readFloatLE(p+4),g.readFloatLE(p+8)];};
         for(let k=0;k+2<ik;k+=3)points(at(k),at(k+1),at(k+2),.8,(x,y,z)=>{const q=(Math.floor(z)-bz)*w+Math.floor(x)-bx;if(!(q>=0&&q<was.length))return;if(y>was[q])was[q]=y;if(!hidden&&y>now[q])now[q]=y;});});
     const top=(m,x,z)=>{let r=-1e9;for(let j=-2;j<=2;j++)for(let i=-2;i<=2;i++){const q=(Math.floor(z)+j-bz)*w+Math.floor(x)+i-bx;if(q>=0&&q<m.length&&m[q]>r)r=m[q];}return r;};
+    // Ground or walls that were cut away: what stood behind them is seen now, and a shutter there would hide it
+    const bare=new Map();for(let q=0;q<was.length;q++){if(was[q]<-1e8)continue;const x=q%w+bx,z=Math.floor(q/w)+bz,y=Math.max(now[q],land(x+o[0]+.5,z+o[2]+.5)-o[1]);if(y>was[q]-1.5)continue;const k=`${x>>3},${z>>3}`;if(!bare.has(k))bare.set(k,[]);bare.get(k).push([x,z,y,was[q]]);}
+    const seen=(x,y,z)=>{for(let j=-1;j<=1;j++)for(let i=-1;i<=1;i++)for(const c of bare.get(`${(Math.floor(x)>>3)+i},${(Math.floor(z)>>3)+j}`)??[])if(c[2]<y-1&&c[3]>=y-1&&Math.hypot(c[0]+.5-x,c[1]+.5-z)<6)return true;return false;};
     const keep=[];let count=0;
     for(let p=part.s;p+40<=part.e;p+=40){count++;const v=[0,12,24].map(e=>[0,4,8].map(a=>hom.readFloatLE(p+e+a)));let k=0,lost=0;
-        points(...v,1.5,(x,y,z)=>{k++;if(top(was,x,z)>=y-1&&top(now,x,z)<y-1&&land(x+o[0],z+o[2])-o[1]<y-.5)lost++;});
+        points(...v,1.5,(x,y,z)=>{k++;if(top(was,x,z)>=y-1&&top(now,x,z)<y-1&&land(x+o[0],z+o[2])-o[1]<y-.5||seen(x,y,z))lost++;});
         if(lost<=k*.05)keep.push(hom.subarray(p,p+40));}
     all+=count;gone+=count-keep.length;console.log(n.padEnd(20),'shutters',count,'gone',count-keep.length);
     const body=Buffer.concat(keep),head=Buffer.alloc(8);head.writeUInt32LE(1,0);head.writeUInt32LE(body.length,4);

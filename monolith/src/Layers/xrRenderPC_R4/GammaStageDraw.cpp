@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #pragma hdrstop
+#include "GammaCompile.h"
 #include "GammaStageDraw.h"
 #include "GammaStageShader.h"
 #include "GammaTextures.h"
@@ -12,6 +13,9 @@
 #include "../../Include/xrRender/KinematicsAnimated.h"
 #include <d3dcompiler.h>
 #include <vector>
+#include <map>
+#include <string>
+#include <algorithm>
 
 namespace GammaStageDraw
 {
@@ -35,12 +39,16 @@ struct Part
 	ref_texture texture;
 	u32 from, count;
 	int base;
-	bool cut, sway;
+	bool cut, sway, ground, blood;
 };
+constexpr u32 Point = 32; // bytes of a point in the file
+// Pictures of the ground beside its own: the mask of the location and what the mask chooses between
+LPCSTR const Ground[] = {"terrain\\terrain_prypiat_mask", "detail\\detail_grnd_grass", "detail\\ground_asphalt_01", "detail\\detail_grnd_earth", "detail\\detail_grnd_plates", "detail\\detail_asfalt_det1", "detail\\detail_grnd_pebbles"};
+ref_texture grounds[7];
 struct Gpu
 {
 	ID3D11VertexShader *scene = nullptr, *sway = nullptr, *screen = nullptr;
-	ID3D11PixelShader *solid = nullptr, *cut = nullptr, *cutShadow = nullptr, *light = nullptr, *last = nullptr, *still = nullptr;
+	ID3D11PixelShader *solid = nullptr, *cut = nullptr, *cutShadow = nullptr, *light = nullptr, *last = nullptr, *still = nullptr, *doll = nullptr, *ground = nullptr, *blood = nullptr;
 	ID3D11InputLayout* layout = nullptr;
 	ID3D11Buffer* constants = nullptr;
 	ID3D11SamplerState *close = nullptr, *wide = nullptr, *compare = nullptr;
@@ -60,13 +68,14 @@ ID3D11Buffer *vb = nullptr, *ib = nullptr;
 std::vector<Part> parts;
 shared_str loaded;
 u32 lastTime = 0;
+GammaStage* now = &gamma_stage; // the one that is drawn
 float clock = 0;
 
 ID3DBlob* compile(const char* entry, const char* target, bool cut = false, bool sway = false)
 {
 	const D3D_SHADER_MACRO macros[] = {{cut ? "CUT" : "WHOLE", "1"}, {sway ? "SWAY" : "STILL", "1"}, {nullptr, nullptr}};
 	ID3DBlob *code = nullptr, *errors = nullptr;
-	if (FAILED(D3DCompile(GammaStageShader, xr_strlen(GammaStageShader), "GammaStage", macros, nullptr, entry, target, D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &code, &errors)))
+	if (FAILED(GammaCompile(GammaStageShader, xr_strlen(GammaStageShader), "GammaStage", macros, nullptr, entry, target, D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &code, &errors)))
 	{
 		Msg("! GRE stage: %s: %s", entry, errors ? (LPCSTR)errors->GetBufferPointer() : "not compiled");
 		_RELEASE(code);
@@ -89,18 +98,22 @@ bool create()
 	};
 	pixel("scenePS", gpu.solid);
 	pixel("scenePS", gpu.cut, true);
+	pixel("groundPS", gpu.ground);
+	pixel("bloodPS", gpu.blood);
 	pixel("sceneShadowPS", gpu.cutShadow, true);
 	pixel("lightPS", gpu.light);
 	pixel("lastPS", gpu.last);
+	pixel("dollPS", gpu.doll);
 	pixel("stillPS", gpu.still);
 	if (ID3DBlob* b = compile("sceneVS", "vs_5_0"))
 	{
 		const D3D11_INPUT_ELEMENT_DESC e[] = {
 			{"POSITION", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, 0, D3D11_INPUT_PER_VERTEX_DATA, 0},
 			{"NORMAL", 0, DXGI_FORMAT_R8G8B8A8_SNORM, 0, 12, D3D11_INPUT_PER_VERTEX_DATA, 0},
-			{"TEXCOORD", 0, DXGI_FORMAT_R32G32_FLOAT, 0, 16, D3D11_INPUT_PER_VERTEX_DATA, 0}};
+			{"TEXCOORD", 0, DXGI_FORMAT_R32G32_FLOAT, 0, 16, D3D11_INPUT_PER_VERTEX_DATA, 0},
+			{"ROOT", 0, DXGI_FORMAT_R16G16B16A16_SINT, 0, 24, D3D11_INPUT_PER_VERTEX_DATA, 0}};
 		ok = SUCCEEDED(d->CreateVertexShader(b->GetBufferPointer(), b->GetBufferSize(), nullptr, &gpu.scene)) &&
-			SUCCEEDED(d->CreateInputLayout(e, 3, b->GetBufferPointer(), b->GetBufferSize(), &gpu.layout)) && ok;
+			SUCCEEDED(d->CreateInputLayout(e, 4, b->GetBufferPointer(), b->GetBufferSize(), &gpu.layout)) && ok;
 		_RELEASE(b);
 	}
 	else ok = false;
@@ -171,9 +184,8 @@ void dropTargets()
 	_RELEASE(gpu.shadow);
 	gpu.width = gpu.height = 0;
 }
-bool targets()
+bool targets(u32 w, u32 h)
 {
-	const u32 w = Device.dwWidth, h = Device.dwHeight;
 	if (gpu.width == w && gpu.height == h) return true;
 	dropTargets();
 	bool ok = target(gpu.place, w, h, DXGI_FORMAT_R16G16B16A16_FLOAT) && target(gpu.colour, w, h, DXGI_FORMAT_R8G8B8A8_UNORM) &&
@@ -199,6 +211,7 @@ bool targets()
 void dropScenery()
 {
 	parts.clear();
+	for (auto& g : grounds) g = nullptr;
 	_RELEASE(vb);
 	_RELEASE(ib);
 	loaded = nullptr;
@@ -234,19 +247,22 @@ void scenery(GammaStage& stage)
 		p.texture.create(texture);
 		p.cut = flags & 1;
 		p.sway = flags & 4;
-		p.base = int(points.size() / 24);
+		p.ground = flags & 8;
+		p.blood = flags & 16;
+		if (p.ground) for (u32 k = 0; k < 7; ++k) grounds[k].create(Ground[k]);
+		p.base = int(points.size() / Point);
 		p.from = u32(order.size());
 		p.count = i;
 		const u8* own = (const u8*)f->pointer();
-		points.insert(points.end(), (const u8*)f->pointer(), (const u8*)f->pointer() + v * 24);
-		f->advance(v * 24);
+		points.insert(points.end(), (const u8*)f->pointer(), (const u8*)f->pointer() + v * Point);
+		f->advance(v * Point);
 		order.insert(order.end(), (const u32*)f->pointer(), (const u32*)f->pointer() + i);
-		if (!p.sway && !strstr(texture, "koleso") && !strstr(texture, "tree"))
+		if (!p.sway && !p.blood && !strstr(texture, "koleso") && !strstr(texture, "tree"))
 			for (u32 k = 0; k + 2 < i; k += 3)
 			{
 				// the lowest floor at every metre
 				const u32* t = (const u32*)f->pointer() + k;
-				const Fvector &a = *(const Fvector*)(own + t[0] * 24), &b = *(const Fvector*)(own + t[1] * 24), &c = *(const Fvector*)(own + t[2] * 24);
+				const Fvector &a = *(const Fvector*)(own + t[0] * Point), &b = *(const Fvector*)(own + t[1] * Point), &c = *(const Fvector*)(own + t[2] * Point);
 				const float D = (b.x - a.x) * (c.z - a.z) - (c.x - a.x) * (b.z - a.z);
 				if (_abs(D) < 1e-5f) continue;
 				const int x0 = _max(iCeil(_min(a.x, _min(b.x, c.x))), -Half), x1 = _min(iFloor(_max(a.x, _max(b.x, c.x))), Half);
@@ -299,6 +315,72 @@ bool solid(dxRender_Visual* v)
 	return first && !first->flags.bStrictB2F && first->flags.iPriority <= 1;
 }
 
+void play(IKinematicsAnimated* a, const shared_str& motions, bool mix)
+{
+	bool found = false;
+	words(motions, [&](LPCSTR name)
+	{
+		// with a plus: for legs and for hands together
+		bool any = false;
+		string128 one;
+		for (int k = 0, n = _GetItemCount(name, '+'); k < n; ++k)
+		{
+			const MotionID id = a->ID_Cycle_Safe(_GetItem(name, k, one, '+'));
+			if (id.valid()) a->PlayCycle(id, mix), any = found = true;
+		}
+		return any;
+	});
+	if (motions.size() && !found) Msg("! GRE stage: none of the motions %s", *motions);
+}
+// The bones are not counted anew while the clock of the game stands, and in the menu it does.
+void step(IKinematicsAnimated* a, IKinematics* k, float dt, bool force)
+{
+	static u32 ticks = 1;
+	const u32 time = Device.dwTimeGlobal;
+	Device.dwTimeGlobal = ++ticks;
+	a->LL_UpdateTracks(dt, force, false);
+	k->CalculateBones_Invalidate();
+	k->CalculateBones(TRUE);
+	Device.dwTimeGlobal = time;
+}
+// How fast it has to go for the feet to stand still on the ground: whatever is lowest goes back at this speed.
+float pace(IKinematicsAnimated* a, IKinematics* k)
+{
+	constexpr float Dt = 1 / 60.f;
+	constexpr int Steps = 100;
+	const u16 bones = k->LL_BoneCount();
+	std::vector<Fvector> at(Steps * bones);
+	for (int i = -20; i < Steps; ++i)
+	{
+		step(a, k, Dt, true);
+		if (i >= 0) for (u16 b = 0; b < bones; ++b) at[i * bones + b] = k->LL_GetTransform(b).c;
+	}
+	// The root lies on the ground and never moves, it is not a foot. Every foot is measured near its own lowest place.
+	float floor = 1e9f;
+	std::vector<float> low(bones, 1e9f), high(bones, -1e9f), speeds;
+	for (u16 b = 0; b < bones; ++b)
+	{
+		float back = 1e9f, front = -1e9f;
+		for (int i = 0; i < Steps; ++i)
+		{
+			const Fvector& p = at[i * bones + b];
+			low[b] = _min(low[b], p.y), high[b] = _max(high[b], p.y), back = _min(back, p.z), front = _max(front, p.z);
+		}
+		if (front - back < .05f) low[b] = 1e9f;
+		floor = _min(floor, low[b]);
+	}
+	for (u16 b = 0; b < bones; ++b)
+		if (low[b] < floor + .06f)
+			for (int i = 1; i < Steps; ++i)
+			{
+				const Fvector &p = at[i * bones + b], &o = at[(i - 1) * bones + b];
+				if (p.y < low[b] + (high[b] - low[b]) * .12f && o.z - p.z > .001f) speeds.push_back((o.z - p.z) / Dt);
+			}
+	if (speeds.size() < 8) return 0;
+	std::nth_element(speeds.begin(), speeds.begin() + speeds.size() / 2, speeds.end());
+	return speeds[speeds.size() / 2];
+}
+
 void prepare(GammaStage::Model& m)
 {
 	if (m.ready || m.failed) return;
@@ -322,20 +404,34 @@ void prepare(GammaStage::Model& m)
 			return false;
 		});
 		if (IKinematicsAnimated* a = m.made->dcast_PKinematicsAnimated())
-			words(m.motions, [&](LPCSTR name)
+		{
+			play(a, m.motions, false);
+			if (m.size == 0 && m.holder < 0 && m.pose < 0 && now->scenery.size())
 			{
-				// with a plus: for legs and for hands together
-				bool any = false;
-				string128 one;
-				for (int k = 0, n = _GetItemCount(name, '+'); k < n; ++k)
+				static std::map<std::string, float> known;
+				const std::string key = std::string(*m.visual) + ' ' + (m.motions.size() ? *m.motions : "");
+				const auto it = known.find(key);
+				if (it != known.end()) m.pace = it->second;
+				else
 				{
-					const MotionID id = a->ID_Cycle_Safe(_GetItem(name, k, one, '+'));
-					if (id.valid()) a->PlayCycle(id, FALSE), any = true;
+					m.pace = known[key] = pace(a, k);
+					Msg("* GRE stage: %s goes at %.2f", key.c_str(), m.pace);
 				}
-				return any;
-			});
-		k->CalculateBones_Invalidate();
-		k->CalculateBones(TRUE);
+				if (m.pose < 0) step(a, k, ::Random.randF(0, 3), true); // nobody walks in step
+			}
+			else step(a, k, 0, true);
+			// The dead keep one moment of a motion.
+			if (m.pose >= 0)
+			{
+				play(a, m.motions, false);
+				for (float t = 0; t < m.pose; t += .05f) step(a, k, .05f, true);
+			}
+		}
+		else
+		{
+			k->CalculateBones_Invalidate();
+			k->CalculateBones(TRUE);
+		}
 	}
 	m.ready = true;
 }
@@ -345,7 +441,7 @@ void place(const GammaStage::Model& m, Fmatrix& to)
 	if (m.holder >= 0)
 	{
 		// as the weapons of the game are held: between the two hands
-		const auto& who = gamma_stage.models[m.holder];
+		const auto& who = now->models[m.holder];
 		IKinematics* k = who.ready && !who.hidden ? who.made->dcast_PKinematics() : nullptr;
 		const u16 r = k ? k->LL_BoneID("bip01_r_finger1") : BI_NONE, l = k ? k->LL_BoneID("bip01_l_finger1") : BI_NONE;
 		to.scale(0, 0, 0);
@@ -367,6 +463,13 @@ void place(const GammaStage::Model& m, Fmatrix& to)
 	heading.rotateY(m.yaw);
 	nod.rotateX(m.pitch);
 	turn.mul_43(nod, heading); // the nod is seen from the side of the viewer
+	if (m.roll != 0)
+	{
+		Fmatrix lean, whole;
+		lean.rotateZ(m.roll);
+		whole.mul_43(heading, nod);
+		turn.mul_43(whole, lean);
+	}
 	if (m.size > 0)
 	{
 		const vis_data& vis = m.made->getVisData();
@@ -438,12 +541,13 @@ void scene(bool shadow)
 	DXGI_FORMAT oldFormat;
 	x->IAGetVertexBuffers(0, 1, &oldV, &oldStride, &oldOffset);
 	x->IAGetIndexBuffer(&oldI, &oldFormat, &oldStart);
-	const u32 stride = 24, offset = 0;
+	const u32 stride = Point, offset = 0;
 	x->IASetVertexBuffers(0, 1, &vb, &stride, &offset);
 	x->IASetIndexBuffer(ib, DXGI_FORMAT_R32_UINT, 0);
-	const bool wind = gamma_stage.wind > 0;
+	const bool wind = now->wind > 0;
 	for (Part& p : parts)
 	{
+		if (shadow && p.blood) continue;
 		x->VSSetShader(p.sway && wind ? gpu.sway : gpu.scene, nullptr, 0);
 		if (!shadow || p.cut)
 		{
@@ -451,7 +555,13 @@ void scene(bool shadow)
 			ID3D11ShaderResourceView* view = p.texture->get_SRView();
 			x->PSSetShaderResources(0, 1, &view);
 		}
-		x->PSSetShader(shadow ? (p.cut ? gpu.cutShadow : nullptr) : (p.cut ? gpu.cut : gpu.solid), nullptr, 0);
+		if (!shadow && p.ground)
+		{
+			ID3D11ShaderResourceView* views[7];
+			for (u32 k = 0; k < 7; ++k) grounds[k]->prepare_view(), views[k] = grounds[k]->get_SRView();
+			x->PSSetShaderResources(3, 7, views);
+		}
+		x->PSSetShader(shadow ? (p.cut ? gpu.cutShadow : nullptr) : p.blood ? gpu.blood : p.ground ? gpu.ground : (p.cut ? gpu.cut : gpu.solid), nullptr, 0);
 		x->DrawIndexed(p.count, p.from, p.base);
 	}
 	x->IASetVertexBuffers(0, 1, &oldV, &oldStride, &oldOffset);
@@ -486,13 +596,14 @@ void view(u32 w, u32 h)
 }
 }
 
-void draw(GammaStage& stage, ID3DRenderTargetView* to)
+static void picture(GammaStage& stage, ID3DRenderTargetView* to, u32 wide, u32 tall_, float aspect)
 {
-	if (!create() || !targets()) return;
+	if (!create() || !targets(wide, tall_)) return;
+	now = &stage;
 	GammaTextures::update();
-	const u32 now = GetTickCount();
-	const float dt = clampr(float(now - lastTime) * .001f, 0.f, .1f);
-	lastTime = now;
+	const u32 ticks = GetTickCount();
+	const float dt = clampr(float(ticks - lastTime) * .001f, 0.f, .1f);
+	lastTime = ticks;
 	clock += dt;
 	scenery(stage);
 	bool more = !stage.hold;
@@ -506,15 +617,14 @@ void draw(GammaStage& stage, ID3DRenderTargetView* to)
 		if (!m.ready || m.hidden) continue;
 		if (IKinematicsAnimated* a = m.made->dcast_PKinematicsAnimated())
 		{
-			a->LL_UpdateTracks(dt, false, false);
-			IKinematics* k = m.made->dcast_PKinematics();
-			k->CalculateBones_Invalidate();
-			k->CalculateBones(TRUE);
+			if (m.again) play(a, m.motions, true);
+			m.again = false;
+			if (m.pose < 0) step(a, m.made->dcast_PKinematics(), dt, false);
 		}
 	}
 
 	auto* x = HW.pContext;
-	const float w = float(gpu.width), h = float(gpu.height);
+	const float w = float(gpu.width), h = float(gpu.height), side_ = aspect > 0 ? aspect : w / h;
 	const u32 phase = RImplementation.phase;
 	const Fmatrix oldV = Device.mView, oldP = Device.mProject, oldF = Device.mFullTransform;
 	const Fvector oldEye = Device.vCameraPosition, oldFront = Device.vCameraDirection, oldTop = Device.vCameraTop, oldRight = Device.vCameraRight;
@@ -527,7 +637,7 @@ void draw(GammaStage& stage, ID3DRenderTargetView* to)
 	Fmatrix V, P;
 	V.build_camera_dir(stage.eye, front, up);
 	const float farSide = stage.scenery.size() ? 260.f : 60.f;
-	P.build_projection(deg2rad(stage.fov), h / w, .05f, farSide * 1.5f);
+	P.build_projection(deg2rad(stage.fov), 1 / side_, .05f, farSide * 1.5f);
 	P._31 += stage.shift; // the middle of the picture goes aside
 	P._32 += stage.rise;
 	c.view = V;
@@ -545,7 +655,7 @@ void draw(GammaStage& stage, ID3DRenderTargetView* to)
 	c.look.set(stage.shade, stage.grain, w, h);
 	c.air.set(stage.night, stage.cover, stage.rain, stage.flash);
 	c.bits.set(stage.wind, stage.leaves, stage.flies, stage.dust);
-	c.frame.set(stage.shift, stage.rise, tall * w / h, tall);
+	c.frame.set(stage.shift, stage.rise, tall * side_, tall);
 
 	// --- what the light sees
 	Fvector side;
@@ -623,7 +733,13 @@ void draw(GammaStage& stage, ID3DRenderTargetView* to)
 		}
 
 	screen(gpu.light, gpu.lit.write, {gpu.place.read, gpu.colour.read, gpu.shadowRead});
-	screen(gpu.last, to, {gpu.lit.read});
+	if (&stage == &gamma_doll)
+	{
+		view(gpu.width / 2, gpu.height / 2);
+		screen(gpu.doll, to, {gpu.lit.read, gpu.place.read});
+		RCache.set_RT(nullptr, 0);
+	}
+	else screen(gpu.last, to, {gpu.lit.read});
 
 	RImplementation.phase = phase;
 	Device.mView = oldV;
@@ -636,6 +752,15 @@ void draw(GammaStage& stage, ID3DRenderTargetView* to)
 	RCache.set_xform_world(Fidentity);
 	RCache.set_xform_view(oldV);
 	RCache.set_xform_project(oldP);
+}
+
+void draw(GammaStage& stage, ID3DRenderTargetView* to) { picture(stage, to, Device.dwWidth, Device.dwHeight, 0); }
+void doll(GammaStage& stage, ID3DRenderTargetView* to)
+{
+	static u32 frame = 0;
+	if (frame == Device.dwFrame) return;
+	frame = Device.dwFrame;
+	picture(stage, to, DollWide * 2, DollTall * 2, stage.aspect); // four points for each one of the picture
 }
 
 void keep(ID3DBaseTexture* picture)
@@ -679,8 +804,11 @@ void close()
 	_RELEASE(gpu.solid);
 	_RELEASE(gpu.cut);
 	_RELEASE(gpu.cutShadow);
+	_RELEASE(gpu.ground);
+	_RELEASE(gpu.blood);
 	_RELEASE(gpu.light);
 	_RELEASE(gpu.last);
+	_RELEASE(gpu.doll);
 	_RELEASE(gpu.still);
 	_RELEASE(gpu.layout);
 	_RELEASE(gpu.constants);

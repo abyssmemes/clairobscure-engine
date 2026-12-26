@@ -24,6 +24,7 @@ extern ENGINE_API float gre_thunder;
 #include "../xrRenderPC_R4/GammaSwarm.h"
 #include "../xrRenderPC_R4/GammaFilm.h"
 #include "../xrRenderPC_R4/GammaBounce.h"
+#include "../xrRenderPC_R4/GammaRays.h"
 #include "../xrRenderPC_R4/GammaBatches.h"
 #include "../xrRenderPC_R4/GammaOcclusion.h"
 #include "../xrRenderPC_R4/GammaCull.h"
@@ -730,8 +731,41 @@ public:
 		if (strstr(args, "clock ") == args) return GammaFilm::begin(clampr(atoi(args + 6), 1, 240)); // even steps of time without a film
 		string_path file;
 		int rate = 60, megabits = 40;
-		if (sscanf(args, "%259s %d %d", file, &rate, &megabits) > 0)
+		// a name with spaces stands in quotes
+		if (sscanf(args, *args == '"' ? "\"%259[^\"]\" %d %d" : "%259s %d %d", file, &rate, &megabits) > 0)
 			GammaFilmR4::start(file, clampr(rate, 1, 240), clampr(megabits, 1, 300));
+	}
+};
+#endif
+
+#ifdef USE_DX11
+extern void gre_other_file(LPCSTR texture, LPCSTR file);
+// <picture>|<its relief when the game began>|<the file of the relief now>|<matter>: a material changed in the editor
+class CCC_GreMaterial : public IConsole_Command
+{
+public:
+	CCC_GreMaterial(LPCSTR N) : IConsole_Command(N) {}
+
+	virtual void Execute(LPCSTR args)
+	{
+		string_path part[4] = {};
+		for (int i = 0; i < 4; ++i) _GetItem(args, i, part[i], '|');
+		if (!part[0][0]) return;
+		FS.rescan_layers();
+		CTexture* picture = DEV->_CreateTexture(part[0]);
+		picture->m_material = float(atof(part[3]));
+		if (picture->m_bumpmap.size()) xr_strcpy(part[1], *picture->m_bumpmap);
+		if (!part[1][0] || !part[2][0]) return;
+		for (LPCSTR end : {"", "#"})
+		{
+			string_path name, file;
+			strconcat(sizeof(name), name, part[1], end);
+			strconcat(sizeof(file), file, part[2], end);
+			gre_other_file(name, file);
+			CTexture* t = DEV->_CreateTexture(name);
+			t->Unload();
+			t->Load();
+		}
 	}
 };
 #endif
@@ -1354,6 +1388,7 @@ void xrRender_initconsole()
 		virtual void Execute(LPCSTR) {}
 		virtual void Save(IWriter*) {}
 	};
+	CMD1(CCC_GreMaterial, "gre_material");
 	CMD1(CCC_GreFilm, "gre_film"); // <file.mp4> [frames a second] [megabits], or stop, or shot <file.jpg>
 	CMD4(CCC_Integer, "gre_patient", &GammaFilm::patient, 0, 1); // every picture waits for all its models and textures
 	CMD4(CCC_Float, "gre_near", &Device.ViewportNear, .05f, 5.f); // metres to the nearest thing that is drawn, more of them make far things steadier
@@ -1383,6 +1418,13 @@ void xrRender_initconsole()
 	CMD4(CCC_Integer, "gre_glow_force", &GammaGlow::force, 0, 32); // show one of them always, 0 = by the table
 	CMD4(CCC_Float, "gre_smoke", &GammaSmoke::amount, 0.f, 5.f); // smoke that stays in rooms
 	CMD4(CCC_Float, "gre_bounce", &GammaBounce::amount, 0.f, 3.f); // light bounced from sunny places
+	CMD4(CCC_Integer, "gre_rays", &GammaRays::mode, 0, 2); // 1 rays help the light of the pack, 2 paths count all scattered light
+	CMD4(CCC_Integer, "gre_rays_bounces", &GammaRays::bounces, 1, 6);
+	CMD4(CCC_Float, "gre_rays_sun", &GammaRays::sun, 0.f, 1.f); // shadows of the sun
+	CMD4(CCC_Float, "gre_rays_light", &GammaRays::light, 0.f, 3.f); // light from surfaces and corners
+	CMD4(CCC_Float, "gre_rays_mirrors", &GammaRays::mirrors, 0.f, 3.f);
+	CMD4(CCC_Float, "gre_rays_reach", &GammaRays::reach, 40.f, 400.f); // metres
+	CMD4(CCC_Told, "gre_rays_able", &GammaRays::able, -1, 1);
 	CMD4(CCC_Float, "gre_leaves", &GammaBounce::leaves, 0.f, 3.f); // sun through the leaves
 	CMD4(CCC_Integer, "gre_occlusion", &GammaOcclusion::enabled, 0, 1); // what is behind walls and hills is not drawn
 	CMD4(CCC_Integer, "gre_cull", &GammaCull::enabled, 0, 1); // the seen part of the world is chosen by several cores
@@ -1394,6 +1436,8 @@ void xrRender_initconsole()
 	CMD4(CCC_Float, "gre_water", &GammaWater::amount, 0.f, 2.f); // path of the sun, clouds and rings on the water
 	CMD4(CCC_Float, "gre_clouds", &GammaClouds::amount, 0.f, 1.f); // clouds with volume and their shadows
 	CMD4(CCC_Float, "gre_mist", &GammaMist::amount, 0.f, 3.f); // mist, rays of the sun, glow of lamps
+	extern int gre_poses_together;
+	CMD4(CCC_Integer, "gre_poses_together", &gre_poses_together, 0, 1); // poses of the bodies in the picture on all cores
 	CMD4(CCC_Float, "gre_air_dust", &GammaAir::wish[0], 0.f, 2.f);
 	CMD4(CCC_Float, "gre_air_pollen", &GammaAir::wish[1], 0.f, 2.f);
 	CMD4(CCC_Float, "gre_air_leaves", &GammaAir::wish[2], 0.f, 2.f);

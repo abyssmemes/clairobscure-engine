@@ -70,7 +70,7 @@ protected:
 	ref_sound* m_current_sound;
 	xr_vector<CSavedSound> m_saved_sounds;
 	struct CHeard { u16 id; int type; u32 time; float power; };
-	xr_vector<CHeard> m_heard;
+	CHeard m_heard[64] = {}; // the place follows from who and what
 	u32 m_hear_until = 0, m_hear_left = 0;
 
 public:
@@ -109,7 +109,8 @@ public:
 	virtual bool bfAssignObject(CScriptEntityAction* tpEntityAction);
 	virtual bool bfAssignMonsterAction(CScriptEntityAction* tpEntityAction);
 
-	virtual void sound_callback(const CObject* object, int sound_type, const Fvector& position, float sound_power);
+	// Tells whether this very sound was heard a moment ago, so that nothing new is in it.
+	virtual bool sound_callback(const CObject* object, int sound_type, const Fvector& position, float sound_power);
 
 	virtual LPCSTR GetPatrolPathName();
 	bool bfScriptAnimation();

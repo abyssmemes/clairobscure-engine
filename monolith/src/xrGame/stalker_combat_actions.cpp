@@ -485,7 +485,7 @@ void CStalkerActionKillEnemy::execute()
 			object().sight().setup(CSightAction(enemy, true, true));
 			fire();
 		}
-		else
+		else if (!suppress())
 		{
 			aim_ready();
 			if (mem_object.m_object)
@@ -612,7 +612,7 @@ void CStalkerActionTakeCover::execute()
 		object().sight().setup(CSightAction(enemy, true, true));
 		fire();
 	}
-	else
+	else if (!object().movement().path_completed() || !suppress())
 	{
 		aim_ready();
 		//Alundaio: Prevent stalkers from staring at floor or ceiling for this action
@@ -806,7 +806,7 @@ void CStalkerActionHoldPosition::initialize()
 
 	aim_ready();
 
-	set_inertia_time(1000 + ::Random32.random(2000));
+	set_inertia_time(u32(float(1000 + ::Random32.random(2000)) * (1.f + 3.f * (1.f - GammaRanks::of(object()).flank))));
 	object().brain().affect_cover(true);
 }
 
@@ -873,7 +873,7 @@ void CStalkerActionHoldPosition::execute()
 		object().sound().play(eStalkerSoundNeedBackup, 3000, 3000, 10000, 10000);
 		fire();
 	}
-	else
+	else if (!suppress())
 	{
 		aim_ready();
 	}

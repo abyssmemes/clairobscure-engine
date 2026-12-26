@@ -1,0 +1,61 @@
+{
+	"about": "For a thing: when it is used, it gives something and disappears",
+	"edges": [
+		[
+			1,
+			">",
+			2,
+			">"
+		],
+		[
+			2,
+			">",
+			4,
+			">"
+		],
+		[
+			3,
+			"who",
+			4,
+			"who"
+		]
+	],
+	"format": 2,
+	"id": "b8fc0af8-0a2a-4de9-a708-1478630d5967",
+	"nodes": [
+		{
+			"id": 1,
+			"op": "thing_used",
+			"x": 60,
+			"y": 80
+		},
+		{
+			"id": 2,
+			"op": "give",
+			"x": 280,
+			"y": 80,
+			"values": {
+				"section": "bread",
+				"count": "1"
+			}
+		},
+		{
+			"id": 3,
+			"op": "self",
+			"x": 280,
+			"y": 240
+		},
+		{
+			"id": 4,
+			"op": "remove",
+			"x": 480,
+			"y": 80
+		}
+	],
+	"of": {
+		"kind": "section",
+		"name": "physic_object"
+	},
+	"serial": 4,
+	"vars": []
+}

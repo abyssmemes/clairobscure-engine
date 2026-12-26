@@ -1,0 +1,212 @@
+{
+	"about": "A person weighs the reasons every two seconds: hide when hurt, attack who is seen, else walk a route of the window Places",
+	"edges": [
+		[
+			1,
+			">",
+			2,
+			">"
+		],
+		[
+			3,
+			"who",
+			4,
+			"who"
+		],
+		[
+			4,
+			"health",
+			5,
+			"value"
+		],
+		[
+			3,
+			"who",
+			6,
+			"who"
+		],
+		[
+			6,
+			"enemy",
+			7,
+			"who"
+		],
+		[
+			7,
+			"yes",
+			8,
+			"condition"
+		],
+		[
+			5,
+			"reason",
+			9,
+			"a"
+		],
+		[
+			8,
+			"reason",
+			9,
+			"b"
+		],
+		[
+			9,
+			"result",
+			2,
+			"one"
+		],
+		[
+			8,
+			"reason",
+			2,
+			"two"
+		],
+		[
+			2,
+			">One",
+			10,
+			">"
+		],
+		[
+			2,
+			">Two",
+			11,
+			">"
+		],
+		[
+			2,
+			">Three",
+			12,
+			">"
+		],
+		[
+			3,
+			"who",
+			10,
+			"who"
+		],
+		[
+			6,
+			"enemy",
+			10,
+			"from"
+		],
+		[
+			3,
+			"who",
+			11,
+			"who"
+		],
+		[
+			6,
+			"enemy",
+			11,
+			"whom"
+		],
+		[
+			3,
+			"who",
+			12,
+			"who"
+		]
+	],
+	"format": 2,
+	"id": "2f3a49a3-322a-420c-a4fd-20fa0ec92210",
+	"nodes": [
+		{
+			"id": 1,
+			"op": "every",
+			"x": 60,
+			"y": 80,
+			"values": {
+				"seconds": "2"
+			}
+		},
+		{
+			"id": 2,
+			"op": "ai_decide",
+			"x": 560,
+			"y": 80,
+			"values": {
+				"three": "0.2",
+				"stay": "0.15"
+			}
+		},
+		{
+			"id": 3,
+			"op": "self",
+			"x": -160,
+			"y": 240
+		},
+		{
+			"id": 4,
+			"op": "health",
+			"x": 40,
+			"y": 240
+		},
+		{
+			"id": 5,
+			"op": "ai_reason",
+			"x": 220,
+			"y": 240,
+			"values": {
+				"low": "0.7",
+				"high": "0.2",
+				"weight": "3"
+			}
+		},
+		{
+			"id": 6,
+			"op": "ai_enemy",
+			"x": 40,
+			"y": 460
+		},
+		{
+			"id": 7,
+			"op": "exists",
+			"x": 220,
+			"y": 460
+		},
+		{
+			"id": 8,
+			"op": "ai_if",
+			"x": 380,
+			"y": 460
+		},
+		{
+			"id": 9,
+			"op": "mul",
+			"x": 380,
+			"y": 240
+		},
+		{
+			"id": 10,
+			"op": "ai_cover",
+			"x": 820,
+			"y": -60
+		},
+		{
+			"id": 11,
+			"op": "ai_attack",
+			"x": 820,
+			"y": 100
+		},
+		{
+			"id": 12,
+			"op": "ai_route",
+			"x": 820,
+			"y": 260,
+			"values": {
+				"route": "route 1",
+				"how": "walk",
+				"rest": "4"
+			}
+		}
+	],
+	"of": {
+		"kind": "section",
+		"name": "sim_default_stalker_2"
+	},
+	"serial": 12,
+	"vars": []
+}

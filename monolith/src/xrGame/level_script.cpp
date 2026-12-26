@@ -63,6 +63,8 @@
 #include "alife_graph_registry.h"
 
 #include "GammaStageScript.h"
+#include "GammaCoop.h"
+#include "GammaLive.h"
 using namespace luabind;
 
 extern ENGINE_API float ps_r2_sun_shafts_min;
@@ -128,6 +130,7 @@ CScriptGameObject *get_object_by_name(LPCSTR caObjectName)
 // demonized: add u16 id version of function to improve performance
 CScriptGameObject* get_object_by_id(u16 id)
 {
+	if (!g_pGameLevel) return nullptr;
 	CGameObject* pGameObject = smart_cast<CGameObject*>(Level().Objects.net_Find(id));
 	if (!pGameObject)
 		return nullptr;
@@ -522,6 +525,14 @@ void hide_indicators()
 		CurrentGameUI()->ShowCrosshair(false);
 	}
 	psActorFlags.set(AF_GODMODE_RT, TRUE);
+}
+
+// Only what is drawn. The two functions beside also make the player invulnerable, as cut scenes need
+void show_hud(bool on)
+{
+	if (!CurrentGameUI()) return;
+	CurrentGameUI()->ShowGameIndicators(on);
+	CurrentGameUI()->ShowCrosshair(on);
 }
 
 void hide_indicators_safe()
@@ -2207,6 +2218,8 @@ void CLevel::script_register(lua_State* L)
 {
 	GammaSwarmLife::register_script(L);
 	GammaStageScript::register_script(L);
+	GammaCoop::register_script(L);
+	GammaLive::register_script(L);
 	module(L)
 		[
 			class_<CEnvDescriptor>("CEnvDescriptor")
@@ -2359,7 +2372,7 @@ void CLevel::script_register(lua_State* L)
 			def("add_dialog_to_render", add_dialog_to_render),
 			def("remove_dialog_to_render", remove_dialog_to_render),
 			def("hide_indicators", hide_indicators),
-			def("hide_indicators_safe", hide_indicators_safe),
+			def("hide_indicators_safe", hide_indicators_safe), def("show_hud", show_hud),
 
 			def("show_indicators", show_indicators),
 			def("show_weapon", show_weapon),

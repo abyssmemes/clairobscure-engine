@@ -1,4 +1,5 @@
 #include "stdafx.h"
+#include "CameraManager.h"
 
 bool CRenderDevice::on_message(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam, LRESULT& result)
 {
@@ -27,6 +28,7 @@ bool CRenderDevice::on_message(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lPara
             break;
 #endif // #ifdef INGAME_EDITOR
 
+			if (gamma_eye.on) SetCursor(LoadCursor(NULL, IDC_ARROW));
 			result = 1;
 			return (true);
 		}

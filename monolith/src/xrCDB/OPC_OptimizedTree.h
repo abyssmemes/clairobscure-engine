@@ -154,6 +154,9 @@ IMPLEMENT_COLLISION_TREE(AABBCollisionTree, AABBCollisionNode)
 class OPCODE_API AABBNoLeafTree : public AABBOptimizedTree
 {
 IMPLEMENT_COLLISION_TREE(AABBNoLeafTree, AABBNoLeafNode)
+public:
+	// The same tree right from the triangles, without the ordinary one in between.
+	bool Build(const IndexedTriangle* triangles, const Point* vertices, udword count);
 };
 
 class OPCODE_API AABBQuantizedTree : public AABBOptimizedTree

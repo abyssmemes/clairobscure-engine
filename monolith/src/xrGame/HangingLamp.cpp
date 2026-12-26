@@ -175,6 +175,13 @@ BOOL CHangingLamp::net_Spawn(CSE_Abstract* DC)
 		NeedUpdate = true;
 	}
 	//.	if (lamp->flags.is(CSE_ALifeObjectHangingLamp::flPhysic)&&Visual()&&!guid_physic_bone)	fHealth=0.f;
+	// Fires and helper lights have no body, their point of light hangs in the empty air.
+	if (Visual() && light_bone != BI_NONE)
+	{
+		const Fsphere& body = Visual()->getVisData().sphere;
+		const Fvector& at = smart_cast<IKinematics*>(Visual())->LL_GetTransform(light_bone).c;
+		light_render->set_bulb(at.distance_to(body.P) < body.R + .1f);
+	}
 	if (Alive() && m_bState)
 		TurnOn();
 	else

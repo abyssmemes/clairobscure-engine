@@ -1,5 +1,9 @@
 #include "pch_script.h"
 #include "ai_space.h"
+#include "level_graph.h"
+#include "game_level_cross_table.h"
+#include "alife_simulator.h"
+#include "../xrServerEntities/xrServer_Objects_ALife.h"
 #include "script_engine.h"
 #include "script_game_object.h"
 #include "Weapon.h"
@@ -11,40 +15,85 @@
 #include "../xrEngine/Render.h"
 #include "../xrEngine/xr_input.h"
 #include "GammaTune.h"
+#include "../xrSound/GammaMixer.h"
+#include "../xrCore/GammaTables.h"
+#include "GammaRanks.h"
+#include "GammaGore.h"
+#include "entity_alive.h"
+#include "Level.h"
+#include "../xrServerEntities/xrServer_Objects_ALife_Monsters.h"
+#include "../xrServerEntities/LevelGameDef.h"
 
 using namespace luabind;
+
+namespace
+{
+void table(LPCSTR name, LPCSTR text) { GammaTables::put(name, text); }
+void table_set(LPCSTR name, LPCSTR section, LPCSTR key, LPCSTR value) { GammaTables::set(name, section, key, value); }
+void look(LPCSTR name) { GammaTables::look(name); }
+u32 table_version() { return GammaTables::version; }
+// section, key and value of every line, for scripts that live by a table of their own
+LPCSTR table_text(LPCSTR name)
+{
+	static xr_string text;
+	text.clear();
+	GammaTables::File file(name);
+	if (file)
+		for (const auto* part : file.ini->sections())
+			for (const auto& item : part->Data)
+				if (item.first.size())
+				{
+					text += part->Name.c_str(); text += '\t'; text += item.first.c_str(); text += '\t';
+					if (item.second.size()) text += item.second.c_str();
+					text += '\n';
+				}
+	return text.c_str();
+}
+float trait(u16 id, u32 what) { return GammaRanks::trait(id, what); }
+void mixer_load(LPCSTR text) { GammaMixer::load(text); }
+bool bus_volume(LPCSTR bus, float decibels, float seconds) { return GammaMixer::volume(bus, decibels, seconds); }
+bool bus_mute(LPCSTR bus, bool on) { return GammaMixer::mute(bus, on); }
+bool sound_mood(LPCSTR name, float seconds) { return GammaMixer::mood(name, seconds); }
+void mixer_reset() { GammaMixer::reset(); }
+LPCSTR mixer_state() { static xr_string text; GammaMixer::state(text); return text.c_str(); }
+LPCSTR mixer_changed() { static xr_string text; GammaMixer::changed(text); return text.c_str(); }
+}
 
 // What the scripts of the menu may do with the stage, the loading picture and the folder of the saves.
 namespace
 {
+GammaStage* stage = &gamma_stage;
 void hush();
+// All that follows is about the window of the interface, or again about the menu
+void window(bool on) { stage = on ? &gamma_doll : &gamma_stage; }
+void aspect(float v) { stage->aspect = v; }
 void drop()
 {
-	for (auto& m : gamma_stage.models)
+	for (auto& m : (*stage).models)
 		if (m.made) ::Render->model_Delete(m.made);
-	gamma_stage.models.clear();
+	(*stage).models.clear();
 }
 void clear()
 {
-	const bool still = gamma_stage.still;
+	const bool still = (*stage).still;
 	drop();
-	hush();
+	if (stage == &gamma_stage) hush();
 	xr_vector<float> ground;
-	if (gamma_stage.scenery.size()) ground.swap(gamma_stage.ground);
-	gamma_stage = GammaStage();
-	gamma_stage.ground.swap(ground);
-	gamma_stage.still = still;
+	if ((*stage).scenery.size()) ground.swap((*stage).ground);
+	(*stage) = GammaStage();
+	(*stage).ground.swap(ground);
+	(*stage).still = still;
 }
-void show(bool on) { gamma_stage.on = on; }
-void still(bool on) { gamma_stage.still = on; }
-void scenery(LPCSTR name) { gamma_stage.scenery = name; }
+void show(bool on) { (*stage).on = on; }
+void still(bool on) { (*stage).still = on; }
+void scenery(LPCSTR name) { (*stage).scenery = name; }
 void camera(float x, float y, float z, float a, float b, float c, float fov)
 {
-	gamma_stage.eye.set(x, y, z);
-	gamma_stage.look.set(a, b, c);
-	gamma_stage.fov = fov;
+	(*stage).eye.set(x, y, z);
+	(*stage).look.set(a, b, c);
+	(*stage).fov = fov;
 }
-void sun(float x, float y, float z) { gamma_stage.sun.set(x, y, z); }
+void sun(float x, float y, float z) { (*stage).sun.set(x, y, z); }
 void put(LPCSTR name, float value)
 {
 	static const struct { LPCSTR name; float GammaStage::* at; } all[] = {
@@ -54,7 +103,7 @@ void put(LPCSTR name, float value)
 		{"night", &GammaStage::night}, {"cover", &GammaStage::cover}, {"rain", &GammaStage::rain}, {"flash", &GammaStage::flash},
 		{"wind", &GammaStage::wind}, {"leaves", &GammaStage::leaves}, {"flies", &GammaStage::flies}, {"dust", &GammaStage::dust}};
 	for (auto& i : all)
-		if (!xr_strcmp(i.name, name)) gamma_stage.*i.at = value;
+		if (!xr_strcmp(i.name, name)) (*stage).*i.at = value;
 }
 int model(LPCSTR visual, LPCSTR motions, LPCSTR hide)
 {
@@ -62,32 +111,42 @@ int model(LPCSTR visual, LPCSTR motions, LPCSTR hide)
 	m.visual = visual;
 	m.motions = motions;
 	m.hide = hide;
-	for (u32 i = 0; i < gamma_stage.models.size(); ++i)
-		if (gamma_stage.models[i].failed && gamma_stage.models[i].hidden)
+	for (u32 i = 0; i < (*stage).models.size(); ++i)
+		if ((*stage).models[i].failed && (*stage).models[i].hidden)
 		{
-			gamma_stage.models[i] = m; // a free place
+			(*stage).models[i] = m; // a free place
 			return int(i);
 		}
-	gamma_stage.models.push_back(m);
-	return int(gamma_stage.models.size()) - 1;
+	(*stage).models.push_back(m);
+	return int((*stage).models.size()) - 1;
 }
+// Other motions for one that is on the stage already
+void act(u32 i, LPCSTR motions)
+{
+	if (i >= (*stage).models.size()) return;
+	(*stage).models[i].motions = motions;
+	(*stage).models[i].again = true;
+}
+float pace(u32 i) { return i < (*stage).models.size() && (*stage).models[i].ready ? (*stage).models[i].pace : -1; }
+void pose(u32 i, float seconds) { if (i < (*stage).models.size()) (*stage).models[i].pose = seconds; }
+void lean(u32 i, float roll) { if (i < (*stage).models.size()) (*stage).models[i].roll = roll; }
 void take_away(u32 i)
 {
-	if (i >= gamma_stage.models.size()) return;
-	auto& m = gamma_stage.models[i];
+	if (i >= (*stage).models.size()) return;
+	auto& m = (*stage).models[i];
 	if (m.made) ::Render->model_Delete(m.made);
 	m = GammaStage::Model();
 	m.failed = m.hidden = true;
 }
 void hide(u32 i, bool on)
 {
-	if (i < gamma_stage.models.size()) gamma_stage.models[i].hidden = on;
+	if (i < (*stage).models.size()) (*stage).models[i].hidden = on;
 }
 // Puts a weapon of the game into the hands of a model.
 int hold(int who, LPCSTR section)
 {
 	const int i = model(pSettings->r_string(section, "visual"), "idle", "wpn_scope,wpn_silencer,wpn_launcher");
-	auto& m = gamma_stage.models[i];
+	auto& m = (*stage).models[i];
 	m.holder = who;
 	if (pSettings->line_exist(section, "position") && pSettings->line_exist(section, "orientation"))
 	{
@@ -100,9 +159,9 @@ int hold(int who, LPCSTR section)
 float ground(float x, float z)
 {
 	constexpr int Half = GammaStage::Ground, Side = Half * 2 + 1;
-	if (gamma_stage.ground.size() != Side * Side || _abs(x) >= Half || _abs(z) >= Half) return 1000;
+	if ((*stage).ground.size() != Side * Side || _abs(x) >= Half || _abs(z) >= Half) return 1000;
 	const int i = iFloor(x) + Half, j = iFloor(z) + Half;
-	const float u = x - floorf(x), v = z - floorf(z), *g = &gamma_stage.ground[j * Side + i];
+	const float u = x - floorf(x), v = z - floorf(z), *g = &(*stage).ground[j * Side + i];
 	if (_max(_max(g[0], g[1]), _max(g[Side], g[Side + 1])) > 500) return 1000; // the end of the floor
 	return (g[0] * (1 - u) + g[1] * u) * (1 - v) + (g[Side] * (1 - u) + g[Side + 1] * u) * v;
 }
@@ -146,7 +205,10 @@ struct Tune : pureAppActivate, pureAppDeactivate
 bool tune_play(LPCSTR path, float loud)
 {
 	tune.stop();
-	const long hr = gamma_tune::open(path);
+	string_path name;
+	xr_strcpy(name, path);
+	GammaLetters::path(name, sizeof(name));
+	const long hr = gamma_tune::open(name);
 	if (hr < 0)
 	{
 		Msg("! GRE music: %s can not be played, 0x%08x", path, hr);
@@ -187,8 +249,8 @@ void hush()
 }
 void place(u32 i, float x, float y, float z, float yaw, float pitch, float size)
 {
-	if (i >= gamma_stage.models.size()) return;
-	auto& m = gamma_stage.models[i];
+	if (i >= (*stage).models.size()) return;
+	auto& m = (*stage).models[i];
 	m.at.set(x, y, z);
 	m.yaw = yaw;
 	m.pitch = pitch;
@@ -211,6 +273,8 @@ void fill()
 	gamma_loading.items.clear();
 	hush();
 	::luabind::functor<void> f;
+	string_path own;
+	if (!FS.exist(own, "$game_scripts$", "clair_loading.script")) return;
 	if (!ai().script_engine().functor("clair_loading.fill", f)) return;
 	try { f(); }
 	catch (...) { Msg("! GRE loading: the list of things was not made"); }
@@ -284,6 +348,39 @@ bool put_in_place(LPCSTR from, LPCSTR to)
 {
 	return ours(from) && ours(to) && MoveFileExA(from, to, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH);
 }
+// A thing with a name, settings of its own, a look and a size, as if it had been in the spawn of the world.
+CSE_Abstract* born(LPCSTR section, Fvector place, u32 cell, float turn, LPCSTR name, LPCSTR settings, LPCSTR visual, float radius)
+{
+	auto* sim = const_cast<CALifeSimulator*>(ai().get_alife());
+	const auto* graph = ai().get_level_graph();
+	if (!sim || !graph || !graph->valid_vertex_id(cell) || !pSettings->section_exist(section)) return nullptr;
+	auto* object = sim->spawn_item(section, place, cell, ai().cross_table().vertex(cell).game_vertex_id(), ALife::_OBJECT_ID(-1), false);
+	auto* dynamic = smart_cast<CSE_ALifeDynamicObject*>(object);
+	if (!dynamic) return nullptr;
+	object->o_Angle.set(0, turn, 0);
+	if (name && *name) object->set_name_replace(name);
+	if (settings && *settings) object->m_ini_string = settings;
+	if (visual && *visual) if (auto* look = object->visual()) look->set_visual(visual);
+	if (radius > 0)
+		if (auto* shape = object->shape())
+		{
+			CShapeData::shape_def ball;
+			ball.type = 0;
+			ball.data.sphere.P.set(0, 0, 0);
+			ball.data.sphere.R = radius;
+			shape->assign_shapes(&ball, 1);
+		}
+	sim->register_object(dynamic, true);
+	return object;
+}
+// How many cells the ground of the level has
+u32 cells() { const auto* graph = ai().get_level_graph(); return graph ? graph->header().vertex_count() : 0; }
+// The knot of the big map that a cell of the ground belongs to
+int knot(u32 cell)
+{
+	const auto* graph = ai().get_level_graph();
+	return graph && ai().get_cross_table() && graph->valid_vertex_id(cell) ? int(ai().cross_table().vertex(cell).game_vertex_id()) : -1;
+}
 // A thing that comes with its owner from another world: called before alife():register().
 void prepare(CSE_Abstract* object, float condition, int addons, int elapsed, int type, LPCSTR upgrades)
 {
@@ -308,8 +405,32 @@ int addons(CScriptGameObject* object)
 	const CWeapon* weapon = object ? smart_cast<CWeapon*>(&object->object()) : nullptr;
 	return weapon ? weapon->GetAddonsState() : -1;
 }
+bool cut(CScriptGameObject* object, LPCSTR joint, float force)
+{
+	auto* who = object && joint ? smart_cast<CEntityAlive*>(&object->object()) : nullptr;
+	return who && GammaGore::cut(*who, joint, Fvector().random_dir(), force);
+}
 bool held(int button) { return pInput && pInput->iGetAsyncBtnState(button); }
 bool in_game() { return !!g_pGameLevel; }
+// Places to start from, set in the editor: x, y, z and the turn of every one of the team
+void points(int team, luabind::functor<void> f) // a single game learns its level later than the server reads this file
+{
+	string_path name;
+	if (!g_pGameLevel || !FS.exist(name, "$level$", "level.game")) return;
+	IReader* file = FS.r_open(name);
+	if (IReader* all = file ? file->open_chunk(RPOINT_CHUNK) : nullptr)
+	{
+		for (int i = 0; all->find_chunk(i); ++i)
+		{
+			Fvector at, turn;
+			all->r_fvector3(at), all->r_fvector3(turn);
+			const int whose = all->r_u8(), kind = all->r_u8();
+			if (whose == team && kind == rptActorSpawn) f(at.x, at.y, at.z, turn.y);
+		}
+		all->close();
+	}
+	FS.r_close(file);
+}
 }
 
 void GammaStageScript::register_script(lua_State* L)
@@ -318,6 +439,8 @@ void GammaStageScript::register_script(lua_State* L)
 	module(L, "clair")
 	[
 		def("clear", clear),
+		def("window", window),
+		def("aspect", aspect),
 		def("drop_models", drop),
 		def("show", show),
 		def("still", still),
@@ -328,9 +451,16 @@ void GammaStageScript::register_script(lua_State* L)
 		def("model", model),
 		def("place", place),
 		def("remove", take_away),
+		def("act", act),
+		def("pace", pace),
+		def("lean", lean),
+		def("pose", pose),
 		def("hide", hide),
 		def("hold", hold),
 		def("ground", ground),
+		def("born", born),
+		def("knot", knot),
+		def("cells", cells),
 		def("sound", sound),
 		def("wear", wear),
 		def("sounding", sounding),
@@ -350,6 +480,21 @@ void GammaStageScript::register_script(lua_State* L)
 		def("prepare", prepare),
 		def("addons", addons),
 		def("held", held),
-		def("in_game", in_game)
+		def("in_game", in_game),
+		def("points", points),
+		def("table", table),
+		def("table_set", table_set),
+		def("look", look),
+		def("table_version", table_version),
+		def("table_text", table_text),
+		def("trait", trait),
+		def("cut", cut),
+		def("mixer_load", mixer_load),
+		def("mixer_state", mixer_state),
+		def("mixer_changed", mixer_changed),
+		def("mixer_reset", mixer_reset),
+		def("bus_volume", bus_volume),
+		def("bus_mute", bus_mute),
+		def("sound_mood", sound_mood)
 	];
 }

@@ -263,6 +263,8 @@ float CParticlesObject::shedule_Scale()
 void CParticlesObject::renderable_Render()
 {
 	VERIFY(renderable.visual);
+	// The world is kilometres wide and glowing particles ignore its haze: far ones are left out
+	if (spatial.sphere.P.distance_to_sqr(Device.vCameraPosition) > _sqr(800.f)) return;
 	u32 dt = Device.dwTimeGlobal - dwLastTime;
 	if (dt)
 	{

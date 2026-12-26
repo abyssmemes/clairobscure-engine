@@ -77,6 +77,9 @@ hook('Editor/Scene/SceneIO.cpp', [
   null,
   ['#include "stdafx.h"', '$&\n#include "../../../../../../../sdk/ix/GammaObjectCatalog.h"'],
   [/void EScene::SaveLTX\([^{]*\{/, '$&\n    if (!bForUndo) GammaSDK::Models::invalidate();'],
+  null,
+  // What a timeline shows is not what the author has put into the scene.
+  ['if (!bForUndo) GammaSDK::Models::invalidate();','$&\n    if (GammaSDK::beforeSceneSave) GammaSDK::beforeSceneSave();'],
 ]);
 hook('Editor/Entry/Group/GroupObject.cpp', [
   ['#include "stdafx.h"','$&\n#include "../../../../../../../../sdk/ix/GammaIdentity.h"'],
@@ -247,7 +250,20 @@ hook('LevelEditor.cpp', [
   null,
   // The game runs in its own window next to the editor.
   ['if (GammaSDK::game.event(Event)) continue;\n\t\t\t',''],
-  ['if (!NeedExit && !GammaSDK::playing()) GammaSDK::Project','if (!NeedExit) GammaSDK::Project']
+  ['if (!NeedExit && !GammaSDK::playing()) GammaSDK::Project','if (!NeedExit) GammaSDK::Project'],
+  null,
+  [/(\t+)case SDL_EVENT_KEY_DOWN:/,'$1case SDL_EVENT_DROP_FILE:\n$1\tif (Event.drop.data) GammaSDK::Importer::get().drop(std::filesystem::path(reinterpret_cast<const char8_t*>(Event.drop.data)));\n$1\tbreak;\n$&'],
+  null,
+  // Plugins of the editor, see sdk/extensions/README.md.
+  ['sdk/ix/GammaBridge.h"','$&\n#include "../../../../../sdk/ix/GammaExtensions.h"'],
+  ['GammaSDK::bridge.open();','{ $& GammaSDK::Extensions::get().start(); }'],
+  ['GammaSDK::bridge.pump();','{ $& GammaSDK::Extensions::get().pump(); }'],
+  ['GammaSDK::bridge.close();','GammaSDK::Extensions::get().close();\n\t$&'],
+  null,
+  ['sdk/ix/GammaExtensions.h"','$&\n#include "../../../../../sdk/ix/GammaProjects.h"'],
+  ['Extensions::get().start();','$& GammaSDK::Projects::get().start();'],
+  ['Extensions::get().pump();','$& GammaSDK::Projects::get().pump();'],
+  ['GammaSDK::Extensions::get().close();','GammaSDK::Projects::get().close();\n\t$&'],
 ]);
 hook('UI/UIMainMenuForm.cpp', [
   ['#include "IconsFontAwesome6.h"','$&\n'+include],
@@ -289,7 +305,19 @@ hook('UI/UIMainMenuForm.cpp', [
   [/bool selected = !MainForm->GetWorldPropertiesFrom\(\)->IsClosed\(\);[\s\S]*?MainForm->GetWorldPropertiesFrom\(\)->Close\(\);\s*\}/,
    'if (ImGui::MenuItemI("World Properties", ICON_FA_EARTH_EUROPE)) GammaSDK::Workspace::get().showWorld();'],
   null,
-  ['GammaSDK::Workspace::get().createText();','$&\n\t\t\tif (ImGui::MenuItem("New Blueprint...")) GammaSDK::Workspace::get().createText(2);']
+  ['GammaSDK::Workspace::get().createText();','$&\n\t\t\tif (ImGui::MenuItem("New Blueprint...")) GammaSDK::Workspace::get().createText(2);'],
+  null,
+  ['if (ImGui::MenuItem("Gamma Ray Weather"))','if (ImGui::MenuItem("Game")) GammaSDK::Workspace::get().openGame();\n\t\t\t$&'],
+  null,
+  ['"Gamma Ray Weather"','"Weather"'],
+  null,
+  ['ImGui::GetWindowWidth() - 405','ImGui::GetWindowWidth() - 460'],
+  [/if \(ImGui::Checkbox\("All helpers"/,'ImGui::PushStyleColor(ImGuiCol_Border, XRay::ImGui::GetEditorColor(XRay::ImGui::EEditorColors::ButtonBorderTint).Value);\n\t\t\tImGui::SetCursorPosY((UI->GetMenuBarButtonHeight() - ImGui::GetFontSize()) / 2.f - ImGui::GetStyle().FramePadding.y);\n\t\t\t$&'],
+  [/(UIObjectList::Show\(\);\s*\}\s*\})/,'$1\n\t\t\tImGui::PopStyleColor();'],
+  null,
+  ['CPluginsManagers& PlugMngr = CPluginsManagers::Instance();','if (GammaSDK::extensionMenu) GammaSDK::extensionMenu();\n\t\t\t$&'],
+  null,
+  ['if (ImGui::BeginMenu("File")){','$&\n\t\t\tif (GammaSDK::fileMenu) GammaSDK::fileMenu();'],
 ]);
 source('src/Editors/xrECore/Editor/EditObjectProps.cpp',[[/^\s*PHelper\(\).CreateCaption\(items, PrepareKey\(pref, "Face Count"\)[^\n]*/m,'']]);
 hook('Nodes/UIMacroView.cpp', [
@@ -309,7 +337,20 @@ core('imgui_EditorEx.h',[
 ]);
 core('imgui_EditorEx.cpp',[
   ['ECORE_API bool IXBeginMainMenuBar()', 'static void (*greTabs)() = nullptr;\nECORE_API void IXSetDocumentTabs(void (*draw)()) { greTabs = draw; }\n$&'],
-  ['for (const auto& [Name, Callback] : UI->GeneralTabs)','if (greTabs) greTabs();\n\t\t\telse $&']
+  ['for (const auto& [Name, Callback] : UI->GeneralTabs)','if (greTabs) greTabs();\n\t\t\telse $&'],
+  null,
+  ['#include "ModernUI.h"','$&\n#include "../xrEUI/xrUITheme.h"\n#include <SDL3/SDL.h>\n#include "../../../../../../sdk/ix/GammaTheme.h"'],
+  ['button_w * 3 + style.WindowPadding.x','button_w * 4 + style.WindowPadding.x'],
+  ['{ button_w * 3,button_h }','{ button_w * 4,button_h }'],
+  ['		if (ImGui::ImageButton("##IXEndMainMenuBar01"','		// The dark or the light look, always at hand\n		{\n			auto& theme = CUIThemeManager::Get();\n			const bool light = theme.ThemeID == 1;\n			ImGui::PushFont(nullptr, ImGui::GetStyle().FontSizeBase * 1.35f);\n			ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(0, 0));\n			if (ImGui::Button(light ? ICON_FA_MOON "##theme" : "##theme", ControlButtonSize)) theme.Switch(light ? 0 : 1);\n			if (!light) GammaSDK::drawSun(ImGui::GetWindowDrawList(), (ImGui::GetItemRectMin() + ImGui::GetItemRectMax()) * .5f, ImGui::GetFontSize() * .2f);\n			ImGui::PopFont();\n			ImGui::PopStyleVar();\n			ImGui::SetItemTooltip(light ? "Dark theme" : "Light theme");\n		}\n		ImGui::SameLine();\n\n$&'],
+  [/(ImGui::ImageButton\("##IXEndMainMenuBar0\d"[^\n]*), ImageSize\)\)/g,'$1, ImageSize, ImVec2(0, 0), ImVec2(1, 1), ImVec4(0, 0, 0, 0), ImGui::GetStyle().Colors[ImGuiCol_Text]))'],
+  ['ImVec4(81.f/255.f,36.f/255.f,40.f/255,1.f)','ImVec4(.81f, .13f, .18f, 1.f)'],
+  ['ImVec4(71.f/255.f,24.f/255.f,28.f/255,1.f)','ImVec4(.64f, .05f, .15f, 1.f)']
+]);
+core('ErrorCollectorUI.cpp',[
+  ['#include "stdafx.h"','$&\n#include <SDL3/SDL.h>\n#include "../../../../../../sdk/ix/GammaTheme.h"'],
+  ['ImGui::PushStyleColor(ImGuiCol_Text, Color);','ImGui::PushStyleColor(ImGuiCol_Text, GammaSDK::ink(Color));'],
+  ['ImGui::TextColored(ImVec4(0.55f, 0.75f, 1.0f, 1.0f),','ImGui::TextColored(GammaSDK::ink(ImVec4(0.55f, 0.75f, 1.0f, 1.0f)),']
 ]);
 hook('Viewports/IViewport.h',[
   ['virtual void Render() = 0;', '$&\n    UIRenderForm& form() { return View; }']
@@ -355,7 +396,9 @@ hook('UI/UIMainForm.cpp',[
   ,null,
   ['if (UI->ViewID == 0)','if (UI->ViewID == 0 && !GammaSDK::Workspace::get().hasAsset())'],
   null,
-  [/m_Properties->Draw\(\);\s*m_WorldProperties->Draw\(\);\s*\}/,'}\n\tGammaSDK::Workspace::get().inspector(*m_Properties);']
+  [/m_Properties->Draw\(\);\s*m_WorldProperties->Draw\(\);\s*\}/,'}\n\tGammaSDK::Workspace::get().inspector(*m_Properties);'],null,
+  ['DrawFlagMenuItem("Fog", rsFog, ICON_FA_CLOUD);','ImGui::SetNextItemWidth(140);\n\t\t\tif (ImGui::SliderFloat("Brightness", &IXSceneBrightness(), 1.f, 2.f, "%.1f")) GammaSDK::keepLight(IXSceneBrightness());\n\t\t\t$&'],
+  ['UIMainForm* MainForm = nullptr;','ECORE_API float& IXSceneBrightness();\n$&']
 ]);
 hook('UI/UILPropertiesForm.cpp',[
   ['#include "stdafx.h"','$&\n#include "../../../../../../sdk/ix/GammaWorkspace.h"'],
@@ -404,14 +447,26 @@ hook('Editor/Utils/ContentView.cpp',[
   ['else if (GammaSDK::TextDocument::accepts(Path))','else if (Path.extension()==".grbp") { if (ImGui::MenuItem("Open Blueprint")) GammaSDK::Workspace::get().open(Path); }\n\t\t$&']
 ]);
 
+// Any letters in paths, whatever language Windows has
+source('src/Editors/LevelEditor/LevelEditor.manifest',[
+  ['<dependency>','<application xmlns="urn:schemas-microsoft-com:asm.v3"><windowsSettings><activeCodePage xmlns="http://schemas.microsoft.com/SMI/2019/WindowsSettings">UTF-8</activeCodePage></windowsSettings></application>\n$&']
+]);
+
+source('src/xrCore/Platform/Windows/UTF8.cpp',[
+  [/(xr_string Platform::ANSI_TO_UTF8\(const xr_string& ansi\)\s*\{)/,'$1\n\tif (IsUTF8(ansi.c_str())) return ansi; // a path from Windows is that already']
+]);
+
 const art=resolve('branding').replaceAll('\\','/');
 source('src/Editors/LevelEditor/LevelEditor.rc',[
   ['"le_icon.ico"','"'+art+'/gamma-ray.ico"'],null,
-  ['/gamma-ray.ico"','/Clair-Obscure-Engine.ico"']
+  ['/gamma-ray.ico"','/Clair-Obscure-Engine.ico"'],null,
+  ['/Clair-Obscure-Engine.ico"','/Clair-Obscure-Editor.ico"']
 ],'utf16le');
 source('src/Editors/xrECore/xrECore.rc',[
   [/IDB_LE\s+PNG\s+"[^"]+"/,'IDB_LE PNG "'+art+'/splash.png"\n112 PNG "'+art+'/gamma-ray.png"'],null,
-  ['/splash.png"','/Clair-Obscure-Engine-Icon.png"'],['/gamma-ray.png"','/Clair-Obscure-Engine-Icon.png"']
+  ['/splash.png"','/Clair-Obscure-Engine-Icon.png"'],['/gamma-ray.png"','/Clair-Obscure-Engine-Icon.png"'],null,
+  [/(IDB_LE PNG "[^"]*)Clair-Obscure-Engine-Icon\.png"/,'$1Clair-Obscure-Engine-Splash.png"'],null,
+  [/(112 PNG "[^"]*)Clair-Obscure-Engine-Icon\.png"/,'$1Clair-Obscure-Editor-Icon.png"']
 ],'utf16le');
 hook('Editor/Scene/scene.cpp',[['IX-Ray Level Editor','Gamma Ray Editor'],null,['Gamma Ray Editor','Clair Obscure SDK']]);
 core('device.cpp',[
@@ -501,9 +556,53 @@ core('device.cpp',[
 source('src/Editors/xrEUI/XrUIManager.cpp',[
   ['io.ConfigFlags |= ImGuiConfigFlags_ViewportsEnable;','io.ConfigFlags &= ~ImGuiConfigFlags_ViewportsEnable;'],null,
   ['#include "imgui_internal.h"','$&\n#include "../../../../../sdk/ix/GammaDock.h"'],
-  ['ImGui::DockSpace(dockMain);','GammaSDK::initialLayout(dockMain);\n\t\t$&']
+  ['ImGui::DockSpace(dockMain);','GammaSDK::initialLayout(dockMain);\n\t\t$&'],
+  null,
+  // Two looks, dark and light, and letters of the system; the fixed ones stay the first font, for code
+  ['	CUIThemeManager::Get().InitDefault();','	CUIThemeManager::Get().InitDefault(GammaSDK::savedTheme(CUIThemeManager::Get().ThemeID==1 ? 1 : 0));'],
+  ['#include "../../../../../sdk/ix/GammaDock.h"','$&\n#include "../../../../../sdk/ix/GammaTheme.h"'],
+  ['	if (!OldFont.empty())\n','	if (const char* letters = "C:\\\\Windows\\\\Fonts\\\\segoeui.ttf"; std::filesystem::exists(letters))\n	{\n		FontsStorage["segoeui.ttf"] = io.Fonts->AddFontFromFileTTF(letters, XRay::ImGui::GetEditorSize(XRay::ImGui::EEditorSizes::FontSize));\n		io.FontDefault = FontsStorage["segoeui.ttf"];\n		ImCurrentFont = "segoeui.ttf";\n	}\n	$&'],
+  ['	LazyFonts.clear();\n','$&	CUIThemeManager::Get().Apply();\n']
 ]);
-core('UIRenderForm.cpp',[[/\s*\/\/Statistic\s*DrawStatistics\(\);/,'']]);
+source('src/Editors/xrEUI/xrUITheme.h',[
+  ['	void Show(bool value);','$&\n	// The other look, from the next frame on\n	void Switch(int id) { Wanted = id; }\n	void Apply();\n	int Wanted = -1;']
+]);
+source('src/Editors/xrEUI/xrUITheme.cpp',[
+  ['#include "../xrEUI/ModernUI.h"','$&\n#include <SDL3/SDL.h>\n#include "../../../../../sdk/ix/GammaTheme.h"'],
+  ['void CUIThemeManager::Show(bool value)','void CUIThemeManager::Apply()\n{\n	if (Wanted < 0) return;\n	InitDefault(Wanted);\n	GammaSDK::keepTheme(Wanted);\n	Wanted = -1;\n}\n\n$&'],
+  ['"Dark Blue"','"Dark"'],['"Visual Studio"','"Light"'],
+  [/\t\tImGui::SameLine\(\);\s*if \(ImGui::Button\("Dark Orange"\)\)\s*\{\s*InitDefault\(2\);\s*\}/,''],
+  ['	//style.ChildBorderSize = 0.0f;','	GammaSDK::paintTheme(ThemeID == 1);\n$&'],
+  ['style.FrameBorderSize					= 0.0f;','style.FrameBorderSize					= 1.0f;'],
+  ['style.ItemSpacing						= ImVec2(4.f, 2.f);','style.ItemSpacing						= ImVec2(6.f, 4.f);'],
+  ['style.ItemInnerSpacing					= ImVec2(2.f, 2.f);','style.ItemInnerSpacing					= ImVec2(6.f, 4.f);\n	style.PopupRounding						= 6.0f;'],
+  [/log_color_default = [\s\S]*?log_color_debug = [^\n]+/,'log_color_default = GammaSDK::ink(ImVec4(1.00f, 1.00f, 1.00f, 1.00f));\n	log_color_error = GammaSDK::ink(ImVec4(1.00f, 0.48f, 0.45f, 1.00f));\n	log_color_warning = GammaSDK::ink(ImVec4(0.89f, 0.70f, 0.25f, 1.00f));\n	log_color_debug = GammaSDK::ink(ImVec4(0.57f, 0.60f, 0.63f, 1.00f));']
+]);
+const look=(name,...rows)=>[new RegExp('std::array<ImColor, [^>]+> '+name+' =\\s*\\{[^}]*\\};'),'std::array<ImColor, 26> '+name+' =\n{\n\t'+rows.join(',\n\t')+'\n};'];
+source('src/Editors/xrEUI/ModernUI.cpp',[
+  // Base, accent, toolbar button, background, table, tab bar, panel, panel border, button, its border, icons, panel background, hover, active
+  look('DarkBlueTheme','ImColor(43, 45, 48, 255)','ImColor(58, 107, 196, 255)','ImColor(50, 52, 56, 255)','ImColor(30, 31, 34, 255)','ImColor(50, 52, 56, 255)','ImColor(30, 31, 34, 255)','ImColor(43, 45, 48, 255)','ImColor(50, 52, 56, 255)','ImColor(58, 60, 65, 255)','ImColor(90, 93, 99, 255)','ImColor(157, 160, 168, 255)','ImColor(30, 31, 34, 255)','ImColor(1.f, 1.f, 1.f, 0.07f)','ImColor(1.f, 1.f, 1.f, 0.13f)'),
+  look('VSTheme','ImColor(223, 225, 229, 255)','ImColor(63, 111, 196, 255)','ImColor(211, 213, 219, 255)','ImColor(211, 213, 219, 255)','ImColor(211, 213, 219, 255)','ImColor(211, 213, 219, 255)','ImColor(223, 225, 229, 255)','ImColor(211, 213, 219, 255)','ImColor(211, 213, 219, 255)','ImColor(185, 189, 199, 255)','ImColor(95, 99, 110, 255)','ImColor(211, 213, 219, 255)','ImColor(0.f, 0.f, 0.f, 0.06f)','ImColor(0.f, 0.f, 0.f, 0.12f)'),
+  // The mixed colours are made of the plain ones, which must be there first
+  ['	EditorColors.clear();','$&\n	for (int i = 0; i <= int(EEditorColors::TableActive); ++i) GetEditorColor(EEditorColors(i));'],
+  [/4\.0f, (\s*)\/\/ ButtonRadius/,'6.0f, $1// ButtonRadius']
+]);
+source('src/Editors/xrEUI/ModernUI_widgets.cpp',[
+  ['#include "ModernUI.h"','$&\n#include <SDL3/SDL.h>\n#include "../../../../../sdk/ix/GammaTheme.h"\n#include "../../../../../sdk/ix/GammaIcon.h"'],
+  // On the light look an icon changes its white for dark; on a pressed button it stays white
+  [/dl->AddImage\(texture, img_min, img_max\);/g,'GammaSDK::drawIcon(dl, texture, img_min, img_max, toggle && *toggle);'],
+  [/(XRay::ImGui::Button\(const char\* label[\s\S]*?)ImU32       text_col    = ::ImGui::GetColorU32\(ImGuiCol_Text\);/,'$1ImU32       text_col    = toggle && *toggle ? IM_COL32_WHITE : ::ImGui::GetColorU32(ImGuiCol_Text);']
+]);
+hook('UI/UILeftBarForm.cpp',[
+  ['					ImGui::Text(tool->ClassDesc());','					ImGui::PushStyleColor(ImGuiCol_Text, IsActive ? ImVec4(1, 1, 1, 1) : ImGui::GetStyle().Colors[ImGuiCol_Text]);\n$&\n					ImGui::PopStyleColor();']
+]);
+// The textures count on the brightness of the game: the scene is laid once more over itself
+core('UIRenderForm.cpp',[[/\s*\/\/Statistic\s*DrawStatistics\(\);/,''],null,
+  ['draw_list->AddImage(UI->Views[ViewportID].RTFreez->pSurface->GetRawTexture(), canvas_pos, ImVec2(canvas_pos.x + canvas_size.x, canvas_pos.y + canvas_size.y));',
+   '$&\n\t\tif (const float more = psDeviceFlags.is(rsEnvironment) ? 0.f : IXSceneBrightness() - 1.f; more > .01f)\n\t\t{\n\t\t\tdraw_list->AddCallback([](const ImDrawList*, const ImDrawCmd*) { RDevice->SetRenderState(D3DRS_SRCBLEND, D3DBLEND_ONE); RDevice->SetRenderState(D3DRS_DESTBLEND, D3DBLEND_ONE); }, nullptr);\n\t\t\tdraw_list->AddImage(UI->Views[ViewportID].RTFreez->pSurface->GetRawTexture(), canvas_pos, ImVec2(canvas_pos.x + canvas_size.x, canvas_pos.y + canvas_size.y), ImVec2(0, 0), ImVec2(1, 1), ImGui::GetColorU32(ImVec4(more, more, more, 1.f)));\n\t\t\tdraw_list->AddCallback(ImDrawCallback_ResetRenderState, nullptr);\n\t\t}'],
+  ['#include "stdafx.h"','$&\n#include <SDL3/SDL.h>\n#include "../../../../../../sdk/ix/GammaTheme.h"'],
+  ['#include <imgui_internal.h>','$&\nECORE_API float& IXSceneBrightness() { static float light = GammaSDK::savedLight(); return light; }']
+]);
 core('ui_main.cpp',[
   ['#include "imgui_EditorEx_Icons.h"','$&\n#include "../../../../../../sdk/ix/GammaBrand.h"'],
   [/chezze_svg_temporary::RasterizeSvg\(IX_RAY_LOGO[^\n]+/,'GammaSDK::headerLogo();']
@@ -518,7 +617,9 @@ source('src/xrPlay/Splash.cpp',[
   ['WINDOW_HEIGHT = surface->h;', '$&\n#ifdef _EDITOR\n\t\tWINDOW_WIDTH = (std::min)(720, surface->w);\n\t\tWINDOW_HEIGHT = WINDOW_WIDTH * surface->h / surface->w;\n\t\tconst char* title = "Gamma Ray Editor";\n#else\n\t\tconst char* title = "IX-Ray Engine";\n#endif'],
   ['SDL_CreateWindowAndRenderer("IX-Ray Engine",','SDL_CreateWindowAndRenderer(title,'],
   ['UpdatepProgressBar(progress_percent, SPLASH_STATUS);','#ifdef _EDITOR\n\t\t\tUpdatepProgressBar(progress_percent);\n#else\n\t\t\t$&\n#endif'],null,
-  ['Gamma Ray Editor','Clair Obscure SDK']
+  ['Gamma Ray Editor','Clair Obscure SDK'],null,
+  ['SDL_SetRenderDrawColor(renderer, 58, 134, 255, 255);','SDL_SetRenderDrawColor(renderer, 200, 200, 200, 255);'],
+  ['SDL_RenderTexture(renderer, LD_atlas, &src, &dst);','#ifndef _EDITOR\n\t\t\t\t$&\n#endif']
 ]);
 core('ELog.cpp',[['UILogForm::SetActive();','// Errors stay in the log until the user opens it.'],null,
   ['CLog ELog;','$&\n// A remote request must not stop on a modal box. Log it and answer Cancel.\nstatic bool quietDialogs=false;\nECORE_API void IXQuietDialogs(bool quiet) { quietDialogs=quiet; }'],
@@ -533,6 +634,18 @@ source('src/Layers/xrRenderDX9/dx9Texture.cpp',[
   ,null,
   ['if (FS.exist(fn, editorTextures, fname, ".dds")) goto _DDS;',
    'if (FS.path_exist("$gre_source_textures$") && FS.exist(fn, "$gre_source_textures$", fname, ".dds")) goto _DDS;\n\t$&']
+  ,null,
+  ['if (FS.path_exist("$gre_source_textures$") &&',
+   'if (FS.path_exist("$gre_level_textures$") && FS.exist(fn, "$gre_level_textures$", fname, ".dds")) goto _DDS;\n\t$&']
+  ,null,
+  // The ground of a location has its picture in the folder of the level: "l01_escape\\terrain\\terrain_escape"
+  ['if (FS.path_exist("$gre_level_textures$") &&',
+   'if (FS.exist(fn, "$game_levels$", fname, ".dds")) goto _DDS;\n\t$&']
+  ,null,
+  // Pictures in formats of newer cards
+  ['#include <RedImage/RedImage.hpp>','$&\n#include "../../../../../sdk/ix/GammaPicture.h"'],
+  ['\t\t\t\t\t&T_sysmem\n\t\t\t\t);\n\t\t\t}\n\n\t\t\tFS.r_close(S);',
+   '\t\t\t\t\t&T_sysmem\n\t\t\t\t);\n#ifdef _EDITOR\n\t\t\t\tif (!T_sysmem && (T_sysmem = GammaSDK::unpackPicture(RDevice, S->pointer(), S->length()))) TextureApplyResult = S_OK;\n#endif\n\t\t\t}\n\n\t\t\tFS.r_close(S);']
 ]);
 core('UI_MainCommand.cpp',[
   [/(CommandQuit\(CCommandVar p1, CCommandVar p2\)\s*\{[\s\S]*?)UI->Quit\s*\(\);/,'$1SDL_Event close{};\n\tclose.type = SDL_EVENT_WINDOW_CLOSE_REQUESTED;\n\tclose.window.windowID = SDL_GetWindowID(g_AppInfo.Window);\n\tSDL_PushEvent(&close);']
@@ -566,11 +679,22 @@ $&`],
   ['#include "stdafx.h"','$&\n#include "../../../../../../../../sdk/ix/GammaViewport.h"'],
   ['m_Data->on_render','if (GammaSDK::spawnHelpers() || bSelected) $&'],
   ['if (m_AttachedObject)\n\t\t\tm_AttachedObject->Render','if (m_AttachedObject && (GammaSDK::spawnHelpers() || Selected()))\n\t\t\tm_AttachedObject->Render'],
-  ['// render spawn point\n\tif (1==priority){','// render spawn point\n\tif ((GammaSDK::spawnHelpers() || Selected()) && 1==priority){']
+  ['// render spawn point\n\tif (1==priority){','// render spawn point\n\tif ((GammaSDK::spawnHelpers() || Selected()) && 1==priority){'],
+  null,
+  ['	ESceneSpawnTool::ClassSpawnMapIt cls_it = st->m_Classes.find(m_SpawnData.m_ClassID);	VERIFY(cls_it!=st->m_Classes.end());\n	for (ESceneSpawnTool::SSVecIt ss_it=cls_it->second.begin(); ss_it!=cls_it->second.end(); ++ss_it)\n		if (nm.equal(ss_it->hint))','	ESceneSpawnTool::ClassSpawnMapIt cls_it = st->m_Classes.find(m_SpawnData.m_ClassID);\n	if (cls_it==st->m_Classes.end()) return nm; // the author did not put it into the list\n	for (ESceneSpawnTool::SSVecIt ss_it=cls_it->second.begin(); ss_it!=cls_it->second.end(); ++ss_it)\n		if (nm.equal(ss_it->hint))'],
+  ['	ESceneSpawnTool::ClassSpawnMapIt cls_it = st->m_Classes.find(m_SpawnData.m_ClassID);	VERIFY(cls_it!=st->m_Classes.end());\n	for (ESceneSpawnTool::SSVecIt ss_it=cls_it->second.begin(); ss_it!=cls_it->second.end(); ++ss_it)\n		if (nm.equal(ss_it->name))','	ESceneSpawnTool::ClassSpawnMapIt cls_it = st->m_Classes.find(m_SpawnData.m_ClassID);\n	if (cls_it==st->m_Classes.end()) return nm; // the author did not put it into the list\n	for (ESceneSpawnTool::SSVecIt ss_it=cls_it->second.begin(); ss_it!=cls_it->second.end(); ++ss_it)\n		if (nm.equal(ss_it->name))'],
 ]);
 hook('Editor/Scene/SceneRender.cpp',[
   ['#include "stdafx.h"','$&\n#include "../../../../../../../sdk/ix/GammaViewport.h"'],
-  ['if (t_it->second){','if (t_it->second && GammaSDK::drawLayer(t_it->first)){']
+  ['if (t_it->second){','if (t_it->second && GammaSDK::drawLayer(t_it->first)){'],
+  null,
+  // Marks of the panels, such as the lights of a timeline.
+  ['GammaViewport.h"','$&\n#include "../../../../../../../sdk/ix/GammaPublication.h"'],
+  [/(\/\/ priority #1\s+\/\/ normal\s+mapRenderObjects\.traverseLR\s*\(object_Normal_1\);)/,'$1\n    if (GammaSDK::drawInScene) { EDevice->SetShader(EDevice->m_WireShader); RCache.set_xform_world(Fidentity); GammaSDK::drawInScene(); }'],
+  null,
+  // The ground of the big world.
+  [/mapRenderObjects\.traverseLR\s*\(object_Normal_0\);/,'$&\n    if (GammaSDK::drawWorld) GammaSDK::drawWorld(0,false);'],
+  [/mapRenderObjects\.traverseRL\s*\(object_StrictB2F_1\);/,'$&\n    if (GammaSDK::drawWorld) { GammaSDK::drawWorld(1,false); GammaSDK::drawWorld(0,true); GammaSDK::drawWorld(1,true); }'],
 ]);
 hook('Editor/UI_LevelTools.h',[
   ['void RunXrLC();','bool GammaCompile(const char* mode,const char* region);\n\tDWORD GammaStatus=0;\n\t$&']
@@ -588,6 +712,13 @@ hook('Editor/UI_LevelMain.cpp', [
   ['#include "stdafx.h"', '$&\n#include "../../../../../../sdk/ix/GammaHistory.h"'],
   [/(CCommandVar Command(Undo|Redo)\(CCommandVar p1, CCommandVar p2\)\s*\{)/g,
     (_,signature,action)=>signature+'\n    if (GammaSDK::history.command) return GammaSDK::history.command('+(action==='Redo')+');'],
+  null,
+  ['GammaHistory.h"','$&\n#include "../../../../../../sdk/ix/GammaPublication.h"'],
+  // The ground of the big world is under the mouse as well.
+  [/bool b =\s+PickObjectGeometry\( est, hitpoint, start, direction, bSnap,\s+hitnormal \);/,'$&\n\t  Fvector gp,gn;\n\t  if (est==esEditScene && GammaSDK::pickWorld && GammaSDK::pickWorld(start,direction,gp,gn) && (!b || start.distance_to(gp)<start.distance_to(hitpoint))) { hitpoint=gp; if (hitnormal) *hitnormal=gn; return true; }'],
+  null,
+  // A path stays as Windows gave it
+  [/\n\t\t\tif \(IsUTF8\(temp_fn\.c_str\(\)\)\)\s*\{\s*temp_fn = Platform::UTF8_to_CP1251\(temp_fn\);\s*\}\n/,'']
 ]);
 hook('Editor/Scene/SceneUndo.cpp', [
   ['#include "stdafx.h"', '$&\n#include "../../../../../../../sdk/ix/GammaHistory.h"'],
@@ -600,6 +731,10 @@ hook('Editor/Scene/SceneUndo.cpp', [
   [/\s*if\( !m_UndoStack\.empty\(\) \)\{\s*Unload\(true\);\s*Load\( m_UndoStack\.back\(\)\.m_FileName, true \);\s*\}/,''],
   [/Unload\(true\);\s*Load\(m_RedoStack.back\(\).m_FileName, true\);/,
    'if (!FS.TryLoad(m_RedoStack.back().m_FileName)) return false;\n        Unload(true);\n        if (!Load(m_RedoStack.back().m_FileName,true)) {\n            Unload(true);\n            if (!m_UndoStack.empty()) Load(m_UndoStack.back().m_FileName,true);\n            return false;\n        }'] ,
+  null,
+  // The view stays where it is, only the things of the scene go back.
+  ['bool EScene::Undo()\n{','struct GammaKeepView\n{\n\tFvector angles = UI->CurrentView().m_Camera.GetHPB(), place = UI->CurrentView().m_Camera.GetPosition();\n\t~GammaKeepView() { UI->CurrentView().m_Camera.Set(angles, place); }\n};\n\n$&\n\tGammaKeepView view;'],
+  ['bool EScene::Redo()\n{','$&\n\tGammaKeepView view;'],
 ]);
 source('src/3rd-party/imgui/plugins/TextEditor.h',[
   ['bool CanUndo() const;', '$&\n    int UndoPosition() const { return mUndoIndex; }'],
@@ -743,6 +878,9 @@ source('gamedata/scripts/se_smart_cover.script', [
 // Route link creation before legacy macro contact handling.
 source('src/Editors/xrEUI/ImNodeEditor/imnodes.h',[
   [/^    (?=(?:ImNodesContext\* GetCurrentContext|void\s+SetCurrentContext|void SetNodeGridSpacePos|ImVec2 GetNodeGridSpacePos|int NumSelectedLinks|void GetSelectedLinks|void ClearLinkSelection|void ClearNodeSelection|ImVec2\s+EditorContextGetPanning)\()/gm,'    XREUI_API '],
+  // The sheet of a blueprint uses the rest too.
+  null,
+  [/^    (?=(?:ImNodesIO& GetIO|ImNodesStyle& GetStyle|void\s+EditorContextResetPanning|void\s+EditorContextMoveToNode|void PushStyleVar|void PopStyleVar|void PushAttributeFlag|void PopAttributeFlag|bool IsEditorHovered|void SelectNode|bool IsLinkDestroyed)\()/gm,'    XREUI_API '],
 ]);
 source('src/Editors/xrEProps/NodeBuilder/Builder.h',[
   ['virtual void DrawEnd();', '$&\nprotected:\n    void* GraphContext() const { return Context; }\n    virtual bool RouteLink(int, int) { return false; }'],
@@ -804,6 +942,23 @@ source('src/xrCore/LocatorAPI.cpp',[
   // The optional fourth column is the folder below gamedata.
   ['gammaLayer = P->m_Path;','gammaLayer = root;'],
   ['xr_strlwr(gammaTarget);\n\t\t\t\tconst bool found = Recurse(P->m_Path);','if (lp_add) gammaTarget += lp_add;\n\t\t\t\txr_strlwr(gammaTarget);\n\t\t\t\tconst bool found = Recurse(root);'],
+  null,
+  // A game of its own takes only pictures, models, sounds and shaders from GAMMA, the same in our engine
+  ['static xr_string gammaLayer, gammaTarget;\n','$&static bool gammaLibrary = false;\nstatic bool GammaAsset(const char* name)\n{\n\tconst char* at = strstr(name, "gamedata\\\\");\n\tif (!at) return true;\n\tname = at + 9;\n\tif (!strncmp(name, "configs\\\\ui\\\\", 11) || !strncmp(name, "configs\\\\models\\\\", 15)) return true;\n\tconst char* rest = strchr(name, 92);\n\tif (!rest) return strstr(name, ".xr") != nullptr;\n\tfor (const char* kind : {"textures", "meshes", "sounds", "anims", "shaders", "particles", "materials", "ai"})\n\t\tif (size_t(rest - name) == strlen(kind) && !strncmp(name, kind, rest - name)) return true;\n\treturn false;\n}\n'],
+  ['\tif (IsAddonPhase && !IsArchivePhase)\n','\tif (gammaLibrary && !GammaAsset(TempPath.c_str())) return;\n\n$&'],
+  ['\t\t\tif (!strncmp(id, "$gre_pack_", 10))\n','\t\t\tif (!strncmp(id, "$$gre_library", 12))\n\t\t\t{\n\t\t\t\tgammaLibrary = fl & FS_Path::flRecurse;\n\t\t\t\txr_delete(P);\n\t\t\t\tcontinue;\n\t\t\t}\n$&'],
+]);
+// Covers of GAMMA may lack a direction or be unknown to the editor. Such a loophole is not drawn, the scene stays.
+source('src/xrServerEntities/xrServer_Objects_Alife_Smartcovers.cpp',[
+  ['\t\tm_draw_data.resize\t\t(m_draw_data.size()+1);','\t\tbool complete = true;\n\t\tfor (const char* key : {"id", "fov_position", "fov_direction", "enter_direction", "fov", "range"})\n\t\t\tif (luabind::object field = table[key]; luabind::get_type(field) == LUA_TNIL) complete = false;\n\t\tif (!complete)\n\t\t\tcontinue;\n$&'],
+]);
+// A model whose motions could not be read stands still and does not close the editor.
+source('src/Layers/xrRender/SkeletonAnimated.cpp',[
+  [/(MotionID CKinematicsAnimated::ID_Cycle_Safe[^}]*?&m_Motions\[k\]\.motions;)/,'$1\n\t\tif (!s_mots->cycle()) continue;'],
+]);
+// Weather of GAMMA is made for a picture with an exposure. Without one the lit scene of the editor is almost black.
+for (const name of ['deffer_base','deffer_impl']) source(`gamedata/shaders/editor/${name}.ps.hlsl`,[
+  ['    O.Color.xyz += Light.w * Gloss + Specular;\n\n    float fog','    O.Color.xyz += Light.w * Gloss + Specular;\n    O.Color.xyz = 1.0f - exp(-O.Color.xyz * 5.0f);\n\n    float fog'],
 ]);
 for(const name of git('diff','HEAD','--name-only','-z').split('\0')){
   if(name && !hooks.has(name)) throw Error('Unexpected IX-Ray source changes: '+name);

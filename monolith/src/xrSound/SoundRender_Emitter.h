@@ -55,6 +55,9 @@ public:
 	CSoundRender_Environment e_target;
 
 	int iPaused;
+	int bus; // of the mixer
+	u32 bus_stamp;
+	bool audible(); // the bus lets it through
 	BOOL bMoved;
 	BOOL b2D;
 	BOOL bStopping;

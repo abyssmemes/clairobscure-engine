@@ -21,6 +21,24 @@ void CKinematics::CalculateBones(BOOL bForceExact)
 	if (!bForceExact && (RDEVICE.dwTimeGlobal < (UCalc_Time + UCalc_Interval))) return; // early out for "slow" update
 	if (Update_Visibility) Visibility_Update();
 
+	placeBones();
+	//
+	finishBones();
+}
+
+bool CKinematics::startBones()
+{
+	if (RDEVICE.dwTimeGlobal == UCalc_Time) return false;
+	for (u32 i = 0, n = bones->size(); i < n; ++i)
+		if (const BoneCallback c = bone_instances[i].callback())
+			if (std::find(std::begin(gre_bones_apart), std::end(gre_bones_apart), c) == std::end(gre_bones_apart)) return false;
+	OnCalculateBones();
+	if (Update_Visibility) Visibility_Update();
+	return true;
+}
+
+void CKinematics::placeBones()
+{
 	_DBG_SINGLE_USE_MARKER;
 	// here we have either:
 	//	1:	timeout elapsed
@@ -34,6 +52,7 @@ void CKinematics::CalculateBones(BOOL bForceExact)
 #endif
 
 	Bone_Calculate(bones->at(iRoot), &Fidentity);
+	if (closeCuts) closeLost();
 #ifdef DEBUG
 	check_kinematics				(this, dbg_name.c_str() );
 	RDEVICE.Statistic->Animation.End	();
@@ -44,7 +63,7 @@ void CKinematics::CalculateBones(BOOL bForceExact)
 	if (UCalc_Visibox >= psSkeletonUpdate)
 	{
 		// mark
-		UCalc_Visibox = -(::Random.randI(psSkeletonUpdate - 1));
+		UCalc_Visibox = -s32(((UCalc_Time >> 3) ^ u32(size_t(this) >> 6)) % u32(_max(1, int(psSkeletonUpdate) - 1)));
 		UCalc_ThisFrame = true;
 
 		// the update itself
@@ -112,8 +131,6 @@ void CKinematics::CalculateBones(BOOL bForceExact)
 	}
 	else
 		UCalc_ThisFrame = false;
-	//
-	if (Update_Callback) Update_Callback(this);
 }
 
 #ifdef DEBUG
@@ -141,7 +158,7 @@ void check_kinematics(CKinematics* _k, LPCSTR s)
 void CKinematics::BuildBoneMatrix(const CBoneData* bd, CBoneInstance& bi, const Fmatrix* parent,
                                   u8 channel_mask/* = (1<<0)*/)
 {
-	if (LL_GetBoneVisible(bd->GetSelfID()))
+	if (closeCuts || LL_GetBoneVisible(bd->GetSelfID()))
 	{
 		bi.mTransform.mul_43(*parent, bd->bind_transform);
 		bi.mTransformHidden.set(bi.mTransform);
@@ -162,6 +179,23 @@ void CKinematics::CLBone(const CBoneData* bd, CBoneInstance& bi, const Fmatrix* 
 		bi.callback()(&bi);
 
 	bi.mRenderTransform.mul_43(bi.mTransform, bd->m2b_transform);
+}
+
+// Vertices of a lost limb meet in one point at the joint, a bit inside the body: the skin around closes over it.
+// Only the picture changes: physics and animation go on with the usual places of the bones.
+void CKinematics::closeLost()
+{
+	for (u32 i = 0; i < bones->size(); ++i)
+	{
+		if (LL_GetBoneVisible(u16(i))) continue;
+		u16 low = u16(i), up = (*bones)[i]->GetParentID();
+		while (up != BI_NONE && !LL_GetBoneVisible(up)) low = up, up = (*bones)[low]->GetParentID();
+		Fmatrix point;
+		point.scale(0.f, 0.f, 0.f);
+		if (up == BI_NONE) point.c = bone_instances[iRoot].mTransform.c; // a piece has no body above its root
+		else bone_instances[up].mTransform.transform_tiny(point.c, Fvector((*bones)[low]->bind_transform.c).mul(.96f));
+		bone_instances[i].mRenderTransform.mul_43(point, (*bones)[i]->m2b_transform);
+	}
 }
 
 void CKinematics::Bone_GetAnimPos(Fmatrix& pos, u16 id, u8 mask_channel, bool ignore_callbacks)

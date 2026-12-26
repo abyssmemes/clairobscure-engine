@@ -7,6 +7,7 @@
 #include "xrEngine/IGame_Persistent.h"
 #include "ParticlesObject.h"
 #include "Level.h"
+#include "GammaProps.h"
 #include "HUDManager.h"
 #include "xrServer.h"
 #include "NET_Queue.h"
@@ -74,6 +75,7 @@
 #include "GammaDive.h"
 #include "GammaAmbience.h"
 #include "GammaPlace.h"
+#include "alife_graph_registry.h"
 #ifdef DEBUG
 #endif
 extern ENGINE_API bool g_dedicated_server;
@@ -89,6 +91,7 @@ BOOL spawn_antifreeze = TRUE;
 BOOL spawn_antifreeze_debug = FALSE;
 static xrCriticalSection prefetch_cs;
 static HANDLE prefetch_thread_signal;
+static volatile bool prefetch_thread_works = false;
 
 static void unpausePrefetchThreadSignal()
 {
@@ -266,6 +269,7 @@ CLevel::CLevel() :
 	prefetched_models = xr_new<models_set>();
 	auto events = new spawn_and_prefetch_events({ spawn_events, prefetch_events, prefetched_models, &closeSignal });
 	createPrefetchThreadSignal();
+	prefetch_thread_works = true;
 	thread_spawn(ProcessPrefetchEvents, "Pre-Spawn Prefetcher Thread", 0, events);
 	Msg("CLevel::CLevel() Spawn Antifreeze initialized");
 #endif
@@ -297,10 +301,12 @@ CLevel::~CLevel()
 		destroy_physics_world();
 		xr_delete(m_ph_commander_physics_worldstep);
 	}
+	GammaProps::clear();
 	// destroy PSs
 	for (POIt p_it = m_StaticParticles.begin(); m_StaticParticles.end() != p_it; ++p_it)
 		CParticlesObject::Destroy(*p_it);
 	m_StaticParticles.clear();
+	static_places.clear();
 	// Unload sounds
 	// unload prefetched sounds
 	sound_registry.clear();
@@ -324,11 +330,12 @@ CLevel::~CLevel()
 	xr_delete(game_events);
 
 #ifdef SPAWN_ANTIFREEZE
+	closeSignal = true; // signal ProcessPrefetchEvents thread to exit
+	unpausePrefetchThreadSignal();
+	while (prefetch_thread_works) Sleep(1); // it still looks into these lists
 	xr_delete(spawn_events);
 	xr_delete(prefetch_events);
 	xr_delete(prefetched_models);
-	closeSignal = true; // signal ProcessPrefetchEvents thread to exit
-	unpausePrefetchThreadSignal();
 #endif
 
 	xr_delete(m_pBulletManager);
@@ -562,6 +569,7 @@ void CLevel::ProcessPrefetchEvents(void* args)
 			if (spawn_antifreeze_debug) Msg("[ProcessPrefetchEvents] closeSignal received, destroying thread");
 			closePrefetchThreadSignal();
 			delete events;
+			prefetch_thread_works = false;
 			return;
 		}
 
@@ -569,6 +577,7 @@ void CLevel::ProcessPrefetchEvents(void* args)
 		{
 			if (spawn_antifreeze_debug) Msg("[ProcessPrefetchEvents] called, but prefetch_events queue is empty");
 			pausePrefetchThreadSignal();
+			if (*closeSignal) unpausePrefetchThreadSignal();
 			continue;
 		}
 
@@ -580,13 +589,14 @@ void CLevel::ProcessPrefetchEvents(void* args)
 
 		xrCriticalSectionGuard g(prefetch_cs);
 		saved_prefetch_events = std::move(*prefetch_events); // move the events to temp queue, so we can continue processing prefetch_events in the main thread
-		pausePrefetchThreadSignal();
+		if (!*closeSignal) pausePrefetchThreadSignal();
 		g.Leave();
 
 		for (const auto& E : saved_prefetch_events)
 		{
 			for (const auto& model : E.models)
 			{
+				if (*closeSignal) break;
 				if (prefetched_models->find(model) == prefetched_models->end())
 				{
 					if (spawn_antifreeze_debug) Msg("[ProcessPrefetchEvents] Prefetching model '%s' for spawn event", model.c_str());
@@ -606,6 +616,60 @@ void CLevel::ProcessPrefetchEvents(void* args)
 
 		if (spawn_antifreeze_debug) Msg("[ProcessPrefetchEvents] finished, spawn_events queue size %d", spawn_events->queue.size());
 	}
+}
+
+// Everybody around the player comes in the first frames of a new level, and their models took most of the time there.
+// The second thread reads them while the main one is busy with the level itself.
+void CLevel::read_near_ahead()
+{
+	if (!spawn_antifreeze || !prefetch_events) return;
+	auto& life = ai().alife();
+	xr_vector<std::pair<float, shared_str>> list;
+	const auto add = [&](CSE_ALifeDynamicObject* object, float away)
+	{
+		// A thing is made with the model of its section and changes to its own after that.
+		const LPCSTR own = object->visual() ? object->visual()->get_visual() : nullptr;
+		const LPCSTR common = pSettings->line_exist(object->s_name, "visual") ? pSettings->r_string(object->s_name, "visual") : nullptr;
+		for (const LPCSTR visual : {common, own})
+		{
+			if (!visual || !visual[0]) continue;
+			string_path model;
+			xr_strcpy(model, visual);
+			xr_strlwr(model);
+			if (strext(model)) *strext(model) = 0;
+			if (model[0]) list.emplace_back(away, model);
+		}
+	};
+	const Fvector here = life.graph().actor()->o_Position;
+	const float reach = life.online_distance();
+	for (const auto& it : life.graph().level().objects())
+	{
+		CSE_ALifeDynamicObject* object = it.second;
+		const float away = object->o_Position.distance_to(here);
+		if (away > reach) continue;
+		add(object, away);
+		for (const auto child : object->children)
+			if (CSE_ALifeDynamicObject* thing = life.objects().object(child, true)) add(thing, away);
+	}
+	std::sort(list.begin(), list.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+	models_set known;
+	xr_vector<models_set> parts;
+	for (const auto& it : list)
+	{
+		if (!known.insert(it.second.c_str()).second) continue;
+		if (parts.empty() || parts.back().size() >= 16) parts.emplace_back();
+		parts.back().insert(it.second.c_str());
+	}
+	Msg("* GRE life: %u models of %u things around are read ahead", u32(known.size()), u32(list.size()));
+	xrCriticalSectionGuard g(prefetch_cs);
+	for (auto& models : parts)
+	{
+		prefetch_event E;
+		E.models = std::move(models);
+		E.spawn = false;
+		prefetch_events->push_back(E);
+	}
+	if (!parts.empty()) unpausePrefetchThreadSignal();
 }
 
 // Scripts want models of those who are about to come near. They are read in the background as well.
@@ -639,6 +703,22 @@ void CLevel::ProcessSpawnEvents()
 	CTimer spent;
 	spent.Start();
 	const bool one_world = GammaWorld::active();
+	// While its model was read somebody could leave and come again. The word to remove him found nobody then, so he came
+	// twice under one number and memory broke. Only the last one of a number counts.
+	xr_map<u16, u32> again;
+	for (const auto& E : spawn_events->queue)
+	{
+		NET_Packet P;
+		E.implication(P);
+		u16 parent;
+		shared_str section;
+		++again[GetSpawnInfo(P, parent, section)];
+	}
+	const auto leaving = [this](u16 id)
+	{
+		const CObject* o = id == 0xffff ? nullptr : Objects.net_Find(id);
+		return o && o->getDestroy();
+	};
 	for (auto it = spawn_events->queue.begin(); it != spawn_events->queue.end();)
 	{
 		const NET_Event& E = *it;
@@ -654,6 +734,25 @@ void CLevel::ProcessSpawnEvents()
 		u16 obj_id = GetSpawnInfo(P, parent_id, section);
 
 		if (spawn_antifreeze_debug) Msg("[ProcessSpawnEvents] spawning section %s, obj_id %d, parent_id %d, event_id %d", section.c_str(), obj_id, parent_id, dest);
+
+		if (obj_id != 0xffff)
+		{
+			const bool newer = --again[obj_id] > 0;
+			const auto* own = ai().alife().objects().object(obj_id, true);
+			const bool gone = parent_id == 0xffff && own && !own->m_bOnline;
+			if (!newer && !gone && (leaving(obj_id) || leaving(parent_id)))
+			{
+				++it; // the old one is removed in this frame
+				continue;
+			}
+			if (newer || gone || Objects.net_Find(obj_id))
+			{
+				static u32 count = 0;
+				if (!(count++ % 100)) Msg("* GRE life: %u late arrivals left out, now %s %u", count, section.c_str(), obj_id);
+				it = spawn_events->queue.erase(it);
+				continue;
+			}
+		}
 
 		// demonized: If item is II_BOLT class - go through anyway
 		if (pSettings->line_exist(section.c_str(), "class") && strstr(pSettings->r_string(section.c_str(), "class"), "II_BOLT") != nullptr)
@@ -808,6 +907,22 @@ void CLevel::ProcessGameEvents()
 			}
 #endif
 //-AVO
+#ifdef SPAWN_ANTIFREEZE
+			if (M_SPAWN == ID)
+			{
+				u16 parent_id;
+				shared_str section;
+				const u16 obj_id = GetSpawnInfo(P, parent_id, section);
+				if (obj_id != 0xffff && Objects.net_Find(obj_id))
+				{
+					// The old one is still here: wait with the others until it goes.
+					xrCriticalSectionGuard g(prefetch_cs);
+					spawn_events->insert(P);
+					it = game_events->queue.erase(it);
+					continue;
+				}
+			}
+#endif
 			it = game_events->queue.erase(it); // remove current event
 			switch (ID)
 			{
@@ -997,6 +1112,8 @@ void CLevel::OnFrame()
 		}
 	}
 #endif
+
+	space_restriction_manager().settle_defaults();
 
 	if (m_bNeed_CrPr)
 		make_NetCorrectionPrediction();
@@ -1190,6 +1307,16 @@ void CLevel::script_gc()
 	static int worst = 0;
 	worst = _max(worst, now);
 	if (now < clean) clean = now;
+	// A script that litters faster than the small steps clean would fill all the room there is and end the game.
+	// Then the steps grow, and near the edge everything is cleaned at once: a pause is better than an end.
+	static int swept = 0;
+	const bool crowded = now > 320 * 1024;
+	if (now > 600 * 1024 && now > swept + 60 * 1024)
+	{
+		lua_gc(lua, LUA_GCCOLLECT, 0);
+		clean = swept = lua_gc(lua, LUA_GCCOUNT, 0);
+		Msg("! Scripts filled %d MB, %d MB after cleaning", now >> 10, clean >> 10);
+	}
 	// Scripts themselves do not stop to clean, this thread does it beside the picture. Only when a lot is made without
 	// a single frame, as while the world appears, they begin on their own.
 	const int spare = _max(now / 2, 64 * 1024);
@@ -1202,9 +1329,9 @@ void CLevel::script_gc()
 	// What a step costs depends on what lies in it, from 1 to 200 ms, so the time is watched too.
 	CTimer spent;
 	spent.Start();
-	const float limit = now > clean * 3 ? .012f : .004f;
+	const float limit = crowded || now > clean * 3 ? .012f : .004f;
 	bool over = false;
-	for (int left = psLUA_GCSTEP; left > 0 && !over && spent.GetElapsed_sec() < limit; --left)
+	for (int left = crowded ? 100000 : psLUA_GCSTEP; left > 0 && !over && spent.GetElapsed_sec() < limit; --left)
 		over = lua_gc(lua, LUA_GCSLICE, 0) != 0;
 	if (over) clean = lua_gc(lua, LUA_GCCOUNT, 0);
 	going = !over;
@@ -1763,4 +1890,18 @@ CZoneList::~CZoneList()
 {
 	clear();
 	destroy();
+}
+
+bool CLevel::silence(bool sound, const Fvector& p)
+{
+	if (sound) return m_level_sound_manager->silence(p);
+	for (u32 i = 0; i < static_places.size(); ++i)
+	{
+		if (!static_places[i].similar(p, .03f)) continue;
+		CParticlesObject::Destroy(m_StaticParticles[i]);
+		m_StaticParticles.erase(m_StaticParticles.begin() + i);
+		static_places.erase(static_places.begin() + i);
+		return true;
+	}
+	return false;
 }

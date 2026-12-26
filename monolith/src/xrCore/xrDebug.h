@@ -5,6 +5,10 @@
 typedef void crashhandler(void);
 typedef void on_dialog(bool before);
 
+// A command of the editor may ask for something broken. While it runs, a fatal error goes back to it as a text and
+// the scene lives on. Set only by GammaLive and only for its own call.
+extern XRCORE_API void (*gamma_rescue)(const char* reason);
+
 class XRCORE_API xrDebug
 {
 private:

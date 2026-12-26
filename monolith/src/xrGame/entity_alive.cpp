@@ -1,5 +1,8 @@
 ﻿#include "pch_script.h"
 #include "entity_alive.h"
+#include "GammaCoop.h"
+#include "GammaBeasts.h"
+#include "GammaGore.h"
 #include "inventoryowner.h"
 #include "inventory.h"
 #include "../xrphysics/physicsshell.h"
@@ -264,6 +267,8 @@ BOOL CEntityAlive::net_Spawn(CSE_Abstract* DC)
 void CEntityAlive::net_Destroy()
 {
 	inherited::net_Destroy();
+	GammaGore::forget(ID());
+	maimed = false;
 }
 
 void CEntityAlive::HitImpulse(float /**amount/**/, Fvector& /**vWorldDir/**/, Fvector& /**vLocalDir/**/)
@@ -320,6 +325,7 @@ void CEntityAlive::OnEvent(NET_Packet& P, u16 type)
 
 void CEntityAlive::Die(CObject* who)
 {
+	GammaCoop::died(*this, who ? who->ID() : u16(-1));
 	if (IsGameTypeSingle())
 		RELATION_REGISTRY().Action(smart_cast<CEntityAlive*>(who), this, RELATION_REGISTRY::KILL);
 	inherited::Die(who);
@@ -408,6 +414,11 @@ void CEntityAlive::BloodyWallmarks(float P, const Fvector& dir, s16 element,
 	VERIFY(m_pBloodMarksVector);
 	PlaceBloodWallmark(dir, start_pos, m_fBloodMarkDistance,
 	                   wallmark_size, &**m_pBloodMarksVector);
+}
+
+void CEntityAlive::PlaceBloodSpot(const Fvector& dir, const Fvector& from, float size)
+{
+	if (size > 0 && m_pBloodMarksVector) PlaceBloodWallmark(dir, from, m_fBloodMarkDistance, size, &**m_pBloodMarksVector);
 }
 
 void CEntityAlive::PlaceBloodWallmark(const Fvector& dir, const Fvector& start_pos,
@@ -535,7 +546,7 @@ ALife::ERelationType CEntityAlive::tfGetRelationType(const CEntityAlive* tpEntit
 bool CEntityAlive::is_relation_enemy(const CEntityAlive* tpEntityAlive) const
 {
 	return ((tfGetRelationType(tpEntityAlive) == ALife::eRelationTypeEnemy) ||
-		(tfGetRelationType(tpEntityAlive) == ALife::eRelationTypeWorstEnemy));
+		(tfGetRelationType(tpEntityAlive) == ALife::eRelationTypeWorstEnemy) || GammaBeasts::enemies(*this, *tpEntityAlive));
 }
 
 void CEntityAlive::UpdateBloodDrops()
@@ -978,7 +989,10 @@ Fvector CEntityAlive::get_last_local_point_on_mesh(Fvector const& last_point, u1
 	VERIFY(kinematics);
 
 	Fmatrix transform;
-	kinematics->Bone_GetAnimPos(transform, bone_id, u8(-1), false);
+	// The bones placed for the picture a moment ago are good enough for a look.
+	const u32 placed = kinematics->PoseTime();
+	if (placed && placed <= Device.dwTimeGlobal && Device.dwTimeGlobal - placed < 100) transform = kinematics->LL_GetTransform(bone_id);
+	else kinematics->Bone_GetAnimPos(transform, bone_id, u8(-1), false);
 
 	Fvector result;
 	transform.transform_tiny(result, last_point);
