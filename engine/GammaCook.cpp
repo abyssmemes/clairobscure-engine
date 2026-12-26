@@ -72,6 +72,8 @@ void resizeThm(Bytes& thm,const Bytes& dds) {
 void forge(const fs::path& exe,std::vector<fs::path> args,bool findings=false) {
     std::wstring line;
     args.insert(args.begin(),{exe,"level"});
+    // Written by the editor before a build: the sections of the project with their classes
+    if (const auto sections=fs::absolute("cache/sections.txt");fs::exists(sections)) SetEnvironmentVariableW(L"XRF_SECTIONS",sections.c_str());
     for (const auto& arg:args) {
         const auto& value=arg.native();
         require(!value.empty() && value.find(L'"')==std::wstring::npos && value.back()!=L'\\',"XRF argument");
@@ -321,6 +323,33 @@ class Cook {
             throw;
         }
     }
+    // What the walls, the grass and the NPC grid are made of. A build whose digest is the same takes them ready
+    struct Stamp { std::string walls,grid; };
+    Stamp stamp(const fs::path& out,const fs::path& deps,bool light) {
+        std::string all=light?"light":"plain";
+        auto file=[&](const fs::path& p) { all+="|"+(fs::exists(p)?digest(load(p)):std::string("-")); };
+        std::error_code ec;
+        all+="|"+std::to_string(fs::file_size(exe,ec))+"|"+std::to_string(fs::last_write_time(exe,ec).time_since_epoch().count());
+        for (auto leaf:{"build.prj","build.details"}) file(out/leaf);
+        for (auto leaf:{"gamemtl.xr","shaders_xrlc.xr"}) file(deps/leaf);
+        // Pictures decide where a leaf has a hole and how a wall gives its colour to the light
+        for (auto& key:textures(out/"build.prj")) for (auto suffix:{".dds",".thm"}) for (const auto& root:{game,src}) {
+            const auto p=root/"textures"/(key+suffix);
+            const auto n=fs::file_size(p,ec);
+            if (!ec) all+="|"+key+suffix+std::to_string(n)+"."+std::to_string(fs::last_write_time(p,ec).time_since_epoch().count());
+        }
+        Stamp s;
+        s.walls=digest(Bytes(all.begin(),all.end()));
+        all=s.walls;
+        file(out/"build.aimap");
+        // Of the old grid only the name of the graph counts, the rest is made from the map anew
+        const auto grid=load(out/"level.ai");
+        for (size_t i=0;i<grid.size() && i<56;++i) if (i<8 || i>=40) all+=std::to_string(grid[i])+".";
+        s.grid=digest(Bytes(all.begin(),all.end()));
+        return s;
+    }
+    fs::path notes() const { return root/"cache"/"cook"/(level+".json"); }
+    static Json traits(const fs::path& p) { return {fs::file_size(p),fs::last_write_time(p).time_since_epoch().count()}; }
 public:
     Cook(const fs::path& tool,const fs::path& data,const std::string& id):exe(tool),level(id),archives(data) {
         require(!level.empty() && level.size()<=63 && level.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789_-")==std::string::npos,"Region");
@@ -393,12 +422,36 @@ public:
             require(original.size()>=56 && original[0]==10,"Invalid AI map");
             store(out/"level.ai",original);
         }
-        std::string steps="geometry";
-        if (mode=="light") steps+=",light";
-        if (fs::exists(out/"build.details")) steps+=",details";
-        steps+=",ai";
-        forge(exe,{"compile",out,"--steps",steps,"--gamedata",deps,"--textures",game/"textures",
+        const auto now=graph?Stamp():stamp(out,deps,mode=="light");
+        Json made=Json::object();
+        bool walls=false,grid=false;
+        if (!graph) {
+            std::ifstream in(notes());
+            const auto was=in?Json::parse(in,nullptr,false):Json();
+            if (was.is_object() && was.contains("files") && was["files"].is_object() && !was["files"].empty()) {
+                made=was["files"];
+                walls=was.value("walls","")==now.walls;
+                // The output must be the one that this stamp was written for
+                for (auto it=made.begin();walls && it!=made.end();++it) walls=fs::is_regular_file(output/fs::u8path(it.key())) && traits(output/fs::u8path(it.key()))==it.value();
+                grid=walls && was.value("grid","")==now.grid && was.value("ai",Json())==traits(output/"level.ai");
+            }
+        }
+        std::string steps;
+        std::set<std::string> before;
+        if (walls) for (auto it=made.begin();it!=made.end();++it) fs::copy_file(output/fs::u8path(it.key()),out/fs::u8path(it.key()),fs::copy_options::overwrite_existing);
+        else {
+            for (auto& one:fs::directory_iterator(out)) before.insert(one.path().filename().u8string());
+            steps="geometry";
+            if (mode=="light") steps+=",light";
+            if (fs::exists(out/"build.details")) steps+=",details";
+        }
+        if (!grid) steps+=steps.empty()?"ai":",ai";
+        std::cout<<"GRE build: "<<(steps.empty()?"walls and the NPC grid are ready":walls?"walls are ready":"everything")<<std::endl;
+        if (!steps.empty()) forge(exe,{"compile",out,"--steps",steps,"--gamedata",deps,"--textures",game/"textures",
             "--textures",src/"textures","--jobs","50%","--force"});
+        std::vector<std::string> products;
+        if (walls) for (auto it=made.begin();it!=made.end();++it) products.push_back(it.key());
+        else for (auto& one:fs::directory_iterator(out)) if (one.is_regular_file() && !before.count(one.path().filename().u8string())) products.push_back(one.path().filename().u8string());
         forge(exe,{"verify",out});
         auto result=load(out/"level.ai");
         require(result.size()>=56 && (graph || (std::equal(original.begin(),original.begin()+8,result.begin()) &&
@@ -420,6 +473,12 @@ public:
         try { fs::rename(out,output); }
         catch (...) { fs::rename(prior,output); throw; }
         fs::remove_all(prior);
+        if (!graph) {
+            Json keep={{"walls",now.walls},{"grid",now.grid},{"files",Json::object()},{"ai",traits(output/"level.ai")}};
+            for (auto& name:products) keep["files"][name]=traits(output/fs::u8path(name));
+            fs::create_directories(notes().parent_path());
+            std::ofstream(notes(),std::ios::binary|std::ios::trunc)<<keep.dump(1);
+        }
         std::cout<<"GRE published "<<level<<std::endl;
     }
 };

@@ -448,12 +448,14 @@ hook('Editor/Utils/ContentView.cpp',[
 const art=resolve('branding').replaceAll('\\','/');
 source('src/Editors/LevelEditor/LevelEditor.rc',[
   ['"le_icon.ico"','"'+art+'/gamma-ray.ico"'],null,
-  ['/gamma-ray.ico"','/Clair-Obscure-Engine.ico"']
+  ['/gamma-ray.ico"','/Clair-Obscure-Engine.ico"'],null,
+  ['/Clair-Obscure-Engine.ico"','/Clair-Obscure-Editor.ico"']
 ],'utf16le');
 source('src/Editors/xrECore/xrECore.rc',[
   [/IDB_LE\s+PNG\s+"[^"]+"/,'IDB_LE PNG "'+art+'/splash.png"\n112 PNG "'+art+'/gamma-ray.png"'],null,
   ['/splash.png"','/Clair-Obscure-Engine-Icon.png"'],['/gamma-ray.png"','/Clair-Obscure-Engine-Icon.png"'],null,
-  [/(IDB_LE PNG "[^"]*)Clair-Obscure-Engine-Icon\.png"/,'$1Clair-Obscure-Engine-Splash.png"']
+  [/(IDB_LE PNG "[^"]*)Clair-Obscure-Engine-Icon\.png"/,'$1Clair-Obscure-Engine-Splash.png"'],null,
+  [/(112 PNG "[^"]*)Clair-Obscure-Engine-Icon\.png"/,'$1Clair-Obscure-Editor-Icon.png"']
 ],'utf16le');
 hook('Editor/Scene/scene.cpp',[['IX-Ray Level Editor','Gamma Ray Editor'],null,['Gamma Ray Editor','Clair Obscure SDK']]);
 core('device.cpp',[

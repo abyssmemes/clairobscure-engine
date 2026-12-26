@@ -200,11 +200,13 @@ int uninstall() {
     std::vector<fs::path> homes;
     for (size_t i=1;i<list.size();++i) {
         const fs::path inner=wide(list[i]);
-        if (inner.empty() || inner.is_absolute() || list[i].find("..")!=std::string::npos || list[i].find(':')!=std::string::npos) continue;
+        if (inner.empty() || inner.is_absolute() || list[i].find("..")!=std::string::npos || list[i].find(':')!=std::string::npos || list[i].rfind("appdata",0)==0) continue;
         fs::remove(folder/inner,ec);
         for (auto p=inner.parent_path();!p.empty();p=p.parent_path()) homes.push_back(p);
     }
     const auto saves=folder/"appdata";
+    for (auto own:{"logs","shaders_cache"}) fs::remove_all(saves/own,ec); // made by the game itself, not by the player
+    RemoveDirectoryW(saves.c_str());
     if (fs::exists(saves,ec) && !fs::is_empty(saves,ec) && !silent && MessageBoxW(nullptr,say(L"Remove saved games and settings too?",L"Удалить также сохранения и настройки?"),wide(game).c_str(),MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2)==IDYES) fs::remove_all(saves,ec);
     std::sort(homes.begin(),homes.end(),[](auto& a,auto& b) { return a.native().size()>b.native().size(); });
     homes.erase(std::unique(homes.begin(),homes.end()),homes.end());
@@ -325,8 +327,19 @@ int WINAPI wWinMain(HINSTANCE me,HINSTANCE,LPWSTR line,int) {
     silent=words.rfind(L"/S",0)==0;
     if (!open()) return uninstall();
     folder=lie();
-    if (const auto at=words.find(L"/D=");at!=words.npos) folder=words.substr(at+3);
-    if (silent) return install(false)?0:1;
+    if (const auto at=words.find(L"/D=");at!=words.npos) {
+        auto to=words.substr(at+3);
+        while (!to.empty() && (to.back()==L' ' || to.back()==L'"' || to.back()==L'\\')) to.pop_back();
+        folder=to;
+    }
+    if (silent) {
+        if (install(false)) return 0;
+        // Whoever started it without a window gets the reason on the error stream
+        const auto why=utf8(trouble)+"\n";
+        DWORD n=0;
+        WriteFile(GetStdHandle(STD_ERROR_HANDLE),why.data(),DWORD(why.size()),&n,nullptr);
+        return 1;
+    }
     dpi=GetDpiForSystem();
     letters=CreateFontW(-px(15),0,0,0,FW_NORMAL,0,0,0,DEFAULT_CHARSET,0,0,CLEARTYPE_QUALITY,0,L"Segoe UI");
     big=CreateFontW(-px(30),0,0,0,FW_SEMIBOLD,0,0,0,DEFAULT_CHARSET,0,0,CLEARTYPE_QUALITY,0,L"Segoe UI");
