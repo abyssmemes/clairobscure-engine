@@ -19,6 +19,7 @@ class Bridge {
 public:
     // Release code has no unwinding, so report failures by value.
     using Task=std::function<bool(Json& reply,std::string& error)>;
+    static Task placesTask(const Json& args); // GammaPlaces.h
     static inline std::map<std::string,std::function<Task(const Json&)>> more; // operations of the files that stand above
 private:
     HANDLE pipe=INVALID_HANDLE_VALUE;
@@ -650,6 +651,7 @@ public:
         });
         if (op=="timeline") return once([args](Json& reply,std::string& error){ Timeline::get().serve(args,reply,error); });
         if (op=="mixer") return once([args](Json& reply,std::string& error){ Mixer::get().serve(args,reply,error); });
+        if (op=="places") return placesTask(args);
         if (op=="properties") return once([args](Json& reply,std::string& error){ GammaSDK::Properties::get().serve(args,reply,error); if (error.empty()) Workspace::get().showThing(); });
         // The look of the editor: {"light":true} or false, {} tells it
         if (op=="theme") return once([args](Json& reply,std::string&) {
@@ -759,7 +761,7 @@ public:
             Json reply;
             std::string error;
             if (task(reply,error)) finish(std::move(reply),error);
-            else if (GetTickCount64()-started>120000) finish({},"The editor did not finish in two minutes");
+            else if (GetTickCount64()-started>300000) finish({},"The editor did not finish in five minutes");
         } else if (awake && output.empty()) {
             awake=false;
             if (SDL_GetMouseFocus()!=g_AppInfo.Window) EDevice->b_is_Active=!!psDeviceFlags.test(rsDeviceActive);

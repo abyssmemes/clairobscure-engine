@@ -2,12 +2,14 @@
 -- Here kinds are counted: when few are left of one, some far places where it is born do not wait for that day.
 -- The birth itself, its chances and limits stay with the pack.
 
-FLOOR=.75           -- of the usual number of squads of a kind
-FAR=500             -- metres from the player, nobody sees a birth
+-- [population] of places.ltx says what share of the usual number is few, how far from the player they are born and
+-- how many in a game hour.
+
 SETTLE=12           -- game hours of a new world while its usual numbers are learned
-AT_ONCE,OF_KIND=6,2 -- births in a game hour
+OF_KIND=2           -- births of one kind in a game hour
 count={hours=0,births=0}
 
+local function rule(key,otherwise) return clair_places and clair_places.rule("population",key,otherwise) or otherwise end
 local usual,age,next_hour={},0,nil
 local kinds,born={},nil
 local wanted={}         -- camp = the squad it was asked for
@@ -69,10 +71,11 @@ local function empty_place(one)
     local camp=alife_object(one[1])
     local spawned=camp and not camp.disabled and camp.already_spawned and camp.already_spawned[one[2]]
     if not spawned or spawned.num>0 or not camp.last_respawn_update then return end
-    return camp.position:distance_to(db.actor:position())>FAR and camp
+    return camp.position:distance_to(db.actor:position())>rule("far",500) and camp
 end
 
 function look()
+    if clair_places and clair_places.rule("population","on",true)==false then return end
     count.hours=count.hours+1
     age=age+1
     local now=numbers()
@@ -84,10 +87,10 @@ function look()
     if not born then births() end
     local few={}
     for kind,n in pairs(usual) do
-        if born[kind] and n>2 and (now[kind] or 0)<n*FLOOR then few[#few+1]={kind,(now[kind] or 0)/n} end
+        if born[kind] and n>2 and (now[kind] or 0)<n*rule("floor",75)/100 then few[#few+1]={kind,(now[kind] or 0)/n} end
     end
     table.sort(few,function(a,b) return a[2]<b[2] end)
-    local left=AT_ONCE
+    local left=rule("births",6)
     for _,f in ipairs(few) do
         local list,part=born[f[1]],0
         local from=math.random(#list)

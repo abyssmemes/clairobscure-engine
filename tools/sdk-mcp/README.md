@@ -45,7 +45,7 @@ codex mcp get gamma_ray_sdk
 | `editor_edit` | Добавить, переместить, удалить, переименовать, изменить свойство. До 500 операций сразу. |
 | `editor_select`, `editor_camera`, `editor_view` | Выделение, камера, снимок окна. |
 | `editor_open`, `editor_undo`, `editor_save` | Открыть уровень или файл, отменить и вернуть, сохранить. |
-| `editor_properties`, `editor_interface`, `editor_timeline`, `editor_mixer`, `editor_material`, `editor_import` | Свойства вещей и людей, окна игры, шкала времени, микшер, материалы и импорт из Blender. |
+| `editor_properties`, `editor_interface`, `editor_timeline`, `editor_mixer`, `editor_places`, `editor_material`, `editor_import` | Свойства вещей и людей, окна игры, шкала времени, микшер, места мира (лагеря, логова, аномалии, события), материалы и импорт из Blender. |
 | `editor_projects` | Проекты: список, открыть, создать из шаблона, собрать игру или мод, проверить ссылки. |
 | `editor_extensions` | [Расширения](../../sdk/extensions/README.md): включить, создать, вызвать инструмент расширения. |
 | `editor_compile`, `editor_play` | Сборка уровня и запуск игры. |

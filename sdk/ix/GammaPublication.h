@@ -4,6 +4,7 @@
 #include <vector>
 namespace GammaSDK {
 inline std::vector<std::function<void()>> drawPanels; // windows of the files that stand above the workspace
+inline std::set<const void*> panelOwners; // their changes are undone without a change of the page
 inline std::function<void()> extensionMenu,fileMenu;
 inline std::function<std::vector<std::filesystem::path>()> extensionLayers; // files for the game of the extensions that are on
 inline std::function<void()> drawInScene; // marks of the panels over the scene, such as the lights of a timeline

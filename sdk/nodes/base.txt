@@ -651,3 +651,24 @@ run: gre_task.over($task, false)
 in: !task:text, !state:choice(taken|done|failed|never)
 out: yes:flag
 is: gre_task.state($task) == $state
+
+[place_event] Places / Something happens at a place | world event fight hunt robbers swarm
+about: A fight, a hunt, robbers or a swarm has just begun at a place of the window Places
+out: >, kind:text, place:number
+on: clair_place_event(kind, place, camp)
+
+[place_start] Places / Start an event at a place | world fight hunt robbers swarm
+about: The number of a place is seen in the window Places
+in: >, place:number=1, !event:choice(fight|hunt|robbers|swarm)
+out: >
+run: if clair_places then clair_places.event($place, $event) end
+
+[place_where] Places / Where a place is | position camp lair
+in: place:number=1
+out: where:place
+is: clair_places and clair_places.position($place)
+
+[place_alive] Places / How many live at a place | camp lair squad population
+in: place:number=1
+out: people:number
+is: clair_places and clair_places.alive($place) or 0

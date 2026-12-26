@@ -1,16 +1,11 @@
--- Things that happen between the locations. When the player walks near a clearing there, sometimes somebody
+-- Things that happen at the places of the author (clair_places). When the player walks near one, sometimes somebody
 -- is already busy: enemies met, a pack hunts people, robbers wait, a swarm passes. All of them are ordinary
--- squads of A-Life and go on living after that.
+-- squads of A-Life and go on living after that. How often and what is said by [events] of places.ltx.
 
-NEAR,FAR=180,420    -- metres from the player to the clearing
-REST=2.5            -- game hours between two of them
-SAME=30             -- game hours until the same clearing again
-CHANCE=.55          -- otherwise the clearing stays quiet
 CROWD=6             -- not where so many squads are already
 MOST=760            -- squads in the whole world
 count={}
 
-local SOUTH,MIDDLE={k00_marsh=1,l01_escape=1,y04_pole=1,k01_darkscape=1,l02_garbage=1,l03_agroprom=1,l04_darkvalley=1},{k02_trucks_cemetery=1,l05_bar=1,l06_rostok=1,l07_military=1,l08_yantar=1,l09_deadcity=1}
 local RANK={"novice","advanced","veteran"}
 local FOES={{{"stalker","bandit"}},{{"stalker","bandit"},{"duty","freedom"},{"stalker","merc"}},{{"stalker","monolith"},{"duty","monolith"},{"freedom","merc"}}}
 local PACKS={{"simulation_dog","simulation_boar","simulation_mix_boar_flesh"},{"simulation_mix_dogs","simulation_pseudodog","simulation_snork"},{"simulation_pseudodog","simulation_bloodsucker","simulation_snork"}}
@@ -19,13 +14,9 @@ local SWARMS={"simulation_rats_7_10","simulation_tushkano_7_10","simulation_dog_
 local last,places,next_look=-100,{},0
 
 local function any(list) return list[math.random(#list)] end
-local function people(who,north) return who.."_sim_squad_"..RANK[north] end
+local function people(who,danger) return who.."_sim_squad_"..RANK[danger] end
+local function rule(key,otherwise) return clair_places.rule("events",key,otherwise) end
 local function hours() return game.get_game_time():diffSec(level.get_start_time())/3600 end
-
-local function north_of(camp)
-    local name=alife():level_name(game_graph():vertex(camp.m_game_vertex_id):level_id())
-    return SOUTH[name] and 1 or MIDDLE[name] and 2 or 3
-end
 
 local EVENTS={
     fight=function(n) local f=any(FOES[n]) return people(f[1],n),people(f[2],n) end,
@@ -33,11 +24,21 @@ local EVENTS={
     robbers=function(n) return people(n<3 and "bandit" or "merc",n) end,
     swarm=function() return any(SWARMS) end,
 }
-local KINDS={"fight","fight","hunt","hunt","robbers","swarm"}
+-- By the shares that the author gave
+local function kind()
+    local all=0
+    for name in pairs(EVENTS) do all=all+rule(name,1) end
+    local at=math.random()*all
+    for name in pairs(EVENTS) do
+        at=at-rule(name,1)
+        if at<0 then return name end
+    end
+end
 
 function happen(camp,kind)
     local made={}
-    for _,section in ipairs({EVENTS[kind](north_of(camp))}) do
+    local p=clair_places.about(camp)
+    for _,section in ipairs({EVENTS[kind](p and p.danger or 1)}) do
         local squad=ini_sys:section_exist(section) and SIMBOARD:create_squad(camp,section)
         if squad then
             squad.respawn_point_id=camp.id -- its home for the first hours, see gre_world
@@ -45,27 +46,32 @@ function happen(camp,kind)
         end
     end
     count[kind]=(count[kind] or 0)+1
+    SendScriptCallback("clair_place_event",kind,p and p.id or 0,camp)
     return made
 end
 
 local function look()
+    if not rule("on",true) then return end
     local h=hours()
-    if h-last<REST or GetEvent and GetEvent("surge","state") or GetEvent and GetEvent("psi_storm","state") then return end
+    if h-last<rule("rest",2.5) or GetEvent and GetEvent("surge","state") or GetEvent and GetEvent("psi_storm","state") then return end
     local me=db.actor:position()
-    for name,camp in pairs(SIMBOARD.smarts_by_names) do
-        if name:find("^wild_smart_terrain") and camp then
+    local near,far,same=rule("near",180),rule("far",420),rule("same",30)
+    for id,p in pairs(clair_places.places) do
+        local camp=p.events and clair_places.smart_of(id)
+        if camp then
             local away=camp.position:distance_to(me)
-            if away>NEAR and away<FAR and h-(places[name] or -100)>SAME then
-                places[name]=h
+            if away>near and away<far and h-(places[id] or -100)>same then
+                places[id]=h
                 local all,here=0,0
                 for id in pairs(SIMBOARD.squads) do
                     all=all+1
                     local squad=alife_object(id)
                     if squad and squad.position:distance_to(camp.position)<80 then here=here+1 end
                 end
-                if here<CROWD and all<MOST and math.random()<CHANCE then
+                if here<CROWD and all<MOST and math.random()*100<rule("chance",55) then
                     last=h
-                    happen(camp,any(KINDS))
+                    local what=kind()
+                    if what then happen(camp,what) end
                     return
                 end
             end
@@ -80,7 +86,8 @@ local function update()
 end
 
 function on_game_start()
-    if not sim_board or not smart_terrain then return end
+    if not (sim_board and smart_terrain and clair_places) then return end
+    AddScriptCallback("clair_place_event")
     RegisterScriptCallback("actor_on_update",update)
     RegisterScriptCallback("save_state",function(m) m.clair_wild={last=last,places=places} end)
     RegisterScriptCallback("load_state",function(m) local d=m.clair_wild if d then last,places=d.last or -100,d.places or {} end end)

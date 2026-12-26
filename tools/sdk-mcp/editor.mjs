@@ -182,6 +182,19 @@ export function registerEditor(server, root) {
     volume:number.optional().describe('dB, -60..6'), lows:number.optional(), highs:number.optional(), reverb:number.optional(), room:number.optional(), echo:number.optional(), delay:number.optional(),
     mute:flag.optional(), solo:flag.optional(), duck:word.optional(), duck_by:number.optional(), into:word.optional()
   }, args => request('mixer',args));
+  const spot=z.array(z.number().nullable()).length(3).describe('x y z in metres, y null: the ground is found by the game');
+  tool('editor_places','Places of the world: camps, lairs and fields of anomalies with inhabitants, stashes and events. Without arguments tells all of them with who is alive there now, and the rules of life. add or place makes or changes one, scatter fills the level by itself. The running game changes at once, nothing has to be built. Only places away from the roads of the whole world need ground.',{
+    add:z.enum(['camp','lair','anomalies']).optional().describe('Kind of a new place, stands at position or before the camera'), place:number.int().optional().describe('Number of a place to change'),
+    position:spot.optional(), name:word.optional(), radius:number.min(8).max(120).optional(), danger:number.int().min(1).max(3).optional(),
+    who:z.array(word).max(40).optional().describe('Squads, one of them is born by chance'), squads:z.union([number.int().min(0).max(10),word]).optional().describe('With a place: how many at once. A word alone: finds squads by it'),
+    back:number.min(0).max(2400).optional().describe('Game hours until they are born again'), fire:flag.optional(), things:flag.optional(), stash:flag.optional(), events:flag.optional(),
+    anomalies:number.int().min(0).max(40).optional(), matter:z.enum(['','electric','gravitational','thermal','acidic']).optional(), seed:number.int().min(0).max(1000000).optional().describe('Another number arranges the things anew'),
+    delete:flag.optional(), go:flag.optional().describe('Bring the player and the camera there'), event:z.enum(['fight','hunt','robbers','swarm']).optional().describe('Let it happen at the place now'),
+    scatter:number.int().min(1).max(200).optional().describe('How many new places to put where one can walk'), apart:number.min(20).max(3000).optional(), around:z.array(number).length(2).optional().describe('x z of the middle'), within:number.positive().optional(),
+    shares:z.array(number.int().min(0).max(10)).length(3).optional().describe('Camps, lairs, anomalies'),
+    clearings:number.int().min(1).max(100).optional().describe('How many free clearings beside the roads of the whole world to find and fill'), ground:flag.optional().describe('Calculate the paths to all places of the whole world, half a minute, the game has to be stopped'),
+    rules:z.record(z.enum(['events','population','home']),z.record(z.string(),z.union([number,flag]))).optional(), show:flag.optional()
+  }, args => request('places',args,300000));
   tool('editor_material','Surfaces of the opened model. Without arguments tells them, with surface changes one.',{
     surface:number.int().min(0).optional(), texture:word.optional(), shader:word.optional(), relief:number.optional(), shine:number.optional(),
     kind:number.int().optional(), bump:word.optional(), detail:word.optional(), repeat:number.optional()

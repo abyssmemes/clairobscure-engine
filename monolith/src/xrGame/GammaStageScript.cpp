@@ -1,5 +1,9 @@
 #include "pch_script.h"
 #include "ai_space.h"
+#include "level_graph.h"
+#include "game_level_cross_table.h"
+#include "alife_simulator.h"
+#include "../xrServerEntities/xrServer_Objects_ALife.h"
 #include "script_engine.h"
 #include "script_game_object.h"
 #include "Weapon.h"
@@ -308,6 +312,39 @@ bool put_in_place(LPCSTR from, LPCSTR to)
 {
 	return ours(from) && ours(to) && MoveFileExA(from, to, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH);
 }
+// A thing with a name, settings of its own, a look and a size, as if it had been in the spawn of the world.
+CSE_Abstract* born(LPCSTR section, Fvector place, u32 cell, float turn, LPCSTR name, LPCSTR settings, LPCSTR visual, float radius)
+{
+	auto* sim = const_cast<CALifeSimulator*>(ai().get_alife());
+	const auto* graph = ai().get_level_graph();
+	if (!sim || !graph || !graph->valid_vertex_id(cell) || !pSettings->section_exist(section)) return nullptr;
+	auto* object = sim->spawn_item(section, place, cell, ai().cross_table().vertex(cell).game_vertex_id(), ALife::_OBJECT_ID(-1), false);
+	auto* dynamic = smart_cast<CSE_ALifeDynamicObject*>(object);
+	if (!dynamic) return nullptr;
+	object->o_Angle.set(0, turn, 0);
+	if (name && *name) object->set_name_replace(name);
+	if (settings && *settings) object->m_ini_string = settings;
+	if (visual && *visual) if (auto* look = object->visual()) look->set_visual(visual);
+	if (radius > 0)
+		if (auto* shape = object->shape())
+		{
+			CShapeData::shape_def ball;
+			ball.type = 0;
+			ball.data.sphere.P.set(0, 0, 0);
+			ball.data.sphere.R = radius;
+			shape->assign_shapes(&ball, 1);
+		}
+	sim->register_object(dynamic, true);
+	return object;
+}
+// How many cells the ground of the level has
+u32 cells() { const auto* graph = ai().get_level_graph(); return graph ? graph->header().vertex_count() : 0; }
+// The knot of the big map that a cell of the ground belongs to
+int knot(u32 cell)
+{
+	const auto* graph = ai().get_level_graph();
+	return graph && ai().get_cross_table() && graph->valid_vertex_id(cell) ? int(ai().cross_table().vertex(cell).game_vertex_id()) : -1;
+}
 // A thing that comes with its owner from another world: called before alife():register().
 void prepare(CSE_Abstract* object, float condition, int addons, int elapsed, int type, LPCSTR upgrades)
 {
@@ -359,6 +396,9 @@ void GammaStageScript::register_script(lua_State* L)
 		def("hide", hide),
 		def("hold", hold),
 		def("ground", ground),
+		def("born", born),
+		def("knot", knot),
+		def("cells", cells),
 		def("sound", sound),
 		def("wear", wear),
 		def("sounding", sounding),

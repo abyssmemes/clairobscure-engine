@@ -365,7 +365,7 @@ end
 -- A squad that looks for a new goal weighs every camp of the world, about 800 of them. For each camp the pack counted
 -- the ranks of the same people and asked for the same names and places again, 20-100 ms in one go. The weights stay
 -- those of the pack: its tables are taken from its own function, only what does not change is asked once.
-local function wild_place(camp) return camp:name():find("^wild_smart_terrain") end
+local function wild_place(camp) return clair_places and clair_places.about(camp) end
 
 -- People with a fire do not sit in a radioactive spot: the pack puts those into random places of A-Life.
 local function camps_without_radiation()
@@ -446,7 +446,7 @@ function goals_of_squads()
         local home=squad.respawn_point_id and alife_object(squad.respawn_point_id)
         if home and wild_place(home) then
             if not squad.current_action and not squad.home_stay and home:target_precondition(squad,true) then
-                squad.home_stay,squad.idle_time=squad.idle_time,math.random(5,16)*3600
+                squad.home_stay,squad.idle_time=squad.idle_time,math.random(clair_places.rule("home","least",5)*60,math.max(clair_places.rule("home","most",16),clair_places.rule("home","least",5))*60)*60
                 return home
             elseif squad.home_stay then
                 squad.idle_time,squad.home_stay=squad.home_stay,nil

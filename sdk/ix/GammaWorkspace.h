@@ -834,7 +834,7 @@ public:
                 showWeather();
                 return true;
             }
-            if (s.kind==History::Kind::Property) { if (s.owner!=&Timeline::get() && s.owner!=&Mixer::get()) showThing(); return true; }
+            if (s.kind==History::Kind::Property) { if (s.owner!=&Timeline::get() && s.owner!=&Mixer::get() && !panelOwners.count(s.owner)) showThing(); return true; }
             auto* target=static_cast<Asset*>(s.owner);
             if (target && std::none_of(documents.begin(),documents.end(),
                 [target](const auto& doc){return doc.asset==target;})) return false;
