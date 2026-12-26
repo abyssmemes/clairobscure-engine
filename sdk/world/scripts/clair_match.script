@@ -419,12 +419,20 @@ local function appear()
 	local limbs = zzz_player_injuries
 	if limbs and limbs.health and limbs.maxhp then for k in pairs(limbs.health) do limbs.health[k] = limbs.maxhp[k] or limbs.health[k] end end
 end
+-- Lessons and calls of the Zone would stop the time in the middle of a fight
+local function unasked()
+	for _, p in ipairs({npe_dialog_tutorial or {}, npe_dialog_codec or {}}) do
+		local play = p.Play
+		if play then p.Play = function(...) if not M.on() then return play(...) end end end
+	end
+end
 function on_game_start()
 	hud, pad, kills, spots, asked, mine_end, shown_map = nil, nil, {}, {}, false, nil, nil
 	if not M or not gre_coop or not clair_net then return end
 	M.announce()
 	calm()
 	brave()
+	unasked()
 	RegisterScriptCallback("actor_on_update", update)
 	RegisterScriptCallback("actor_on_first_update", first_update)
 	RegisterScriptCallback("match_kill", fight)
