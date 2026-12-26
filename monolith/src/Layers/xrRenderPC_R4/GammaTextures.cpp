@@ -150,6 +150,15 @@ void read(Entry& e)
 	e.nextBytes = size;
 }
 
+// The computer is short of memory, with all its programs: a texture can wait, the game can not go on without the rest
+static int awaited = 0; // somebody stands and waits for a texture: it is read at once
+bool crowded()
+{
+	if (awaited) return false;
+	MEMORYSTATUSEX m = {sizeof(m)};
+	return GlobalMemoryStatusEx(&m) && m.ullAvailPageFile < (400ull << 20);
+}
+
 void work()
 {
 	std::unique_lock<std::mutex> lock(guard);
@@ -157,6 +166,11 @@ void work()
 	{
 		wake.wait(lock, [] { return stopping || !queue.empty(); });
 		if (stopping) return;
+		if (crowded())
+		{
+			wake.wait_for(lock, std::chrono::milliseconds(500), [] { return stopping || awaited; });
+			continue;
+		}
 		Ref e = queue.front();
 		queue.pop_front();
 		if (e->state != Entry::Queued || !e->owner) continue;
@@ -370,7 +384,10 @@ bool need(CTexture& texture, bool wait)
 	std::unique_lock<std::mutex> lock(guard);
 	if (wait && (e->state == Entry::Queued || e->state == Entry::Loading))
 	{
+		++awaited;
+		wake.notify_all();
 		wake.wait(lock, [&] { return std::find(done.begin(), done.end(), e) != done.end(); });
+		--awaited;
 		collect();
 	}
 	return e->full || e->tiny;

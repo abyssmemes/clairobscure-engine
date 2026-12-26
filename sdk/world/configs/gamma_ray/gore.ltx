@@ -1,0 +1,47 @@
+; Limbs that come off. No table or on = false - bodies stay whole
+
+[rules]
+on        = true
+living    = true ; also from those who still live: a hurt one drops the weapon and runs, or falls
+life      = 90 ; seconds a torn part lies on the ground
+pieces    = 24 ; not more parts at once
+push      = 1 ; how far they fly
+marks     = 0.5 ; metres, spots of blood around
+bleed     = 0.06 ; how strongly a living one bleeds after it
+explosion = 0.6 ; from this force on an explosion tears several limbs
+blood     = anomaly2\effects\body_tear_blood_01, hit_fx\effects\hit_blood_drops_hd
+
+[hits] ; how well every kind of a hit tears; a rifle bullet has the force of about 0.5, a load of buckshot adds up
+bullet      = 0.7
+explosion   = 1.4
+claws       = 0.5
+knife       = 0.8
+strike      = 0.5
+anomaly     = 1.5
+electricity = 0
+fire        = 0
+acid        = 0
+
+[joints] ; what may come off and how strongly it holds
+bip01_head       = 1.0
+bip01_l_upperarm = 1.1
+bip01_r_upperarm = 1.1
+bip01_l_forearm  = 0.8
+bip01_r_forearm  = 0.8
+bip01_l_hand     = 0.6
+bip01_r_hand     = 0.6
+bip01_l_thigh    = 1.6
+bip01_r_thigh    = 1.6
+bip01_l_calf     = 1.0
+bip01_r_calf     = 1.0
+bip01_tail       = 0.7
+
+[tough] ; kinds of creatures, 1 - as a rule, more is stronger
+human       = 1
+bloodsucker = 1.6
+controller  = 1.4
+burer       = 1.4
+chimera     = 3
+gigant      = 5
+rat         = 0.3
+tushkano    = 0.3

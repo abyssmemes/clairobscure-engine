@@ -1644,10 +1644,10 @@ void CPHShell::SetIgnoreRagDoll()
 }
 
 
-//Делает данный физический объек анимированным 
+//пїЅпїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅ 
 void CPHShell::CreateShellAnimator(CInifile const* ini, LPCSTR section)
 {
-	//Для фильтра коллизий относим данный объект к классу анимированных
+	//пїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅпїЅ пїЅ пїЅпїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅ
 	CPHCollideValidator::SetAnimatedClass(*this);
 	m_pPhysicsShellAnimatorC = xr_new<CPhysicsShellAnimator>(this, ini, section);
 	VERIFY(PhysicsRefObject( ));
@@ -1655,17 +1655,17 @@ void CPHShell::CreateShellAnimator(CInifile const* ini, LPCSTR section)
 	//m_pPhysicsShellAnimatorC->ResetCallbacks();
 }
 
-//Настраивает фильтр коллизий на игнорирование столкновенний данного
-//физического объекта с анимированным физическим объектом
+//пїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅ пїЅпїЅ пїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅпїЅпїЅ
+//пїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅпїЅпїЅ пїЅ пїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅ
 void CPHShell::SetIgnoreAnimated()
 {
-	//Для фильтра коллизий указываем, что данный
-	//физический объект игнорирует анимированные физические тела
+	//пїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅ, пїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅпїЅ
+	//пїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅпїЅ
 
 	CPHCollideValidator::SetAnimatedClassNotCollide(*this);
 }
 
-//Выдает информацию о том является ли данный объект анимированным
+//пїЅпїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅ пїЅ пїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅ пїЅпїЅ пїЅпїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅ
 
 
 void CPHShell::SetSmall()
@@ -1801,3 +1801,18 @@ void CPHShell::dbg_draw_geometry    ( float scale, u32 color, Flags32 flags /*= 
 }
 
 #endif
+void CPHShell::KeepBones(u64 mask)
+{
+	for (CPHElement* element : elements)
+	{
+		// hangs on the body without weight, so that the body can come to rest
+		if (element->m_SelfID < 64 && !(mask & (u64(1) << element->m_SelfID))) element->set_ApplyByGravity(false);
+		for (u16 i = 0; i < element->numberOfGeoms(); ++i)
+		{
+			CODEGeom* geom = element->geometry(i);
+			if (!geom || geom->bone_id() >= 64 || (mask & (u64(1) << geom->bone_id()))) continue;
+			if (geom->geometry_transform()) { dGeomSetCategoryBits(geom->geometry_transform(), 0); dGeomSetCollideBits(geom->geometry_transform(), 0); }
+			if (geom->geom()) { dGeomSetCategoryBits(geom->geom(), 0); dGeomSetCollideBits(geom->geom(), 0); }
+		}
+	}
+}

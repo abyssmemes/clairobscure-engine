@@ -1,0 +1,577 @@
+-- People of the Zone without the player: why a squad goes somewhere, whose camp it is, who saw what and tells it on,
+-- wars that grow from blood, a director that only moves those who already live, memory of the player and growth.
+-- Numbers are in gamma_ray\life.ltx (window Tuning). Without the table, or with its switches off, the pack decides as before.
+
+count={goals={},taken=0,helped=0,told=0,called=0,wars=0,remembered=0}
+
+-- The table ---------------------------------------------------------------------------------------------------------
+local table_,seen={},nil
+local function read()
+    local now=clair and clair.table_version and clair.table_version()
+    if now==seen then return table_ end
+    seen,table_=now,{}
+    for section,key,value in (now and clair.table_text("life") or ""):gmatch("([^\t\n]+)\t([^\t\n]+)\t([^\t\n]*)\n") do
+        table_[section]=table_[section] or {}
+        table_[section][key]=tonumber(value) or (value=="true" or value=="on") or (value~="false" and value~="off" and value)
+    end
+    return table_
+end
+local function rule(group,key,otherwise) local g=read()[group] local v=g and g[key] if v==nil then return otherwise end return v end
+local function on(group) return rule(group,"on",false)==true end
+
+local function hours() return gre_beasts.hours() end
+local BRAVE,GREEDY,LOYAL=0,1,2
+function trait(id,what) return clair.trait(id,what)*rule("characters","strength",0) end
+
+local squads={}         -- id = {supply=,loss=,by=,x=,z=,most=,help={x,z,until},why=,tick=}
+local owners={}         -- camp = {faction,since,last seen,claimed by,claimed since}
+local blood,wars={},{}  -- "a|b" = points, "a|b" = since
+local stories={}        -- number = {what=,who=,by=,camp=,x=,z=,h=,said=}
+local last_story=0
+local calls,radio_at={},-100
+local people={}         -- id = {name=,side=,feel=,facts={{what,hour,friend}},met=}
+local quiet,peace,tension=0,0,0
+local next_hour,surge_end
+local board_at,slow=nil,0
+
+local function pair(a,b) return a<b and a.."|"..b or b.."|"..a end
+local function enemies(a,b) return a~=b and game_relations.is_factions_enemies(a,b) end
+local function is_man(s) return s.player_id and not is_squad_monster[s.player_id] and s.player_id~="zombied" end
+local function note(squad) local n=squads[squad.id] if not n then n={supply=hours()-math.random()*12,most=squad:npc_count()} squads[squad.id]=n end return n end
+local function leader(squad)
+    local best,most
+    for m in squad:squad_members() do
+        local o=alife_object(m.id)
+        local r=o and IsStalker(nil,o:clsid()) and o:rank() or -1
+        if not most or r>most then best,most=o,r end
+    end
+    return best,most or 0
+end
+local function flat(p,x,z) return ((p.x-x)^2+(p.z-z)^2)^.5 end
+local function where(camp)
+    local p=clair_places and clair_places.about(camp)
+    if p and p.name~="" then return p.name end
+    local name=smart_terrain.smart_names_table and camp:name() or camp:name()
+    local known=game.translate_string(name)
+    if known~=name then return known end
+    return game.translate_string(alife():level_name(game_graph():vertex(camp.m_game_vertex_id):level_id()))
+end
+
+-- Camps ---------------------------------------------------------------------------------------------------------------
+local function guarded(camp) return (camp.props and camp.props.base or 0)>0 end -- bases with traders and tasks stay with their people
+local function ownable(camp) local p=camp.props return p and not camp.disabled and (p.lair or 0)==0 and ((p.base or 0)>0 or (p.resource or 0)>0 or (p.territory or 0)>0) end
+function owner(id) local o=owners[id] return o and o[1] end
+
+local function strength(squad) return (gre_beasts.power_of(squad)) end
+local story
+local function bleed(a,b,points)
+    if not on("conflicts") or not (a and b) or not enemies(a,b) then return end
+    local k=pair(a,b)
+    blood[k]=math.min((blood[k] or 0)+points,rule("conflicts","start",12)*2)
+    if blood[k]>=rule("conflicts","start",12) and not wars[k] then
+        wars[k],count.wars=hours(),count.wars+1
+        story({what="war",who=a,by=b,h=hours()},true)
+        SendScriptCallback("clair_war",a,b,true)
+    end
+end
+
+local function take(camp,side,old,squad)
+    local h=hours()
+    owners[camp.id]={side,h,h}
+    if not old then return end
+    count.taken=count.taken+1
+    bleed(side,old,rule("conflicts","camp",4))
+    local p=camp.position
+    story({what="camp",who=old,by=side,camp=camp.id,x=p.x,z=p.z,h=h})
+    if on("growth") then for m in squad:squad_members() do grow(m.id,rule("growth","camp",0)) end end
+    SendScriptCallback("clair_camp_taken",camp:name(),side,old)
+end
+
+local function look_at(id,one)
+    local camp=one.smrt
+    if not ownable(camp) then owners[id]=nil return end
+    local h,o=hours(),owners[id]
+    local here,best,at={},nil,nil
+    for sid in pairs(one.squads) do
+        local s=alife_object(sid)
+        if s and s.npc_count and s:npc_count()>0 and is_man(s) and s.current_action==1 then
+            local side=s:get_squad_community()
+            here[side]=(here[side] or 0)+strength(s)
+            if not best or here[side]>here[best] then best,at=side,s end
+        end
+    end
+    if best then -- those who meet at one fire tell each other what they saw
+        local all={}
+        for _,f in pairs(stories) do if f.knows then
+            for sid in pairs(one.squads) do if f.knows[sid] then all[#all+1]=f break end end
+        end end
+        for _,f in ipairs(all) do for sid in pairs(one.squads) do f.knows[sid]=true end end
+    end
+    if not o then if best then take(camp,best) end return end
+    if here[o[1]] then o[3],o[4]=h,nil return end
+    if not best then
+        o[4]=nil
+        if not guarded(camp) and h-o[3]>rule("camps","empty",48) then owners[id]=nil end
+        return
+    end
+    if guarded(camp) then return end
+    if o[4]~=best then o[4],o[5]=best,h return end
+    if h-o[5]<rule("camps","hold",3) then return end
+    if enemies(best,o[1]) then take(camp,best,o[1],at)
+    elseif h-o[3]>rule("camps","empty",48)/4 then take(camp,best) end
+end
+
+-- Whom a camp gives birth to: its owner calls own people there. Asked by clair_population
+function born(section,camp)
+    if not on("camps") or rule("camps","births",false)~=true or guarded(camp) then return section end
+    local side=owner(camp.id)
+    local other=side and ini_sys:section_exist(section) and ini_sys:r_string_ex(section,"faction")
+    if not other or is_squad_monster[other] or not enemies(side,other) then return section end
+    local own=section:gsub("^"..other.."_",side.."_")
+    return own~=section and ini_sys:section_exist(own) and own or section
+end
+
+-- Stories ---------------------------------------------------------------------------------------------------------------
+story=function(f,everybody)
+    if not on("news") then return end
+    last_story=last_story+1
+    f.knows={}
+    if f.x then
+        local see=rule("news","see",150)
+        for id in pairs(SIMBOARD.squads) do
+            local s=alife_object(id)
+            if s and is_man(s) and s.npc_count and s:npc_count()>0 and flat(s.position,f.x,f.z)<see then f.knows[id]=true end
+        end
+    end
+    f.all=everybody
+    stories[last_story]=f
+    local n,first=0,last_story
+    for i in pairs(stories) do n=n+1 if i<first then first=i end end
+    if n>60 then stories[first]=nil end
+end
+
+local function side_name(s) return game.translate_string(s) end
+local function said(f)
+    if f.what=="war" then return string.format(game.translate_string("clair_news_war"),side_name(f.who),side_name(f.by)) end
+    if f.what=="peace" then return string.format(game.translate_string("clair_news_peace"),side_name(f.who),side_name(f.by)) end
+    if f.what=="camp" then
+        local camp=alife_object(f.camp)
+        return camp and string.format(game.translate_string("clair_news_camp"),where(camp),side_name(f.by),side_name(f.who))
+    end
+    return string.format(game.translate_string("clair_news_death"),side_name(f.who),side_name(f.by),f.place or "")
+end
+local function radio(h)
+    if rule("news","radio",false)~=true or h-radio_at<rule("news","radio_rest",1.5) or not db.actor then return end
+    local own=character_community(db.actor):gsub("actor_","")
+    for i,f in pairs(stories) do
+        if not f.said and h-f.h<rule("news","forget",36) and (f.what~="death" or f.many) then
+            local knows=f.all
+            for id in pairs(f.knows) do
+                local s=not knows and alife_object(id)
+                if s and s.npc_count and s:npc_count()>0 and not enemies(s:get_squad_community(),own) and flat(s.position,db.actor:position().x,db.actor:position().z)<2500 then knows=true end
+            end
+            if knows then
+                f.said,radio_at=true,h
+                local words=said(f)
+                if words and dynamic_news_helper then dynamic_news_helper.send_tip(words,game.translate_string("clair_radio"),nil,10,nil,"beep_1") count.told=count.told+1 end
+                return
+            end
+        end
+    end
+end
+
+local function call(squad,x,z)
+    if not (on("news") and on("reasons")) then return end
+    local side,h=squad:get_squad_community(),hours()
+    if h-(calls[side] or -100)<rule("news","help_rest",2) then return end
+    local best,far=nil,rule("news","hear",900)
+    for id in pairs(SIMBOARD.squads) do
+        local s=id~=squad.id and alife_object(id)
+        if s and is_man(s) and not s.online and s.npc_count and s:npc_count()>0 and s:get_squad_community()==side and gre_beasts.may_move(s) then
+            local boss=leader(s)
+            local d=flat(s.position,x,z)*(1-.5*(boss and trait(boss.id,LOYAL)+trait(boss.id,BRAVE) or 0))
+            if d<far then best,far=s,d end
+        end
+    end
+    if not best then return end
+    local camp=gre_beasts.near_camp(best,x,z,300)
+    if not camp then return end
+    calls[side]=h
+    note(best).help={x,z,h+4}
+    note(best).why="help"
+    count.helped=count.helped+1
+    gre_beasts.go(best,camp)
+end
+
+local function squad_on_npc_death(squad,npc,killer)
+    if not (squad and npc) or not IsStalker(nil,npc:clsid()) or not squad.player_id then return end
+    local h,p=hours(),npc.position
+    local by
+    if killer and killer.id==AC_ID then by=character_community(db.actor):gsub("actor_","")
+    elseif killer and IsStalker(nil,killer:clsid()) then by=killer:community() end
+    local side=npc:community()
+    if is_man(squad) then
+        local n=note(squad)
+        n.loss,n.by,n.x,n.z=h,by,p.x,p.z
+    end
+    if by and by~=side then
+        bleed(side,by,rule("conflicts","death",1))
+        local place=game.translate_string(alife():level_name(game_graph():vertex(npc.m_game_vertex_id):level_id()))
+        for _,f in pairs(stories) do -- one fight is one story
+            if f.what=="death" and f.who==side and f.by==by and h-f.h<2 and flat(p,f.x,f.z)<200 then f.many=true return end
+        end
+        story({what="death",who=side,by=by,x=p.x,z=p.z,h=h,place=place})
+    end
+    if squad.npc_count and squad:npc_count()>0 then call(squad,p.x,p.z) end
+end
+
+-- Reasons -------------------------------------------------------------------------------------------------------------
+local lairs,lairs_at={},nil
+local function beasts_near(p)
+    local h=hours()
+    if not lairs_at or h-lairs_at>1 then
+        lairs,lairs_at={},h
+        for id in pairs(SIMBOARD.squads) do
+            local s=alife_object(id)
+            if s and s.player_id and is_squad_monster[s.player_id] then
+                local k=math.floor(s.position.x/300)*4096+math.floor(s.position.z/300)
+                lairs[k]=(lairs[k] or 0)+1
+            end
+        end
+    end
+    return lairs[math.floor(p.x/300)*4096+math.floor(p.z/300)] or 0
+end
+
+local function war(a,b) return a and b and wars[pair(a,b)] and 2 or 1 end
+
+-- What the squad wants now: one reason, asked once for a new goal
+function think(squad)
+    if not on("reasons") or not is_man(squad) then return end
+    local boss,rank=leader(squad)
+    if not boss then return end
+    local h,n,side=hours(),note(squad),squad:get_squad_community()
+    local brave,greedy,loyal=trait(boss.id,BRAVE),trait(boss.id,GREEDY),trait(boss.id,LOYAL)
+    local alive=squad:npc_count()
+    n.most=math.max(n.most or 0,alive)
+    local grief=n.loss and h-n.loss<rule("reasons","grief_hours",24) and 1 or 0
+    if grief==0 and n.loss then n.loss,n.most=nil,alive end
+    local by=n.by
+    if grief==0 then -- a story about their people is a reason too
+        for _,f in pairs(stories) do
+            if f.what=="death" and f.who==side and f.knows[squad.id] and h-f.h<rule("reasons","grief_hours",24) then grief,by,n.x,n.z=.5,f.by,f.x,f.z break end
+        end
+    end
+    local power=math.min(alive*(.5+rank/20000),4)
+    local wind=surge_end and h-surge_end<rule("reasons","wind_hours",6)
+    local want={
+        supply=clampr_((h-n.supply)/rule("reasons","supply_hours",24),0,1.3),
+        rest=(n.most-alive)/math.max(n.most,1)*(1.2-brave*.6),
+        loot=(.55+greedy*.45)*(wind and 1.6 or 1),
+        hunt=(.4+brave*.4)*math.min(power,1.5),
+        avenge=by and enemies(side,by) and grief*(.6+loyal*.4)*math.min(power,1.5)*war(side,by) or 0,
+        help=n.help and n.help[3]>h and 1 or 0,
+        capture=(.45+brave*.25+greedy*.2)*math.min(power,1.6)*(alive>1 and 1 or .4),
+    }
+    local best,most
+    for why,v in pairs(want) do
+        v=v*rule("reasons",why,1)*(.7+math.random()*.6)
+        if v>0 and (not most or v>most) then best,most=why,v end
+    end
+    if not best then return end
+    return {why=best,side=side,by=by,x=n.x,z=n.z,help=n.help,p=vector():set(squad.position),range=rule("reasons","range",700),power=power,id=squad.id,h=h}
+end
+
+local fits={
+    supply=function(camp,r,o) return (camp.props.base or 0)>0 and not (o and enemies(o,r.side)) and 1 or o==r.side and .5 or 0 end,
+    rest=function(camp,r,o) return o==r.side and 1 or not o and (camp.props.resource or 0)>0 and .3 or 0 end,
+    loot=function(camp,r,o)
+        local p=clair_places and clair_places.about(camp)
+        if p and p.anomalies>0 then return 1 end
+        return ((camp.props.resource or 0)>0 and .7 or 0)+(gre_beasts.bodies_near(camp.position,200) and .5 or 0)
+    end,
+    hunt=function(camp,r) return math.min(beasts_near(camp.position),2)*.5 end,
+    avenge=function(camp,r,o) return o and o==r.by and 1 or r.x and flat(camp.position,r.x,r.z)<300 and .8 or 0 end,
+    help=function(camp,r) return flat(camp.position,r.help[1],r.help[2])<300 and 1 or 0 end,
+    capture=function(camp,r,o)
+        if guarded(camp) or o==r.side then return 0 end
+        if not o then return .5 end
+        if not enemies(o,r.side) then return 0 end
+        return SIMBOARD.smarts[camp.id].population<=r.power and .7*war(o,r.side) or .1
+    end,
+}
+-- How much a camp suits the reason: from a quarter for one that does not to five times for one that does
+function weight(camp,r)
+    if not camp.props then return 1 end
+    local fit=fits[r.why](camp,r,owner(camp.id))
+    return (.25+4.75*fit)/(1+flat(camp.position,r.p.x,r.p.z)/r.range)
+end
+function chosen(squad,r,camp)
+    if not (r and camp) then return end
+    local n=note(squad)
+    if camp.props and fits[r.why] and fits[r.why](camp,r,owner(camp.id))>0 then n.why=r.why else n.why="walk" end
+    if n.why=="help" then n.help=nil end
+    count.goals[n.why]=(count.goals[n.why] or 0)+1
+end
+-- For blueprints and the editor
+function why(id)
+    local o=alife_object(id)
+    local squad=o and (o.group_id and o.group_id~=65535 and alife_object(o.group_id) or o)
+    return squad and squads[squad.id] and squads[squad.id].why or ""
+end
+
+-- Director ------------------------------------------------------------------------------------------------------------
+-- Trouble grows when the player is hurt or somebody dies near, and passes with time. A long quiet gives a squad that
+-- lives not far away a reason to pass by, after a hard fight new events wait. Nobody is born for that.
+function peaceful() return on("director") and peace>0 end -- asked by clair_wild
+local function direct(dt)
+    if not on("director") then peace,quiet=0,0 return end
+    tension=math.max(0,tension-dt/180)
+    peace=math.max(0,peace-dt)
+    if tension>1 then tension=0 peace=rule("director","rest",6)*60 quiet=0 end
+    if tension>.05 or peace>0 or GetEvent("underground") or GetEvent("surge","state") or GetEvent("psi_storm","state") then quiet=0 return end
+    quiet=quiet+dt
+    if quiet<rule("director","calm",14)*60 then return end
+    quiet=0
+    local me,list=db.actor:position(),{}
+    local near,far=rule("director","near",300),rule("director","far",1300)
+    for id in pairs(SIMBOARD.squads) do
+        local s=alife_object(id)
+        if s and s.player_id and not s.online and s.npc_count and s:npc_count()>0 and gre_beasts.may_move(s) then
+            local d=flat(s.position,me.x,me.z)
+            if d>near and d<far then list[#list+1]=s end
+        end
+    end
+    for try=1,math.min(#list,6) do
+        local s=table.remove(list,math.random(#list))
+        local camp=gre_beasts.near_camp(s,me.x,me.z,450,60) -- not on top of the player
+        if camp then
+            gre_beasts.go(s,camp)
+            note(s).why="passing"
+            count.called=count.called+1
+            return
+        end
+    end
+end
+
+-- Memory --------------------------------------------------------------------------------------------------------------
+local function person(npc)
+    local id=npc:id()
+    local p=people[id]
+    if p and p.name~=npc:character_name() then p=nil end -- the number went to somebody else
+    if not p then
+        p={name=npc:character_name(),side=character_community(npc),feel=0,facts={},met=hours()}
+        people[id]=p
+        local n,least,small=0,nil,nil
+        for i,v in pairs(people) do n=n+1 if i~=id and (not small or math.abs(v.feel)<small) then least,small=i,math.abs(v.feel) end end
+        if n>rule("memory","people",200) and least then people[least]=nil end
+    end
+    return p
+end
+function remember(npc,what,part,friend)
+    if not on("memory") or not npc or not npc:alive() or not IsStalker(npc) or npc:id()==AC_ID then return end
+    local v=rule("memory",what,0)*(part or 1)
+    if v==0 then return end
+    local p,h=person(npc),hours()
+    v=v*(1+.4*trait(npc:id(),LOYAL)*(v>0 and 1 or -1))
+    for _,f in ipairs(p.facts) do
+        if f[1]==what and f[3]==friend and h-f[2]<(what=="hit" and .2 or 20) and what~="killed" and what~="fought" then return end
+    end
+    local before=p.feel
+    p.feel=clampr_(p.feel+v,-100,100)
+    table.insert(p.facts,1,{what,h,friend})
+    while #p.facts>rule("memory","facts",6) do
+        local at,small=#p.facts,1e9
+        for i=2,#p.facts do local w=math.abs(rule("memory",p.facts[i][1],0)) if w<=small then at,small=i,w end end
+        table.remove(p.facts,at)
+    end
+    count.remembered=count.remembered+1
+    if not get_object_story_id(npc:id()) then
+        npc:change_goodwill(math.floor((p.feel-before)*rule("memory","goodwill",12)),db.actor)
+    end
+    SendScriptCallback("clair_remembers",npc,what,p.feel)
+end
+local function mates(npc,what,friend,far)
+    local squad=get_object_squad(npc)
+    if not squad then return end
+    for m in squad:squad_members() do
+        local o=m.id~=npc:id() and db.storage[m.id] and db.storage[m.id].object
+        if o and o:alive() and o:position():distance_to(npc:position())<(far or 60) then
+            remember(o,what,(what=="killed" and o:see(db.actor)) and 1 or rule("memory","told",.4),friend)
+        end
+    end
+end
+function feeling(id) local p=people[id] return p and p.feel or 0 end
+function facts(id) local p=people[id] return p and p.facts or {} end
+-- What the person says when asked
+function words(id)
+    local p=people[id]
+    if not p or #p.facts==0 then return end
+    local out={game.translate_string(p.feel>40 and "clair_mem_friend" or p.feel>0 and "clair_mem_good" or p.feel>-40 and "clair_mem_bad" or "clair_mem_foe")}
+    for i=1,math.min(3,#p.facts) do
+        local f=p.facts[i]
+        local days=math.floor((hours()-f[2])/24)
+        local when=game.translate_string(days<1 and "clair_mem_today" or days<4 and "clair_mem_lately" or "clair_mem_long")
+        local line=game.translate_string("clair_mem_"..f[1])
+        out[#out+1]=when:gsub("%s+$","").." "..(f[3] and line:find("%%s") and string.format(line,f[3]) or (line:gsub(" ?%%s","")))
+    end
+    return table.concat(out," ")
+end
+
+local function npc_on_death(npc,who)
+    if not (npc and who and db.actor) then return end
+    if npc:position():distance_to(db.actor:position())<60 then tension=tension+.12 end
+    if who:id()~=AC_ID then return end
+    if IsStalker(npc) then mates(npc,"killed",npc:character_name()) end
+    if not on("memory") then return end
+    for i=1,#db.OnlineStalkers do -- those who fought the same one beside the player
+        local o=db.storage[db.OnlineStalkers[i]] and db.storage[db.OnlineStalkers[i]].object
+        if o and o:alive() and o:id()~=npc:id() and o:position():distance_to(npc:position())<50 and o:relation(db.actor)<game_object.enemy then
+            local e=o:best_enemy()
+            if e and e:id()==npc:id() then remember(o,"fought") end
+        end
+    end
+end
+local function npc_on_hit(npc,amount,_,who) if amount>0 and who and who:id()==AC_ID and IsStalker(npc) then remember(npc,"hit") end end
+local function actor_on_hit(amount) if amount and amount>0 then tension=tension+math.min(amount,.4)*.6 end end
+local function actor_on_trade()
+    local o=mob_trade and mob_trade.GetTalkingNpc and mob_trade.GetTalkingNpc() or get_speaker and get_speaker()
+    if o then remember(o,"traded") end
+end
+
+-- Growth --------------------------------------------------------------------------------------------------------------
+function grow(id,points)
+    if not on("growth") or points==0 then return end
+    local o=alife_object(id)
+    if not o or not IsStalker(nil,o:clsid()) or not o:alive() then return end
+    points=points*rule("growth_factions",o:community(),1)
+    local most=rule("growth","most",56000)
+    local rank=o:rank()
+    points=math.floor(math.min(points,most-rank)+math.random())
+    if points<=0 then return end
+    local live=db.storage[id] and db.storage[id].object
+    if live then live:change_character_rank(points) else o:set_rank(rank+points) end
+end
+-- The prize of a far fight, asked by gre_beasts
+function prize(points,person_) if not on("growth") then return points end return points*rule("growth",person_ and "person" or "beast",1) end
+
+local todo={}
+local function every_hour(h)
+    if on("conflicts") then
+        for k,v in pairs(blood) do
+            v=v-rule("conflicts","fade",.25)
+            blood[k]=v>0 and v or nil
+            if wars[k] and v<rule("conflicts","start",12)/3 then
+                local a,b=k:match("^(.-)|(.*)$")
+                wars[k]=nil
+                story({what="peace",who=a,by=b,h=h},true)
+                SendScriptCallback("clair_war",a,b,false)
+            end
+        end
+    end
+    for i,f in pairs(stories) do if h-f.h>rule("news","forget",36) then stories[i]=nil end end
+    for id in pairs(squads) do if not SIMBOARD.squads[id] then squads[id]=nil end end
+    for id,p in pairs(people) do
+        local o=alife_object(id)
+        if not o or not o.alive or not o:alive() then people[id]=nil
+        else
+            for i=#p.facts,1,-1 do
+                if h-p.facts[i][2]>rule("memory","forget_days",20)*24 and math.abs(rule("memory",p.facts[i][1],0))<40 then table.remove(p.facts,i) end
+            end
+        end
+    end
+    todo={}
+    for id in pairs(SIMBOARD.squads) do todo[#todo+1]=id end
+end
+-- A few squads in a frame
+local function learn()
+    for i=1,4 do
+        local id=table.remove(todo)
+        local s=id and alife_object(id)
+        if s and SIMBOARD.squads[id] and s.npc_count and s:npc_count()>0 and is_man(s) then
+            local n=note(s)
+            if s.current_action==1 and s.assigned_target_id then
+                local camp=alife_object(s.assigned_target_id)
+                if camp and camp.props and ((camp.props.base or 0)>0 or owner(camp.id)==s:get_squad_community()) then n.supply=hours() end
+            end
+            if on("growth") then
+                local _,most=leader(s)
+                for m in s:squad_members() do
+                    local o=alife_object(m.id)
+                    local r=o and o.rank and IsStalker(nil,o:clsid()) and o:rank()
+                    if r then grow(m.id,rule("growth","day",0)/24*(most-r>8000 and 1+rule("growth","lesson",0) or 1)) end
+                end
+            end
+        end
+    end
+end
+
+local was_surge,last=false,nil
+local function update()
+    if not next(read()) then return end
+    local t=time_global()
+    if #todo>0 then learn() end
+    if t<slow then return end
+    local dt=last and math.min((t-last)/1000,5) or 0
+    slow,last=t+1000,t
+    local h=hours()
+    if not next_hour then next_hour=h+1 end
+    if h>next_hour then next_hour=h+1 every_hour(h) end
+    local surge=GetEvent("surge","state") and true or false
+    if was_surge and not surge then surge_end=h end
+    was_surge=surge
+    if on("camps") then
+        for i=1,25 do
+            local ok
+            if board_at~=nil and not SIMBOARD.smarts[board_at] then board_at=nil end
+            board_at,ok=next(SIMBOARD.smarts,board_at)
+            if not board_at then break end
+            look_at(board_at,ok)
+        end
+    end
+    direct(dt)
+    radio(h)
+end
+
+function state()
+    local n=0 for _ in pairs(owners) do n=n+1 end
+    local s=0 for _ in pairs(stories) do s=s+1 end
+    local w=0 for _ in pairs(wars) do w=w+1 end
+    return {owners=n,stories=s,wars=w,tension=tension,quiet=quiet,peace=peace}
+end
+
+clampr_=function(v,a,b) return v<a and a or v>b and b or v end
+
+
+local function save_state(m)
+    if not next(read()) then return end
+    local told={}
+    for i,f in pairs(stories) do told[i]=f end
+    m.clair_life={squads=squads,owners=owners,blood=blood,wars=wars,people=people,stories=told,last_story=last_story,surge_end=surge_end,next_hour=next_hour}
+end
+local function load_state(m)
+    local d=m.clair_life
+    if not d then return end
+    squads,owners,blood,wars,people=d.squads or {},d.owners or {},d.blood or {},d.wars or {},d.people or {}
+    stories,last_story,surge_end,next_hour=d.stories or {},d.last_story or 0,d.surge_end,d.next_hour
+end
+
+function on_game_start()
+    if level.name()=="fake_start" or not (clair and clair.table_text and clair.trait and gre_beasts and sim_board) then return end
+    for _,name in ipairs({"clair_camp_taken","clair_war","clair_remembers"}) do
+        if gre_bp and gre_bp.event then gre_bp.event(name) else AddScriptCallback(name) end
+    end
+    local heal=xr_wounded and xr_wounded.unlock_medkit
+    if heal then xr_wounded.unlock_medkit=function(npc) heal(npc) remember(npc,"healed") mates(npc,"healed",nil,30) end end
+    if gre_talk and gre_talk.also then
+        gre_talk.also(function(npc) local w=words(npc:id()) if w then return game.translate_string("clair_mem_ask"),w,game.translate_string("clair_mem_ok") end end)
+    end
+    RegisterScriptCallback("squad_on_npc_death",squad_on_npc_death)
+    RegisterScriptCallback("npc_on_death_callback",npc_on_death)
+    RegisterScriptCallback("monster_on_death_callback",npc_on_death)
+    RegisterScriptCallback("npc_on_hit_callback",npc_on_hit)
+    RegisterScriptCallback("actor_on_hit_callback",actor_on_hit)
+    RegisterScriptCallback("actor_on_trade",actor_on_trade)
+    RegisterScriptCallback("actor_on_update",update)
+    RegisterScriptCallback("save_state",save_state)
+    RegisterScriptCallback("load_state",load_state)
+end

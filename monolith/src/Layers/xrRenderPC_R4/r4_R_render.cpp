@@ -306,7 +306,8 @@ void CRender::Render()
 		render_menu();
 		return;
 	};
-	GammaStageDraw::rest(gamma_stage);
+	if (gamma_doll.on && !Device.m_SecondViewport.IsSVPFrame()) GammaStageDraw::doll(gamma_doll, Target->rt_doll->pRT);
+	else if (!gamma_doll.on) GammaStageDraw::rest(gamma_stage);
 
 	IMainMenu* pMainMenu = g_pGamePersistent ? g_pGamePersistent->m_pMainMenu : 0;
 	bool bMenu = pMainMenu ? pMainMenu->CanSkipSceneRendering() : false;

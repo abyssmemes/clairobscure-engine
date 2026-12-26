@@ -99,6 +99,8 @@ function Set-GreGammaCharacter($Profile,[string]$Workspace,[Collections.IDiction
         if($key -and $left.Contains($key)){$lines[$i]="        $key = $($left[$key])";$left.Remove($key)}
     }
     foreach($entry in $left.GetEnumerator()){$lines.Insert($from+1,"        $($entry.Key) = $($entry.Value)")}
+    # nobody sees how much health an enemy has, unless the player asks for it in the settings
+    for($i=0;$i -lt $lines.Count;$i++){if($lines[$i] -match '^\s*video/hud/show_enemy_health\s*='){$lines[$i]='        video/hud/show_enemy_health      = false'}}
     $configs=[IO.Directory]::CreateDirectory("$Workspace/gamedata/configs").FullName
     [IO.File]::WriteAllLines("$configs/axr_options.ltx",$lines,$latin)
 }

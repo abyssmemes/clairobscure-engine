@@ -1,6 +1,7 @@
 ﻿#include "pch_script.h"
 #include "entity_alive.h"
 #include "GammaBeasts.h"
+#include "GammaGore.h"
 #include "inventoryowner.h"
 #include "inventory.h"
 #include "../xrphysics/physicsshell.h"
@@ -265,6 +266,8 @@ BOOL CEntityAlive::net_Spawn(CSE_Abstract* DC)
 void CEntityAlive::net_Destroy()
 {
 	inherited::net_Destroy();
+	GammaGore::forget(ID());
+	maimed = false;
 }
 
 void CEntityAlive::HitImpulse(float /**amount/**/, Fvector& /**vWorldDir/**/, Fvector& /**vLocalDir/**/)
@@ -409,6 +412,11 @@ void CEntityAlive::BloodyWallmarks(float P, const Fvector& dir, s16 element,
 	VERIFY(m_pBloodMarksVector);
 	PlaceBloodWallmark(dir, start_pos, m_fBloodMarkDistance,
 	                   wallmark_size, &**m_pBloodMarksVector);
+}
+
+void CEntityAlive::PlaceBloodSpot(const Fvector& dir, const Fvector& from, float size)
+{
+	if (size > 0 && m_pBloodMarksVector) PlaceBloodWallmark(dir, from, m_fBloodMarkDistance, size, &**m_pBloodMarksVector);
 }
 
 void CEntityAlive::PlaceBloodWallmark(const Fvector& dir, const Fvector& start_pos,

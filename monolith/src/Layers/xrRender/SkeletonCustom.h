@@ -143,6 +143,7 @@ protected:
 	s32 UCalc_Visibox;
 	bool UCalc_ThisFrame;
 
+	bool closeCuts = false;
 	Flags64 visimask;
 	Flags64 hidden_bones;
 
@@ -275,6 +276,8 @@ public:
 	void LL_SetBoneVisible(u16 bone_id, BOOL val, BOOL bRecursive);
 	u64 _BCL LL_GetBonesVisible() { return visimask.get(); }
 	void LL_SetBonesVisible(u64 mask);
+	void LL_CloseCuts(bool on) { closeCuts = on; }
+	void closeLost();
 
 	// Main functionality
 	virtual void CalculateBones(BOOL bForceExact = FALSE); // Recalculate skeleton

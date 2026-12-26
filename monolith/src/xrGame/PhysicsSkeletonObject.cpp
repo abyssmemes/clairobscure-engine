@@ -3,6 +3,7 @@
 //#include "PhysicsShell.h"
 #include "../xrphysics/physicsshell.h"
 #include "phsynchronize.h"
+#include "GammaGore.h"
 #include "xrserver_objects_alife.h"
 #include "../Include/xrRender/Kinematics.h"
 #include "../xrEngine/xr_collide_form.h"
@@ -23,10 +24,12 @@ BOOL CPhysicsSkeletonObject::net_Spawn(CSE_Abstract* DC)
 	BOOL res = inherited::net_Spawn(DC);
 	xr_delete(collidable.model);
 	collidable.model = xr_new<CCF_Skeleton>(this);
+	GammaGore::read(*this, e);
 	CPHSkeleton::Spawn(e);
+	GammaGore::born(*this);
 	setVisible(TRUE);
 	setEnabled(TRUE);
-	if (!PPhysicsShell() || !PPhysicsShell()->isBreakable())
+	if (!IsRemoving() && !timed() && (!PPhysicsShell() || !PPhysicsShell()->isBreakable()))
 		SheduleUnregister();
 	return res;
 }

@@ -66,7 +66,7 @@ void CControlMovementBase::update_frame()
 	SControlMovementData* ctrl_data = (SControlMovementData *)m_man->data(this, ControlCom::eControlMovement);
 	if (!ctrl_data) return;
 
-	ctrl_data->velocity_target = m_velocity;
+	ctrl_data->velocity_target = m_object->maimed ? m_velocity * .55f : m_velocity;
 	ctrl_data->acc = m_accel;
 }
 

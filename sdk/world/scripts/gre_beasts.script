@@ -99,6 +99,11 @@ local function near(squad,p,far,f)
     end end
 end
 
+-- For the life of people (clair_life)
+function power_of(squad) return (pack(squad)) end
+function may_move(squad) return (rest[squad.id] or 0)<hours() and free(squad) or false end
+function bodies_near(p,far) for _,b in pairs(bodies) do if (b[1]-p.x)^2+(b[3]-p.z)^2<far*far then return true end end return false end
+
 function forget_places() places=nil end -- the author has added, moved or taken away one
 local function all_places()
     if places then return places end
@@ -108,7 +113,7 @@ local function all_places()
 end
 
 -- Sends a squad to a camp as the pack does it
-local function go(squad,camp)
+function go(squad,camp)
     camp:on_reach_target(squad)
     squad.assigned_target_id,squad.current_target_id,squad.current_action,squad.__lock=camp.id,nil,0,nil
 end
@@ -135,6 +140,11 @@ local function find(squad,least,most,from,only)
         if camp:target_precondition(squad) then return camp end
         table.remove(list,i)
     end
+end
+
+-- A camp near a place that the squad may go to, not nearer to it than least
+function near_camp(squad,x,z,most,least)
+    return find(squad,0,4000,nil,function(c) local d=(c[2]-x)^2+(c[3]-z)^2 return d<most*most and d>(least or 0)^2 end)
 end
 
 -- The den after a walk, asked by gre_world when a pack looks for a goal
@@ -166,7 +176,8 @@ local function kill(squad,by)
     local p=vector():set(squad.position)
     if IsStalker(nil,killer:clsid()) then
         local prize=IsStalker(nil,o:clsid()) and 30+o:rank()/100 or 20+(power[kind_of(o)] or 1)*4
-        killer:set_rank(math.min(killer:rank()+math.ceil(prize),56000))
+        if clair_life then prize=clair_life.prize(prize,IsStalker(nil,o:clsid())) end
+        killer:set_rank(math.max(killer:rank(),math.min(killer:rank()+math.ceil(prize),56000)))
         if IsStalker(nil,o:clsid()) and squad:npc_count()>1 then dynamic_news_manager.get_dynamic_news():SOSBattleOffline(squad,by) end
     end
     game_relations.offline_npc_on_death(o,killer)

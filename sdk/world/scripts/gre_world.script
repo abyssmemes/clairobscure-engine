@@ -436,6 +436,7 @@ function goals_of_squads()
         for k,v in pairs(w.beast and beasts or people) do prior=prior+v*(props[k] or 0) end
         local away=((c.x-w.x)^2+(c.y-w.y)^2+(c.z-w.z)^2)^.5
         prior=prior*(1+1/(away<1 and 1 or away))
+        if w.reason then prior=prior*clair_life.weight(camp,w.reason) end
         if not w.rank then return prior end
         local part=places[c.name] and places[c.name][w.rank] or 100
         return prior*(part<least and least or part)/100
@@ -454,8 +455,11 @@ function goals_of_squads()
             end
         end
         who=about(squad)
+        local reason=clair_life and clair_life.think(squad)
+        who.reason=reason
         local goal=choose(self,squad)
         who=nil
+        if reason then clair_life.chosen(squad,reason,goal) end
         return goal
     end
     return slow,fast

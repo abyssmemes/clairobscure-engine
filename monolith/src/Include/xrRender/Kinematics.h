@@ -71,6 +71,7 @@ public:
 	virtual void LL_SetBoneVisible(u16 bone_id, BOOL val, BOOL bRecursive) = 0;
 	virtual u64 _BCL LL_GetBonesVisible() = 0;
 	virtual void LL_SetBonesVisible(u64 mask) = 0;
+	virtual void LL_CloseCuts(bool on) = 0; // what is hidden is pulled to the joint it hung on, so a cut has no hole
 
 	//--DSR-- SilencerOverheat_start
 	virtual IRenderVisual* GetVisualByBone(u16 bone_id) = 0;

@@ -29,6 +29,7 @@ protected:
 	bool fire_make_sense() const;
 	void fire();
 	void aim_ready();
+	bool suppress(); // fires at the place where the enemy hid
 	void aim_ready_force_full();
 	void play_panic_sound(u32 max_start_time = 0, u32 min_start_time = 0, u32 max_stop_time = 0, u32 min_stop_time = 0,
 	                      u32 id = u32(-1));

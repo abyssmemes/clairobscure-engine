@@ -56,6 +56,7 @@ public:
 	void SetAutoRemove(u32 time = existence_time);
 	void SetNotNeedSave();
 	IC bool IsRemoving() { return b_removing; }
+	IC bool timed() const { return m_remove_time != u32(-1); }
 	u32 DefaultExitenceTime() { return existence_time; }
 	CPHSkeleton();
 	virtual ~CPHSkeleton();

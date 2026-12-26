@@ -225,6 +225,7 @@ function start()
 end
 
 function update()
+	if not hour then return end -- the scene is not open
 	local now = device():time_continual() -- the clock of the game stands still after a game
 	local dt = math.min((now - last) * 0.001, 0.1)
 	last = now

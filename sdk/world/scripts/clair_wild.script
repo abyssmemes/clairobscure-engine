@@ -51,7 +51,7 @@ function happen(camp,kind)
 end
 
 local function look()
-    if not rule("on",true) then return end
+    if not rule("on",true) or clair_life and clair_life.peaceful() then return end
     local h=hours()
     if h-last<rule("rest",2.5) or GetEvent and GetEvent("surge","state") or GetEvent and GetEvent("psi_storm","state") then return end
     local me=db.actor:position()

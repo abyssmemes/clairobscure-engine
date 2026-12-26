@@ -112,34 +112,36 @@ protected:
 	static void LoadBloodyWallmarks(LPCSTR section);
 public:
 	static void UnloadBloodyWallmarks();
+	bool maimed = false; // has lost a limb and moves slower
+	void PlaceBloodSpot(const Fvector& dir, const Fvector& from, float size);
 
 protected:
 	virtual void PlaceBloodWallmark(const Fvector& dir, const Fvector& start_pos,
 	                                float trace_dist, float wallmark_size,
 	                                IWallMarkArray* pwallmarks_vector);
 
-	//информация о кровавых отметках на стенах, общая для всех CEntityAlive
+	//пїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅ пїЅ пїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅ пїЅпїЅ пїЅпїЅпїЅпїЅпїЅпїЅ, пїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅ пїЅпїЅпїЅпїЅ CEntityAlive
 	static FactoryPtr<IWallMarkArray>* m_pBloodMarksVector;
 	static float m_fBloodMarkSizeMax;
 	static float m_fBloodMarkSizeMin;
 	static float m_fBloodMarkDistance;
 	static float m_fNominalHit;
 
-	//текстурки капель крови
+	//пїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅ
 	static FactoryPtr<IWallMarkArray>* m_pBloodDropsVector;
-	//список ран с которых капает кровь
+	//пїЅпїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅ пїЅ пїЅпїЅпїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅ
 
-	//размер раны, чтоб начала капать кровь
+	//пїЅпїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅпїЅ, пїЅпїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅ
 	static float m_fStartBloodWoundSize;
-	//размер раны, чтоб остановить кровь
+	//пїЅпїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅпїЅ, пїЅпїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅ
 	static float m_fStopBloodWoundSize;
 	static float m_fBloodDropSize;
 
-	//обновление ран, и рисование отметок от капающей крови
+	//пїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅ, пїЅ пїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅпїЅпїЅ пїЅпїЅ пїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅ
 	virtual void UpdateBloodDrops();
 
 
-	//отношения между существами и персонажами в зоне
+	//пїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅ пїЅ пїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅ пїЅ пїЅпїЅпїЅпїЅ
 public:
 	virtual ALife::ERelationType tfGetRelationType(const CEntityAlive* tpEntityAlive) const;
 	virtual bool is_relation_enemy(const CEntityAlive* tpEntityAlive) const;
@@ -176,16 +178,16 @@ public:
 public:
 	virtual void OnHitHealthLoss(float NewHealth)
 	{
-	}; //вызывается если entity теряет здоровье
+	}; //пїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅпїЅ entity пїЅпїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅ
 	virtual void OnCriticalHitHealthLoss()
 	{
-	}; //вызывается если entity умрет от хита 
+	}; //пїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅпїЅ entity пїЅпїЅпїЅпїЅпїЅ пїЅпїЅ пїЅпїЅпїЅпїЅ 
 	virtual void OnCriticalWoundHealthLoss()
 	{
-	}; //вызывается если entity умрет от потери крови 
+	}; //пїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅпїЅ entity пїЅпїЅпїЅпїЅпїЅ пїЅпїЅ пїЅпїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅ 
 	virtual void OnCriticalRadiationHealthLoss()
 	{
-	}; //вызывается если entity умрет от радиации 
+	}; //пїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅпїЅ entity пїЅпїЅпїЅпїЅпїЅ пїЅпїЅ пїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅ 
 
 	virtual CVisualMemoryManager* visual_memory() const { return (0); }
 	virtual void net_Relcase(CObject* O);

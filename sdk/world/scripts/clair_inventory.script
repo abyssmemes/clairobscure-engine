@@ -1,0 +1,32 @@
+-- The player stands beside the bag: the clothes that are worn, the weapon that is in the hands, the mouse turns the figure.
+-- Only the inventory itself has a free place for it; with a trader, a box or a workbench the left side is taken.
+local function wanted() return gre_doll and get_console():get_integer("gre_inventory_person") > 0 end
+
+function on_game_start()
+	local U = ui_inventory and ui_inventory.UIInventory
+	if not U or not gre_doll then return end
+	local reset, update, close = U.Reset, U.Update, U.Close
+	U.Reset = function(self, obj)
+		reset(self, obj)
+		local on = self.mode == "inventory" and wanted()
+		if on and not self.clair_person then
+			self.clair_person = CUIStatic()
+			self.clair_person:SetAutoDelete(true)
+			self.clair_person:SetWndRect(Frect():set(20, 40, 340, 680))
+			self:AttachChild(self.clair_person)
+		end
+		if self.clair_person then self.clair_person:Show(on) end
+		if on then gre_doll.show(self.clair_person, db.actor) else gre_doll.hide() end
+	end
+	U.Update = function(self)
+		update(self)
+		if self.mode == "inventory" and gre_doll.shown() then
+			gre_doll.put(db.actor)
+			gre_doll.update()
+		end
+	end
+	U.Close = function(self)
+		gre_doll.hide()
+		close(self)
+	end
+end

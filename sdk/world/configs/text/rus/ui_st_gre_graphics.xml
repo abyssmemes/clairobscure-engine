@@ -180,4 +180,25 @@
 	<string id="ui_mcm_gre_graphics_halo">
 		<text>Мягкий свет вокруг ламп</text>
 	</string>
+	<string id="ui_mcm_gre_graphics_bodies">
+		<text>Тела</text>
+	</string>
+	<string id="ui_mcm_gre_graphics_gore">
+		<text>Отрыв конечностей</text>
+	</string>
+	<string id="gre_graphics_gore_lst_0">
+		<text>Выключен</text>
+	</string>
+	<string id="gre_graphics_gore_lst_1">
+		<text>Включён</text>
+	</string>
+	<string id="ui_mcm_gre_graphics_inventory_person">
+		<text>Персонаж в инвентаре</text>
+	</string>
+	<string id="gre_graphics_inventory_person_lst_0">
+		<text>Не показывать</text>
+	</string>
+	<string id="gre_graphics_inventory_person_lst_1">
+		<text>Показывать</text>
+	</string>
 </string_table>

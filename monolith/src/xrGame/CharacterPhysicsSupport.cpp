@@ -1,4 +1,5 @@
 #include "stdafx.h"
+#include "GammaGore.h"
 
 #include "CharacterPhysicsSupport.h"
 #include "alife_space.h"
@@ -214,14 +215,15 @@ void CCharacterPhysicsSupport::in_NetSpawn(CSE_Abstract* e)
 			ka->PlayCycle("death_init");
 	}
 	else if (!m_EntityAlife.animation_movement_controlled())
-		ka->PlayCycle("death_init"); ///непонятно зачем это вообще надо запускать
-									  ///этот хак нужен, потому что некоторым монстрам 
-									  ///анимация после спона, может быть вообще не назначена
+		ka->PlayCycle("death_init"); ///пїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅ
+									  ///пїЅпїЅпїЅпїЅ пїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅ, пїЅпїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅ 
+									  ///пїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅ, пїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅпїЅ пїЅпїЅ пїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅ
 	pK->CalculateBones_Invalidate();
 	pK->CalculateBones(TRUE);
 
 
 	CPHSkeleton::Spawn(e);
+	GammaGore::loaded(m_EntityAlife);
 	movement()->EnableCharacter();
 	movement()->SetPosition(m_EntityAlife.Position());
 	movement()->SetVelocity(0, 0, 0);
@@ -526,6 +528,7 @@ void CCharacterPhysicsSupport::in_Hit(SHit& H, bool is_killing)
 	m_hit_valide_time = Device.dwTimeGlobal + hit_valide_time;
 	if (m_EntityAlife.use_simplified_visual() || esRemoved == m_eState)
 		return;
+	GammaGore::hit(m_EntityAlife, H, is_killing);
 	if (m_flags.test(fl_block_hit))
 	{
 		VERIFY2(!m_EntityAlife.g_Alive( ),
@@ -630,7 +633,7 @@ void CCharacterPhysicsSupport::in_UpdateCL()
 	if (m_pPhysicsShell)
 	{
 		VERIFY(m_pPhysicsShell->isFullActive( ));
-		m_pPhysicsShell->SetRagDoll(); //Теперь шела относиться к классу объектов cbClassRagDoll
+		m_pPhysicsShell->SetRagDoll(); //пїЅпїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅ пїЅ пїЅпїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅ cbClassRagDoll
 
 		if (!is_imotion(m_interactive_motion)) //!m_flags.test(fl_use_death_motion)
 			m_pPhysicsShell->InterpolateGlobalTransform(&mXFORM);
@@ -1157,6 +1160,7 @@ void CCharacterPhysicsSupport::CreateShell(CObject* who, Fvector& dp, Fvector& v
 	R_ASSERT2(m_physics_skeleton, "No skeleton created!!");
 	m_pPhysicsShell = m_physics_skeleton;
 	m_physics_skeleton = NULL;
+	GammaGore::fell(m_EntityAlife);
 	m_pPhysicsShell->set_Kinematics(K);
 	m_pPhysicsShell->RunSimulation();
 	m_pPhysicsShell->mXFORM.set(mXFORM);

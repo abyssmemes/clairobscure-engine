@@ -123,7 +123,7 @@ function on_game_start()
         smr_pop.smr_handle_spawn=function(section,camp,...)
             local own=wanted[camp.id]
             wanted[camp.id]=nil
-            return give(own or section,camp,...)
+            return give(own or clair_life and clair_life.born(section,camp) or section,camp,...)
         end
     end
     RegisterScriptCallback("actor_on_update",update)

@@ -546,6 +546,18 @@ in: >, !interface:text, !part:text, !texture:text
 out: >
 run: gre_ui.set_picture($interface, $part, $texture)
 
+[ui_person] Interface / Show a living person | model 3d doll character window ui
+about: The person stands inside a picture of the window as they look now, the mouse turns them
+in: >, !interface:text, !part:text, who:object
+out: >
+run: gre_ui.set_model($interface, $part, B.object($who))
+
+[ui_model] Interface / Show a model | 3d doll thing window ui
+about: Any model of the project inside a picture of the window, with a weapon in the hands when it has them
+in: >, !interface:text, !part:text, !model:text, weapon:text=
+out: >
+run: gre_ui.set_model($interface, $part, $model, $weapon)
+
 [ui_part] Interface / Show or hide a part | visible window ui
 in: >, !interface:text, !part:text, shown:flag=true
 out: >
@@ -903,3 +915,60 @@ run: gre_people.loop($name, $sound, $place, $volume)
 in: >, !name:text=loop
 out: >
 run: gre_people.hush($name)
+
+[camp_taken] A-Life / A camp is taken | capture owner war land
+about: People of one faction have taken a camp from their enemies, near the player or far away
+out: >, camp:text, by:text, from:text
+on: clair_camp_taken(camp, by, from)
+
+[war_between] A-Life / A war begins or ends | conflict blood peace
+about: So much blood was shed between two factions that they hunt each other
+out: >, a:text, b:text, begins:flag
+on: clair_war(a, b, begins)
+
+[he_remembers] People / A person remembers something | memory acquaintance feeling
+about: Healed, fought beside, traded, hit, killed: a person has learned something new about the player
+out: >, who:object, what:text, feeling:number
+on: clair_remembers(who, what, feeling)
+
+[ai_why] A-Life / Why the squad goes | reason goal supply rest loot hunt avenge help capture passing
+about: The reason of the squad of this person: supply, rest, loot, hunt, avenge, help, capture, passing or walk
+in: who:object
+out: why:text
+is: clair_life and clair_life.why(B.id($who)) or ""
+
+[camp_owner] A-Life / Whose camp it is | owner land faction
+about: The faction that holds the camp, empty when nobody does
+in: !camp:text
+out: owner:text
+is: clair_life and SIMBOARD.smarts_by_names[$camp] and clair_life.owner(SIMBOARD.smarts_by_names[$camp].id) or ""
+
+[ai_feeling] People / What a person thinks of the player | memory relation friend
+about: From -100, a blood enemy, to 100, a friend. 0 for a stranger
+in: who:object
+out: feeling:number
+is: clair_life and clair_life.feeling(B.id($who)) or 0
+
+[ai_remember] People / Let a person remember | memory acquaintance
+about: As if this has just happened between the person and the player
+in: >, who:object, !what:choice(healed|fought|traded|hit|killed)
+out: >
+run: if clair_life then clair_life.remember(B.object($who), $what) end
+
+[ai_trait] People / Character | trait brave greedy loyal
+about: From -1 to 1, the same from birth to death
+in: who:object, !what:choice(brave|greedy|loyal)
+out: how:number
+is: clair_life and clair_life.trait(B.id($who), ({brave=0,greedy=1,loyal=2})[$what]) or 0
+
+[ai_grow] People / Give experience | rank growth
+about: Points of rank, more or less of them by the table of growth
+in: >, who:object, points:number=100
+out: >
+run: if clair_life then clair_life.grow(B.id($who), $points) end
+
+[limb_off] People / Tear off a limb | gore cut arm leg head
+about: As a strong hit does: a dead body loses the part, a living one also drops the weapon, runs or falls
+in: >, who:object, !joint:choice(bip01_head|bip01_l_upperarm|bip01_r_upperarm|bip01_l_forearm|bip01_r_forearm|bip01_l_hand|bip01_r_hand|bip01_l_thigh|bip01_r_thigh|bip01_l_calf|bip01_r_calf|bip01_tail), force:number=1
+out: >
+run: if clair and clair.cut then clair.cut(B.object($who), $joint, $force) end

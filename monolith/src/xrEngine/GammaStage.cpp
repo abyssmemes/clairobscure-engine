@@ -8,6 +8,7 @@
 #include "../xrCore/GammaPulse.h"
 
 ENGINE_API GammaStage gamma_stage;
+ENGINE_API GammaStage gamma_doll;
 ENGINE_API GammaLoading gamma_loading;
 
 extern ENGINE_API BOOL g_appLoaded;

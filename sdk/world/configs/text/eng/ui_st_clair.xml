@@ -61,4 +61,23 @@
 	<string id="clair_play"><text>Play</text></string>
 	<string id="ui_mm_sound_general_menu_music"><text>Music in the main menu</text></string>
 	<string id="ui_mm_sound_general_menu_music_desc"><text>Plays in the main menu with a minute between the pieces. Put your own mp3, m4a, flac, wav and wma files into appdata\clair\music.</text></string>
+	<string id="clair_radio"><text>Rumours</text></string>
+	<string id="clair_news_war"><text>Blood for blood: %s and %s are at war.</text></string>
+	<string id="clair_news_peace"><text>%s and %s are tired of the war, it is quieter now.</text></string>
+	<string id="clair_news_camp"><text>"%s" is held by %s now. Before that it was the land of %s.</text></string>
+	<string id="clair_news_death"><text>A big fight: %s lost people to %s. The place: %s.</text></string>
+	<string id="clair_mem_ask"><text>Do you remember me?</text></string>
+	<string id="clair_mem_ok"><text>I see.</text></string>
+	<string id="clair_mem_friend"><text>One does not forget a person like you.</text></string>
+	<string id="clair_mem_good"><text>I do, of course.</text></string>
+	<string id="clair_mem_bad"><text>I do. And not from your best side.</text></string>
+	<string id="clair_mem_foe"><text>I do. Better if we had not met.</text></string>
+	<string id="clair_mem_today"><text>Today</text></string>
+	<string id="clair_mem_lately"><text>The other day</text></string>
+	<string id="clair_mem_long"><text>Long ago</text></string>
+	<string id="clair_mem_healed"><text> you helped a wounded man out.</text></string>
+	<string id="clair_mem_fought"><text> we fought side by side.</text></string>
+	<string id="clair_mem_traded"><text> we traded.</text></string>
+	<string id="clair_mem_hit"><text> you shot at me.</text></string>
+	<string id="clair_mem_killed"><text> you killed a friend of mine, the name was %s.</text></string>
 </string_table>

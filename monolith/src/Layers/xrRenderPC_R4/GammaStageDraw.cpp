@@ -48,7 +48,7 @@ ref_texture grounds[7];
 struct Gpu
 {
 	ID3D11VertexShader *scene = nullptr, *sway = nullptr, *screen = nullptr;
-	ID3D11PixelShader *solid = nullptr, *cut = nullptr, *cutShadow = nullptr, *light = nullptr, *last = nullptr, *still = nullptr, *ground = nullptr, *blood = nullptr;
+	ID3D11PixelShader *solid = nullptr, *cut = nullptr, *cutShadow = nullptr, *light = nullptr, *last = nullptr, *still = nullptr, *doll = nullptr, *ground = nullptr, *blood = nullptr;
 	ID3D11InputLayout* layout = nullptr;
 	ID3D11Buffer* constants = nullptr;
 	ID3D11SamplerState *close = nullptr, *wide = nullptr, *compare = nullptr;
@@ -68,6 +68,7 @@ ID3D11Buffer *vb = nullptr, *ib = nullptr;
 std::vector<Part> parts;
 shared_str loaded;
 u32 lastTime = 0;
+GammaStage* now = &gamma_stage; // the one that is drawn
 float clock = 0;
 
 ID3DBlob* compile(const char* entry, const char* target, bool cut = false, bool sway = false)
@@ -102,6 +103,7 @@ bool create()
 	pixel("sceneShadowPS", gpu.cutShadow, true);
 	pixel("lightPS", gpu.light);
 	pixel("lastPS", gpu.last);
+	pixel("dollPS", gpu.doll);
 	pixel("stillPS", gpu.still);
 	if (ID3DBlob* b = compile("sceneVS", "vs_5_0"))
 	{
@@ -182,9 +184,8 @@ void dropTargets()
 	_RELEASE(gpu.shadow);
 	gpu.width = gpu.height = 0;
 }
-bool targets()
+bool targets(u32 w, u32 h)
 {
-	const u32 w = Device.dwWidth, h = Device.dwHeight;
 	if (gpu.width == w && gpu.height == h) return true;
 	dropTargets();
 	bool ok = target(gpu.place, w, h, DXGI_FORMAT_R16G16B16A16_FLOAT) && target(gpu.colour, w, h, DXGI_FORMAT_R8G8B8A8_UNORM) &&
@@ -405,7 +406,7 @@ void prepare(GammaStage::Model& m)
 		if (IKinematicsAnimated* a = m.made->dcast_PKinematicsAnimated())
 		{
 			play(a, m.motions, false);
-			if (m.size == 0 && m.holder < 0 && m.pose < 0 && gamma_stage.scenery.size())
+			if (m.size == 0 && m.holder < 0 && m.pose < 0 && now->scenery.size())
 			{
 				static std::map<std::string, float> known;
 				const std::string key = std::string(*m.visual) + ' ' + (m.motions.size() ? *m.motions : "");
@@ -440,7 +441,7 @@ void place(const GammaStage::Model& m, Fmatrix& to)
 	if (m.holder >= 0)
 	{
 		// as the weapons of the game are held: between the two hands
-		const auto& who = gamma_stage.models[m.holder];
+		const auto& who = now->models[m.holder];
 		IKinematics* k = who.ready && !who.hidden ? who.made->dcast_PKinematics() : nullptr;
 		const u16 r = k ? k->LL_BoneID("bip01_r_finger1") : BI_NONE, l = k ? k->LL_BoneID("bip01_l_finger1") : BI_NONE;
 		to.scale(0, 0, 0);
@@ -543,7 +544,7 @@ void scene(bool shadow)
 	const u32 stride = Point, offset = 0;
 	x->IASetVertexBuffers(0, 1, &vb, &stride, &offset);
 	x->IASetIndexBuffer(ib, DXGI_FORMAT_R32_UINT, 0);
-	const bool wind = gamma_stage.wind > 0;
+	const bool wind = now->wind > 0;
 	for (Part& p : parts)
 	{
 		if (shadow && p.blood) continue;
@@ -595,13 +596,14 @@ void view(u32 w, u32 h)
 }
 }
 
-void draw(GammaStage& stage, ID3DRenderTargetView* to)
+static void picture(GammaStage& stage, ID3DRenderTargetView* to, u32 wide, u32 tall_, float aspect)
 {
-	if (!create() || !targets()) return;
+	if (!create() || !targets(wide, tall_)) return;
+	now = &stage;
 	GammaTextures::update();
-	const u32 now = GetTickCount();
-	const float dt = clampr(float(now - lastTime) * .001f, 0.f, .1f);
-	lastTime = now;
+	const u32 ticks = GetTickCount();
+	const float dt = clampr(float(ticks - lastTime) * .001f, 0.f, .1f);
+	lastTime = ticks;
 	clock += dt;
 	scenery(stage);
 	bool more = !stage.hold;
@@ -622,7 +624,7 @@ void draw(GammaStage& stage, ID3DRenderTargetView* to)
 	}
 
 	auto* x = HW.pContext;
-	const float w = float(gpu.width), h = float(gpu.height);
+	const float w = float(gpu.width), h = float(gpu.height), side_ = aspect > 0 ? aspect : w / h;
 	const u32 phase = RImplementation.phase;
 	const Fmatrix oldV = Device.mView, oldP = Device.mProject, oldF = Device.mFullTransform;
 	const Fvector oldEye = Device.vCameraPosition, oldFront = Device.vCameraDirection, oldTop = Device.vCameraTop, oldRight = Device.vCameraRight;
@@ -635,7 +637,7 @@ void draw(GammaStage& stage, ID3DRenderTargetView* to)
 	Fmatrix V, P;
 	V.build_camera_dir(stage.eye, front, up);
 	const float farSide = stage.scenery.size() ? 260.f : 60.f;
-	P.build_projection(deg2rad(stage.fov), h / w, .05f, farSide * 1.5f);
+	P.build_projection(deg2rad(stage.fov), 1 / side_, .05f, farSide * 1.5f);
 	P._31 += stage.shift; // the middle of the picture goes aside
 	P._32 += stage.rise;
 	c.view = V;
@@ -653,7 +655,7 @@ void draw(GammaStage& stage, ID3DRenderTargetView* to)
 	c.look.set(stage.shade, stage.grain, w, h);
 	c.air.set(stage.night, stage.cover, stage.rain, stage.flash);
 	c.bits.set(stage.wind, stage.leaves, stage.flies, stage.dust);
-	c.frame.set(stage.shift, stage.rise, tall * w / h, tall);
+	c.frame.set(stage.shift, stage.rise, tall * side_, tall);
 
 	// --- what the light sees
 	Fvector side;
@@ -731,7 +733,13 @@ void draw(GammaStage& stage, ID3DRenderTargetView* to)
 		}
 
 	screen(gpu.light, gpu.lit.write, {gpu.place.read, gpu.colour.read, gpu.shadowRead});
-	screen(gpu.last, to, {gpu.lit.read});
+	if (&stage == &gamma_doll)
+	{
+		view(gpu.width / 2, gpu.height / 2);
+		screen(gpu.doll, to, {gpu.lit.read, gpu.place.read});
+		RCache.set_RT(nullptr, 0);
+	}
+	else screen(gpu.last, to, {gpu.lit.read});
 
 	RImplementation.phase = phase;
 	Device.mView = oldV;
@@ -744,6 +752,15 @@ void draw(GammaStage& stage, ID3DRenderTargetView* to)
 	RCache.set_xform_world(Fidentity);
 	RCache.set_xform_view(oldV);
 	RCache.set_xform_project(oldP);
+}
+
+void draw(GammaStage& stage, ID3DRenderTargetView* to) { picture(stage, to, Device.dwWidth, Device.dwHeight, 0); }
+void doll(GammaStage& stage, ID3DRenderTargetView* to)
+{
+	static u32 frame = 0;
+	if (frame == Device.dwFrame) return;
+	frame = Device.dwFrame;
+	picture(stage, to, DollWide * 2, DollTall * 2, stage.aspect); // four points for each one of the picture
 }
 
 void keep(ID3DBaseTexture* picture)
@@ -791,6 +808,7 @@ void close()
 	_RELEASE(gpu.blood);
 	_RELEASE(gpu.light);
 	_RELEASE(gpu.last);
+	_RELEASE(gpu.doll);
 	_RELEASE(gpu.still);
 	_RELEASE(gpu.layout);
 	_RELEASE(gpu.constants);

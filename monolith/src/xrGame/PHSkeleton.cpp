@@ -193,8 +193,14 @@ void CPHSkeleton::SaveNetState(NET_Packet& P)
 	/////////////////////////////////////
 
 	u16 bones_number = obj->PHGetSyncItemsNumber();
+	// parts that were torn off are not built again when the body comes back
+	const bool body = K && pPhysicsShell && pPhysicsShell->get_ElementsNumber() == bones_number;
+	auto lost = [&](u16 i) { const u16 bone = body ? pPhysicsShell->get_ElementByStoreOrder(i)->m_SelfID : BI_NONE; return bone < 64 && bone < K->LL_BoneCount() && !K->LL_GetBoneVisible(bone); };
+	u16 kept = 0;
 	for (u16 i = 0; i < bones_number; i++)
 	{
+		if (lost(i)) continue;
+		++kept;
 		SPHNetState state;
 		obj->PHGetSyncItem(i)->get_State(state);
 		Fvector& p = state.position;
@@ -213,10 +219,11 @@ void CPHSkeleton::SaveNetState(NET_Packet& P)
 	P.w_vec3(min);
 	P.w_vec3(max);
 
-	P.w_u16(bones_number);
+	P.w_u16(kept);
 
 	for (u16 i = 0; i < bones_number; i++)
 	{
+		if (lost(i)) continue;
 		SPHNetState state;
 		obj->PHGetSyncItem(i)->get_State(state);
 		state.net_Save(P, min, max);

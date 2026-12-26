@@ -61,4 +61,23 @@
 	<string id="clair_play"><text>Играть</text></string>
 	<string id="ui_mm_sound_general_menu_music"><text>Музыка в главном меню</text></string>
 	<string id="ui_mm_sound_general_menu_music_desc"><text>Играет в главном меню с перерывами в минуту. Свои файлы mp3, m4a, flac, wav и wma кладите в папку appdata\clair\music.</text></string>
+	<string id="clair_radio"><text>Слухи</text></string>
+	<string id="clair_news_war"><text>Кровь за кровь: %s и %s объявили друг другу войну.</text></string>
+	<string id="clair_news_peace"><text>%s и %s устали воевать, стало тише.</text></string>
+	<string id="clair_news_camp"><text>«%s» теперь держит группировка %s. Раньше там были %s.</text></string>
+	<string id="clair_news_death"><text>Большая драка: группировка %s потеряла людей, их враг — %s. Место: %s.</text></string>
+	<string id="clair_mem_ask"><text>Помнишь меня?</text></string>
+	<string id="clair_mem_ok"><text>Понятно.</text></string>
+	<string id="clair_mem_friend"><text>Такого человека не забудешь.</text></string>
+	<string id="clair_mem_good"><text>Помню, как же.</text></string>
+	<string id="clair_mem_bad"><text>Помню. И не с лучшей стороны.</text></string>
+	<string id="clair_mem_foe"><text>Помню. Лучше бы нам не встречаться.</text></string>
+	<string id="clair_mem_today"><text>Сегодня</text></string>
+	<string id="clair_mem_lately"><text>На днях</text></string>
+	<string id="clair_mem_long"><text>Давно уже</text></string>
+	<string id="clair_mem_healed"><text> ты вытащил раненого из беды.</text></string>
+	<string id="clair_mem_fought"><text> мы дрались вместе.</text></string>
+	<string id="clair_mem_traded"><text> мы торговали.</text></string>
+	<string id="clair_mem_hit"><text> ты стрелял в меня.</text></string>
+	<string id="clair_mem_killed"><text> ты убил моего товарища, его звали %s.</text></string>
 </string_table>

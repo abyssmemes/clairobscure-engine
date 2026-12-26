@@ -5,9 +5,15 @@ local line			-- what is said now: {g = , c = , t = , words = , answers = , ways 
 local first			-- a conversation begun by a blueprint: {who = , g = , c = , t = , at = }
 local partner
 
+local others = {}	-- what scripts have to say: a function of the person gives a topic, words and an answer
+function also(f) others[#others + 1] = f end
 function topics(npc)
 	partner = npc:id()
 	list = gre_bp.topics(partner)
+	for _, f in ipairs(others) do
+		local text, words, answer = f(npc)
+		if text then list[#list + 1] = {text = text, words = words, answer = answer} end
+	end
 	if first and first.who == partner then table.insert(list, 1, first) end
 	return #list
 end
@@ -31,6 +37,8 @@ end
 
 local function resume(one, to)
 	line = nil
+	if one.words then line = {words = one.words, answers = {one.answer or "..."}, ways = {}} return end
+	if not one.g then return end
 	gre_bp.go(one.g, one.c, one.t, to)
 end
 -- The first answer or a topic is chosen before the next words are asked for

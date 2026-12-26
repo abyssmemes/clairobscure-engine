@@ -263,6 +263,14 @@ float4 lastPS(Q i) : SV_Target
 	return float4(saturate(col), 1);
 }
 
+// --- a model in a window: no room around it, smooth edges
+float4 dollPS(Q i) : SV_Target
+{
+	int2 at = int2(i.h.xy) * 2; float3 s = 0; float n = 0;
+	[unroll] for (int y = 0; y < 2; ++y) [unroll] for (int x = 0; x < 2; ++x) { float on = texC.Load(int3(at + int2(x, y), 0)).z > .01; s += texP.Load(int3(at + int2(x, y), 0)).rgb * on; n += on; }
+	return float4(saturate(s / max(n, 1)), n / 4);
+}
+
 // --- the last picture of the game under the menu
 float4 stillPS(Q i) : SV_Target
 {

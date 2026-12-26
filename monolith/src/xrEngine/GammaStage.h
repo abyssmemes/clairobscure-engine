@@ -37,12 +37,15 @@ struct GammaStage
 	xr_vector<float> ground; // heights of the scenery, a metre between them, from -Ground to Ground
 	enum { Ground = 100 };
 	float reach = 60; // half of the side of the square that casts shadows
+	float aspect = 0; // of the window, 0 - as the screen
 	bool hold = false; // no new models now, the renderer is in the middle of something
 	bool slow = false; // one new model for a picture
 	bool on = false, still = false; // still: the last picture of the game, without colours, instead of the stage
 };
 
 extern ENGINE_API GammaStage gamma_stage;
+// The same for a window of the interface: drawn into the texture $user$clair_doll, that any picture of a window may show
+extern ENGINE_API GammaStage gamma_doll;
 
 // The picture while a world is read: things of the game to turn around, a sign that breathes and per cent.
 struct ENGINE_API GammaLoading

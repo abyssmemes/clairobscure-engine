@@ -180,4 +180,25 @@
 	<string id="ui_mcm_gre_graphics_halo">
 		<text>Soft light around lamps</text>
 	</string>
+	<string id="ui_mcm_gre_graphics_bodies">
+		<text>Bodies</text>
+	</string>
+	<string id="ui_mcm_gre_graphics_gore">
+		<text>Limbs that come off</text>
+	</string>
+	<string id="gre_graphics_gore_lst_0">
+		<text>Off</text>
+	</string>
+	<string id="gre_graphics_gore_lst_1">
+		<text>On</text>
+	</string>
+	<string id="ui_mcm_gre_graphics_inventory_person">
+		<text>Person in the inventory</text>
+	</string>
+	<string id="gre_graphics_inventory_person_lst_0">
+		<text>Hidden</text>
+	</string>
+	<string id="gre_graphics_inventory_person_lst_1">
+		<text>Shown</text>
+	</string>
 </string_table>

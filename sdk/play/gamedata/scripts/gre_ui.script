@@ -2,6 +2,7 @@
 -- gui_<name>.script, built beside, tells which parts a window has. Blueprints open the windows and hear their buttons.
 local defs, shown = {}, {}
 local ready
+models = nil -- the window that has a living model in it
 
 class "gre_ui_window" (CUIScriptWnd)
 function gre_ui_window:__init(d) super()
@@ -38,6 +39,10 @@ function gre_ui_window:__init(d) super()
 		end
 	end
 end
+function gre_ui_window:Update()
+	CUIScriptWnd.Update(self)
+	if models == self.d.name then gre_doll.update() end
+end
 function gre_ui_window:OnKeyboard(key, action)
 	if CUIScriptWnd.OnKeyboard(self, key, action) then return true end
 	if key == DIK_keys.DIK_ESCAPE and action == ui_events.WINDOW_KEY_PRESSED then hide(self.d.name) return true end
@@ -61,6 +66,7 @@ function hide(name, quiet)
 	local w = shown[name]
 	if not w then return end
 	shown[name] = nil
+	if models == name then models = nil gre_doll.hide() end
 	if w.d.cursor then w:HideDialog() else get_hud():RemoveDialogToRender(w) end
 	if not quiet then SendScriptCallback("gre_ui_closed", name) end
 end
@@ -78,6 +84,10 @@ function set_text(name, id, text)
 	if kind == "input" then p:SetText(text) else p:TextControl():SetText(game.translate_string(text)) end
 end
 function set_picture(name, id, texture) local p = part(name, id) if p then p:InitTexture(texture) end end
+function set_model(name, id, what, gun)
+	local p = part(name, id)
+	if p and what then gre_doll.show(p, what, gun ~= "" and gun or nil) models = name end
+end
 function set_value(name, id, v)
 	local p, kind = part(name, id)
 	if not p then return end

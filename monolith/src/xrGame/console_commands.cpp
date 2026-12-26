@@ -2322,12 +2322,18 @@ public:
 
 #include "GammaMemo.h"
 #include "GammaSquad.h"
+#include "GammaRanks.h"
 #include "GammaBeasts.h"
+#include "GammaGore.h"
 void CCC_RegisterCommands()
 {
 	extern ENGINE_API int gre_ai_budget;
 	CMD4(CCC_Integer, "gre_ai_budget", &gre_ai_budget, 0, 66); // milliseconds of a frame for the thoughts of all creatures, 0 as before
 	CMD4(CCC_Integer, "gre_beasts", &GammaBeasts::enabled, 0, 1); // beasts give way to the stronger, hunt and fear by the table
+	static int inventory_person = 1;
+	CMD4(CCC_Integer, "gre_inventory_person", &inventory_person, 0, 1); // the player stands beside the bag, read by the scripts
+	CMD4(CCC_Integer, "gre_gore", &GammaGore::enabled, 0, 2); // limbs come off, 2 also writes to the log
+	CMD4(CCC_Integer, "gre_ranks", &GammaRanks::enabled, 0, 2); // experience of fighters, 2 also writes to the log
 	CMD4(CCC_Integer, "gre_squads", &GammaSquad::enabled, 0, 2); // squads keep a front and go around the enemy, 2 also writes to the log
 	CMD4(CCC_Integer, "gre_ai_rest", &GammaMemo::rest, 0, 1000); // milliseconds, how long an answer of the scripts about another creature is kept
 	//Not needed for a singleplayer-only mod
