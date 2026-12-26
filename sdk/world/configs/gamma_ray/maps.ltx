@@ -1,0 +1,15 @@
+; Maps offered when a new world is made. An addon adds its own in mod_maps_<name>.ltx:
+; ![maps] with the name of its section, and the section itself
+[maps]
+zone
+
+[zone]
+; names and words are ids of the text tables
+name = clair_map_zone
+text = clair_map_zone_text
+; the file of spawns\, it knows the levels of the map
+spawn = all
+; the player chooses a place to start from new_game_start_locations.ltx
+starts = true
+; clair_mode_<name> and clair_mode_<name>_text; the scripts ask clair_worlds.mode()
+modes = story, free, survival, azazel, warfare

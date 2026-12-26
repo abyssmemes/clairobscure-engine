@@ -66,7 +66,9 @@ bool microphone(bool on, LPCSTR device)
 {
 	if (ear) { alcCaptureStop(ear); alcCaptureCloseDevice(ear); ear = nullptr; }
 	if (!on) return true;
-	ear = alcCaptureOpenDevice(device && *device ? device : nullptr, Rate, AL_FORMAT_MONO16, Rate / 2);
+	const bool chosen = device && *device && xr_strcmp(device, "usual");
+	if (chosen) ear = alcCaptureOpenDevice(device, Rate, AL_FORMAT_MONO16, Rate / 2);
+	if (!ear) ear = alcCaptureOpenDevice(nullptr, Rate, AL_FORMAT_MONO16, Rate / 2);
 	if (!ear) { Msg("! GRE voice: there is no microphone"); return false; }
 	alcCaptureStart(ear);
 	return true;

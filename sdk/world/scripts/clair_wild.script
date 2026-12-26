@@ -80,6 +80,7 @@ local function look()
 end
 
 local function update()
+    if gre_coop and gre_coop.guest() then return end -- the host counts it
     if time_global()<next_look then return end
     next_look=time_global()+4000
     look()

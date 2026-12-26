@@ -507,6 +507,7 @@ end
 
 local was_surge,last=false,nil
 local function update()
+    if gre_coop and gre_coop.guest() then return end -- the host counts it
     if not next(read()) then return end
     local t=time_global()
     if #todo>0 then learn() end

@@ -1,0 +1,284 @@
+-- Friends: the window in the menu of a running game, the page of the PDA for words, a line for words at a key, the button
+-- of the voice. Nothing of it is seen while the world is not open; the choices are console commands coop_...
+
+local function t(id) return clair_ui.t(id) end
+local function console(name) return get_console():get_integer("coop_" .. name) end
+local function set(name, v) exec_console_cmd("coop_" .. name .. " " .. tostring(v)) end
+
+-- why the last road to a friend ended, for the page of the menu
+local reason, on_road = "", false
+function why() return reason end
+function coming() return on_road end
+
+local quiet = {} -- by name: those whose voice is not wanted
+local function hush()
+	for _, p in ipairs(gre_coop.players()) do clair_net.mute(p.id, quiet[p.name] == true) end
+end
+
+class "UIFriends" (CUIScriptWnd)
+function UIFriends:__init(owner) super()
+	self.owner, self.count = owner, 0
+	self:SetWndRect(Frect():set(0, 0, 1024, 768))
+	self:Enable(true)
+	self:fill()
+end
+function UIFriends:name()
+	self.count = self.count + 1
+	return "clair_f_" .. self.count
+end
+function UIFriends:choice(...) return clair_ui.choice(self, ...) end
+function UIFriends:word(kind, x, y, w, h, text, act, owner) return clair_ui.button(self, owner or self.page, self:name(), kind, x, y, w, h, text, act) end
+function UIFriends:again() self.after = true end
+
+local function key_of_people()
+	local s = tostring(clair_net.state())
+	for _, p in ipairs(gre_coop.players()) do s = s .. p.id .. p.name end
+	return s
+end
+function UIFriends:fill()
+	local u, x, N = clair_ui, 92 * clair_ui.kx(), clair_net
+	if self.page then self:DetachChild(self.page) end
+	self.page = CUIStatic()
+	self.page:SetAutoDelete(true)
+	self.page:SetWndRect(Frect():set(0, 0, 1024, 768))
+	self:AttachChild(self.page)
+	self.hints, self.kept, self.nick, self.about = {}, {}, nil, nil
+	self.seen = key_of_people()
+	local page = self.page
+	u.picture(page, "plate", 0, 0, 1024, 768, 150, 0)
+	u.picture(page, "shade", 0, 0, 760, 768, 235)
+	u.label(page, "title", x, 84, 500, 48, t("clair_friends"))
+	local yes = {{t("clair_no"), 0}, {t("clair_yes"), 1}}
+	local y = 160
+	if N.state() == 0 then
+		u.label(page, "small", x, y, 300, 16, t("clair_friend_name"))
+		self.nick = u.edit(self, page, self:name(), x, y + 18, 300, 30, gre_coop.my_name())
+		y = y + 66
+		local many = {}
+		for i = 2, 30 do many[#many + 1] = {tostring(i), i} end
+		y = self:choice(x, y, 300, t("clair_most"), many, console("most") - 1, function(v) set("most", v) end)
+		y = self:choice(x, y, 300, t("clair_router"), yes, console("router") + 1, function(v) set("router", v) end)
+		u.label(page, "small", x, y, 300, 60, t("clair_router_text"))
+		self:word("menu", x, 590, 420, 40, t("clair_open"), function(w)
+			set("name", w.nick:GetText())
+			w.failed = not gre_coop.open()
+			w:again()
+		end)
+		if self.failed then u.label(page, "text", x, 545, 420, 30, t("clair_open_failed")) end
+	elseif N.state() == 1 then
+		u.label(page, "small", x, y, 300, 16, t("clair_invitation"))
+		self.code = u.label(page, "text", x, y + 18, 330, 70, "")
+		self:word("text", x, y + 88, 300, 22, t("clair_copy"), function() N.copy(N.invite()) end)
+		self.about = u.label(page, "small", x, y + 112, 330, 50, "")
+		y = y + 168
+		self:word("menu", x, 590, 420, 40, t("clair_close"), function(w) N.leave() w:again() end)
+	else
+		u.label(page, "text", x, y, 330, 60, t("clair_guest_text"))
+		y = y + 66
+	end
+	if N.state() ~= 2 then
+		y = self:choice(x, y, 300, t("clair_friendly_fire"), yes, console("friendly_fire") + 1, function(v) gre_coop.friendly_fire(v == 1) end)
+	end
+	y = self:choice(x, y, 300, t("clair_map_show"), yes, console("map_show") + 1, function(v) set("map_show", v) end)
+	self:word("menu", x, 640, 320, 40, t("clair_back"), function(w) w:quit() end)
+
+	if N.state() == 0 then return end
+	local rx = 480
+	u.label(page, "head", rx, 160, 260, 30, t("clair_here_now"))
+	local list = u.scroll(page, rx, 200, 270, 480)
+	local others = gre_coop.players()
+	for _, p in ipairs(others) do
+		local row = CUIStatic()
+		row:SetWndSize(vector2():set(250, 28))
+		u.label(row, "text", 0, 4, 160, 22, p.name)
+		self:word("text", 165, 2, 85, 22, t(quiet[p.name] and "clair_hear" or "clair_mute"), function(w)
+			quiet[p.name] = not quiet[p.name] or nil
+			hush()
+			w:again()
+		end, row)
+		list:AddWindow(row, true)
+		row:SetAutoDelete(false)
+		self.kept[#self.kept + 1] = row
+	end
+	if #others == 0 then u.label(page, "small", rx, 200, 260, 30, t("clair_nobody")) end
+end
+function UIFriends:Update()
+	CUIScriptWnd.Update(self)
+	if self.after or key_of_people() ~= self.seen then self.after = nil self:fill() return end
+	if self.about then
+		local said = clair_net.router()
+		self.about:SetText(t("clair_router_" .. (said ~= "" and said or "off")))
+		local s = clair_net.invite()
+		if s ~= self.shown then self.shown = s self.code:SetText((s:gsub("(" .. string.rep(".", 26) .. ")", "%1\\n"))) end
+	end
+end
+function UIFriends:quit()
+	self.owner:ShowDialog(true)
+	self:HideDialog()
+	self.owner:Show(true)
+end
+function UIFriends:OnKeyboard(key, act)
+	if CUIScriptWnd.OnKeyboard(self, key, act) then return true end
+	if act == ui_events.WINDOW_KEY_PRESSED and key == DIK_keys.DIK_ESCAPE then self:quit() return true end
+	return false
+end
+function open(menu)
+	menu.friends_dlg = UIFriends(menu)
+	menu.friends_dlg:ShowDialog(true)
+	menu:HideDialog()
+	menu:Show(false)
+end
+
+-- --- words: a page of the PDA
+local function line_of(w) return (w.own and "%c[255,150,150,150]" or "%c[255,226,226,226]") .. w.who .. "%c[255,196,196,196]  " .. w.text end
+class "UIWords" (CUIScriptWnd)
+function UIWords:__init() super()
+	self:SetWndRect(Frect():set(0, 0, 1024, 768))
+	local u = clair_ui
+	u.picture(self, "plate", 28, 41, 764, 667, 215, 14)
+	self.list = u.scroll(self, 46, 92, 728, 554)
+	self.input = u.edit(self, self, "clair_words", 46, 662, 640, 30, "", 200)
+	u.button(self, self, "clair_words_send", "text", 700, 662, 80, 30, t("clair_send"), function(w) w:say() end)
+	self:AddCallback("clair_words", ui_events.EDIT_TEXT_COMMIT, function(w) w:say() end, self)
+	self:fill()
+end
+function UIWords:say()
+	gre_coop.chat(self.input:GetText())
+	self.input:SetText("")
+end
+function UIWords:fill()
+	self.list:Clear()
+	self.last = gre_coop.words[#gre_coop.words]
+	local high = 0
+	for _, w in ipairs(gre_coop.words) do
+		local l = clair_ui.label(nil, "text", 0, 0, 700, 22, line_of(w))
+		l:AdjustHeightToText()
+		l:SetWndSize(vector2():set(700, l:GetHeight() + 6))
+		high = high + l:GetHeight()
+		self.list:AddWindow(l, true)
+		l:SetAutoDelete(true)
+	end
+	self.list:SetScrollPos(math.max(0, high - 554)) -- the last words are seen
+end
+function UIWords:Update()
+	CUIScriptWnd.Update(self)
+	if gre_coop.words[#gre_coop.words] ~= self.last then self:fill() end
+end
+local page
+function get_ui()
+	page = page or UIWords()
+	return page
+end
+
+-- The button of the page stands among the others only while friends are here; the others move together then
+local old_places
+local function tab()
+	local pda = ActorMenu.get_pda_menu()
+	local tabs = pda and pda:GetTabControl()
+	local own = tabs and tabs:GetButtonById("eptClairWords")
+	if not own then return end
+	local want = gre_coop.active()
+	if own:IsShown() == want then return end
+	own:Show(want)
+	local all = {"eptTasks", "eptTaskboard", "eptRanking", "eptRelations", "eptContacts", "eptEncyclopedia", "eptRadio", "eptLogs", "eptClairWords"}
+	local there = {}
+	for _, id in ipairs(all) do
+		local b = tabs:GetButtonById(id)
+		if b and (id ~= "eptClairWords" or want) then there[#there + 1] = b end
+	end
+	if not old_places then
+		old_places = {}
+		for i, b in ipairs(there) do old_places[i] = {b:GetWndPos().x, b:GetWidth()} end
+	end
+	local n = #there
+	for i, b in ipairs(there) do
+		local o = old_places[i]
+		local w = want and 555 / n + 9 or o[2]
+		b:SetWndPos(vector2():set(want and (i - 1) * 555 / n or o[1], 0))
+		b:SetWndSize(vector2():set(w, 27))
+	end
+	if not want and pda:GetActiveSection() == "eptClairWords" then pda:SetActiveSubdialog("eptTasks") end
+end
+
+-- --- one line at a key
+class "UILine" (CUIScriptWnd)
+function UILine:__init() super()
+	self:SetWndRect(Frect():set(0, 0, 1024, 768))
+	clair_ui.picture(self, "plate", 300, 640, 424, 34, 200, 14)
+	self.input = clair_ui.edit(self, self, "clair_line", 304, 642, 416, 30, "", 200)
+	self:AddCallback("clair_line", ui_events.EDIT_TEXT_COMMIT, function(w) gre_coop.chat(w.input:GetText()) w:HideDialog() end, self)
+	self.input:CaptureFocus(true)
+end
+function UILine:OnKeyboard(key, act)
+	if act == ui_events.WINDOW_KEY_PRESSED and key == DIK_keys.DIK_ESCAPE then self:HideDialog() return true end
+	return CUIScriptWnd.OnKeyboard(self, key, act)
+end
+local line
+
+local function key(name, usual) return ui_mcm and ui_mcm.get("clair_coop/" .. name) or usual end
+local function key_down(k)
+	if not gre_coop.active() then return end
+	if k == key("talk", DIK_keys.DIK_C) then clair_net.talk(true) end
+	if k == key("words_key", DIK_keys.DIK_RETURN) and not (line and line:IsShown()) then
+		line = UILine()
+		line:ShowDialog(true)
+	end
+end
+local function key_up(k) if gre_coop.active() and k == key("talk", DIK_keys.DIK_C) then clair_net.talk(false) end end
+
+local function tip(text) if db.actor and news_manager then news_manager.send_tip(db.actor, text, nil, nil, 6000) end end
+local function event(what, who, text)
+	if what == "joined" then reason, on_road = "", false end
+	if what == "coming" then on_road = true end
+	if what == "closed" then reason, on_road = text, false end
+	if what == "here" and gre_coop.host() then tip(string.format(t("clair_came"), text)) end
+	if what == "left" then tip(string.format(t("clair_went"), text)) end
+	if what == "died" then tip(string.format(t("clair_fell"), text)) end
+	if what == "here" or what == "left" then hush() end
+end
+local function chat(who, text, own) if not own then tip("%c[255,226,226,226]" .. who .. "%c[0]: " .. text) end end
+
+local looked = 0
+local function update()
+	local now = time_global()
+	if now < looked + 500 and now > looked then return end
+	looked = now
+	tab()
+end
+-- Everybody has fallen: there is no friend to get up beside, so it is the nearest quiet camp
+local function rise(r)
+	if r.place then return end
+	local best, near
+	for _, s in pairs(SIMBOARD and SIMBOARD.smarts or {}) do
+		s = s.smrt or s
+		if s.online and s.props and tonumber(s.props.base or 0) and tonumber(s.props.base or 0) > 0 then
+			local side = s.default_faction
+			local mine = character_community(db.actor):gsub("actor_", "")
+			local d = s.position:distance_to_sqr(db.actor:position())
+			if (not side or not game_relations.is_factions_enemies(side, mine)) and (not near or d < near) then best, near = s, d end
+		end
+	end
+	if best and near < 1000 * 1000 then r.place = level.vertex_position(best.m_level_vertex_id) end
+end
+local function bag(id) if level.map_has_object_spot(id, "treasure_player") == 0 then level.map_add_object_spot(id, "treasure_player", t("clair_bag")) end end
+
+function on_game_start()
+	page, line, old_places = nil, nil, nil
+	if not gre_coop or not clair_net then return end
+	gre_coop.announce()
+	RegisterScriptCallback("actor_on_update", update)
+	RegisterScriptCallback("on_key_press", key_down)
+	RegisterScriptCallback("on_key_release", key_up)
+	RegisterScriptCallback("coop_event", event)
+	RegisterScriptCallback("coop_chat", chat)
+	RegisterScriptCallback("coop_rise", rise)
+	RegisterScriptCallback("coop_bag", bag)
+	local pages = pda.set_active_subdialog
+	if not pda.clair_words then
+		pda.clair_words = true
+		pda.set_active_subdialog = function(section)
+			if section == "eptClairWords" then return get_ui() end
+			return pages(section)
+		end
+	end
+end

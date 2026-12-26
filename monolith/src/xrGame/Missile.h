@@ -9,6 +9,7 @@ class CMissile : public CHudItemObject
 {
 	typedef CHudItemObject inherited;
 public:
+	u32 m_told = 0; // friends in the same world have seen it thrown
 	enum EMissileStates
 	{
 		eThrowStart = eLastBaseState + 1,

@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "GammaThings.h"
+#include "Missile.h"
 #include "ai_space.h"
 #include "alife_simulator.h"
 #include "alife_object_registry.h"
@@ -97,6 +98,7 @@ template <class F> void each(F f) // things that lie near, boxes first
 			if (!o || o->getDestroy() || leaving.count(o->ID())) continue;
 			auto* item = smart_cast<CInventoryItem*>(o);
 			if (boxes ? !box(o) : !item) continue;
+			if (auto* m = item ? smart_cast<CMissile*>(o) : nullptr) if (m->m_told || m->destroy_time() != u32(-1)) continue; // flies and will burst
 			u16 holder;
 			if (lies(o, holder)) f(o, item, holder);
 		}
@@ -183,6 +185,8 @@ u16 holder_there(u16 id)
 	return i != theirs.end() ? i->second : world.there(id);
 }
 }
+u16 here(u16 host) { return holder_here(host); }
+u16 there(u16 id) { return holder_there(id); }
 
 void clear() { told.clear(), ours.clear(), theirs.clear(), strange.clear(), pockets.clear(), offered.clear(), uses.clear(), dropped.clear(), leaving.clear(), late.clear(); }
 void forget(u32 peer) { told.erase(peer); }

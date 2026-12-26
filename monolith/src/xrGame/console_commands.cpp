@@ -2336,6 +2336,12 @@ void CCC_RegisterCommands()
 	CMD4(CCC_Integer, "gre_beasts", &GammaBeasts::enabled, 0, 1); // beasts give way to the stronger, hunt and fear by the table
 	static int inventory_person = 1;
 	CMD4(CCC_Integer, "gre_inventory_person", &inventory_person, 0, 1); // the player stands beside the bag, read by the scripts
+	CMD3(CCC_String, "coop_name", GammaCoop::player_name, 64);
+	CMD4(CCC_Integer, "coop_most", &GammaCoop::most, 2, 30); // players in one world, with the host
+	CMD4(CCC_Integer, "coop_friendly_fire", &GammaCoop::hurting, 0, 1);
+	CMD4(CCC_Integer, "coop_map_show", &GammaCoop::shown, 0, 1); // friends see me on their maps
+	CMD4(CCC_Integer, "coop_port", &GammaCoop::port, 1024, 65535);
+	CMD4(CCC_Integer, "coop_router", &GammaCoop::router, 0, 1); // the router at home is asked to let friends in
 	CMD4(CCC_Integer, "coop_voice", &GammaTalk::enabled, 0, 1);
 	CMD4(CCC_Integer, "coop_voice_open", &GammaTalk::open_microphone, 0, 1);
 	CMD4(CCC_Float, "coop_voice_volume", &GammaTalk::volume, 0.f, 2.f);

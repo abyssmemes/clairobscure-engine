@@ -4,6 +4,7 @@
 
 #include "stdafx.h"
 
+#include "GammaCoop.h"
 #include "explosive.h"
 
 #include "../xrphysics/PhysicsShell.h"
@@ -393,6 +394,7 @@ void CExplosive::Explode()
 	//включаем подсветку от взрыва
 	StartLight();
 
+	if (GammaCoop::blast(*this, pos, dir)) return;
 	//trace frags
 	Fvector frag_dir;
 

@@ -44,6 +44,8 @@ extern World world;
 void clear();
 void forget(u32 peer);
 void tell(u32 peer, const Fvector& near_to); // the host, now and then for each friend
+u16 here(u16 host); // the number of a thing or a body of the host in this game and back
+u16 there(u16 id);
 void ask(); // a guest, a few times in a second
 bool heard(u32 peer, u8 kind, In& r, bool host); // true: it was about things
 }

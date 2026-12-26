@@ -20,7 +20,7 @@ class Tuning {
             {"medkit","Healing themselves","People","ai_tweaks\\xr_eat_medkit.ltx",false},{"jam","Jammed weapons","People","ai_tweaks\\xr_weapon_jam.ltx",false},
             {"bodies","Searching bodies","People","ai_tweaks\\xr_corpse_detection.ltx",false},{"gather","Picking up things","People","ai_tweaks\\xr_gather_items.ltx",false},
             {"companions","Companions","People","ai_tweaks\\axr_companions.ltx",false},
-            {"life","Life without the player","Zone","gamma_ray\\life.ltx",true},{"gore","Limbs that come off","Zone","gamma_ray\\gore.ltx",true},{"beasts","Strength and hunts of beasts","Zone","gamma_ray\\beasts.ltx",true},{"relations","Relations that change in play","Zone","plugins\\dynamic_faction_relations.ltx",false},
+            {"coop","Playing with friends","Game","gamma_ray\\coop.ltx",true},{"maps","Maps for new worlds","Game","gamma_ray\\maps.ltx",true},{"life","Life without the player","Zone","gamma_ray\\life.ltx",true},{"gore","Limbs that come off","Zone","gamma_ray\\gore.ltx",true},{"beasts","Strength and hunts of beasts","Zone","gamma_ray\\beasts.ltx",true},{"relations","Relations that change in play","Zone","plugins\\dynamic_faction_relations.ltx",false},
             {"travel","Where squads travel","Zone","ai_tweaks\\simulation_objects.ltx",false}};
         return all;
     }
@@ -58,7 +58,7 @@ class Tuning {
     static void parse(Table& t,const std::string& body) {
         t.lines.clear();
         std::istringstream in(body);
-        std::string section,above,spoken;
+        std::string section,above;
         std::vector<std::string> names;
         std::map<std::string,std::string> words; // "; amount   how many" at the top of a table
         for (std::string raw;std::getline(in,raw);) {
@@ -68,6 +68,7 @@ class Tuning {
             const auto whole=trim(raw);
             if (whole.empty()) { above.clear(); }
             else if (whole[0]==';') {
+                if (!t.lines.empty() && t.lines.back().has) above.clear(); // words about the keys that follow, not about those before
                 auto told=whole;
                 told.erase(0,told.find_first_not_of("; \t-"));
                 const auto gap=told.find("  ");
@@ -99,7 +100,6 @@ class Tuning {
                     if (l.tip.empty() && above.size()<400) l.tip=above;
                     if (const auto n=cut(l.value).size();n>1 && names.size()==n) l.parts=names;
                 } else l.key=trim(raw.substr(0,end)); // a list of names, is left alone
-                spoken=above;
             }
             t.lines.push_back(std::move(l));
         }

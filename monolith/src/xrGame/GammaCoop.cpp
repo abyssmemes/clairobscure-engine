@@ -2,6 +2,7 @@
 #include "pch_script.h"
 #include "GammaCoop.h"
 #include "GammaLink.h"
+#include "GammaRouter.h"
 #include "GammaTalk.h"
 #include "GammaThings.h"
 #include "UsableScriptObject.h"
@@ -28,6 +29,10 @@
 #include "PHMovementControl.h"
 #include "Inventory.h"
 #include "Weapon.h"
+#include "Missile.h"
+#include "Explosive.h"
+#include "ParticlesObject.h"
+#include "../xrPhysics/PhysicsShell.h"
 #include "ai_object_location.h"
 #include "hit.h"
 #include "character_community.h"
@@ -45,9 +50,11 @@
 namespace GammaCoop
 {
 Role role = Alone;
+char player_name[64] = "";
+int most = 8, hurting = 0, shown = 0, port = 27310, router = 1;
 namespace
 {
-enum : u8 { Hello = 'H', World = 'W', Ready = 'R', You = 'Y', Info = 'I', Gone = 'G', Died = 'D', States = 'S', Shot = 'F', Hurt = 'T', Words = 'L', Refuse = 'N', Voice = 'V', Body = 'B', Use = 'U' };
+enum : u8 { Hello = 'H', World = 'W', Ready = 'R', You = 'Y', Info = 'I', Gone = 'G', Died = 'D', States = 'S', Shot = 'F', Hurt = 'T', Words = 'L', Refuse = 'N', Voice = 'V', Body = 'B', Use = 'U', Throw = 'M', Boom = 'E' };
 enum : u16 { Version = 2 };
 
 s16 turn(float a) { return s16(iFloor(angle_normalize_signed(a) / PI * 32767.f)); }
@@ -424,6 +431,7 @@ void take_world(In r)
 		if (!body.empty()) f->w(body.data(), body.size());
 		FS.w_close(f);
 	}
+	if (in_world && playing()) event("leaving", 0, "");
 	in_world = false;
 	if (g_pGameLevel) Console->Execute("disconnect");
 	Console->Execute(("start server(" + name + "/single/alife/load) client(localhost)").c_str());
@@ -590,6 +598,125 @@ void pass_voice(u16 from, u32 except, const u8* data, size_t size) // the host: 
 			if (const auto* ear = alive(f.second.body)) if (ear->Position().distance_to(who->Position()) < GammaTalk::reach * 1.1f) send(f.first, o, false);
 }
 
+// --- grenades and explosions. Each belongs to the computer where it was made: there it hurts, for the others it only flies and bursts
+struct Echo { Fmatrix from; Fvector speed, turn; u32 fuse, since; u16 by; bool flies; u32 token = 0; };
+std::map<u16, Echo> echoes;
+void share(u32 except, const Fvector& at, const Out& o) // to those who may see it
+{
+	if (role == Guest) { if (the_host) send(the_host, o, true); return; }
+	for (const auto& e : friends) if (e.first != except && e.second.ready && e.second.spot.distance_to(at) < 250) send(e.first, o, true);
+}
+void fly()
+{
+	for (auto i = echoes.begin(); i != echoes.end();)
+	{
+		Echo& e = i->second;
+		CObject* o = Level().Objects.net_Find(i->first);
+		const u32 age = Device.dwTimeGlobal - e.since;
+		if (!o && age > 3000 || age > 60000) { i = echoes.erase(i); continue; }
+		auto* m = e.flies ? smart_cast<CMissile*>(o) : nullptr;
+		if (m && m->PPhysicsShell() && m->PPhysicsShell()->isActive())
+		{
+			e.flies = false;
+			m->PPhysicsShell()->SetGlTransformDynamic(e.from);
+			m->PPhysicsShell()->set_LinearVel(e.speed);
+			m->PPhysicsShell()->set_AngularVel(e.turn);
+			m->XFORM().set(e.from);
+			m->m_told = e.token;
+			m->PPhysicsShell()->set_DynamicScales(1.f, 1.f);
+			m->PPhysicsShell()->add_ObjectContactCallback(CMissile::ExitContactCallback); // flies out of the one who threw it
+			m->PPhysicsShell()->set_CallbackData(smart_cast<CPhysicsShellHolder*>(Level().Objects.net_Find(e.by)));
+			m->PPhysicsShell()->SetAllGeomTraced();
+			m->PPhysicsShell()->SetAirResistance(0.f, 0.f);
+			if (auto* x = smart_cast<CExplosive*>(m)) x->SetInitiator(e.by);
+			m->set_destroy_time((e.fuse > age ? e.fuse - age : 0) + 1500); // its owner says when and where, this is for a lost word
+		}
+		++i;
+	}
+}
+void catch_throw(In& r, u32 peer)
+{
+	const In whole = r;
+	const std::string section = r.text();
+	const u16 by = r.get<u16>();
+	Echo e;
+	e.from.identity();
+	e.from.i = r.place(), e.from.j = r.place(), e.from.k = r.place(), e.from.c = r.place(), e.speed = r.place(), e.turn = r.place(), e.fuse = r.get<u32>(), e.token = r.get<u32>();
+	if (!r.good || e.fuse > 60000 || e.speed.magnitude() > 200 || !pSettings->section_exist(section.c_str())) return;
+	if (role == Host) share(peer, e.from.c, Out(Throw).raw(whole.at, whole.left));
+	u32 cell = ai().level_graph().vertex_id(e.from.c);
+	if (!ai().level_graph().valid_vertex_id(cell)) return;
+	auto* o = smart_cast<CSE_ALifeDynamicObject*>(const_cast<CALifeSimulator&>(life()).spawn_item(section.c_str(), e.from.c, cell, ai().cross_table().vertex(cell).game_vertex_id(), Nobody, false));
+	if (!o) return;
+	if (!smart_cast<CSE_ALifeItemGrenade*>(o)) { CSE_Abstract* old = o; const_cast<CALifeSimulator&>(life()).server().FreeID(o->ID, 0); F_entity_Destroy(old); return; }
+	e.since = Device.dwTimeGlobal, e.flies = true;
+	const u16 who = known(role == Host ? friends[peer].body : by);
+	e.by = who == Nobody ? 0 : who;
+	const u16 id = o->ID;
+	let_in(o);
+	echoes[id] = e;
+}
+void catch_boom(In& r, u32 peer)
+{
+	const In whole = r;
+	const std::string section = r.text();
+	const u16 id = r.get<u16>();
+	const Fvector at = r.place(), up = r.place();
+	const u32 token = r.get<u32>();
+	if (!r.good || !pSettings->section_exist(section.c_str())) return;
+	if (role == Host) share(peer, at, Out(Boom).raw(whole.at, whole.left));
+	if (token) for (auto& e : echoes) if (e.second.token == token)
+	{
+		CObject* o = Level().Objects.net_Find(e.first);
+		auto* m = smart_cast<CMissile*>(o);
+		auto* x = smart_cast<CExplosive*>(o);
+		if (!m || !x || o->getDestroy()) return;
+		m->set_destroy_time(60000);
+		x->SetInitiator(e.second.by);
+		x->GenExplodeEvent(at, up);
+		return;
+	}
+	// a barrel or a mine that stands in both games
+	CObject* o = Level().Objects.net_Find(id);
+	auto* same = o && !o->getDestroy() && !xr_strcmp(*o->cNameSect(), section.c_str()) ? smart_cast<CExplosive*>(o) : nullptr;
+	if (same)
+	{
+		echoes[id] = {Fmatrix().identity(), Fvector().set(0, 0, 0), Fvector().set(0, 0, 0), 0, Device.dwTimeGlobal, 0, false};
+		if (same->Initiator() == Nobody) same->SetInitiator(0);
+		same->GenExplodeEvent(at, up);
+		return;
+	}
+	LPCSTR name = section.c_str();
+	if (pSettings->line_exist(name, "explode_particles"))
+	{
+		Fmatrix m;
+		m.identity();
+		m.j.set(up).normalize_safe();
+		Fvector::generate_orthonormal_basis(m.j, m.i, m.k);
+		m.c.set(at);
+		auto* p = CParticlesObject::Create(pSettings->r_string(name, "explode_particles"), TRUE);
+		p->UpdateParent(m, Fvector().set(0, 0, 0));
+		p->Play(false);
+	}
+	if (pSettings->line_exist(name, "snd_explode"))
+	{
+		static std::map<std::string, ref_sound> sounds;
+		string256 first;
+		LPCSTR line = pSettings->r_string(name, "snd_explode"); // a file, or a section with layers
+		if (pSettings->section_exist(line) && pSettings->line_exist(line, "snd_1_layer")) line = pSettings->r_string(line, "snd_1_layer");
+		_GetItem(line, 0, first);
+		auto& s = sounds[first];
+		if (!s._handle()) s.create(first, st_Effect, sg_SourceType);
+		if (s._handle()) s.play_no_feedback(nullptr, 0, 0, const_cast<Fvector*>(&at));
+	}
+}
+
+u32 content() // the same things must exist in both games, or the world of one can not be read by the other
+{
+	static u32 sum = 0;
+	if (!sum) for (const auto& s : pSettings->sections()) sum = sum * 31 + crc32(*s->Name, s->Name.size());
+	return sum;
+}
 void listen(GammaLink::Event& e)
 {
 	if (e.what == GammaLink::What::Joined)
@@ -598,7 +725,7 @@ void listen(GammaLink::Event& e)
 		else
 		{
 			the_host = e.peer;
-			send(the_host, Out(Hello).put(u16(Version)).text(my_name.c_str()), true);
+			send(the_host, Out(Hello).put(u16(Version)).put(content()).text(my_name.c_str()), true);
 			event("joined", 0, "");
 		}
 		return;
@@ -627,6 +754,7 @@ void listen(GammaLink::Event& e)
 		if (kind == Hello)
 		{
 			if (r.get<u16>() != Version) { send(e.peer, Out(Refuse).text("version"), true); return; }
+			if (r.get<u32>() != content()) { send(e.peer, Out(Refuse).text("content"), true); return; }
 			f.name = r.text().substr(0, 40);
 			if (f.name.empty()) f.name = "friend";
 			f.settled = true;
@@ -739,6 +867,8 @@ void listen(GammaLink::Event& e)
 		return;
 	}
 	if (kind == Hurt) { hurt(r, e.peer); return; }
+	if (kind == Throw) { catch_throw(r, e.peer); return; }
+	if (kind == Boom) { catch_boom(r, e.peer); return; }
 	if (kind == Shot)
 	{
 		const In whole = r;
@@ -766,6 +896,7 @@ void listen(GammaLink::Event& e)
 void forget_world()
 {
 	GammaTalk::close();
+	echoes.clear();
 	bodies.clear(), ours.clear(), clocks.clear(), fallen.clear(), falling.clear(), husks.clear();
 	Things::clear();
 	mine = Nobody, told_me = About(), in_world = lying = false;
@@ -784,11 +915,13 @@ void leave()
 {
 	if (!on()) return;
 	Role was = role;
+	if (was == Guest && in_world && playing()) event("leaving", 0, ""); // the last moment to write the character down
 	if (g_pGameLevel && ai().get_alife()) while (!bodies.empty()) unmake(bodies.begin()->first);
 	forget_world();
 	friends.clear();
 	the_host = 0, saving.clear();
 	line.reset();
+	GammaRouter::close();
 	role = Alone;
 	Msg("* GRE coop: closed");
 	if (was == Guest && g_pGameLevel) Console->Execute("disconnect");
@@ -797,6 +930,16 @@ void leave()
 void level_gone()
 {
 	if (!on()) return;
+	if (role == Guest && in_world) // went away without a word
+	{
+		if (Actor()) event("leaving", 0, "");
+		forget_world();
+		the_host = 0;
+		line.reset();
+		role = Alone;
+		event("closed", 0, "");
+		return;
+	}
 	forget_world();
 	if (role == Host) for (auto& e : friends) e.second.given = false; // the friends go to the next world too
 }
@@ -836,6 +979,7 @@ void frame()
 		if (auto* e = record(i->first)) let_go(e);
 		i = husks.erase(i);
 	}
+	fly();
 	if (role == Host)
 	{
 		GammaTalk::frame([](const Bytes& piece) { pass_voice(0, 0, piece.data(), piece.size()); });
@@ -848,6 +992,7 @@ void frame()
 		string_path name;
 		xr_strcpy(name, *Level().name());
 		in_world = true;
+		for (LPCSTR ext : kinds) DeleteFileA(save_path("clair_visit", ext).c_str());
 		Out o(Ready);
 		About a = tell(*Actor());
 		o.put(Actor()->Position());
@@ -978,6 +1123,28 @@ void fired(CWeapon& gun, const Fvector& from, const Fvector& dir)
 	if (role == Guest) { if (id == 0 && the_host) send(the_host, o, true); return; }
 	for (const auto& e : friends) if (e.second.ready && (e.second.sent.count(id) || id == 0)) send(e.first, o, true);
 }
+void thrown(CMissile& what, const Fmatrix& from, const Fvector& speed, const Fvector& turn)
+{
+	if (!on() || !playing() || echoes.count(what.ID())) return;
+	const u32 now = Device.dwTimeGlobal, end = what.destroy_time();
+	CObject* root = what.H_Root();
+	const u16 by = root ? root->ID() : 0;
+	if (bodies.count(by)) return;
+	Out o(Throw);
+	o.text(*what.cNameSect()).put(remote(by)).put(from.i).put(from.j).put(from.k).put(from.c).put(speed).put(turn).put(u32(end == u32(-1) || end < now ? 3000 : end - now));
+	what.m_told = u32(::Random.randI(1, 0x7fffffff));
+	o.put(what.m_told);
+	share(0, from.c, o);
+}
+bool blast(CExplosive& what, const Fvector& at, const Fvector& up)
+{
+	if (!on() || !playing()) return false;
+	CGameObject* o = what.cast_game_object();
+	if (echoes.erase(o->ID())) return true;
+	auto* m = smart_cast<CMissile*>(o);
+	share(0, at, Out(Boom).text(*o->cNameSect()).put(o->ID()).put(at).put(up).put(m ? m->m_told : u32(0)));
+	return false;
+}
 void died(CEntityAlive& who, u16 killer)
 {
 	if (!on()) return;
@@ -1012,6 +1179,22 @@ bool visitor(bool keep)
 // --- for scripts
 namespace
 {
+u16 net(u16 p) { return u16(p >> 8 | p << 8); }
+void wide(LPCSTR ip, int port) // how the router is seen from outside
+{
+	u32 b[4];
+	if (sscanf(ip, "%u.%u.%u.%u", b, b + 1, b + 2, b + 3) != 4) return;
+	invitation.wide.ip = b[0] | b[1] << 8 | b[2] << 16 | b[3] << 24;
+	invitation.wide.port = net(u16(port));
+}
+void ask_router(LPCSTR description) { if (role == Host) GammaRouter::open(line->port(), description); }
+LPCSTR router_says() // the address goes to the invitation at once
+{
+	const auto a = GammaRouter::answer();
+	if (a.state == GammaRouter::State::Open) wide(a.ip.c_str(), a.port);
+	static const char* const names[] = {"", "asking", "open", "none", "refused", "behind"};
+	return names[int(a.state)];
+}
 void copy(LPCSTR text) { os_clipboard::copy_to_clipboard(text); }
 LPCSTR paste()
 {
@@ -1026,7 +1209,6 @@ void rise() // where the script has put the player
 	lying = false, told_me = About();
 	if (role == Guest) mine = Nobody, in_world = false; // comes in again
 }
-u16 net(u16 p) { return u16(p >> 8 | p << 8); }
 bool open(int port, int most, bool hurting, LPCSTR name)
 {
 	leave();
@@ -1082,8 +1264,8 @@ void persons(luabind::functor<void> f) // the bodies of all other players
 {
 	for (const auto& e : bodies) if (e.second.about.person) f(int(e.first), e.second.about.name.c_str());
 }
-int here(int theirs) { return int(known(u16(theirs))); }
-int there(int id) { return int(remote(u16(id))); }
+int here(int theirs) { return int(role == Guest ? Things::here(u16(theirs)) : known(u16(theirs))); }
+int there(int id) { return int(role == Guest ? Things::there(u16(id)) : remote(u16(id))); }
 bool follower(int id) { return follows(u16(id)); }
 void microphones(luabind::functor<void> f)
 {
@@ -1095,13 +1277,6 @@ void talk(bool on) { GammaTalk::hold(on); }
 void mute(int body, bool on) { GammaTalk::mute(u16(body), on); }
 float loud(int body) { return GammaTalk::loud(body < 0 ? u16(0xffff) : u16(body)); }
 int ping() { return line && the_host ? int(line->ping(the_host)) : 0; }
-void wide(LPCSTR ip, int port) // how the router is seen from outside
-{
-	u32 b[4];
-	if (sscanf(ip, "%u.%u.%u.%u", b, b + 1, b + 2, b + 3) != 4) return;
-	invitation.wide.ip = b[0] | b[1] << 8 | b[2] << 16 | b[3] << 24;
-	invitation.wide.port = net(u16(port));
-}
 }
 void register_script(lua_State* L)
 {
@@ -1110,7 +1285,7 @@ void register_script(lua_State* L)
 	[
 		def("open", open), def("join", join), def("leave", leave), def("invite", invite_text), def("state", state),
 		def("friendly_fire", friendly_fire), def("say", say), def("people", people), def("persons", persons), def("here", here),
-		def("there", there), def("follower", follower), def("ping", ping), def("copy", copy), def("paste", paste), def("rise", rise), def("down", down), def("talk", talk), def("mute", mute), def("loud", loud), def("microphones", microphones), def("wide", wide)
+		def("there", there), def("follower", follower), def("ping", ping), def("copy", copy), def("paste", paste), def("rise", rise), def("down", down), def("talk", talk), def("mute", mute), def("loud", loud), def("microphones", microphones), def("wide", wide), def("ask_router", ask_router), def("router", router_says)
 	];
 }
 }

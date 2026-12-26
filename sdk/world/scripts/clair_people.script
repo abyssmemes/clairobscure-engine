@@ -96,7 +96,7 @@ function UIPeople:sheet()
 	self.page:SetWndRect(Frect():set(0, 0, 1024, 768))
 	self:AttachChild(self.page)
 	self.kept = {}
-	self.rows, self.hints, self.input, self.hint, self.kit_box = {}, {}, nil, nil, nil
+	self.rows, self.hints, self.input, self.hint, self.kit_box, self.on_frame = {}, {}, nil, nil, nil, nil
 	return self.page
 end
 -- a list does not own its lines, the script does: they live as long as the page
@@ -141,6 +141,7 @@ function UIPeople:Update()
 		return
 	end
 	clair_scene.update()
+	if self.on_frame then self.on_frame() end
 	local c = GetCursorPosition()
 	local free = c.x > 380 and c.x < 740
 	if clair.held(0) and self.at and (free or self.turning) then
@@ -166,25 +167,7 @@ function UIPeople:Update()
 	end
 end
 
--- a line with a value between two arrows
-function UIPeople:choice(x, y, w, title, list, i, act, hint)
-	local u = clair_ui
-	local head = u.label(self.page, "small", x, y, w, 16, title)
-	local value = u.label(self.page, "text", x + 22, y + 15, w - 44, 22, "", "c")
-	local function set(k)
-		i = (k - 1) % #list + 1
-		value:SetText(list[i][1])
-	end
-	set(i or 1)
-	self:word("menu", x, y + 9, 26, 34, "\139", function() set(i - 1) act(list[i][2], i) end)
-	self:word("menu", x + w - 12, y + 9, 26, 34, "\155", function() set(i + 1) act(list[i][2], i) end)
-	u.picture(self.page, "plate", x, y + 38, w, 1, 40)
-	if hint then
-		self.hints[#self.hints + 1] = {head, hint}
-		self.hints[#self.hints + 1] = {value, hint}
-	end
-	return y + 46
-end
+function UIPeople:choice(...) return clair_ui.choice(self, ...) end
 
 -- --- who goes
 local left = function() return 92 * clair_ui.kx() end
@@ -361,7 +344,7 @@ function UIPeople:page_worlds(id)
 	local u, x = clair_ui, left()
 	local page = self:sheet()
 	u.label(page, "title", x, 84, 400, 48, t("clair_worlds"))
-	local s = u.scroll(page, x, 160, 300, 400)
+	local s = u.scroll(page, x, 160, 300, 370)
 	local now = list[1]
 	for _, w in ipairs(list) do if w.id == (id or self.person.world) then now = w end end
 	for _, w in ipairs(list) do
@@ -371,7 +354,8 @@ function UIPeople:page_worlds(id)
 		if w == now then u.picture(row, "plate", 0, 35, 40, 1, 200) end
 		self:lay(s, row)
 	end
-	self:word("menu", x, 590, 320, 40, t("clair_world_new"), function(w) w:go(w.page_world) end)
+	self:word("menu", x, 545, 320, 40, t("clair_world_new"), function(w) w:go(w.page_world) end)
+	self:word("menu", x, 592, 320, 40, t("clair_to_friend"), function(w) w:go(w.page_join) end)
 	self:word("menu", x, 640, 320, 40, t("clair_back"), function(w) w:go(function(z) z:page_people(z.person.id) end) end)
 	local rx, y = 760, 200
 	u.label(page, "head", rx, 160, 250, 32, now.name)
@@ -381,6 +365,7 @@ function UIPeople:page_worlds(id)
 		y = y + 24
 	end
 	local r = now.rules
+	for _, m in ipairs(clair_worlds.maps()) do if m.id == r.place then fact(t("clair_map"), t(m.name)) end end
 	fact(t("clair_mode"), t("clair_mode_" .. (r.mode or "story")))
 	fact(t("clair_difficulty"), t("st_diff_" .. r.difficulty))
 	fact(t("clair_economy"), t("st_econ_" .. r.economy))
@@ -411,19 +396,24 @@ function UIPeople:page_world()
 	local function set(key) return function(v) r[key] = v end end
 	local function at(list, v) for i, l in ipairs(list) do if l[2] == v then return i end end return 1 end
 	local y = 226
+	local places = {}
+	for _, m in ipairs(clair_worlds.maps()) do places[#places + 1] = {t(m.name), m.id, m} end
+	local place = places[at(places, r.place)][3]
+	r.place = place.id
+	y = self:choice(x, y, w, t("clair_map"), places, at(places, r.place), function(v) r.place, r.mode, r.map = v, nil, nil self:go(self.page_world) end, t(place.text))
 	local modes = {}
-	for _, m in ipairs({"story", "free", "survival", "azazel", "warfare"}) do
+	for _, m in ipairs(place.modes) do
 		if m ~= "story" or self.person.faction ~= "zombied" then modes[#modes + 1] = {t("clair_mode_" .. m), m} end
 	end
 	r.mode = modes[at(modes, r.mode)][2]
 	local about = {story = "ck_story", survival = "ck_survival", azazel = "ck_azazel_mode", warfare = "ck_warfare"}
 	y = self:choice(x, y, w, t("clair_mode"), modes, at(modes, r.mode), function(v) r.mode, r.map = v, nil self:go(self.page_world) end,
-		about[r.mode] and strip(t("st_mm_" .. about[r.mode] .. "_desc")) or t("clair_mode_free_text"))
+		about[r.mode] and strip(t("st_mm_" .. about[r.mode] .. "_desc")) or t("clair_mode_" .. r.mode .. "_text"))
 	local maps = {{t("clair_any_place"), nil}}
-	for _, l in ipairs(lines(starts, self.person.faction .. "_start_locations")) do
+	if place.starts then for _, l in ipairs(lines(starts, self.person.faction .. "_start_locations")) do
 		if (r.mode == "story" and (l[2][2] == "true" or l[2][2] == "false")) or (r.mode ~= "story" and l[2][2] ~= "false") then maps[#maps + 1] = {t("ui_st_" .. l[1]), l[1]} end
-	end
-	y = self:choice(x, y, w, t("clair_start"), maps, at(maps, r.map), set("map"))
+	end end
+	if #maps > 1 then y = self:choice(x, y, w, t("clair_start"), maps, at(maps, r.map), set("map")) end
 	local three = function(id) return {{t(id .. 1), 1}, {t(id .. 2), 2}, {t(id .. 3), 3}} end
 	y = self:choice(x, y, w, t("clair_difficulty"), three("st_diff_"), r.difficulty, set("difficulty"))
 	y = self:choice(x, y, w, t("clair_economy"), three("st_econ_"), r.economy, set("economy"))
@@ -448,8 +438,8 @@ function UIPeople:page_world()
 	self.make = function(z)
 		if r.name:gsub("%s", "") == "" then return end
 		z:go(function(q)
-			local map = r.map or maps[math.random(2, #maps)][2]
-			local world = clair_worlds.make_world({name = r.name, rules = {mode = r.mode, difficulty = r.difficulty, economy = r.economy, map = map,
+			local map = r.map or #maps > 1 and maps[math.random(2, #maps)][2] or nil
+			local world = clair_worlds.make_world({name = r.name, rules = {place = r.place, mode = r.mode, difficulty = r.difficulty, economy = r.economy, map = map,
 				story_mode = r.mode == "story", survival_mode = r.mode == "survival", azazel_mode = r.mode == "azazel", warfare = r.mode == "warfare",
 				hardcore_mode = r.lives ~= nil, hardcore_mode_lives = r.lives, hardcore_mode_regenerate = r.lives and r.regen, timer_mode = r.timer,
 				campfire_mode = r.campfire, conditions_mode = r.conditions, opened_routes = r.routes}})
@@ -462,11 +452,44 @@ function UIPeople:page_world()
 	self:show(self.person)
 end
 
+-- --- into the world of a friend
+function UIPeople:page_join()
+	local u, x, page = clair_ui, left(), self:sheet()
+	u.label(page, "title", x, 84, 400, 48, t("clair_to_friend"))
+	u.label(page, "small", x, 160, 300, 34, t("clair_join_text"))
+	self.input = u.edit(self, page, self:name(), x, 206, 300, 30, "", 200)
+	self:word("text", x, 242, 200, 22, t("clair_paste"), function(w) w.input:SetText((clair_net.paste():gsub("%s", ""))) end)
+	u.label(page, "small", x, 286, 280, 16, t("clair_friend_name"))
+	local name = u.edit(self, page, self:name(), x, 304, 300, 30, self.person.name)
+	local say = u.label(page, "text", x, 356, 300, 90, "")
+	local tried
+	self.on_frame = function()
+		if tried and not gre_coop.active() then
+			local why = clair_friends.why()
+			say:SetText(t("clair_join_" .. (why == "world" and "world_bad" or why ~= "" and why or "lost")))
+			tried = nil
+		elseif tried then say:SetText(t(clair_friends.coming() and "clair_join_world" or "clair_join_wait")) end
+	end
+	self:word("menu", x, 590, 320, 40, t("clair_join"), function(w)
+		if gre_coop.active() then return end
+		exec_console_cmd("coop_name " .. name:GetText())
+		clair_worlds.visit(w.person)
+		tried = gre_coop.join(w.input:GetText())
+		if not tried then say:SetText(t("clair_join_invite")) end
+	end)
+	self:word("menu", x, 640, 320, 40, t("clair_back"), function(w)
+		clair_net.leave()
+		w:go(function(z) if #clair_worlds.worlds() == 0 then z:page_people(z.person.id) else z:page_worlds() end end)
+	end)
+	self:show(self.person)
+end
+
 function UIPeople:start(world)
 	self:HideDialog()
 	clair_worlds.enter(self.person, world)
 end
 function UIPeople:quit()
+	if not level.present() then clair_net.leave() end
 	clair_scene.room(false)
 	self.owner:ShowDialog(true)
 	self:HideDialog()

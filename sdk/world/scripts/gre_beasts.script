@@ -326,6 +326,7 @@ function eaten(id) gone[id]=true end
 
 local slow=0
 local function actor_on_update()
+    if gre_coop and gre_coop.guest() then return end -- the host counts it
     local t=time_global()
     if t<slow then return end
     slow=t+3000

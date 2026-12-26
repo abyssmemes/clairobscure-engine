@@ -28,5 +28,8 @@
 	<edit x="0" y="0" width="240" height="26" max_symb_count="24">
 		<text font="clair_text" r="236" g="236" b="236" x="6" vert_align="c"/>
 	</edit>
+	<edit_long x="0" y="0" width="240" height="26" max_symb_count="250">
+		<text font="clair_text" r="236" g="236" b="236" x="6" vert_align="c"/>
+	</edit_long>
 	<scroll x="0" y="0" width="240" height="26" always_show_scroll="0" vert_interval="0" can_select="0"/>
 </w>

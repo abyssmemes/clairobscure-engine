@@ -49,8 +49,8 @@
 		<cap_button x="292" y="5" width="252" height="30"><text r="226" g="226" b="226" font="clair_text" align="c" vert_align="c"/></cap_button>
 
 		<frame_key_button x="292" y="5" width="8" height="8"><texture a="0">ui_stroketextbox</texture></frame_key_button>
-		<btn_key_button x="292" y="5" width="120" height="30" stretch="1"><texture>clair_opt_button</texture></btn_key_button>
-		<txt_key_button x="292" y="5" width="120" height="30"><text r="226" g="226" b="226" font="clair_text" align="c" vert_align="c"/></txt_key_button>
+		<btn_key_button x="292" y="5" width="120" height="30"/>
+		<txt_key_button x="292" y="5" width="120" height="30" stretch="1"><texture>clair_opt_button_e</texture><text r="226" g="226" b="226" font="clair_text" align="c" vert_align="c"/></txt_key_button>
 
 		<line x="0" y="8" width="573" height="1" stretch="1"><texture a="40">ui\clair_line</texture></line>
 		<image x="10" y="0" width="563" height="50" stretch="1"/>

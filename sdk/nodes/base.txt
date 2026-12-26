@@ -972,3 +972,73 @@ about: As a strong hit does: a dead body loses the part, a living one also drops
 in: >, who:object, !joint:choice(bip01_head|bip01_l_upperarm|bip01_r_upperarm|bip01_l_forearm|bip01_r_forearm|bip01_l_hand|bip01_r_hand|bip01_l_thigh|bip01_r_thigh|bip01_l_calf|bip01_r_calf|bip01_tail), force:number=1
 out: >
 run: if clair and clair.cut then clair.cut(B.object($who), $joint, $force) end
+
+# Playing with friends
+[coop_come] Friends / A friend has come | coop multiplayer player joined
+out: >, name:text
+on: coop_event(what, line, name)
+take: if what ~= "here" then return false end
+
+[coop_left] Friends / A friend has left | coop multiplayer player disconnected
+out: >, name:text
+on: coop_event(what, line, name)
+take: if what ~= "left" then return false end
+
+[coop_fell] Friends / The player falls | coop multiplayer death down
+about: The player does not die while friends are here, but lies and gets up near them
+out: >
+on: coop_fell()
+
+[coop_word] Friends / Somebody says | coop chat message
+out: >, who:text, text:text
+on: coop_chat(who, text)
+
+[coop_told] Friends / Event from a friend | coop multiplayer replicated custom
+about: Comes in the games of all friends when one of them sends an event to everybody
+in: !name:text=event
+out: >, number:number
+on: @told(number, who)
+
+[coop_open] Friends / Open the world | coop multiplayer host server start
+about: Friends may come by the invitation, the choices of the player are taken from the settings
+in: >
+out: >
+run: gre_coop.open()
+
+[coop_close] Friends / Close the world | coop multiplayer stop leave
+in: >
+out: >
+run: clair_net.leave()
+
+[coop_say] Friends / Say to friends | coop chat message
+in: >, text:text=
+out: >
+run: gre_coop.chat($text)
+
+[coop_tell] Friends / Send an event to everybody | coop multiplayer replicate multicast
+in: >, !name:text=event, number:number=0
+out: >
+run: gre_coop.tell_all($name, $number)
+
+[coop_fire] Friends / Friendly fire | coop multiplayer damage team
+in: >, on:flag=true
+out: >
+run: gre_coop.friendly_fire($on)
+
+[coop_on] Friends / Are friends here | coop multiplayer active
+out: yes:flag
+is: gre_coop.active()
+
+[coop_owner] Friends / Is this the game of the host | coop multiplayer authority server
+about: The world is counted by the host. True also while the player is alone
+out: yes:flag
+is: not gre_coop.guest()
+
+[coop_count] Friends / Players in the world | coop multiplayer number
+out: number:number
+is: #gre_coop.players() + 1
+
+[coop_near] Friends / Nearest player | coop multiplayer closest
+in: place:place
+out: who:object
+is: gre_coop.nearest($place)

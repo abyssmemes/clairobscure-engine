@@ -11,16 +11,21 @@ local pages = {
 		{"clair_menu_quit", "OnButton_quit_clicked"}},
 	game = {
 		{"clair_menu_back", "OnButton_return_game", "alive"},
-		{"clair_menu_last", "OnButton_last_save"},
-		{"clair_menu_load", "OnButton_load_clicked"},
-		{"clair_menu_save", "OnButton_save_clicked", "alive"},
+		{"clair_menu_last", "OnButton_last_save", "own"},
+		{"clair_menu_load", "OnButton_load_clicked", "own"},
+		{"clair_menu_save", "OnButton_save_clicked", "save"},
+		{"clair_menu_friends", "OnButton_clair_friends", "coop"},
 		{"clair_menu_options", "OnButton_options_clicked"},
 		{"clair_menu_mods", "OnButton_mcm_clicked"},
 		{"clair_menu_leave", "OnButton_disconnect_clicked"},
 		{"clair_menu_quit", "OnButton_quit_clicked"}}}
 
 local function may(what)
+	local guest = gre_coop and gre_coop.guest()
 	if what == "alive" then return db.actor ~= nil and db.actor:alive() end
+	if what == "save" then return db.actor ~= nil and db.actor:alive() and not guest end
+	if what == "own" then return not guest end -- a guest has no saves of this world
+	if what == "coop" then return gre_coop ~= nil and db.actor ~= nil end
 	if what == "continue" then return clair_worlds.last() ~= nil end
 	if what == "old" then return clair_worlds.has_old() end
 	return true
@@ -88,6 +93,7 @@ function install()
 		if not clair_worlds.reload() then last(self) end
 	end
 	M.OnButton_clair_continue = function(self) clair_worlds.continue(self) end
+	M.OnButton_clair_friends = function(self) clair_friends.open(self) end
 	M.OnButton_clair_play = function(self) clair_worlds.open(self) end
 
 	local update = M.Update

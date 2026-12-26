@@ -43,10 +43,10 @@ function button(window, owner, name, kind, x, y, a, b, text, act)
 	return w
 end
 
-function edit(window, owner, name, x, y, a, b, text)
+function edit(window, owner, name, x, y, a, b, text, long) -- long: of a line longer than a name
 	picture(owner, "plate", x, y, a, b, 40)
 	picture(owner, "plate", x, y + b - 1, a, 1, 150)
-	local w = lay(pieces():InitEditBox("edit", owner), x, y, a, b)
+	local w = lay(pieces():InitEditBox(long and "edit_long" or "edit", owner), x, y, a, b)
 	w:SetText(text or "")
 	window:Register(w, name)
 	return w
@@ -54,4 +54,23 @@ end
 
 function scroll(owner, x, y, a, b)
 	return lay(pieces():InitScrollView("scroll", owner), x, y, a, b)
+end
+
+-- a line with a value between two arrows; the window has page, hints and name()
+function choice(self, x, y, w, title, list, i, act, hint)
+	local head = label(self.page, "small", x, y, w, 16, title)
+	local value = label(self.page, "text", x + 22, y + 15, w - 44, 22, "", "c")
+	local function set(k)
+		i = (k - 1) % #list + 1
+		value:SetText(list[i][1])
+	end
+	set(i or 1)
+	button(self, self.page, self:name(), "menu", x, y + 9, 26, 34, "\139", function() set(i - 1) act(list[i][2], i) end)
+	button(self, self.page, self:name(), "menu", x + w - 12, y + 9, 26, 34, "\155", function() set(i + 1) act(list[i][2], i) end)
+	picture(self.page, "plate", x, y + 38, w, 1, 40)
+	if hint then
+		self.hints[#self.hints + 1] = {head, hint}
+		self.hints[#self.hints + 1] = {value, hint}
+	end
+	return y + 46
 end

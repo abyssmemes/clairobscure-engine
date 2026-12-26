@@ -109,6 +109,7 @@ end
 
 local function hour() return game.get_game_time():diffSec(level.get_start_time())/3600 end
 local function update()
+    if gre_coop and gre_coop.guest() then return end -- the host counts it
     local h=hour()
     if not next_hour then next_hour=h+.5 end
     if h<next_hour then return end

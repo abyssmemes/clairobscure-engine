@@ -3092,6 +3092,7 @@
     <ClCompile Include="GammaGore.cpp" />
     <ClCompile Include="GammaTalk.cpp" />
     <ClCompile Include="GammaThings.cpp" />
+    <ClCompile Include="GammaRouter.cpp"><PrecompiledHeader>NotUsing</PrecompiledHeader><PreprocessorDefinitions>GAMMA_ALONE;%(PreprocessorDefinitions)</PreprocessorDefinitions></ClCompile>
     <ClCompile Include="GammaLink.cpp">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
       <ForcedIncludeFiles />

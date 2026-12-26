@@ -119,6 +119,28 @@ function forget_world(w)
 	clair.erase(home .. "worlds\\" .. w.id .. ".txt")
 end
 
+-- Maps to choose from, gamma_ray\maps.ltx; an addon adds its own in mod_maps_<name>.ltx
+function maps()
+	local ini, list = ini_file("gamma_ray\\maps.ltx"), {}
+	for i = 0, ini:line_count("maps") - 1 do
+		local _, id = ini:r_line("maps", i, "", "")
+		if ini:section_exist(id) and getFS():exist("$game_spawn$", ini:r_string(id, "spawn") .. ".spawn") then
+			list[#list + 1] = {id = id, name = ini:r_string(id, "name"), text = ini:r_string(id, "text"), spawn = ini:r_string(id, "spawn"),
+				starts = ini:r_bool(id, "starts"), modes = str_explode(ini:r_string(id, "modes"), ",")}
+		end
+	end
+	return list
+end
+function map_of(rules)
+	local list = maps()
+	for _, m in ipairs(list) do if m.id == rules.place then return m end end
+	return list[1]
+end
+function mode() -- of the world we are in, for the scripts of a mode
+	local w = here()
+	return w and w.rules.mode
+end
+
 -- --- the way in
 local function go(save)
 	if level.present() then exec_console_cmd("disconnect") end
@@ -145,7 +167,7 @@ function enter(p, w)
 	put("loadout", nil)
 	put("money", p.money)
 	c:save()
-	go("all/single/alife/new")
+	go(map_of(o).spawn .. "/single/alife/new")
 end
 on_stage = false
 function continue()
@@ -160,7 +182,7 @@ function open(menu)
 end
 
 -- --- inside a world
-local function here()
+function here()
 	local id = clair.saves_folder():lower():match("\\(w%d+)\\$")
 	return id and get("worlds", id)
 end
@@ -230,6 +252,36 @@ local function record(p, data)
 end
 
 local waiting -- things on their way to someone who has just come
+
+-- Someone who is in the world of a friend. The world is not ours, only the sheet of the person is written
+local visitor
+function visit(p) visitor = p clair.saves("") end
+local function guest() return gre_coop and gre_coop.guest() end
+local function keep_visitor()
+	local data = alife_storage_manager.get_state()
+	if waiting or not visitor or not db.actor or not db.actor:alive() or clair_net.down() then return end
+	local p = get("people", visitor.id)
+	if not p then return end
+	record(p, data)
+	p.world, p.played = nil, os.time() -- the things are not in any save of ours
+	keep("people", p)
+end
+local kept
+local function visitor_update()
+	if not visitor or not guest() then return end
+	local t = time_global()
+	if not kept or t < kept then kept = t end
+	if t - kept > 120000 then kept = t keep_visitor() end
+end
+function visitor_event(what)
+	if what == "keep" and visitor then
+		keep_visitor()
+		news_manager.send_tip(db.actor, game.translate_string("clair_person_kept"), nil, nil, 4000)
+	end
+	if what == "leaving" then keep_visitor() end
+	if what == "closed" then visitor, kept = nil, nil end
+end
+
 local function save_state(data)
 	-- half of the things are not there yet, so the sheet stays as it was
 	if waiting then return end
@@ -286,7 +338,7 @@ local function arrive(p)
 	if p.rank then me:set_character_rank(p.rank) end
 	if p.fame then me:set_character_reputation(p.fame) end
 	local old = {}
-	me:iterate_inventory(function(_, it) if not stays(it:section()) then old[#old + 1] = it:id() end end, me)
+	me:iterate_inventory(function(_, it) if guest() or not stays(it:section()) then old[#old + 1] = it:id() end end, me)
 	for _, id in ipairs(old) do
 		local o = alife_object(id)
 		if o then alife_release(o) end
@@ -317,6 +369,12 @@ local function arrive(p)
 end
 
 local function first_update()
+	if guest() then
+		if not visitor then return end
+		waiting = {things = {}, till = 0}
+		CreateTimeEvent("clair_worlds", "arrive", 0.6, function() arrive(visitor) return true end)
+		return
+	end
 	local w = here()
 	local p = w and get("people", w.person)
 	if not p then return end
@@ -332,6 +390,8 @@ function on_game_start()
 	waiting = nil
 	RegisterScriptCallback("save_state", save_state)
 	RegisterScriptCallback("actor_on_first_update", first_update)
+	RegisterScriptCallback("actor_on_update", visitor_update)
+	if gre_coop then gre_coop.announce() RegisterScriptCallback("coop_event", visitor_event) end
 end
 
 function make_person(t)
