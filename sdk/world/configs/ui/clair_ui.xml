@@ -32,4 +32,5 @@
 		<text font="clair_text" r="236" g="236" b="236" x="6" vert_align="c"/>
 	</edit_long>
 	<scroll x="0" y="0" width="240" height="26" always_show_scroll="0" vert_interval="0" can_select="0"/>
+	<scroll_wide x="0" y="0" width="278" height="26" always_show_scroll="0" vert_interval="0" can_select="0"/>
 </w>

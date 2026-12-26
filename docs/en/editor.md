@@ -12,7 +12,7 @@ A project is a folder with levels, models, scripts and settings. The Projects wi
 | A location | One location of GAMMA, taken apart for editing |
 | Copy of this project | A copy of the open project |
 
-Use small Latin letters in names and paths.
+Names of things and levels are small Latin letters; folders of projects may have any letters and spaces.
 
 ## Scene
 

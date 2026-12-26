@@ -57,7 +57,12 @@ class Projects {
     static bool put(const fs::path& to,const std::string& bytes) { std::ofstream out(to,std::ios::binary|std::ios::trunc); out.write(bytes.data(),bytes.size()); out.close(); return bool(out); }
     static bool identifier(const std::string& s) { return !s.empty() && s.size()<48 && isalnum((unsigned char)s[0]) && s.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789_-")==std::string::npos; }
     // The game and the editor know only such paths
-    static bool plain(const std::wstring& s) { return std::all_of(s.begin(),s.end(),[](wchar_t c){ return c>=32 && c<127 && c!='|' && c!=';' && c!='"'; }); }
+    static bool plain(const std::wstring& s) { return std::all_of(s.begin(),s.end(),[](wchar_t c){ return c>=32 && c!=127 && c!='|' && c!=';' && c!='"'; }); }
+    // The name of a project is its folder: any letters and spaces, as Windows allows
+    static bool folderName(const std::string& s) {
+        return !s.empty() && s.size()<96 && s.front()!=' ' && s.back()!=' ' && s.back()!='.' && s.find_first_of("<>:\"/\\|?*;")==std::string::npos &&
+            std::all_of(s.begin(),s.end(),[](unsigned char c){ return c>=32; });
+    }
     static bool read(const fs::path& where,Item& item) {
         const auto j=Json::parse(BP::contents(where/"project.gamma.json"),nullptr,false);
         if (!j.is_object() || !plain(where.wstring())) return false;
@@ -147,7 +152,7 @@ class Projects {
         made=here()/"build"/(check?"check":"game");
         if (!check && *games) {
             const fs::path all=games;
-            if (!all.is_absolute() || !plain(all.wstring())) { note="The folder of games must have a full path of Latin letters"; return false; }
+            if (!all.is_absolute() || !plain(all.wstring())) { note="The folder of games must have a full path"; return false; }
             made=all/here().filename();
         }
         std::error_code ec;
@@ -213,7 +218,7 @@ class Projects {
         if (job==Job::check) { good=broken.empty()?"Everything that the project names is in its place":std::to_string(broken.size())+" references lead nowhere"; return; }
         Item self;
         std::string name=read(here(),self)?self.name:"game";
-        for (auto& c:name) if ((unsigned char)c<32 || (unsigned char)c>126 || strchr("\\/:*?\"<>|;",c)) c='_';
+        for (auto& c:name) if ((unsigned char)c<32 || strchr("\\/:*?\"<>|;",c)) c='_';
         string_path engine,libraries;
         FS.update_path(engine,"$gre_engine$","");
         FS.update_path(libraries,"$gre_libraries$","");
@@ -269,10 +274,10 @@ class Projects {
     }
     bool create(const std::string& name,const std::string& type,const std::string& location,const std::string& root,bool openIt) {
         if (note=locked();!note.empty()) return false;
-        if (!identifier(name)) { note="A name of small Latin letters, digits, _ and -"; return false; }
+        if (!folderName(name)) { note="This name can not be a folder"; return false; }
         std::error_code ec;
         const auto where=fs::weakly_canonical(fs::path(root)/name,ec);
-        if (ec || !where.is_absolute() || !plain(where.wstring())) { note="The folder must have a full path of Latin letters"; return false; }
+        if (ec || !where.is_absolute() || !plain(where.wstring())) { note="The folder must have a full path"; return false; }
         if (fs::exists(where,ec)) { note="This folder is already there"; return false; }
         const auto place=L"-Project \""+where.wstring()+L"\"";
         openAfter=openIt;
@@ -338,7 +343,7 @@ class Projects {
         Item self;
         if (!read(from,self)) { note="The open project can not be read"; return false; }
         std::string name=self.name;
-        for (auto& c:name) if ((unsigned char)c<32 || (unsigned char)c>126 || strchr("\\/:*?\"<>|;",c)) c='_';
+        for (auto& c:name) if ((unsigned char)c<32 || strchr("\\/:*?\"<>|;",c)) c='_';
         made=from/"build"/(name+".zip");
         const auto layers=extensionLayers?extensionLayers():std::vector<fs::path>();
         openAfter=false;
@@ -377,7 +382,7 @@ class Projects {
     void wrap() {
         Item self;
         std::string name=read(here(),self)?self.name:"game";
-        for (auto& c:name) if ((unsigned char)c<32 || (unsigned char)c>126 || strchr("\\/:*?\"<>|;",c)) c='_';
+        for (auto& c:name) if ((unsigned char)c<32 || strchr("\\/:*?\"<>|;",c)) c='_';
         const auto stub=program().parent_path()/"ClairSetup.exe",game=made,to=made.parent_path()/(name+"-setup.exe");
         part=0; fault.clear();
         target.clear(); openAfter=false;

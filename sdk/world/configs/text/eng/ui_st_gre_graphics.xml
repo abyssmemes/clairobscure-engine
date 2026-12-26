@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="windows-1251"?>
 <string_table>
 	<string id="ui_mcm_menu_gre_graphics">
-		<text>Clair Obscure</text>
+		<text>Graphics: effects and rays</text>
 	</string>
 	<string id="ui_mcm_gre_graphics_set">
 		<text>Amount of effects</text>
@@ -200,5 +200,35 @@
 	</string>
 	<string id="gre_graphics_inventory_person_lst_1">
 		<text>Shown</text>
+	</string>
+	<string id="ui_mcm_gre_graphics_rays">
+		<text>Ray tracing</text>
+	</string>
+	<string id="ui_mcm_gre_graphics_rays_head">
+		<text>Ray tracing (GeForce RTX, Radeon RX 6000 and newer)</text>
+	</string>
+	<string id="gre_graphics_rays_lst_0">
+		<text>Off</text>
+	</string>
+	<string id="gre_graphics_rays_lst_1">
+		<text>Rays: shadows, light and reflections</text>
+	</string>
+	<string id="gre_graphics_rays_lst_2">
+		<text>Path tracing: all scattered light</text>
+	</string>
+	<string id="ui_mcm_gre_graphics_rays_sun">
+		<text>Sun shadows by rays</text>
+	</string>
+	<string id="ui_mcm_gre_graphics_rays_light">
+		<text>Scattered light by rays</text>
+	</string>
+	<string id="ui_mcm_gre_graphics_rays_mirrors">
+		<text>Reflections by rays</text>
+	</string>
+	<string id="ui_mcm_gre_graphics_rays_bounces">
+		<text>Path tracing: bounces</text>
+	</string>
+	<string id="ui_mcm_gre_graphics_rays_reach">
+		<text>Reach of rays, metres</text>
 	</string>
 </string_table>

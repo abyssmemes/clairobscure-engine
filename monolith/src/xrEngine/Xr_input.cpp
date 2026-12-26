@@ -339,7 +339,7 @@ bool CInput::get_dik_name(int dik, LPSTR dest_str, int dest_sz)
 	if (0 == wcslen(wct))
 		return false;
 
-	int cnt = WideCharToMultiByte(CP_ACP, 0, keyname.wsz, -1, dest_str, dest_sz, NULL, NULL);
+	int cnt = GammaLetters::narrow(keyname.wsz, dest_str, dest_sz);
 	if (cnt <= 0)
 	{
 		Msg("! cant convert dik_name for dik[%d], prop=[%S]", dik, keyname.wsz);

@@ -31,6 +31,99 @@ local function level_fill(t)
 	size(t.fill, math.max(0.01, k * t.long), 2)
 end
 
+-- The pages of Clair Obscure are written for the reader of ui_mcm, but stand among the settings of the game: the
+-- picture after the video, playing with friends in the end. In the settings of mods they are not shown.
+local own = {gre_graphics = true, clair_coop = true}
+local function read_mods()
+	if #ui_mcm.options == 0 then ui_mcm.init_opt_base() end
+	return ui_mcm.options
+end
+local function game_groups()
+	local list = {}
+	for _, g in ipairs(ui_options.options) do
+		list[#list + 1] = g
+		if #list == 1 then for _, m in ipairs(read_mods()) do if m.id == "gre_graphics" then list[2] = m end end end
+	end
+	for _, m in ipairs(read_mods()) do if m.id == "clair_coop" then list[#list + 1] = m end end
+	return list
+end
+local function mod_groups()
+	local list = {}
+	for _, m in ipairs(ui_mcm.options) do if not own[m.id] then list[#list + 1] = m end end
+	return list
+end
+
+-- While a page of ours is open, the game's window works by the methods of the other reader. Both keep changes that wait
+-- in lists of their own, so accepting, leaving and counting go through both.
+local function both(C, M)
+	local names = {
+		"Reset_opt", "Reset_last_opt", "Init_Wrapper_Box", "Register_Cap", "Register_Line", "Register_Image",
+		"Register_Slide", "Register_Title", "Register_Desc", "Register_Check", "Callback_Check",
+		"Register_Key_Bind", "Callback_Key_Bind", "Key_Binder", "Register_Button", "Callback_Button",
+		"Register_List", "Callback_List", "Register_Preset_New", "Callback_Preset_New", "Register_Input",
+		"Callback_Input", "Register_Track", "Callback_Track", "Register_Radio", "Callback_Radio",
+		"Register_BtnAll", "Callback_BtnAll", "Register_Preset", "Callback_Preset", "GetValue",
+		"GetDefaultValue", "GetCurrentValue", "GetContent", "GetOption", "CacheValue", "Stacker",
+		"OnButton_Reset", "OnButton_Default",}
+	for _, n in ipairs(names) do
+		local mine, theirs = C[n], M[n]
+		C[n] = function(self, ...)
+			if self.ours then return theirs(self, ...) end
+			return mine(self, ...)
+		end
+	end
+	local tree = C.Callback_Tree
+	C.Callback_Tree = function(self, tr, path, group, ctrl, i)
+		if tr == 1 then self.ours = own[group.id] end
+		self._Hint = self._Hint or {}
+		if self.ours and self.dlg_controls then self.dlg_controls:Show(false) end
+		return tree(self, tr, path, group, ctrl, i)
+	end
+	-- the other reader does its part without closing the window
+	local function other(self, n)
+		local was = self.ours
+		self.ours, self.hold, self.held = true, true, false
+		M[n](self)
+		self.ours, self.hold = was, false
+		return self.held
+	end
+	local leave, accept, cancel, discard = C.On_Cancel, C.On_Accept, C.OnButton_Cancel, C.On_Discard
+	C.On_Cancel = function(self)
+		if self.hold then self.held = true else leave(self) end
+	end
+	local function plain(self, f) -- with the game's own reader
+		local was = self.ours
+		self.ours = nil
+		f(self)
+		self.ours = was
+	end
+	C.On_Accept = function(self) other(self, "On_Accept") plain(self, accept) end
+	C.OnButton_Cancel = function(self) if other(self, "OnButton_Cancel") then plain(self, cancel) end end
+	C.On_Discard = function(self)
+		local page, path = self.last_curr_tree, self.last_path
+		self.last_curr_tree = nil -- the page is drawn once, in the end
+		other(self, "On_Discard")
+		plain(self, function(z) z.hold = true discard(z) z.hold = false end)
+		self.last_curr_tree = page
+		if page and path then self:Reset_opt(page, path) end
+		self:On_Cancel()
+	end
+	local count = C.UpdatePending
+	C.UpdatePending = function(self)
+		local real, n = self.pending, 0
+		self.pending = {SetText = function(_, s) n = n + (tonumber(s:match("%d+")) or 0) end}
+		count(self)
+		M.UpdatePending(self)
+		self.pending = real
+		real:SetText(n > 0 and strformat(game.translate_string("ui_mm_warning_pending"), n) or "")
+	end
+	local press = C.OnKeyboard
+	C.OnKeyboard = function(self, dik, act)
+		if self.k_binder and dik ~= DIK_keys.MOUSE_2 then return M.OnKeyboard(self, dik, act) end
+		return press(self, dik, act)
+	end
+end
+
 -- words: the start of the names of texts, names: the same for groups
 function dress(C, words, names, title, mods)
 	local u = clair_ui
@@ -84,8 +177,8 @@ function dress(C, words, names, title, mods)
 		self.k_timer = 0
 	end
 
-	local function name(g) return u.t(g.text or names .. g.id) end
-	local groups = function() return mods and ui_mcm.options or ui_options.options end
+	local function name(g) return u.t(g.text or (own[g.id] and "ui_mcm_menu_" or names) .. g.id) end
+	local groups = mods and mod_groups or game_groups
 
 	-- The list on the left is laid anew when another group opens, never while its own button is being handled.
 	C.clair_list = function(self)
@@ -300,4 +393,5 @@ function install()
 	done = true
 	dress(ui_options.UIOptions, "ui_mm_", "ui_mm_menu_", "clair_menu_options", false)
 	dress(ui_mcm.UI_MCM, "ui_mcm_", "ui_mcm_menu_", "clair_menu_mods", true)
+	both(ui_options.UIOptions, ui_mcm.UI_MCM)
 end

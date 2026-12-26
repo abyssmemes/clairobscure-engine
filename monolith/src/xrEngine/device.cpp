@@ -625,10 +625,10 @@ void CRenderDevice::Run()
 	thread_spawn(mt_Thread, "X-RAY Secondary thread", 0, this);
 	thread_spawn(mt_DiscordThread, "X-RAY Discord thread", 0, 0);
 	// Message cycle
+	GammaSampler::start("main");
 	seqAppStart.Process(rp_AppStart);
 
 	m_pRender->ClearTarget();
-	GammaSampler::start("main");
 	message_loop();
 	seqAppEnd.Process(rp_AppEnd);
 	// Stop Balance-Thread

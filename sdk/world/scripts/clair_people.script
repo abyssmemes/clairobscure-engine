@@ -75,6 +75,13 @@ local function rank_name(n) -- the game knows the rank of someone, not of a numb
 	return ranks.get_obj_rank_name({character_rank = function() return n end, clsid = function() return clsid.script_actor end})
 end
 
+-- A mod adds recipes to the card and has none to read before a world is loaded
+local crafts = zzz_craft_use_in_tooltip_mcm
+if crafts and crafts.getCraftableItems then
+	local real = crafts.getCraftableItems
+	crafts.getCraftableItems = function(...) return level.present() and real(...) or {} end
+end
+
 class "UIPeople" (CUIScriptWnd)
 function UIPeople:__init(owner) super()
 	self.owner = owner
@@ -96,7 +103,10 @@ function UIPeople:sheet()
 	self.page:SetWndRect(Frect():set(0, 0, 1024, 768))
 	self:AttachChild(self.page)
 	self.kept = {}
-	self.rows, self.hints, self.input, self.hint, self.kit_box, self.on_frame = {}, {}, nil, nil, nil, nil
+	self.rows, self.hints, self.input, self.hint, self.kit_box, self.on_frame, self.lit = {}, {}, nil, nil, nil, nil, nil
+	-- the card stands above the page, so it is made after every page
+	if self.card then self.card:Show(false) self:DetachChild(self.card.dialog) end
+	self.card = utils_ui.UIInfoItem(self, 150)
 	return self.page
 end
 -- a list does not own its lines, the script does: they live as long as the page
@@ -116,7 +126,7 @@ function UIPeople:show(p)
 	if key == self.shown then return end
 	self.shown = key
 	clair.drop_models()
-	self.body, self.thing = nil, nil
+	self.body = nil
 	if not p then return end
 	local v = p.outfit and ini_sys:section_exist(p.outfit) and ini_sys:r_string_ex(p.outfit, "actor_visual")
 	v = v and v:gsub("%.ogf$", "") or "actors\\stalker_" .. (bodies[p.faction] or bodies.stalker)
@@ -124,13 +134,6 @@ function UIPeople:show(p)
 	local n = gun and ini_sys:r_float_ex(gun, "animation_slot") or 0
 	self.body = clair.model(v, string.format("norm_idle_0+norm_torso_%d_idle_1,norm_idle_0+norm_torso_0_idle_1,norm_idle_0", n), "")
 	if gun then clair.hold(self.body, gun) end
-end
-function UIPeople:look_at(section) -- a thing under the pointer, beside the person
-	if section == self.looked then return end
-	self.looked = section
-	if self.thing then clair.remove(self.thing) self.thing = nil end
-	local v = section and ini_sys:r_string_ex(section, "visual")
-	if v then self.thing = clair.model((v:gsub("%.ogf$", "")), "idle", "wpn_scope,wpn_silencer,wpn_launcher") end
 end
 function UIPeople:Update()
 	CUIScriptWnd.Update(self)
@@ -150,12 +153,16 @@ function UIPeople:Update()
 	else self.turning = false end
 	self.at = c.x
 	if self.body then clair.place(self.body, 0, 0, 0, self.yaw, 0, 0) end
-	if self.rows then
+	if self.kit_box then
 		local over
-		for _, r in ipairs(self.rows) do if r[1]:IsCursorOverWindow() then over = r[2] end end
-		self:look_at(over)
-		if self.thing then clair.place(self.thing, 0.62, 1.25, -0.5, device():time_continual() * 0.0007, 0.15, 0.36) end
-	end
+		for _, r in ipairs(self.rows) do if r[1]:IsCursorOverWindow() then over = r end end
+		if over ~= self.lit then
+			if self.lit then self.lit[1]:SetTextureColor(GetARGB(self.lit[3], 255, 255, 255)) end
+			if over then over[1]:SetTextureColor(GetARGB(70, 255, 255, 255)) end
+			self.lit = over
+		end
+		self.card:Update(nil, over and over[2])
+	elseif self.card then self.card:Update() end
 	if self.hint then
 		local text = ""
 		for _, h in ipairs(self.hints) do if h[1]:IsCursorOverWindow() then text = h[2] end end
@@ -279,60 +286,107 @@ function UIPeople:page_make()
 	end
 	self:kit_list()
 end
+-- Two boards of icons: above what goes along, below what may be taken. A click moves a thing from one to the other,
+-- the card of the game with its name and numbers comes to the pointer.
+local cell, across = 44, 8
+function UIPeople:board(x, y, list, act)
+	local u, k = clair_ui, clair_ui.kx()
+	local wide, high = cell * k, cell
+	local taken, rows = {}, 0
+	local function free(r, c, w, h)
+		for a = r, r + h - 1 do for b = c, c + w - 1 do if b >= across or taken[a * across + b] then return false end end end
+		return true
+	end
+	local places = {}
+	for _, it in ipairs(list) do
+		local ax = utils_xml.get_item_axis(it.section)
+		local w, h = clamp(math.floor(ax.w / 50 + .5), 1, across), math.max(1, math.floor(ax.h / 50 + .5))
+		local r, c = 0, 0
+		while not free(r, c, w, h) do c = c + 1 if c >= across then r, c = r + 1, 0 end end
+		for a = r, r + h - 1 do for b = c, c + w - 1 do taken[a * across + b] = true end end
+		rows = math.max(rows, r + h)
+		places[#places + 1] = {it, r, c, w, h, ax}
+	end
+	local box = CUIStatic()
+	box:SetWndSize(vector2():set(across * wide + 2, math.max(rows, 1) * high + 4))
+	for _, p in ipairs(places) do
+		local it, w, h, ax = p[1], p[4] * wide, p[5] * high, p[6]
+		local px, py = p[3] * wide, p[2] * high
+		local may = not it.off
+		local back = u.picture(box, "plate", px + 1, py + 1, w - 2, h - 2, may and 26 or 10)
+		local ico = u.picture(box, "plate", px + 2, py + 2, w - 4, h - 4)
+		ico:InitTexture(utils_xml.get_icons_texture(it.section))
+		ico:SetTextureRect(Frect():set(ax.x1, ax.y1, ax.x2, ax.y2))
+		ico:SetStretchTexture(true)
+		ico:SetTextureColor(GetARGB(may and 255 or 70, 255, 255, 255))
+		if it.n > 1 then
+			u.picture(box, "plate", px + 1, py + 1, 7 + 6 * #tostring(it.n), 15, 170, 0)
+			u.label(box, "small", px + 3, py + 1, 60, 14, "x" .. it.n)
+		end
+		if it.price > 0 and not it.with then
+			local long = 4 + 6 * #tostring(it.price)
+			u.picture(box, "plate", px + w - 1 - long, py + h - 16, long, 15, 170, 0)
+			u.label(box, "small", px + w - 63, py + h - 16, 60, 14, tostring(it.price), "r") -- wide, or the numbers are broken in two
+		end
+		if may and act and not it.own then self:word("text", px, py, w, h, "", function(z) z:go(function(q) act(q, it.of) end) end, box) end
+		self.rows[#self.rows + 1] = {back, it.section, may and 26 or 10}
+	end
+	return box
+end
 function UIPeople:kit_list(place)
-	local d, u, rx = self.draft, clair_ui, 750
+	local d, u, k = self.draft, clair_ui, clair_ui.kx()
+	local wide = across * cell * k + 14
+	local rx = 1024 - 56 * k - wide
 	if self.kit_box then self.page:DetachChild(self.kit_box) end
 	local box = CUIStatic()
 	box:SetAutoDelete(true)
-	box:SetWndRect(Frect():set(rx, 84, rx + 262, 690))
+	box:SetWndRect(Frect():set(rx, 70, rx + wide, 700))
 	self.page:AttachChild(box)
-	self.kit_box, self.rows = box, {}
-	local points = kits:r_float_ex("points", "total_points_eco_2") or 1000
-	for _, it in ipairs(d.kit) do points = points - it.price * it.taken end
-	u.label(box, "head", 0, 18, 250, 30, t("clair_kit"))
-	u.label(box, "small", 0, 50, 250, 18, string.format(t("clair_points"), points))
-	local s = u.scroll(box, 0, 76, 262, 520)
-	self.kit_scroll = s
+	self.kit_box, self.rows, self.lit = box, {}, nil
+	local most = kits:r_float_ex("points", "total_points_eco_2") or 1000
+	local points, weight = most, 0
 	d.outfit, d.weapon = nil, nil
-	local best = 0
+	local best, along, may = 0, {}, {}
 	for _, it in ipairs(d.kit) do
+		points = points - it.price * it.taken
 		if it.taken > 0 then
 			if ini_sys:r_string_ex(it.section, "actor_visual") then d.outfit = it.section end
 			local a = ini_sys:r_string_ex(it.section, "ammo_class") and ini_sys:r_float_ex(it.section, "animation_slot") or 0
 			if a > best then best, d.weapon = a, it.section end
 		end
 	end
-	local function part(title, take, own)
-		if title then
-			local head = CUIStatic()
-			head:SetWndSize(vector2():set(244, 30))
-			u.label(head, "small", 0, 10, 240, 16, title)
-			self:lay(s, head)
-		end
-		for _, it in ipairs(d.kit) do
-			local n = take and it.taken or it.most - it.taken
-			if n > 0 and it.own == own then
-				local row = CUIStatic()
-				row:SetWndSize(vector2():set(244, 21))
-				local text = it.name .. (n > 1 and "  x" .. n or "")
-				if take and it.own then u.label(row, "small", 0, 2, 200, 18, text)
-				elseif not take and it.price > points then
-					u.label(row, "small", 0, 2, 200, 18, text)
-					u.label(row, "small", 196, 2, 40, 18, tostring(it.price), "r")
-				else
-					self:word("text", 0, 0, 200, 20, text, function(w)
-						w:go(function(z) it.taken = it.taken + (take and -1 or 1) z:kit_list(z.kit_scroll:GetCurrentScrollPos()) end)
-					end, row)
-					u.label(row, "small", 196, 2, 40, 18, tostring(it.price), "r")
-				end
-				self:lay(s, row)
-				self.rows[#self.rows + 1] = {row, it.section}
-			end
+	local ammo, all = {}, {}
+	for _, it in ipairs(d.kit) do for _ = 1, it.taken do all[#all + 1] = it.section end end
+	for _, it in ipairs(with_ammo(all)) do
+		weight = weight + (ini_sys:r_float_ex(it.section, "inv_weight") or 0) * (it.elapsed and it.elapsed / (ini_sys:r_float_ex(it.section, "box_size") or 50) or 1)
+		if it.elapsed then
+			if not ammo[it.section] then ammo[it.section] = {section = it.section, n = 0, price = 0, own = true, with = true} ammo[#ammo + 1] = ammo[it.section] end
+			ammo[it.section].n = ammo[it.section].n + it.elapsed
 		end
 	end
-	part(t("clair_with_me"), true, false)
-	part(nil, true, true)
-	part(t("clair_may_take"), false, false)
+	for _, it in ipairs(d.kit) do
+		if it.taken > 0 then along[#along + 1] = {section = it.section, n = it.taken, price = it.price, own = it.own, of = it} end
+		if it.most > it.taken and not it.own then may[#may + 1] = {section = it.section, n = it.most - it.taken, price = it.price, off = it.price > points, of = it} end
+	end
+	table.sort(along, function(a, b) if a.own ~= b.own then return not a.own end return a.price > b.price end)
+	table.sort(may, function(a, b) return a.price > b.price end)
+	for _, a in ipairs(ammo) do along[#along + 1] = a end
+
+	-- how much more may go: a bar and numbers
+	u.label(box, "head", 0, 0, wide, 28, t("clair_kit"))
+	u.label(box, "text", 0, 32, wide - 14, 20, string.format(t("clair_points"), points, most))
+	u.picture(box, "plate", 0, 54, wide - 14, 5, 40)
+	u.picture(box, "plate", 0, 54, math.max(.01, (wide - 14) * clamp((most - points) / most, 0, 1)), 5, 235)
+
+	u.label(box, "small", 0, 68, 150, 16, t("clair_with_me"))
+	u.label(box, "small", 0, 68, wide - 14, 16, string.format(t("clair_weight"), weight), "r")
+	local a = u.scroll(box, 0, 86, wide, 204, true)
+	self:lay(a, self:board(0, 0, along, function(z, it) it.taken = it.taken - 1 z:kit_list(z.kit_scroll:GetCurrentScrollPos()) end))
+	u.picture(box, "plate", 0, 296, wide - 14, 1, 60)
+	u.label(box, "small", 0, 304, wide, 16, t("clair_may_take"))
+	local s = u.scroll(box, 0, 322, wide, 280, true)
+	self.kit_scroll = s
+	self:lay(s, self:board(0, 0, may, function(z, it) it.taken = it.taken + 1 z:kit_list(z.kit_scroll:GetCurrentScrollPos()) end))
 	if place then s:SetScrollPos(place) end
 	self:show(d)
 end

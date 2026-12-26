@@ -29,9 +29,10 @@
 	<string id="clair_look"><text>Looks</text></string>
 	<string id="clair_make"><text>Create</text></string>
 	<string id="clair_kit"><text>Equipment</text></string>
-	<string id="clair_points"><text>Points left: %d</text></string>
+	<string id="clair_points"><text>Points left: %d of %d</text></string>
+	<string id="clair_weight"><text>Weight: %.1f kg</text></string>
 	<string id="clair_with_me"><text>Taken</text></string>
-	<string id="clair_may_take"><text>May be taken</text></string>
+	<string id="clair_may_take"><text>May be taken, price in points</text></string>
 	<string id="clair_worlds"><text>World</text></string>
 	<string id="clair_world_new"><text>New world</text></string>
 	<string id="clair_mode"><text>Mode</text></string>
@@ -128,7 +129,7 @@
 	<string id="clair_map_zone"><text>The Zone</text></string>
 	<string id="clair_map_zone_text"><text>The whole Zone in one piece, without loading between places.</text></string>
 	<string id="clair_usual_microphone"><text>The usual one</text></string>
-	<string id="ui_mcm_menu_clair_coop"><text>Friends</text></string>
+	<string id="ui_mcm_menu_clair_coop"><text>Online play</text></string>
 	<string id="ui_mcm_clair_coop_world"><text>The open world</text></string>
 	<string id="ui_mcm_clair_coop_words"><text>Words</text></string>
 	<string id="ui_mcm_clair_coop_sound"><text>Voice</text></string>

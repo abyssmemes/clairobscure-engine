@@ -16,6 +16,7 @@
 #include "GammaSwarm.h"
 #include "GammaCold.h"
 #include "GammaBounce.h"
+#include "GammaRays.h"
 #include "GammaLamps.h"
 #include "GammaOcclusion.h"
 #include "GammaCull.h"
@@ -598,6 +599,7 @@ void CRender::destroy()
 	GammaEdge::close();
 	GammaSwarmR4::close();
 	GammaBounce::close();
+	GammaRays::close();
 	GammaLamps::close();
 	GammaOcclusion::close();
 	GammaCull::close();

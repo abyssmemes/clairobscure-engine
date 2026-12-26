@@ -12,7 +12,7 @@ class Tuning {
     static const std::vector<Known>& known() {
         static const std::vector<Known> all={
             {"clouds","Clouds","Look","gamma_ray\\clouds.ltx",true},{"mist","Mist and rays","Look","gamma_ray\\mist.ltx",true},{"glow","Glowing days","Look","gamma_ray\\glow.ltx",true},
-            {"air","Dust, leaves, insects","Look","gamma_ray\\air.ltx",true},{"smoke","Smoke","Look","gamma_ray\\smoke.ltx",true},{"cold","Cold, snow, frost","Look","gamma_ray\\cold.ltx",true},
+            {"air","Dust, leaves, insects","Look","gamma_ray\\air.ltx",true},{"smoke","Smoke","Look","gamma_ray\\smoke.ltx",true},{"cold","Cold, snow, frost","Look","gamma_ray\\cold.ltx",true},{"rays","Ray and path tracing","Look","gamma_ray\\rays.ltx",true},
             {"people","Experience of fighters","People","gamma_ray\\people.ltx",true},{"danger","What alarms them","People","ai_tweaks\\xr_danger.ltx",false},
             {"combat","When they stop fighting","People","ai_tweaks\\xr_combat_ignore.ltx",false},{"covers","Smart covers","People","ai_tweaks\\axr_smartcover.ltx",false},
             {"grenades","Grenades","People","ai_tweaks\\rx_gl.ltx",false},{"friendly","Friends in the line of fire","People","ai_tweaks\\rx_ff.ltx",false},

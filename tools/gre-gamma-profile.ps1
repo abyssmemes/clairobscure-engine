@@ -11,7 +11,7 @@ function Get-GreGammaProfile([string]$ProfileRoot){
     if(!$layers.Count){throw "No active layers in $list"}
     $roots=@("$source\Gamma\overwrite")
     foreach($name in $layers){
-        if(!$names.Add($name) -or !$name -or $name -in '.','..' -or $name -match '[\\/:=;|]|[^\x20-\x7e]'){
+        if(!$names.Add($name) -or !$name -or $name -in '.','..' -or $name -match '[\\/:=;|]|[\x00-\x1f]'){
             throw "Invalid, duplicate or unsupported MO2 layer [$name]"
         }
         $dir="$source\Gamma\mods\$name"
@@ -36,7 +36,7 @@ function Get-GreGammaProfile([string]$ProfileRoot){
         }
     }
     $order=@('db')
-    $descriptor=Get-Content -LiteralPath "$source\Anomaly\fsgame.ltx" -Encoding ascii
+    $descriptor=Get-Content -LiteralPath "$source\Anomaly\fsgame.ltx" -Encoding utf8
     foreach($line in $descriptor){
         if($line -match '^\s*\$arch_dir_\w+\$\s*=[^|]+\|[^|]+\|\s*\$arch_dir\$\s*\|\s*([^\\|\s]+)\\'){
             $order+="db\$($Matches[1])"
@@ -54,7 +54,7 @@ function Get-GreGammaProfile([string]$ProfileRoot){
     if(!$packs.Count -or $archives.Count -ne $packs.Count){throw 'Check Anomaly archive search paths'}
     $loose.Reverse()
     foreach($path in @($archives)+$loose.ToArray()){
-        if($path -match '[^\x20-\x7e]|[;=|]' -or $path.Length -ge 256){throw "Unsupported AXR mount path $path"}
+        if($path -match '[\x00-\x1f]|[;=|]' -or $path.Length -ge 256){throw "Unsupported AXR mount path $path"}
     }
     $view=[ordered]@{}
     foreach($root in $roots){
@@ -115,7 +115,7 @@ function Get-GreGammaMounts($Profile,[string[]]$Above=@(),[switch]$Library){
     $loose=@($Profile.Loose).Count
     foreach($path in @($Profile.Loose)+$Above){
         if($Library -and $i -eq $loose+@($Profile.Archives).Count){'$gre_library_end$ = false|false|off|'}
-        if($path -match '[^\x20-\x7e]|[;=|]'){throw "Unsupported mount path $path"}
+        if($path -match '[\x00-\x1f]|[;=|]'){throw "Unsupported mount path $path"}
         '$gre_layer_'+($i++)+'$ = true|false|'+$path+'|'
     }
 }

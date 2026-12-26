@@ -197,6 +197,7 @@ void work(HANDLE thread, u32 seconds, LPCSTR name)
 			Msg("GRE ways: %s %5.1f%% %s", name, 100.f * often[i].second / total, text);
 		}
 		symbols.Leave();
+		FlushLog(); // a game that hangs would not write it itself
 	}
 }
 }

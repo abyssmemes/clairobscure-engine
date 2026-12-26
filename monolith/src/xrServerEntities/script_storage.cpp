@@ -454,6 +454,36 @@ void start(lua_State* L)
 }
 }
 
+// Scripts open files by names written with the letters of the game
+static int with_path(lua_State* L)
+{
+	const int n = lua_gettop(L);
+	for (int i = 1; i <= n; ++i)
+		if (lua_type(L, i) == LUA_TSTRING && lua_objlen(L, i) < sizeof(string_path) / 2)
+		{
+			string_path name;
+			xr_strcpy(name, lua_tostring(L, i));
+			GammaLetters::path(name, sizeof(name));
+			lua_pushstring(L, name);
+			lua_replace(L, i);
+		}
+	lua_pushvalue(L, lua_upvalueindex(1));
+	lua_insert(L, 1);
+	lua_call(L, n, LUA_MULTRET);
+	return lua_gettop(L);
+}
+static void names_from_scripts(lua_State* L)
+{
+	for (const auto& one : {std::pair{"io", "open"}, std::pair{"io", "lines"}, std::pair{"os", "remove"}, std::pair{"os", "rename"}})
+	{
+		lua_getglobal(L, one.first);
+		lua_getfield(L, -1, one.second);
+		lua_pushcclosure(L, with_path, 1);
+		lua_setfield(L, -2, one.second);
+		lua_pop(L, 1);
+	}
+}
+
 void CScriptStorage::reinit()
 {
 	if (m_virtual_machine)
@@ -474,6 +504,7 @@ void CScriptStorage::reinit()
 
 #ifndef USE_LUAJIT_ONE
 	luaL_openlibs(lua());
+	names_from_scripts(lua());
 	if (getenv("GRE_LUA")) GammaLua::start(lua());
 	if (strstr(Core.Params, "-nojit"))
 		luaJIT_setmode(lua(), 0, LUAJIT_MODE_ENGINE | LUAJIT_MODE_OFF);
@@ -490,6 +521,7 @@ void CScriptStorage::reinit()
     luajit::open_lib(lua(), LUA_JITLIBNAME, luaopen_jit);
 	luajit::open_lib(lua(), LUA_BITLIBNAME, luaopen_bit);
 	luajit::open_lib(lua(), LUA_FFILIBNAME, luaopen_ffi);
+	names_from_scripts(lua());
 
 #ifdef DEBUG
     luajit::open_lib(lua(), LUA_DBLIBNAME, luaopen_debug);

@@ -18,7 +18,7 @@ long gamma_tune::open(const char* path)
 {
 	stop();
 	wchar_t wide[MAX_PATH];
-	if (!MultiByteToWideChar(CP_ACP, 0, path, -1, wide, MAX_PATH)) return E_INVALIDARG;
+	if (!MultiByteToWideChar(CP_UTF8, 0, path, -1, wide, MAX_PATH)) return E_INVALIDARG;
 	const HRESULT hr = MFPCreateMediaPlayer(wide, FALSE, MFP_OPTION_FREE_THREADED_CALLBACK, nullptr, nullptr, &player);
 	if (FAILED(hr)) player = nullptr;
 	return hr;

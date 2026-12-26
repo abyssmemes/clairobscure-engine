@@ -5,6 +5,8 @@
 #include "GammaTextures.h"
 #include "GammaMemory.h"
 #include "../xrRenderDX10/dx10BufferUtils.h"
+#include "../xrRender/FProgressive.h"
+#include "../xrRender/FTreeVisual.h"
 #include "../../xrEngine/igame_persistent.h"
 #include "../../xrEngine/environment.h"
 #include "../../xrEngine/xrLevel.h"
@@ -63,6 +65,8 @@ struct Plan
 	std::vector<Piece> vertices, indices;
 	std::vector<Fsphere> places;
 	std::vector<ref_shader> shaders;
+	std::vector<RayPart> parts;
+	std::vector<Fsphere> partPlaces;
 	Fbox box;
 	u32 textured = 0; // when its textures were asked for
 	GammaChunk chunk;
@@ -75,6 +79,7 @@ struct Mesh
 	Fsphere place;
 	u32 vertices, indices;
 	bool alternative, tree;
+	dxRender_Visual* owner;
 };
 
 // Large reads asked from the disk all at once. A mapped file comes page by page, ten times slower.
@@ -196,7 +201,8 @@ struct Files
 std::vector<Source> sources[2][2]; // [alternative][vertices]
 std::vector<Mesh> meshes;
 std::vector<std::unique_ptr<Plan>> plans;
-std::vector<Files> readerFiles[Readers], mainFiles; // of every location
+std::vector<Files> readerFiles[Readers + 1], mainFiles; // the last one is for the rays
+std::vector<RayTree> rayed; // of every location
 std::vector<Fvector> shifts; // place of every location
 std::vector<u8> mainScratch;
 
@@ -218,10 +224,11 @@ u32 lateFrom = 0, lateLast = 0, lateFrames = 0; // the picture lacks something
 
 u32 bytes(const Plan& p) { return p.vertexBytes + p.indexBytes; }
 
-bool read(Plan& p, std::vector<Files>& files, std::vector<u8>& scratch)
+void fill(const Plan& p, std::vector<Files>& files, std::vector<u8>& scratch, bool vertices)
 {
 	const int a = p.alternative;
-	auto fill = [&](bool vertices, const std::vector<Piece>& pieces, u32 size)
+	const std::vector<Piece>& pieces = vertices ? p.vertices : p.indices;
+	const u32 size = vertices ? p.vertexBytes : p.indexBytes;
 	{
 		scratch.resize(size);
 		// The pieces of one location stand together.
@@ -257,10 +264,14 @@ bool read(Plan& p, std::vector<Files>& files, std::vector<u8>& scratch)
 			if (!vertices && piece.base)
 				for (u16 *i = (u16*)(scratch.data() + at), *end = i + piece.size / 2; i != end; ++i) *i = u16(*i + piece.base);
 		}
-	};
-	fill(true, p.vertices, p.vertexBytes);
+	}
+}
+
+bool read(Plan& p, std::vector<Files>& files, std::vector<u8>& scratch)
+{
+	fill(p, files, scratch, true);
 	if (FAILED(dx10BufferUtils::CreateVertexBuffer(&p.chunk.vb, scratch.data(), p.vertexBytes))) return false;
-	fill(false, p.indices, p.indexBytes);
+	fill(p, files, scratch, false);
 	if (FAILED(dx10BufferUtils::CreateIndexBuffer(&p.chunk.ib, scratch.data(), p.indexBytes)))
 	{
 		_RELEASE(p.chunk.vb);
@@ -423,7 +434,49 @@ void add(IRender_Mesh* mesh, dxRender_Visual* owner, u32 vertices, u32 indices, 
 {
 	const auto& base = RImplementation.base.buffers[alternative];
 	meshes.push_back({mesh, owner->shader, owner->vis.sphere, base[1] + vertices, base[0] + indices, alternative,
-		owner->Type == MT_TREE_ST || owner->Type == MT_TREE_PM});
+		owner->Type == MT_TREE_ST || owner->Type == MT_TREE_PM, owner});
+}
+
+namespace
+{
+// What the rays have to know of a mesh: its finest shape and every place where it stands.
+void teach(Plan& plan, const std::vector<u32>& users, u32 base)
+{
+	const Mesh& m = meshes[users[0]];
+	RayPart part = {m.mesh->iBase, m.mesh->iCount, base, &*m.shader};
+	if (m.tree)
+	{
+		const auto piece = static_cast<FTreeVisual*>(m.owner)->piece(1.f);
+		part.first = piece.first;
+		part.count = piece.triangles * 3;
+		for (u32 i : users) rayed.push_back({&static_cast<FTreeVisual*>(meshes[i].owner)->place(), plan.chunk.plan, u32(plan.parts.size()), meshes[i].place.P, meshes[i].place.R});
+	}
+	else if (auto* p = dynamic_cast<FProgressive*>(m.owner))
+	{
+		FProgressive::Piece piece;
+		p->piece(1.f, piece);
+		part.first = piece.first;
+		part.count = piece.triangles * 3;
+	}
+	plan.parts.push_back(part);
+	plan.partPlaces.push_back(m.place);
+}
+}
+
+u32 rayChunks() { return u32(plans.size()); }
+const std::vector<RayTree>& rayTrees() { return rayed; }
+bool rayChunk(u32 i, RayChunk& out)
+{
+	const Plan& p = *plans[i];
+	if (p.alternative) return false;
+	out = {p.trees, p.stride, p.vertexBytes, p.indexBytes, RImplementation.nDC[p.format].begin(), &p.parts, &p.partPlaces, p.box};
+	return true;
+}
+bool rayRead(u32 i, std::vector<u8>& vertices, std::vector<u8>& indices)
+{
+	fill(*plans[i], readerFiles[Readers], vertices, true);
+	fill(*plans[i], readerFiles[Readers], indices, false);
+	return true;
 }
 
 void finish()
@@ -531,6 +584,7 @@ void finish()
 			box.grow(user.place.R);
 			plan->box.merge(box);
 		}
+		if (!m.alternative) teach(*plan, u.users, m.tree ? vBase : 0);
 		totalBytes += size;
 	}
 	// The disk reads forward
@@ -571,6 +625,7 @@ void close()
 	for (auto& f : mainFiles) f.close();
 	for (auto& f : readerFiles) f.clear();
 	mainFiles.clear();
+	rayed.clear();
 	shifts.clear();
 	running = false;
 }

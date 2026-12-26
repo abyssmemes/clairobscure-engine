@@ -26,6 +26,7 @@ protected:
 public:
 	struct Piece { u32 first, triangles, vertices; }; // of the shared geometry
 	u32 number = u32(-1); // in the buffer of all trees
+	const Fmatrix& place() const { return xform; }
 	virtual Piece piece(float LOD) { return {iBase, dwPrimitives, vCount}; }
 	virtual void Render(float LOD); // LOD - Level Of Detail  [0.0f - min, 1.0f - max], Ignored
 	virtual void Load(LPCSTR N, IReader* data, u32 dwFlags);

@@ -24,6 +24,7 @@ extern ENGINE_API float gre_thunder;
 #include "../xrRenderPC_R4/GammaSwarm.h"
 #include "../xrRenderPC_R4/GammaFilm.h"
 #include "../xrRenderPC_R4/GammaBounce.h"
+#include "../xrRenderPC_R4/GammaRays.h"
 #include "../xrRenderPC_R4/GammaBatches.h"
 #include "../xrRenderPC_R4/GammaOcclusion.h"
 #include "../xrRenderPC_R4/GammaCull.h"
@@ -730,7 +731,8 @@ public:
 		if (strstr(args, "clock ") == args) return GammaFilm::begin(clampr(atoi(args + 6), 1, 240)); // even steps of time without a film
 		string_path file;
 		int rate = 60, megabits = 40;
-		if (sscanf(args, "%259s %d %d", file, &rate, &megabits) > 0)
+		// a name with spaces stands in quotes
+		if (sscanf(args, *args == '"' ? "\"%259[^\"]\" %d %d" : "%259s %d %d", file, &rate, &megabits) > 0)
 			GammaFilmR4::start(file, clampr(rate, 1, 240), clampr(megabits, 1, 300));
 	}
 };
@@ -1416,6 +1418,13 @@ void xrRender_initconsole()
 	CMD4(CCC_Integer, "gre_glow_force", &GammaGlow::force, 0, 32); // show one of them always, 0 = by the table
 	CMD4(CCC_Float, "gre_smoke", &GammaSmoke::amount, 0.f, 5.f); // smoke that stays in rooms
 	CMD4(CCC_Float, "gre_bounce", &GammaBounce::amount, 0.f, 3.f); // light bounced from sunny places
+	CMD4(CCC_Integer, "gre_rays", &GammaRays::mode, 0, 2); // 1 rays help the light of the pack, 2 paths count all scattered light
+	CMD4(CCC_Integer, "gre_rays_bounces", &GammaRays::bounces, 1, 6);
+	CMD4(CCC_Float, "gre_rays_sun", &GammaRays::sun, 0.f, 1.f); // shadows of the sun
+	CMD4(CCC_Float, "gre_rays_light", &GammaRays::light, 0.f, 3.f); // light from surfaces and corners
+	CMD4(CCC_Float, "gre_rays_mirrors", &GammaRays::mirrors, 0.f, 3.f);
+	CMD4(CCC_Float, "gre_rays_reach", &GammaRays::reach, 40.f, 400.f); // metres
+	CMD4(CCC_Told, "gre_rays_able", &GammaRays::able, -1, 1);
 	CMD4(CCC_Float, "gre_leaves", &GammaBounce::leaves, 0.f, 3.f); // sun through the leaves
 	CMD4(CCC_Integer, "gre_occlusion", &GammaOcclusion::enabled, 0, 1); // what is behind walls and hills is not drawn
 	CMD4(CCC_Integer, "gre_cull", &GammaCull::enabled, 0, 1); // the seen part of the world is chosen by several cores

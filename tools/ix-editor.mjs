@@ -445,6 +445,15 @@ hook('Editor/Utils/ContentView.cpp',[
   ['else if (GammaSDK::TextDocument::accepts(Path))','else if (Path.extension()==".grbp") { if (ImGui::MenuItem("Open Blueprint")) GammaSDK::Workspace::get().open(Path); }\n\t\t$&']
 ]);
 
+// Any letters in paths, whatever language Windows has
+source('src/Editors/LevelEditor/LevelEditor.manifest',[
+  ['<dependency>','<application xmlns="urn:schemas-microsoft-com:asm.v3"><windowsSettings><activeCodePage xmlns="http://schemas.microsoft.com/SMI/2019/WindowsSettings">UTF-8</activeCodePage></windowsSettings></application>\n$&']
+]);
+
+source('src/xrCore/Platform/Windows/UTF8.cpp',[
+  [/(xr_string Platform::ANSI_TO_UTF8\(const xr_string& ansi\)\s*\{)/,'$1\n\tif (IsUTF8(ansi.c_str())) return ansi; // a path from Windows is that already']
+]);
+
 const art=resolve('branding').replaceAll('\\','/');
 source('src/Editors/LevelEditor/LevelEditor.rc',[
   ['"le_icon.ico"','"'+art+'/gamma-ray.ico"'],null,
@@ -694,6 +703,9 @@ hook('Editor/UI_LevelMain.cpp', [
   ['GammaHistory.h"','$&\n#include "../../../../../../sdk/ix/GammaPublication.h"'],
   // The ground of the big world is under the mouse as well.
   [/bool b =\s+PickObjectGeometry\( est, hitpoint, start, direction, bSnap,\s+hitnormal \);/,'$&\n\t  Fvector gp,gn;\n\t  if (est==esEditScene && GammaSDK::pickWorld && GammaSDK::pickWorld(start,direction,gp,gn) && (!b || start.distance_to(gp)<start.distance_to(hitpoint))) { hitpoint=gp; if (hitnormal) *hitnormal=gn; return true; }'],
+  null,
+  // A path stays as Windows gave it
+  [/\n\t\t\tif \(IsUTF8\(temp_fn\.c_str\(\)\)\)\s*\{\s*temp_fn = Platform::UTF8_to_CP1251\(temp_fn\);\s*\}\n/,'']
 ]);
 hook('Editor/Scene/SceneUndo.cpp', [
   ['#include "stdafx.h"', '$&\n#include "../../../../../../../sdk/ix/GammaHistory.h"'],

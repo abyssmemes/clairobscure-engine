@@ -202,7 +202,10 @@ struct Tune : pureAppActivate, pureAppDeactivate
 bool tune_play(LPCSTR path, float loud)
 {
 	tune.stop();
-	const long hr = gamma_tune::open(path);
+	string_path name;
+	xr_strcpy(name, path);
+	GammaLetters::path(name, sizeof(name));
+	const long hr = gamma_tune::open(name);
 	if (hr < 0)
 	{
 		Msg("! GRE music: %s can not be played, 0x%08x", path, hr);

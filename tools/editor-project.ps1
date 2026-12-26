@@ -11,6 +11,7 @@ param([string]$Project="$PSScriptRoot/../.build/gre-gamma",
       [ValidateSet('create','update','reopen')][string]$VerifyPrefab,
       [ValidatePattern('^[\w.-]+(?:[\\/][\w.-]+)*\.object$')][string]$VerifyTabs, [switch]$Capture)
 $ErrorActionPreference='Stop'
+[Console]::OutputEncoding=[Text.UTF8Encoding]::new($false) # the editor reads it
 # A world project has no level of its own: it changes the big seamless world.
 if ($World) {
     if ($Initialize -or $Import) {throw '-World has no start level'}
@@ -66,8 +67,8 @@ $marker=Join-Path $projectDir 'project.gamma.json'
 $mountFile=Join-Path $projectDir 'gre.mounts.ltx'
 if ($Import) {
     if (Get-ChildItem -LiteralPath $projectDir -Force | Select-Object -First 1) {throw 'Import requires an empty project directory'}
-    if ($projectDir -match '[^\x20-\x7e]|[|;]') {throw 'Unsupported IX project path'}
-    Get-GreGammaMounts $profileData | Set-Content -LiteralPath $mountFile -Encoding ascii
+    if ($projectDir -match '[\x00-\x1f]|[|;]') {throw 'Unsupported IX project path'}
+    Get-GreGammaMounts $profileData | Set-Content -LiteralPath $mountFile -Encoding utf8NoBOM
     Push-Location -LiteralPath $projectDir
     try {
         & "$runtime/GammaCook.exe" import $Import "$forge/xrf-cli.exe" gre.mounts.ltx
@@ -160,7 +161,7 @@ $paths=@{
 $lines=foreach($line in Get-Content -LiteralPath "$ix/fs.ltx"){
     if($line -match '^(\$([a-z_]+)\$\s*=\s*[^|]+\|[^|]+\|)\s*([^|]+)(\|[^|]*)?(.*)$' -and $paths.ContainsKey($Matches[2])){
         $path=$paths[$Matches[2]]
-        if($path.IndexOfAny([char[]]"|;") -ge 0 -or $path -match '[^\x20-\x7e]'){throw "Unsupported IX mount path $path"}
+        if($path.IndexOfAny([char[]]"|;") -ge 0 -or $path -match '[\x00-\x1f]'){throw "Unsupported IX mount path $path"}
         if($Matches[2] -eq 'game_data'){
             '$gre_presets$ = false| false| '+$projectDir+'\import\||grw|Weather presets'
             '$gre_forge$ = false| false| '+$forge+'\|'
@@ -195,8 +196,8 @@ if ($metadata) {
 }
 if(!(Test-Path -LiteralPath $marker -PathType Leaf)){throw 'Missing project.gamma.json. For an existing rawdata tree use -Initialize <start-level> once.'}
 $dest=Join-Path $projectDir 'gre.generated.ltx'
-$lines | Set-Content -LiteralPath $dest -Encoding ascii
-Get-GreGammaMounts $profileData | Set-Content -LiteralPath $mountFile -Encoding ascii
+$lines | Set-Content -LiteralPath $dest -Encoding utf8NoBOM
+Get-GreGammaMounts $profileData | Set-Content -LiteralPath $mountFile -Encoding utf8NoBOM
 # Play reads GAMMA, our start script and the compiled project, in this order.
 $play=[IO.Directory]::CreateDirectory("$projectDir/play/appdata").Parent.FullName
 $starter=[IO.Path]::GetFullPath("$PSScriptRoot/../sdk/play/gamedata")
@@ -215,13 +216,13 @@ if(!$own -and [IO.Directory]::Exists("$whole\textures\ui")){
     }
     $above+="$look\"
 }
-Get-GreMonolithFileSystem $profileData ($above+"$game\") -Library:$own | Set-Content -LiteralPath "$play/fsgame.ltx" -Encoding ascii
+Get-GreMonolithFileSystem $profileData ($above+"$game\") -Library:$own | Set-Content -LiteralPath "$play/fsgame.ltx" -Encoding utf8NoBOM
 # Settings that the user changes in the game are kept.
 if(!(Test-Path -LiteralPath "$play/appdata/user.ltx")){
     @(Get-GreGammaUserSettings $profileData)+@('rs_screenmode windowed','vid_mode 1600x900','rs_v_sync off','keypress_on_start 0','r3_msaa st_opt_off') |
-        Set-Content -LiteralPath "$play/appdata/user.ltx" -Encoding ascii
+        Set-Content -LiteralPath "$play/appdata/user.ltx" -Encoding utf8NoBOM
 }
-if($own){Set-Content -LiteralPath "$play/axr_options.ltx" -Value '[options]' -Encoding ascii}
+if($own){Set-Content -LiteralPath "$play/axr_options.ltx" -Value '[options]' -Encoding utf8NoBOM}
 else{Set-GreGammaCharacter $profileData $play ([ordered]@{
     new_game_difficulty=1;new_game_economy=1;new_game_economy_treasure=1;new_game_story_mode='true'
     new_game_faction='stalker';new_game_map='rookie_village';new_game_loadout='device_pda_1,bolt,wpn_toz34';new_game_money=1000})

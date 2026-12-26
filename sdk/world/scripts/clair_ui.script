@@ -52,8 +52,8 @@ function edit(window, owner, name, x, y, a, b, text, long) -- long: of a line lo
 	return w
 end
 
-function scroll(owner, x, y, a, b)
-	return lay(pieces():InitScrollView("scroll", owner), x, y, a, b)
+function scroll(owner, x, y, a, b, wide) -- the bar stays where the description puts it
+	return lay(pieces():InitScrollView(wide and "scroll_wide" or "scroll", owner), x, y, a, b)
 end
 
 -- a line with a value between two arrows; the window has page, hints and name()

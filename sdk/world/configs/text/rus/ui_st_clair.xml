@@ -29,9 +29,10 @@
 	<string id="clair_look"><text>Внешность</text></string>
 	<string id="clair_make"><text>Создать</text></string>
 	<string id="clair_kit"><text>Снаряжение</text></string>
-	<string id="clair_points"><text>Осталось очков: %d</text></string>
+	<string id="clair_points"><text>Осталось очков: %d из %d</text></string>
+	<string id="clair_weight"><text>Вес: %.1f кг</text></string>
 	<string id="clair_with_me"><text>С собой</text></string>
-	<string id="clair_may_take"><text>Можно взять</text></string>
+	<string id="clair_may_take"><text>Можно взять, цена в очках</text></string>
 	<string id="clair_worlds"><text>Мир</text></string>
 	<string id="clair_world_new"><text>Новый мир</text></string>
 	<string id="clair_mode"><text>Режим</text></string>
@@ -128,7 +129,7 @@
 	<string id="clair_map_zone"><text>Зона</text></string>
 	<string id="clair_map_zone_text"><text>Вся Зона целиком, без загрузок между локациями.</text></string>
 	<string id="clair_usual_microphone"><text>Обычный</text></string>
-	<string id="ui_mcm_menu_clair_coop"><text>С друзьями</text></string>
+	<string id="ui_mcm_menu_clair_coop"><text>Игра по сети</text></string>
 	<string id="ui_mcm_clair_coop_world"><text>Открытый мир</text></string>
 	<string id="ui_mcm_clair_coop_words"><text>Сообщения</text></string>
 	<string id="ui_mcm_clair_coop_sound"><text>Голос</text></string>

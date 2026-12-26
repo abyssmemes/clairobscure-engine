@@ -1023,6 +1023,7 @@ xr_vector<char*>* CLocatorAPI::file_list_open(const char* _path, u32 flags)
 		update_path(N, _path, "");
 	else
 		xr_strcpy(N, sizeof(N), _path);
+	GammaLetters::path(N, sizeof(N));
 
 	file desc;
 	desc.name = N;
@@ -1442,6 +1443,7 @@ bool CLocatorAPI::check_for_file(LPCSTR path, LPCSTR _fname, string_path& fname,
 
 	// correct path
 	xr_strcpy(fname, _fname);
+	GammaLetters::path(fname, sizeof(fname));
 	xr_strlwr(fname);
 	if (path && path[0])
 		update_path(fname, path, fname);
@@ -1533,6 +1535,7 @@ IWriter* CLocatorAPI::w_open(LPCSTR path, LPCSTR _fname)
 {
 	string_path fname;
 	xr_strcpy(fname, _fname);
+	GammaLetters::path(fname, sizeof(fname));
 	xr_strlwr(fname); //,".$");
 	if (path && path[0]) update_path(fname, path, fname);
 	CFileWriter* W = xr_new<CFileWriter>(fname, false);
@@ -1546,6 +1549,7 @@ IWriter* CLocatorAPI::w_open_ex(LPCSTR path, LPCSTR _fname)
 {
 	string_path fname;
 	xr_strcpy(fname, _fname);
+	GammaLetters::path(fname, sizeof(fname));
 	xr_strlwr(fname); //,".$");
 	if (path && path[0]) update_path(fname, path, fname);
 	CFileWriter* W = xr_new<CFileWriter>(fname, true);
@@ -1583,6 +1587,7 @@ CLocatorAPI::files_it CLocatorAPI::file_find_it(LPCSTR fname)
 	string_path file_name;
 	VERIFY(xr_strlen(fname)*sizeof(char) < sizeof(file_name));
 	xr_strcpy(file_name, sizeof(file_name), fname);
+	GammaLetters::path(file_name, sizeof(file_name));
 	desc_f.name = file_name;
 	// desc_f.name = xr_strlwr(xr_strdup(fname));
 	files_it I = m_files.find(desc_f);
@@ -1678,6 +1683,13 @@ void CLocatorAPI::file_copy(LPCSTR src, LPCSTR dest)
 void CLocatorAPI::file_rename(LPCSTR src, LPCSTR dest, bool bOwerwrite)
 {
 	FilesWrite guard;
+	string_path from, to;
+	xr_strcpy(from, src);
+	xr_strcpy(to, dest);
+	GammaLetters::path(from, sizeof(from));
+	GammaLetters::path(to, sizeof(to));
+	src = from;
+	dest = to;
 	files_it S = file_find_it(src);
 	if (S != m_files.end())
 	{

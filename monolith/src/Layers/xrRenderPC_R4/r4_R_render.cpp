@@ -10,6 +10,7 @@
 #include "GammaStageDraw.h"
 #include "../../xrEngine/GammaStage.h"
 #include "GammaClouds.h"
+#include "GammaRays.h"
 #include "GammaWater.h"
 #include "GammaMeadow.h"
 #include "GammaEdge.h"
@@ -687,6 +688,7 @@ void CRender::Render()
 		}
 	}
 
+	GammaRays::trace();
 	GammaClouds::step();
 	GammaWater::step();
 	GammaMist::step();
