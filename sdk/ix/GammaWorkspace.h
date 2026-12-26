@@ -931,6 +931,38 @@ public:
             for (char c:"gre_material "+material) { if (!c) continue; if (c=='\\' || c=='"') text+='\\'; text+=c; }
             GameView::tell("exec_console_cmd(\""+text+"\")");
         };
+        openMotion=[this](const std::string& name,const std::string& from) {
+            auto there=[&] {
+                for (auto& doc:documents) if (doc.asset==(pending?pending:active)) if (auto* actor=dynamic_cast<ActorPreview*>(doc.asset)) return actor->play(name);
+                return false;
+            };
+            if (there()) return true;
+            // Whoever names this file. People have one list of animations for all
+            const auto stem=from.substr(0,from.find_last_of('.'));
+            const auto until=GetTickCount64()+6000;
+            auto list=Catalog::get().beside(from);
+            if (stem.find("stalker")!=std::string::npos || stem.find("critical")!=std::string::npos) list.insert(list.begin(),"actors\\stalker_neutral\\stalker_neutral_1");
+            for (auto& model:list) {
+                if (GetTickCount64()>until) break;
+                Thumbnails::Bytes b;
+                if (!Thumbnails::read(_game_meshes_,model+".ogf",b)) continue;
+                for (auto& c:b) if (c>='A' && c<='Z') c+=32;
+                if (std::search(b.begin(),b.end(),stem.begin(),stem.end())==b.end()) {
+                    // meshes\\actors\\*.omf: a whole folder
+                    const auto all=stem.substr(0,stem.find_last_of('\\')+1)+"*";
+                    if (std::search(b.begin(),b.end(),all.begin(),all.end())==b.end()) continue;
+                }
+                openVisual(model.c_str());
+                if (there()) return true;
+            }
+            return false;
+        };
+        wearMatter=[this](const std::string& texture) {
+            auto* look=material();
+            if (!look) return false;
+            std::string error;
+            return look->set(std::max(0,look->surface()),{{"texture",texture}},error);
+        };
         openModel=[this](const std::string& name) { openVisual(name.c_str()); };
         sceneShown=[this] { return !active; };
         openWindow=[this](const std::string& name) { open(xr_path((Interface::sources()/(name+".xml")).string().c_str())); };

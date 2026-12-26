@@ -514,6 +514,7 @@ public:
     }
     // What the running game must be told of the last save
     std::vector<std::string> news;
+    int surface() const { return chosen; }
     // The same for programs
     bool set(int surface,const Json& j,std::string& error) {
         if (surface<0 || surface>=int(now.surfaces.size())) { error="No such surface"; return false; }

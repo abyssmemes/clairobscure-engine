@@ -203,7 +203,9 @@ void open(CDB::MODEL& m, CDB::build_callback c)
 
 bool editable()
 {
-	static const bool key = !!strstr(Core.Params, "-gre_live");
+	// Also a finished game or mod with a scene of the author in the big world
+	string_path scene;
+	static const bool key = !!strstr(Core.Params, "-gre_live") || !!FS.exist(scene, "$game_config$", "gre_scene.ltx");
 	return key;
 }
 

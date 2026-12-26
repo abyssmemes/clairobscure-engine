@@ -70,16 +70,9 @@ u32 sector(const Fvector& p, float up)
 	return Level().ObjectSpace.GetStaticTris()[0].sector;
 }
 
-Model* load(LPCSTR path, const Fmatrix& place)
+Model* make(LPCSTR path, std::vector<u8>& data, const Fmatrix& place)
 {
-	FILE* f = nullptr;
-	if (fopen_s(&f, path, "rb") || !f) { Msg("! GRE scene: no file %s", path); return nullptr; }
-	fseek(f, 0, SEEK_END);
-	std::vector<u8> data(ftell(f));
-	fseek(f, 0, SEEK_SET);
-	const bool whole = fread(data.data(), 1, data.size(), f) == data.size();
-	fclose(f);
-	if (!whole || data.empty()) return nullptr;
+	if (data.empty()) return nullptr;
 	IReader in(data.data(), int(data.size()));
 	auto* visual = ::Render->model_Create(path, &in);
 	if (!visual) return nullptr;
@@ -98,6 +91,28 @@ Model* load(LPCSTR path, const Fmatrix& place)
 		for (auto& t : model->tris) t.sector = room;
 	}
 	return model;
+}
+
+Model* load(LPCSTR path, const Fmatrix& place)
+{
+	string_path own;
+	if (!strchr(path, ':')) // of a finished game or a mod
+	{
+		FS.update_path(own, "$game_meshes$", path);
+		IReader* in = FS.exist(own) ? FS.r_open(own) : nullptr;
+		if (!in) { Msg("! GRE scene: no file %s", path); return nullptr; }
+		std::vector<u8> data(static_cast<u8*>(in->pointer()), static_cast<u8*>(in->pointer()) + in->length());
+		FS.r_close(in);
+		return make(path, data, place);
+	}
+	FILE* f = nullptr;
+	if (fopen_s(&f, path, "rb") || !f) { Msg("! GRE scene: no file %s", path); return nullptr; }
+	fseek(f, 0, SEEK_END);
+	std::vector<u8> data(ftell(f));
+	fseek(f, 0, SEEK_SET);
+	const bool whole = fread(data.data(), 1, data.size(), f) == data.size();
+	fclose(f);
+	return whole ? make(path, data, place) : nullptr;
 }
 }
 

@@ -7,7 +7,9 @@
 // processes of Windows. It asks the editor for the same operations that the MCP server has (GammaBridge.h), so the undo
 // and the checks are the same. The author's guide is sdk/extensions/README.md.
 #include "GammaBridge.h"
-#include "GammaFactions.h"
+#include "GammaMods.h"
+#include "GammaWorld.h"
+#include "GammaNature.h"
 extern "C" {
 #include <lua.h>
 #include <lauxlib.h>

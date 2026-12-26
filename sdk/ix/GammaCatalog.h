@@ -10,20 +10,23 @@
 
 namespace GammaSDK {
 inline std::function<void(const std::string& model)> openModel;
+inline std::function<bool(const std::string& motion,const std::string& from)> openMotion; // on a model that knows it
+inline std::function<bool(const std::string& texture)> wearMatter; // onto the chosen surface of the opened model
 inline std::function<void()> importFile;
 inline std::function<void(const std::string& name)> openWindow;
 inline std::function<void()> showProperties;
 
 class Catalog {
-    enum Kind { Thing, Model, Sound, Particle, Texture, Script, Window };
+    enum Kind { Thing, Model, Sound, Particle, Texture, Script, Window, Motion, Matter };
     struct Entry {
         Kind kind;
         std::string group,name,title,words; // words: what the search looks in, in small letters
         std::string picture;
         bool carried=false; // lies in a pocket
         int line=0; // of a script
-        std::string key() const { return std::string(1,"imsptcu"[kind])+":"+name; }
-        bool puts() const { return kind!=Texture && kind!=Script && kind!=Window; }
+        std::string from; // the file of a motion
+        std::string key() const { return std::string(1,"imsptcuax"[kind])+":"+(from.empty()?"":from+"|")+name; }
+        bool puts() const { return kind!=Texture && kind!=Script && kind!=Window && kind!=Motion && kind!=Matter; }
     };
     struct Folder { std::string name,path; std::map<std::string,Folder> inside; int count=0; };
 
@@ -56,7 +59,20 @@ class Catalog {
     void files(const char* from,const char* mask,Kind kind,const char* title) {
         FS_FileSet found;
         FS.file_list(found,from,FS_ListFiles|FS_ClampExt,mask);
+        // A picture with a relief is a material: the engine takes the rest of it by the name
+        std::unordered_set<std::string> names;
+        if (kind==Texture) for (auto& f:found) names.insert(low(f.name.c_str()));
         for (auto& f:found) {
+            if (kind==Texture && names.count(low(f.name.c_str())+"_bump")) {
+                Entry m;
+                m.kind=Matter;
+                m.name=f.name.c_str();
+                const auto cut=m.name.find('\\');
+                m.title=m.name.substr(m.name.find_last_of('\\')+1);
+                m.group="Materials"+(cut==std::string::npos?std::string():"/"+m.name.substr(0,cut));
+                m.picture="t:"+m.name;
+                add(std::move(m));
+            }
             if (kind==Window && strstr(f.name.c_str(),"textures_descr")) continue;
             Entry e;
             e.kind=kind;
@@ -142,7 +158,65 @@ class Catalog {
             FS.r_close(in);
         }
     }
+    // Animations lie many in one file. Their names are read once, by pieces, and kept in the folder of the project
+    struct Bunch { u32 size=0; std::vector<std::string> names; };
+    std::map<std::string,Bunch> motions;
+    std::vector<std::pair<std::string,u32>> unread;
+    bool motionsKnown=false;
+    static std::filesystem::path motionList() { return cache()/"animations.txt"; }
+    void findMotions() {
+        motionsKnown=true;
+        std::map<std::string,Bunch> before;
+        std::ifstream in(motionList());
+        for (std::string line;std::getline(in,line);) {
+            const auto a=line.find('|'),b=a==std::string::npos?a:line.find('|',a+1);
+            if (b==std::string::npos) continue;
+            auto& one=before[line.substr(0,a)];
+            one.size=u32(atoi(line.c_str()+a+1));
+            std::istringstream list(line.substr(b+1));
+            for (std::string n;std::getline(list,n,',');) one.names.push_back(n);
+        }
+        FS_FileSet found;
+        FS.file_list(found,_game_meshes_,FS_ListFiles,"*.omf");
+        for (auto& f:found) {
+            string_path path;
+            FS.update_path(path,_game_meshes_,f.name.c_str());
+            const auto* file=FS.exist(path);
+            if (!file) continue;
+            const auto it=before.find(f.name.c_str());
+            if (it!=before.end() && it->second.size==file->size_real) motions[it->first]=std::move(it->second);
+            else unread.push_back({f.name.c_str(),file->size_real});
+        }
+    }
+    void readMotions() {
+        if (unread.empty()) return;
+        const auto from=GetTickCount64();
+        while (!unread.empty() && GetTickCount64()-from<15) {
+            const auto [name,size]=unread.back();
+            unread.pop_back();
+            auto& one=motions[name];
+            one.size=size;
+            string_path path;
+            FS.update_path(path,_game_meshes_,name.c_str());
+            auto* in=FS.r_open(path);
+            if (!in) continue;
+            if (auto* list=in->open_chunk(14)) {
+                const u32 count=list->find_chunk(0)?list->r_u32():0;
+                string512 text;
+                for (u32 i=1;i<=count && i<20000 && list->find_chunk(i);++i) { list->r_stringZ(text,sizeof(text)); if (*text) one.names.push_back(text); }
+                list->close();
+            }
+            FS.r_close(in);
+        }
+        if (!unread.empty()) return;
+        std::error_code ec;
+        std::filesystem::create_directories(cache(),ec);
+        std::ofstream out(motionList());
+        for (auto& [name,one]:motions) { out<<name<<"|"<<one.size<<"|"; for (auto& n:one.names) out<<n<<","; out<<"\n"; }
+        gather();
+    }
     void gather() {
+        if (!motionsKnown) findMotions();
         const auto from=GetTickCount64();
         all.clear();
         things();
@@ -153,6 +227,13 @@ class Catalog {
         string_path windows;
         FS.update_path(windows,"$game_config$","ui\\");
         files(windows,"*.xml",Window,"Interface");
+        for (auto& [file,one]:motions) for (auto& n:one.names) {
+            Entry e;
+            e.kind=Motion; e.name=e.title=n; e.from=file;
+            e.group="Animations/"+file.substr(0,file.find_last_of('.'));
+            std::replace(e.group.begin(),e.group.end(),'\\','/');
+            add(std::move(e));
+        }
         auto effect=[&](const char* name,const char* group) {
             Entry e;
             e.kind=Particle; e.name=name;
@@ -256,7 +337,7 @@ class Catalog {
         }
     }
     static ImU32 tint(Kind kind) {
-        static const ImU32 colors[]={IM_COL32(79,140,201,255),IM_COL32(86,160,110,255),IM_COL32(196,150,64,255),IM_COL32(170,96,180,255),IM_COL32(170,80,72,255),IM_COL32(72,160,160,255),IM_COL32(150,150,160,255)};
+        static const ImU32 colors[]={IM_COL32(79,140,201,255),IM_COL32(86,160,110,255),IM_COL32(196,150,64,255),IM_COL32(170,96,180,255),IM_COL32(170,80,72,255),IM_COL32(72,160,160,255),IM_COL32(150,150,160,255),IM_COL32(214,120,60,255),IM_COL32(120,170,60,255)};
         return colors[kind];
     }
     void picture(const Entry& e,ImVec2 at,float side) {
@@ -265,7 +346,7 @@ class Catalog {
             draw->AddImage(view,at,ImVec2(at.x+side,at.y+side));
             return;
         }
-        const char* sign=e.kind==Script?"f":e.kind==Window?"#":e.kind==Sound?"~":e.kind==Particle?"*":e.picture.empty()?e.title.c_str():"";
+        const char* sign=e.kind==Motion?">":e.kind==Script?"f":e.kind==Window?"#":e.kind==Sound?"~":e.kind==Particle?"*":e.picture.empty()?e.title.c_str():"";
         char letter[5]{};
         for (int i=0;i<4 && sign[i] && (!i || (sign[i]&0xC0)==0x80);++i) letter[i]=sign[i];
         const float size=side*.42f;
@@ -291,6 +372,8 @@ class Catalog {
     void open(const Entry& e) {
         if (e.kind==Script && openScript) { const auto dot=e.name.find('.'); openScript((dot==std::string::npos?std::string("_g"):e.name.substr(0,dot))+".script","",e.line,""); used(e); }
         else if (e.kind==Model && openModel) openModel(e.name);
+        else if (e.kind==Motion) { if (openMotion && openMotion(e.name,e.from)) used(e); else note="No model is found for this animation"; }
+        else if (e.kind==Matter) { if (wearMatter && wearMatter(e.name)) used(e); else note="Open a model first, the material goes onto its chosen surface"; }
         else if (e.kind==Window) { if (openWindow) openWindow(e.name); used(e); }
         else if (e.kind==Sound) { sound.create(e.name.c_str(),st_Effect,sg_Undefined); sound.play(nullptr,sm_2D); }
         else put(e,.5f,.5f);
@@ -308,6 +391,8 @@ class Catalog {
         }
         if ((e.kind==Model || e.kind==Window) && ImGui::MenuItem("Open")) open(e);
         if (e.kind==Sound && ImGui::MenuItem("Listen")) open(e);
+        if (e.kind==Motion && ImGui::MenuItem("Play on a model")) open(e);
+        if (e.kind==Matter && ImGui::MenuItem("Put onto the opened model")) open(e);
         if (ImGui::MenuItem("Copy name")) ImGui::SetClipboardText(e.name.c_str());
         if (ImGui::MenuItem(favorite(e)?"Remove from favorites":"Add to favorites")) like(e);
     }
@@ -434,11 +519,33 @@ public:
         sift();
         for (int i=0;i<int(shown.size());++i) if (all[shown[i]].name==ref) chosen=i;
     }
+    // Models that may know a motion: what lies beside its file first
+    std::vector<std::string> beside(const std::string& file) const {
+        std::vector<std::string> out,rest;
+        const auto folder=file.substr(0,file.find_last_of('\\')+1),top=file.substr(0,file.find('\\')+1);
+        for (auto& e:all) if (e.kind==Model) { if (!folder.empty() && !e.name.compare(0,folder.size(),folder)) out.push_back(e.name); else if (!top.empty() && !e.name.compare(0,top.size(),top)) rest.push_back(e.name); }
+        out.insert(out.end(),rest.begin(),rest.end());
+        // barman_animation is most likely of a barman
+        std::vector<std::string> words;
+        std::string word;
+        for (char c:low(file.substr(folder.size()))+"_") if (isalpha(u8(c))) word+=c; else { if (word.size()>2 && word!="animation" && word!="animations" && word!="hud" && word!="hand" && word!="wpn" && word!="omf" && word!="anim") words.push_back(word); word.clear(); }
+        auto rank=[&](const std::string& m) { const auto l=low(m); int n=0; for (auto& w:words) if (l.find(w)!=std::string::npos) ++n; return n; };
+        std::stable_sort(out.begin(),out.end(),[&](auto& a,auto& b) { return rank(a)>rank(b); });
+        return out;
+    }
     // The same for programs: look through a folder, find, put into the scene. What is found is shown in the window too
     void serve(const nlohmann::json& args,nlohmann::json& reply,std::string& error) {
         auto text=[&](const char* key) { return args.contains(key) && args[key].is_string()?args[key].get<std::string>():std::string(); };
         prepareAll();
-        const auto wanted=text("put");
+        const auto wanted=text("put"),opened=text("open");
+        if (!opened.empty()) {
+            const auto it=std::find_if(all.begin(),all.end(),[&](const Entry& e) { return e.key()==opened; });
+            if (it==all.end()) { error="No such key in the library"; return; }
+            note.clear();
+            open(Entry(*it));
+            if (note.empty()) reply={{"opened",opened}}; else error=note;
+            return;
+        }
         if (!wanted.empty()) {
             const auto it=std::find_if(all.begin(),all.end(),[&](const Entry& e) { return e.key()==wanted; });
             if (it==all.end()) { error="No such key in the library"; return; }
@@ -464,6 +571,7 @@ public:
         if (front) { front=false; ImGui::SetNextWindowFocus(); }
         if (ImGui::Begin("Library")) {
             prepareAll();
+            readMotions();
             if (stale) sift();
             if (ImGui::BeginTable("##library",2,ImGuiTableFlags_Resizable,ImVec2(-.001f,-.001f))) {
                 ImGui::TableSetupColumn("##tree",ImGuiTableColumnFlags_WidthFixed,230);

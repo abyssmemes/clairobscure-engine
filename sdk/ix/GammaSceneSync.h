@@ -29,6 +29,7 @@ class SceneSync {
     using Extras=std::map<std::string,Extra>;
     Extras built,given,compiled;
     bool compiling=false;
+    std::string inside; // what the game calls the level
     std::filesystem::path output; // the list of the game that runs
     std::string level;
     unsigned long long seen=0;
@@ -96,7 +97,8 @@ class SceneSync {
     }
     static std::string text(std::string s) { for (char& c:s) if (c=='"' || c=='\\' || c==',' || c==' ') c='_'; return s; }
     // The game gets a file for a model, made anew when the source is newer
-    static std::string ready(const Extra& e) {
+    bool saving=false;
+    std::string ready(const Extra& e) const {
         if (strcmp(e.kind,"model")) return hex(e.bytes);
         namespace fs=std::filesystem;
         const std::string ref=e.bytes.c_str();
@@ -106,14 +108,18 @@ class SceneSync {
         std::string name=ref;
         std::replace_if(name.begin(),name.end(),[](char c) { return !isalnum(u8(c)) && c!='_'; },'_');
         const auto stamp=fs::last_write_time(source,error).time_since_epoch().count();
-        const auto made=fs::current_path()/"cache"/"scene"/(name+"_"+std::to_string(error?0:stamp)+".ogf");
+        // The scene of the world goes into the finished game, so its models lie among the files of the project
+        const bool own=Project::get().world();
+        const auto home=own?fs::current_path()/"gamedata"/"meshes"/"clair"/"scene":fs::current_path()/"cache"/"scene";
+        const auto file=name+"_"+std::to_string(error?0:stamp)+".ogf";
+        const auto made=home/file;
         if (!fs::exists(made,error)) {
             auto* object=Lib.CreateEditObject(ref.c_str());
             const bool done=object && SceneModel::write(*object,made);
             if (object) Lib.RemoveEditObject(object);
             if (!done) { Msg("! GRE scene: %s can not be given to the game before a build",ref.c_str()); return {}; }
         }
-        std::string data=made.string();
+        std::string data=own && saving?"clair\\scene\\"+file:made.string();
         data.push_back(0);
         return hex(data+e.bytes.substr(ref.size()+1));
     }
@@ -148,6 +154,7 @@ class SceneSync {
     }
     void learnExtras() {
         built.clear();
+        if (Project::get().world()) return;
         std::ifstream in(file(level,"game_extras.txt"));
         if (!in) { keep(extras()); return; }
         for (std::string line;std::getline(in,line);) {
@@ -166,6 +173,7 @@ class SceneSync {
     void learn(const std::string& path) {
         level=path;
         shipped.clear();
+        if (Project::get().world()) return; // nothing of the scene is in the files of the world
         std::ifstream in(file(path));
         if (in) {
             for (std::string line;std::getline(in,line);) {
@@ -239,8 +247,9 @@ public:
         seen=0;
     }
     // The list for a game that starts now
-    bool begin(const std::filesystem::path& to) {
+    bool begin(const std::filesystem::path& to,const std::string& name={}) {
         output=to;
+        inside=name;
         sent=now();
         mark(sent);
         given=extras();
@@ -250,6 +259,7 @@ public:
 private:
     bool write() {
         std::ofstream out(output,std::ios::trunc);
+        if (!inside.empty()) out<<"[about]\nlevel = "<<inside<<"\n";
         out<<"[scene]\n";
         int count=0;
         compare(shipped,sent,[&](const char* what,const std::string& name,const One& one) {
@@ -259,11 +269,13 @@ private:
             out<<line;
         });
         out<<"[extras]\n";
+        saving=true;
         compare(built,given,[&](const char* what,const std::string& name,const std::string& data) {
             char number[16];
             snprintf(number,sizeof(number),"%05d",++count);
             out<<number<<" = "<<what<<", "<<text(name)<<", "<<data<<"\n";
         });
+        saving=false;
         Msg("GRE scene: the game gets %d changes of the scene",count);
         out.close();
         return bool(out);

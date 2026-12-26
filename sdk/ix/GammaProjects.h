@@ -3,6 +3,7 @@
 // template and the way to open another. A project is prepared by tools/editor-project.ps1, the same script that starts
 // the editor by hand. The finished mod is made here too: the files of the project over the files of its extensions.
 #include "GammaExtensions.h"
+#include "GammaSetup.h"
 #include <atomic>
 #include <shlobj.h>
 #include <thread>
@@ -28,6 +29,9 @@ class Projects {
     HANDLE process=nullptr;
     std::thread worker;
     std::atomic<bool> working=false,failed=false;
+    std::atomic<int> part=0; // of the installer
+    bool wrapping=false,wrapNext=false;
+    std::string fault; // what the work beside the editor says
     fs::path target,made,report;
     bool openAfter=false;
     enum class Job { script,game,check } job=Job::script;
@@ -327,6 +331,9 @@ class Projects {
         if (Scene->IsUnsaved()) { note="Save the level first"; return false; }
         unsigned graphs=0;
         if (!BP::build(graphs)) { note="A blueprint has an error, open it and look"; return false; }
+        // The scene of the world and its plants are written into the project
+        std::wstring place;
+        if (Project::get().world() && worldFolder()) if (const char* why=PlayView::files(nullptr,worldFolder(),place)) { note=why; return false; }
         const auto from=here();
         Item self;
         if (!read(from,self)) { note="The open project can not be read"; return false; }
@@ -360,13 +367,31 @@ class Projects {
             return !code && fs::exists(zip,ec);
         });
     }
+    // The finished game in one file. When there is no game yet, or the project has changed since, it is made first
+    bool installer() {
+        if (note=locked();!note.empty()) return false;
+        if (!pack(false)) return false;
+        wrapNext=true;
+        return true;
+    }
+    void wrap() {
+        Item self;
+        std::string name=read(here(),self)?self.name:"game";
+        for (auto& c:name) if ((unsigned char)c<32 || (unsigned char)c>126 || strchr("\\/:*?\"<>|;",c)) c='_';
+        const auto stub=program().parent_path()/"ClairSetup.exe",game=made,to=made.parent_path()/(name+"-setup.exe");
+        part=0; fault.clear();
+        target.clear(); openAfter=false;
+        if (!beside("Making the installer",[this,stub,game,name,to] { fault=Setup::make(stub,game,name,to,part); return fault.empty(); })) return;
+        made=to;
+        wrapping=true;
+    }
     void leave() {
         // The other editor needs the name of the bridge, so this one lets it go first
         Item item;
         if (!read(target,item)) { note="The project can not be read"; return; }
         bridge.close();
         const auto exe=program();
-        auto line=L"\""+exe.wstring()+L"\" -fsltx gre.generated.ltx"+(item.world?L"":L" -gamma-load-start");
+        auto line=L"\""+exe.wstring()+L"\" -fsltx gre.generated.ltx -gamma-load-start";
         STARTUPINFOW si{sizeof(si)};
         PROCESS_INFORMATION pi{};
         if (!CreateProcessW(exe.c_str(),line.data(),nullptr,nullptr,FALSE,CREATE_BREAKAWAY_FROM_JOB,nullptr,target.c_str(),&si,&pi) &&
@@ -377,7 +402,8 @@ class Projects {
     }
     void finished(bool well) {
         if (!well) {
-            note="It did not work";
+            note=fault.empty()?"It did not work":fault;
+            fault.clear();
             if (process) { // the last words of the script say why
                 std::istringstream in(BP::contents(report));
                 std::string line,last;
@@ -388,7 +414,7 @@ class Projects {
             Msg("! GRE projects: %s",note.c_str());
             return;
         }
-        if (target.empty()) { good="The mod is ready: "+made.filename().string(); return; }
+        if (target.empty()) { good=(wrapping?"The installer is ready: ":"The mod is ready: ")+made.filename().string(); return; }
         load(target);
         if (openAfter) leave();
         else good=target.filename().string()+" is ready";
@@ -449,6 +475,7 @@ class Projects {
             ImGui::EndDisabled();
             if (busy()) {
                 if (process && job!=Job::script) ImGui::ProgressBar(std::clamp(progress().first/100.f,0.f,1.f),ImVec2(-1,0));
+                else if (wrapping) ImGui::ProgressBar(part/100.f,ImVec2(-1,0));
                 else ImGui::ProgressBar(-float(ImGui::GetTime()),ImVec2(-1,0),"");
                 ImGui::TextDisabled("%s",doing.c_str()); }
             else if (!note.empty()) ImGui::TextColored(ink(ImVec4(1,.72f,.4f,1)),"%s",note.c_str());
@@ -484,7 +511,8 @@ class Projects {
         } else if (const auto path=str("open");!path.empty()) {
             if (!open(path)) return fail(note);
             return [](Json& reply,std::string&) { reply={{"opening",true}}; return true; }; // this editor closes, the answer goes before
-        } else if (flag("mod")) { if (!mod()) return fail(note); begun=true; }
+        } else if (flag("installer")) { if (const auto to=str("folder");!to.empty()) { strncpy_s(games,to.c_str(),_TRUNCATE); Projects::put(gamesFile(),games); } if (!installer()) return fail(note); begun=true; }
+        else if (flag("mod")) { if (!mod()) return fail(note); begun=true; }
         else if (flag("game") || flag("check")) {
             if (const auto to=str("folder");!to.empty()) { strncpy_s(games,to.c_str(),_TRUNCATE); Projects::put(gamesFile(),games); }
              if (!pack(flag("check"))) return fail(note); begun=true; }
@@ -513,6 +541,7 @@ public:
             if (ImGui::MenuItem("Projects...")) { load(); shown=front=true; }
             if (ImGui::MenuItem("Make the mod",nullptr,false,!busy())) { mod(); shown=front=true; }
             if (ImGui::MenuItem("Make the game",nullptr,false,!busy())) { pack(false); shown=front=true; }
+            if (ImGui::MenuItem("Make the installer",nullptr,false,!busy())) { installer(); shown=front=true; }
             if (ImGui::MenuItem("Check references",nullptr,false,!busy())) { pack(true); shown=front=true; }
             ImGui::Separator();
         };
@@ -522,14 +551,18 @@ public:
             if (WaitForSingleObject(process,0)!=WAIT_OBJECT_0) return;
             DWORD code=1;
             GetExitCodeProcess(process,&code);
+            const bool wants=wrapNext && job==Job::game;
+            wrapNext=false;
             if (job!=Job::script) packed(!code); else finished(!code);
             CloseHandle(process);
             process=nullptr;
+            if (wants && note.empty()) wrap();
         } else if (worker.joinable() && !working) {
             worker.join();
             // A copy still has to be prepared for this computer
             if (!failed && !target.empty()) { Item item; if (read(target,item) && run(L"-Project \""+target.wstring()+L"\""+(item.world?L" -World":L""),doing)) return; failed=true; }
             finished(!failed);
+            wrapping=false;
         }
     }
     void close() { if (worker.joinable()) worker.join(); if (process) CloseHandle(process); process=nullptr; }

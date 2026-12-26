@@ -32,25 +32,40 @@ public:
         fs::create_directories(configs,error);
         if (!fs::copy_file(root/"axr_options.ltx",configs/"axr_options.ltx",fs::copy_options::overwrite_existing,error))
             return "prepare the project with tools/editor-project.ps1";
+        const bool big=Project::get().world();
+        if (big && worldReady) {
+            static std::string why;
+            why.clear();
+            for (const auto until=GetTickCount64()+90000;!worldReady(why) && GetTickCount64()<until;) Sleep(5);
+            if (!why.empty()) return why.c_str();
+        }
+        const std::string where=big?(worldLevel?worldLevel():""):level?level:"";
+        if (big && !level) fs::remove(configs/"gre_play.ltx",error); // the usual beginning of the game
         if (level) {
         // Start on the ground below the editor camera.
         auto position=UI->CurrentView().m_Camera.GetPosition();
         SRayPickInfo hit;
         hit.inf.range=500.f;
-        const bool ground=Scene->RayPickObject(500.f,position,Fvector().set(0,-1,0),OBJCLASS_SCENEOBJECT,&hit,nullptr);
+        bool ground=Scene->RayPickObject(500.f,position,Fvector().set(0,-1,0),OBJCLASS_SCENEOBJECT,&hit,nullptr);
+        Fvector below,normal;
+        if (big && pickWorld && pickWorld(position,Fvector().set(0,-1,0),below,normal) && (!ground || below.y>hit.pt.y)) { ground=true; hit.pt=below; }
         if (ground) position=hit.pt;
         const auto look=UI->CurrentView().m_Camera.GetDirection();
         std::ofstream start(configs/"gre_play.ltx",std::ios::trunc);
-        start<<"[start]\nlevel = "<<level<<"\nx = "<<position.x<<"\ny = "<<position.y+.1f<<"\nz = "<<position.z
+        start<<"[start]\nlevel = "<<where<<"\nx = "<<position.x<<"\ny = "<<position.y+.1f<<"\nz = "<<position.z
             <<"\nyaw = "<<-look.getH()<<"\nground = "<<(ground?"true":"false")<<'\n';
         start.close();
         if (!start) return "start position";
-        if (!sceneSync.begin(configs/"gre_scene.ltx")) return "changes of the scene";
+        if (big && !ground) fs::remove(configs/"gre_play.ltx",error);
         }
+        // The scene of the world is a file of the project, so it goes into the finished mod and game by itself
+        if (big) fs::remove(configs/"gre_scene.ltx",error);
+        if (big) fs::create_directories(fs::current_path()/"gamedata"/"configs",error);
+        if ((level || (big && !LTools->m_LastFileName.empty())) && !sceneSync.begin(big?fs::current_path()/"gamedata"/"configs"/"gre_scene.ltx":configs/"gre_scene.ltx",where)) return "changes of the scene";
         // The files of a world project lie on top of the world
         fs::create_directories(fs::current_path()/"gamedata"/"configs",error);
         const auto layers=extensionLayers?extensionLayers():std::vector<fs::path>();
-        const bool above=!level && Project::get().world();
+        const bool above=big;
         if (above || !layers.empty()) {
             // The files of extensions lie under the files of the project
             const auto own=(fs::current_path()/"gamedata").string()+"\\|";
@@ -77,11 +92,13 @@ public:
     }
     bool start(const char* level) {
         if (running()) return false;
-        stage.level=level?LTools->m_LastFileName.c_str():"";
+        const bool big=Project::get().world();
+        stage.level=level || big?LTools->m_LastFileName.c_str():"";
         stage.fell=false;
         namespace fs=std::filesystem;
         std::error_code error;
-        const auto root=level?fs::current_path()/"play":fs::path(worldFolder());
+        if (big && !worldFolder()) return fail("prepare the whole world");
+        const auto root=level && !big?fs::current_path()/"play":fs::path(worldFolder());
         string_path engine,libraries;
         FS.update_path(engine,"$gre_engine$","AnomalyDX11.exe");
         FS.update_path(libraries,"$gre_libraries$","");

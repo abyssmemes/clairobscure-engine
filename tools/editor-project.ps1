@@ -178,6 +178,8 @@ $lines=foreach($line in Get-Content -LiteralPath "$ix/fs.ltx"){
             else{'$gre_layer_base$ = true| false| '+$base+'\| configs\'}
             Get-GreGammaMounts $profileData -Library:$own
             if($own){'$gre_library_end$ = false|false|off|'}
+            # The land between the locations has pictures of its own
+            if($World -and [IO.Directory]::Exists("$wholeWorld/../gamedata/textures")){'$gre_layer_world$ = true| false| '+[IO.Path]::GetFullPath("$wholeWorld/../gamedata/textures")+'\| textures\'}
             '$gre_layer_editor$ = true| false| '+$editorOwn+'\| configs\'
         }
         "$($Matches[1]) $path\|$($Matches[5])"
@@ -229,7 +231,7 @@ Copy-Item -LiteralPath "$GammaProfile/Anomaly/bin/soft_oal.dll","$GammaProfile/A
 if(!$Open -and !$VerifyTabs){return Get-Item -LiteralPath $dest}
 $exe=Get-Item -LiteralPath "$PSScriptRoot/../.build/ix-out/bin/RelWithDebInfo/GammaRayEditor.exe"
 if($Open){
-    $started=Start-Process -FilePath $exe.FullName -WorkingDirectory $projectDir -ArgumentList "-fsltx gre.generated.ltx$(if(!$World){' -gamma-load-start'})" -PassThru
+    $started=Start-Process -FilePath $exe.FullName -WorkingDirectory $projectDir -ArgumentList '-fsltx gre.generated.ltx -gamma-load-start' -PassThru
     Write-Host "GRE process $($started.Id)"
     return $started
 }

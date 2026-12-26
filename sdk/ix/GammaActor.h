@@ -100,6 +100,10 @@ class ActorPreview final : public Asset {
     }
 public:
     Material& look() { return material; }
+    bool play(const std::string& name) {
+        for (int i=0;i<int(clips.size());++i) if (!_stricmp(clips[i].name.c_str(),name.c_str())) { play(i); return true; }
+        return false;
+    }
     ActorPreview(ActorView& source,const char* name):view(source),material(history,this,name) {
         auto* a=view.animated;
         if (!a) return;

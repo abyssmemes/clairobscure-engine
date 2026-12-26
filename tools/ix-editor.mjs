@@ -618,6 +618,10 @@ source('src/Layers/xrRenderDX9/dx9Texture.cpp',[
   ,null,
   ['if (FS.path_exist("$gre_source_textures$") &&',
    'if (FS.path_exist("$gre_level_textures$") && FS.exist(fn, "$gre_level_textures$", fname, ".dds")) goto _DDS;\n\t$&']
+  ,null,
+  // The ground of a location has its picture in the folder of the level: "l01_escape\\terrain\\terrain_escape"
+  ['if (FS.path_exist("$gre_level_textures$") &&',
+   'if (FS.exist(fn, "$game_levels$", fname, ".dds")) goto _DDS;\n\t$&']
 ]);
 core('UI_MainCommand.cpp',[
   [/(CommandQuit\(CCommandVar p1, CCommandVar p2\)\s*\{[\s\S]*?)UI->Quit\s*\(\);/,'$1SDL_Event close{};\n\tclose.type = SDL_EVENT_WINDOW_CLOSE_REQUESTED;\n\tclose.window.windowID = SDL_GetWindowID(g_AppInfo.Window);\n\tSDL_PushEvent(&close);']
@@ -663,6 +667,10 @@ hook('Editor/Scene/SceneRender.cpp',[
   // Marks of the panels, such as the lights of a timeline.
   ['GammaViewport.h"','$&\n#include "../../../../../../../sdk/ix/GammaPublication.h"'],
   [/(\/\/ priority #1\s+\/\/ normal\s+mapRenderObjects\.traverseLR\s*\(object_Normal_1\);)/,'$1\n    if (GammaSDK::drawInScene) { EDevice->SetShader(EDevice->m_WireShader); RCache.set_xform_world(Fidentity); GammaSDK::drawInScene(); }'],
+  null,
+  // The ground of the big world.
+  [/mapRenderObjects\.traverseLR\s*\(object_Normal_0\);/,'$&\n    if (GammaSDK::drawWorld) GammaSDK::drawWorld(0,false);'],
+  [/mapRenderObjects\.traverseRL\s*\(object_StrictB2F_1\);/,'$&\n    if (GammaSDK::drawWorld) { GammaSDK::drawWorld(1,false); GammaSDK::drawWorld(0,true); GammaSDK::drawWorld(1,true); }'],
 ]);
 hook('Editor/UI_LevelTools.h',[
   ['void RunXrLC();','bool GammaCompile(const char* mode,const char* region);\n\tDWORD GammaStatus=0;\n\t$&']
@@ -680,6 +688,10 @@ hook('Editor/UI_LevelMain.cpp', [
   ['#include "stdafx.h"', '$&\n#include "../../../../../../sdk/ix/GammaHistory.h"'],
   [/(CCommandVar Command(Undo|Redo)\(CCommandVar p1, CCommandVar p2\)\s*\{)/g,
     (_,signature,action)=>signature+'\n    if (GammaSDK::history.command) return GammaSDK::history.command('+(action==='Redo')+');'],
+  null,
+  ['GammaHistory.h"','$&\n#include "../../../../../../sdk/ix/GammaPublication.h"'],
+  // The ground of the big world is under the mouse as well.
+  [/bool b =\s+PickObjectGeometry\( est, hitpoint, start, direction, bSnap,\s+hitnormal \);/,'$&\n\t  Fvector gp,gn;\n\t  if (est==esEditScene && GammaSDK::pickWorld && GammaSDK::pickWorld(start,direction,gp,gn) && (!b || start.distance_to(gp)<start.distance_to(hitpoint))) { hitpoint=gp; if (hitnormal) *hitnormal=gn; return true; }'],
 ]);
 hook('Editor/Scene/SceneUndo.cpp', [
   ['#include "stdafx.h"', '$&\n#include "../../../../../../../sdk/ix/GammaHistory.h"'],
@@ -916,6 +928,10 @@ source('src/xrServerEntities/xrServer_Objects_Alife_Smartcovers.cpp',[
 // A model whose motions could not be read stands still and does not close the editor.
 source('src/Layers/xrRender/SkeletonAnimated.cpp',[
   [/(MotionID CKinematicsAnimated::ID_Cycle_Safe[^}]*?&m_Motions\[k\]\.motions;)/,'$1\n\t\tif (!s_mots->cycle()) continue;'],
+]);
+// Weather of GAMMA is made for a picture with an exposure. Without one the lit scene of the editor is almost black.
+for (const name of ['deffer_base','deffer_impl']) source(`gamedata/shaders/editor/${name}.ps.hlsl`,[
+  ['    O.Color.xyz += Light.w * Gloss + Specular;\n\n    float fog','    O.Color.xyz += Light.w * Gloss + Specular;\n    O.Color.xyz = 1.0f - exp(-O.Color.xyz * 5.0f);\n\n    float fog'],
 ]);
 for(const name of git('diff','HEAD','--name-only','-z').split('\0')){
   if(name && !hooks.has(name)) throw Error('Unexpected IX-Ray source changes: '+name);

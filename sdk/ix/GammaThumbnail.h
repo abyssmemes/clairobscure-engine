@@ -50,7 +50,9 @@ public:
         FS.update_path(file,root,name.c_str());
         return !!FS.exist(file);
     }
+    inline static std::map<std::string,Bytes> given; // models that are not files
     static bool read(const char* root,const std::string& name,Bytes& out) {
+        if (const auto it=given.find(name);it!=given.end()) { out=it->second; return true; }
         string_path file;
         FS.update_path(file,root,name.c_str());
         if (!FS.exist(file)) return false;

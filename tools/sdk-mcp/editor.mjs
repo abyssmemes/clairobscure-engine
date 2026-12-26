@@ -114,9 +114,9 @@ export function registerEditor(server, root) {
   tool('editor_library','List what can be placed: library models, spawn sections or group templates.',{
     type:kind, text:z.string().max(200).optional(), ...page
   }, args => request('library',args), read);
-  tool('editor_assets','The library of everything in the game: things, people, beasts, models, sounds, particles, textures. Finds by words inside a folder, or puts one entry into the open level. The game started from it gets the thing at once.',{
+  tool('editor_assets','The library of everything in the game: things, people, beasts, models, sounds, particles, textures, materials, animations. Finds by words inside a folder, puts one entry into the open level or opens it: an animation plays on a model, a material goes onto the chosen surface of the opened model. The game started from it gets the thing at once.',{
     search:z.string().max(100).optional(), folder:z.string().max(200).optional().describe('For example Weapons/Rifles, * for favorites'),
-    put:z.string().max(300).optional().describe('A key from the found list'), x:z.number().min(0).max(1).optional().describe('Point of the picture, 0..1'), y:z.number().min(0).max(1).optional(), ...page
+    put:z.string().max(300).optional().describe('A key from the found list'), open:z.string().max(400).optional().describe('A key, opens or plays it'), x:z.number().min(0).max(1).optional().describe('Point of the picture, 0..1'), y:z.number().min(0).max(1).optional(), ...page
   }, args => request('assets',args));
   const place = {position:vector.optional(), rotation:vector.optional().describe('Degrees'), scale:vector.optional(),
     ground:z.boolean().optional().describe('Drop onto the first surface below')};
@@ -205,6 +205,19 @@ export function registerEditor(server, root) {
     rank:z.enum(['novice','trainee','experienced','professional','veteran','expert','master']).optional(), up_to:number.int().optional().describe('Points where this rank ends'),
     new:word.optional().describe('Small Latin letters'), like:word.optional(), name:word.optional(), squads:word.optional().describe('Tells the squads of a faction'), show:flag.optional()
   }, args => request('factions',args,60000));
+  tool('editor_mods','Mods of the profile and what ties them. Without arguments tells all of them with the number of ties. mod tells whom one needs, who needs it, whose files it covers; the first call reads the profile and may take a minute. open takes a mod from a folder or an archive, from with take brings its files into the project together with what they need.',{
+    mod:word.optional(), find:word.optional().describe('Also files of this mod with such a name'), open:z.string().max(1000).optional().describe('Folder, .zip, .7z or .rar'),
+    from:word.optional(), take:z.array(z.string().max(300)).max(200).optional().describe('Parts of names of files'), alone:flag.optional().describe('Without what they need'), replace:flag.optional().describe('Also over the files of the project'), show:flag.optional()
+  }, args => request('mods',args,300000));
+  tool('editor_regions','Regions of the big world in the scene. Without arguments tells all of them with their places in metres. go flies the camera to a point and brings what is around, load and unload hold single regions, around with reach follows the camera.',{
+    load:z.array(word).max(60).optional(), unload:z.array(word).max(60).optional(), around:flag.optional(), reach:number.min(50).max(1200).optional(),
+    go:z.array(number).length(2).optional().describe('x and z in metres'), show:flag.optional()
+  }, args => request('regions',args,90000));
+  tool('editor_nature','Brush of nature for the big world: trees, bushes and reeds of a biome, which is a region of the game. Without arguments tells the sorts of the biome. plant and wipe work in a circle around a point of the ground that editor_regions has brought. Every call is one step of undo.',{
+    biome:word.optional().describe('Name of a location, such as l10_red_forest or k00_marsh'), plant:z.array(number).length(2).optional().describe('x and z'), wipe:z.array(number).length(2).optional(),
+    radius:number.min(1).max(80).optional(), trees:number.min(0).max(8).optional().describe('For 100 square metres'), bushes:number.min(0).max(20).optional(), reeds:number.min(0).max(40).optional(),
+    apart:number.min(.5).max(12).optional().describe('Metres between trees'), show:flag.optional()
+  }, args => request('nature',args,120000));
   tool('editor_material','Surfaces of the opened model. Without arguments tells them, with surface changes one.',{
     surface:number.int().min(0).optional(), texture:word.optional(), shader:word.optional(), relief:number.optional(), shine:number.optional(),
     kind:number.int().optional(), bump:word.optional(), detail:word.optional(), repeat:number.optional()
@@ -214,6 +227,7 @@ export function registerEditor(server, root) {
     open:z.union([word,flag]).optional().describe('Folder of a project; with create: true opens the new one'), create:word.optional().describe('Name of a new project'),
     template:z.enum(['empty','collect','world','level','copy']).optional(), location:word.optional().describe('Location of the game for the template level'), folder:word.optional(),
     locations:flag.optional().describe('Also list the locations'), mod:flag.optional(),
+    installer:flag.optional().describe('Make a finished game and one file that installs it; folder as for game'),
     game:flag.optional().describe('Make a finished game; folder says where finished games go'), check:flag.optional().describe('Look for files that the project names and that do not exist')
   }, args => request('projects',args,1800000));
   tool('editor_extensions','Extensions of the editor. Lists them with their tools, switches one on or off, makes a new one, reads them anew or calls a tool of an extension with args.',{
