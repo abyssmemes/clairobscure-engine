@@ -271,6 +271,8 @@ function settle(at_once)
     local here=level.world_name and level.world_name() or level.name() -- in the whole world level.name() is the location around the player
     for id in pairs(made()) do if not places[id] then clear(id) end end
     for id,p in pairs(places) do if p.level=="" or p.level==here then stand(p,at_once) end end
+    if gre_beasts then gre_beasts.forget_places() end
+    if gre_world and gre_world.forget_camps then gre_world.forget_camps() end
 end
 
 -- From the editor: the whole file, at_once also lets the inhabitants be born under the eyes of the author
@@ -377,6 +379,15 @@ function on_game_start()
     class.on_before_register=function(self)
         if not self.ini and about(self) then self:read_params() end
         before(self)
+    end
+    -- The pack goes on asking a place that has just been taken away near the player, the game fell on that
+    local binder=bind_smart_terrain and bind_smart_terrain.smart_terrain_binder
+    if binder then
+        local update=binder.update
+        binder.update=function(self,delta)
+            if self.se_smart_terrain and not alife_object(self.object:id()) then self.se_smart_terrain=nil end
+            update(self,delta)
+        end
     end
     -- The pack writes to the log about every place that is not in its own list
     for i=1,20 do

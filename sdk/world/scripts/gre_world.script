@@ -392,6 +392,7 @@ function goals_of_squads()
     for name,value in pairs(ranks_of) do names[value]=name end
     local camp_class,floor=clsid.smart_terrain,math.floor
     local camps,who={},nil
+    forget_camps=function() camps={} end
     local function rank_of(squad)
         local kind=squad:get_squad_community()
         if not (kind and factions[kind]) then return end
@@ -672,7 +673,16 @@ local function places_of_locations()
     psi_storm_manager.CPsiStormManager.play_siren_sound=function(self) siren(self.siren_sound) end
 end
 
+-- The pack keeps the campfires that the player has left far behind and asks them for their place
+local function forget_campfires()
+    local binder=bind_campfire and bind_campfire.campfire_binder
+    if not binder then return end
+    local gone=binder.net_destroy
+    binder.net_destroy=function(self,...) gone(self,...) self.campfire=nil end
+end
+
 function on_game_start()
+    forget_campfires()
     goods_when_asked()
     anomalies_of_here()
     sounds_around()

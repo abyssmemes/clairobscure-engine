@@ -99,6 +99,7 @@ local function near(squad,p,far,f)
     end end
 end
 
+function forget_places() places=nil end -- the author has added, moved or taken away one
 local function all_places()
     if places then return places end
     places={}
