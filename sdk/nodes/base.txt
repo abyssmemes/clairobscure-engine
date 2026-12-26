@@ -826,7 +826,7 @@ run: gre_people.set_sides($a, $b, $how)
 about: A set of the window Tuning. Empty is the usual look
 in: >, !set:text
 out: >
-run: gre_people.look($set)
+run: gre_people.set_look($set)
 
 [look_value] Graphics / Change a value of the look | tuning mist clouds smoke cold air glow
 about: One line of a table of the window Tuning, for example mist / mist / low. Empty gives it back

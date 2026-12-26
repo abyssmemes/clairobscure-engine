@@ -375,7 +375,7 @@ void CInventoryOwner::spawn_supplies()
 	VERIFY(game_object);
 	if (smart_cast<CBaseMonster*>(this)) return;
 
-	if (use_bolts())
+	if (use_bolts() && pSettings->section_exist("bolt")) // a game of its own may have none
 		Level().spawn_item("bolt", game_object->Position(), game_object->ai_location().level_vertex_id(),
 		                   game_object->ID());
 

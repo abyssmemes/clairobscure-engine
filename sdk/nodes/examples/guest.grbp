@@ -1,0 +1,136 @@
+{
+	"about": "A person comes to the player and then goes with him",
+	"edges": [
+		[
+			1,
+			">",
+			2,
+			">"
+		],
+		[
+			2,
+			">",
+			3,
+			">"
+		],
+		[
+			4,
+			"who",
+			3,
+			"who"
+		],
+		[
+			5,
+			"who",
+			6,
+			"who"
+		],
+		[
+			6,
+			"place",
+			3,
+			"place"
+		],
+		[
+			7,
+			">",
+			8,
+			">"
+		],
+		[
+			8,
+			">",
+			9,
+			">"
+		],
+		[
+			4,
+			"who",
+			9,
+			"who"
+		],
+		[
+			5,
+			"who",
+			9,
+			"whom"
+		]
+	],
+	"format": 2,
+	"id": "9da1a630-1b8c-4a81-a9bd-870454d00529",
+	"nodes": [
+		{
+			"id": 1,
+			"op": "start",
+			"x": 60,
+			"y": 80
+		},
+		{
+			"id": 2,
+			"op": "delay",
+			"x": 240,
+			"y": 80,
+			"values": {
+				"seconds": "1"
+			}
+		},
+		{
+			"id": 3,
+			"op": "ai_go",
+			"x": 440,
+			"y": 80,
+			"values": {
+				"how": "walk"
+			}
+		},
+		{
+			"id": 4,
+			"op": "self",
+			"x": 200,
+			"y": 300
+		},
+		{
+			"id": 5,
+			"op": "player",
+			"x": 60,
+			"y": 420
+		},
+		{
+			"id": 6,
+			"op": "where",
+			"x": 200,
+			"y": 420
+		},
+		{
+			"id": 7,
+			"op": "arrived",
+			"x": 60,
+			"y": 600
+		},
+		{
+			"id": 8,
+			"op": "message",
+			"x": 400,
+			"y": 600,
+			"values": {
+				"text": "I am here",
+				"seconds": "4"
+			}
+		},
+		{
+			"id": 9,
+			"op": "ai_follow",
+			"x": 640,
+			"y": 600,
+			"values": {
+				"near": "3"
+			}
+		}
+	],
+	"of": {
+		"kind": "section",
+		"name": "person"
+	},
+	"serial": 9,
+	"vars": []
+}

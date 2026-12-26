@@ -53,7 +53,79 @@ local function aim(o, p)
 	o.place = q and {q.x, q.y, q.z} or p
 end
 
+-- A game of its own has no logic of the pack: a small mind of its own then. The planner of the engine asks it when there
+-- is no enemy and no danger, so fights stay as they are
+local WORD = 7770001
+class "gre_has_order" (property_evaluator)
+function gre_has_order:__init() super(nil, "gre_has_order") end
+function gre_has_order:evaluate() return orders[self.object:id()] ~= nil end
+class "gre_do_order" (action_base)
+function gre_do_order:__init() super(nil, "gre_do_order") end
+function gre_do_order:initialize()
+	action_base.initialize(self)
+	self.object:set_item(object.idle, nil)
+	self.at, self.how = nil, nil
+end
+function gre_do_order:execute()
+	action_base.execute(self)
+	local npc, o = self.object, orders[self.object:id()]
+	if not o then return end
+	local stands = o.kind == "stay" or o.done or o.till ~= nil
+	local to, v = nil, o.cell
+	if o.who then
+		local t = level.object_by_id(o.who)
+		if t then to = t:position() v = t:level_vertex_id() end
+		stands = stands or not t or npc:position():distance_to(to) <= (o.near or 2)
+	end
+	local how = stands and "stand" or o.how or "walk"
+	if how ~= self.how then
+		self.how = how
+		npc:set_body_state(move.standing)
+		npc:set_mental_state(how == "sprint" and anim.panic or how == "run" and anim.danger or anim.free)
+		npc:set_movement_type(stands and move.stand or how == "walk" and move.walk or move.run)
+		npc:set_detail_path_type(move.line)
+		npc:set_path_type(game_object.level_path)
+	end
+	if not stands and v and v ~= self.at and npc:accessible(v) then self.at = v npc:set_dest_level_vertex_id(v) end
+	if stands then npc:set_sight(look.danger, nil, 0) else npc:set_sight(look.path_dir, nil, 0) end
+end
+local function mind(npc)
+	local m = npc:motivation_action_manager()
+	m:add_evaluator(WORD, gre_has_order())
+	local a = gre_do_order()
+	a:add_precondition(world_property(stalker_ids.property_alive, true))
+	a:add_precondition(world_property(stalker_ids.property_enemy, false))
+	a:add_precondition(world_property(stalker_ids.property_danger, false))
+	a:add_precondition(world_property(WORD, true))
+	a:add_effect(world_property(WORD, false))
+	m:add_action(WORD, a)
+	m:action(stalker_ids.action_alife_planner):add_precondition(world_property(WORD, false))
+end
+
+class "gre_person" (object_binder)
+function gre_person:__init(o) super(o) end
+function gre_person:reinit()
+	object_binder.reinit(self)
+	local o = self.object
+	db.storage[o:id()] = {object = o}
+	mind(o)
+	o:set_callback(callback.death, function(who, killer) orders[who:id()] = nil SendScriptCallback("npc_on_death_callback", who, killer) end)
+	o:set_callback(callback.hit, function(who, power, way, by, bone) SendScriptCallback("npc_on_hit_callback", who, power, way, by, bone) end)
+	o:set_callback(callback.use_object, function(who, by) SendScriptCallback("npc_on_use", who, by) end)
+end
+function gre_person:net_spawn(server)
+	if not object_binder.net_spawn(self, server) then return false end
+	SendScriptCallback("npc_on_net_spawn", self.object, server)
+	return true
+end
+function gre_person:net_destroy()
+	db.storage[self.object:id()] = nil
+	object_binder.net_destroy(self)
+end
+function init(o) o:bind_object(gre_person(o)) end
+
 local function begin(o, npc)
+	if IsStalker(npc) and not xr_logic then o.told = true return end
 	if IsMonster(npc) then
 		if not npc:get_script() then npc:script(true, "gre_people") end
 		o.told = true
@@ -109,7 +181,7 @@ local function step(o, npc)
 	end
 	if IsStalker(npc) then
 		local st = db.storage[npc:id()]
-		if not o.told or not st or st.active_section ~= SECTION then begin(o, npc) end
+		if not o.told or not st or xr_logic and st.active_section ~= SECTION then begin(o, npc) end
 	else
 		if o.kind == "attack" and npc:best_enemy() then -- it hunts by itself
 			if npc:get_script() then npc:script(false, "gre_people") end
@@ -136,7 +208,6 @@ end
 local function order(who, o)
 	local npc = B.object(who)
 	if not npc or who == 0 or not (IsStalker(npc) or IsMonster(npc)) then return end
-	if not xr_logic then error("people of this game have no logic of the pack to obey", 0) end
 	orders[who] = o
 	if o.place then
 		aim(o, o.place)
@@ -210,7 +281,7 @@ function free(who)
 	if not (o and npc) then return end
 	if IsMonster(npc) then if npc:get_script() then npc:script(false, "gre_people") end return end
 	local st = db.storage[who]
-	if st and st.active_section == SECTION then
+	if xr_logic and st and st.active_section == SECTION then
 		local squad = get_object_squad(npc)
 		local smart = squad and squad.smart_id and SIMBOARD.smarts[squad.smart_id]
 		smart = smart and smart.smrt
@@ -314,7 +385,7 @@ function tune(name, section, key, value)
 	tuned[name .. "|" .. section .. "|" .. key] = value ~= "" and value or nil
 	clair.table_set(name, section, key, value)
 end
-function look(name) set_ = name clair.look(name) end
+function set_look(name) set_ = name clair.look(name) end
 function console(name, value)
 	if name:find("[;%s]") then return end
 	get_console():execute(name .. " " .. value)
@@ -384,7 +455,7 @@ function on_game_start()
 	RegisterScriptCallback("load_state", function(data)
 		local d = data.gre_people or {}
 		orders, tuned = d.orders or {}, d.tuned or {}
-		look(d.look or "")
+		set_look(d.look or "")
 		for where, v in pairs(tuned) do local a, b, c = where:match("^(.-)|(.-)|(.*)$") clair.table_set(a, b, c, v) end
 	end)
 end
