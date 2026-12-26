@@ -85,13 +85,33 @@ function UIMatchHud:__init() super()
 			self.faces[i][n] = f
 		end
 	end
-	self.money = u.label(self, "head", 24, 606, 200, 26, "")
+	self.money = u.label(self, "head", 24, 10, 200, 26, "")
 	for i = 1, 5 do
 		local y = 26 + i * 24
 		self.said[i] = {back = u.picture(self, "plate", 0, y, 10, 21, 170, 14), by = u.label(self, "text", 0, y + 1, 10, 20, ""), gun = u.picture(self, "plate", 0, y + 2, 10, 17, 255), who = u.label(self, "text", 0, y + 1, 10, 20, "")}
 		self.said[i].gun:SetStretchTexture(true)
 	end
 	self.big = u.label(self, "title", 212, 180, 600, 48, "", "c")
+	-- Who has done it, with what and when the player is back
+	self.fallen = CUIStatic()
+	self.fallen:SetAutoDelete(true)
+	self.fallen:SetWndRect(Frect():set(0, 0, 1024, 768))
+	self:AttachChild(self.fallen)
+	local d = self.fallen
+	u.picture(d, "plate", 322, 520, 380, 112, 225, 14)
+	u.picture(d, "plate", 322, 520, 380, 2, 255):SetTextureColor(GetARGB(255, 170, 44, 36))
+	d.head = u.label(d, "title", 212, 462, 600, 48, t("clair_match_fallen"), "c")
+	d.head:SetTextColor(GetARGB(255, 206, 62, 50))
+	d.face = u.picture(d, "plate", 334, 532, 88 * k, 88, 255)
+	d.face:SetStretchTexture(true)
+	local x = 334 + 88 * k + 14
+	d.by = u.label(d, "head", x, 532, 688 - x, 26, "")
+	d.life = u.label(d, "text", x, 562, 688 - x, 20, "")
+	d.gun = u.picture(d, "plate", x, 588, 10, 32, 255)
+	d.gun:SetStretchTexture(true)
+	d.gun_name = u.label(d, "text", x, 594, 200, 20, "")
+	d.back = u.label(d, "head", 212, 644, 600, 26, "", "c")
+	d:Show(false)
 	self.table = CUIStatic()
 	self.table:SetAutoDelete(true)
 	self.table:SetWndRect(Frect():set(0, 0, 1024, 768))
@@ -100,7 +120,7 @@ function UIMatchHud:__init() super()
 	self.rows = make_table(self.table, 212, 244, 600, 15, 21)
 	self.table:Show(false)
 end
-local kills = {}
+local kills, nobody, mine_end = {}, {}, nil
 local function move(w, x, y, a, b) w:SetWndPos(vector2():set(x, y)) w:SetWndSize(vector2():set(a, b)) end
 local function gun_picture(w, section) -- the picture of the thing from the pack, how wide it is for its height
 	if not (section and ini_sys:section_exist(section) and ini_sys:line_exist(section, "inv_grid_x")) then return end
@@ -135,8 +155,42 @@ function UIMatchHud:news()
 		end
 	end
 end
+function UIMatchHud:lying()
+	local rest, d = gre_coop.lying(), self.fallen
+	d:Show(rest ~= nil)
+	if not rest then d.told, mine_end = nil, nil return end
+	local k, n = clair_ui.kx(), mine_end or nobody
+	d.back:SetText(string.format(t("clair_match_back"), math.ceil(rest)))
+	if d.told == n then return end
+	d.told = n
+	local row
+	for _, r in ipairs(M.state().rows) do if n.by and r.name == n.by and r.side == n.side then row = r end end
+	say(d.by, n.by and tones[n.side] .. short(n.by) or t("clair_match_self"))
+	d.life:SetText(row and (row.health or 0) > 0 and string.format(t("clair_match_life"), math.ceil(row.health * 100)) or "")
+	d.face:InitTexture(row and row.icon and row.icon ~= "" and row.icon or "ui_inGame2_no_data")
+	local wide = n.by and gun_picture(d.gun, n.with)
+	d.gun:Show(wide ~= nil and wide ~= false)
+	d.gun_name:SetText(n.by and n.with and name_of(n.with) or "")
+	if wide then
+		wide = math.min(wide * 32, 110) * k
+		local at = d.gun:GetWndPos()
+		move(d.gun, at.x, at.y, wide, 32)
+		move(d.gun_name, at.x + wide + 10, 594, 692 - at.x - wide - 10, 20)
+	end
+end
+-- The pack hides the small map unless the player has asked for it, in a match everybody needs it
+local shown_map
+local function small_map(on)
+	local g = ActorMenu.get_maingame()
+	local map = g and g.UIZoneMap
+	if not map or not on and not shown_map then return end
+	if on and map.disabled then map.disabled, shown_map = false, true
+	elseif not on then map.disabled, shown_map = not ui_options.get("video/hud/show_minimap"), nil end
+end
 function UIMatchHud:look()
 	local v, me, k = M.state(), M.mine(), clair_ui.kx()
+	self:lying()
+	small_map(true)
 	for i = 1, 2 do
 		self.score[i]:SetText(tostring(v.score[i]))
 		local n = 0
@@ -172,6 +226,7 @@ local function show_hud(on)
 	elseif not on and hud then
 		get_hud():RemoveDialogToRender(hud)
 		hud = nil
+		small_map(false)
 	end
 end
 
@@ -311,7 +366,8 @@ local function update()
 	marks()
 end
 local function score_key(k) return dik_to_bind(k) == key_bindings.kSCORES end
-local function fight(killer, who, killer_side, side, with)
+local function fight(killer, who, killer_side, side, with, id)
+	if M.on() and id == M.state().me then mine_end = {by = killer, side = killer_side, with = with} end
 	local function name(n, i) return n and tones[i] .. short(n) or "" end
 	if #kills >= 5 then table.remove(kills, 1) end
 	kills[#kills + 1] = {by = name(killer, killer_side), who = name(who, side), with = with, till = time_global() + 6000}
@@ -364,7 +420,7 @@ local function appear()
 	if limbs and limbs.health and limbs.maxhp then for k in pairs(limbs.health) do limbs.health[k] = limbs.maxhp[k] or limbs.health[k] end end
 end
 function on_game_start()
-	hud, pad, kills, spots, asked = nil, nil, {}, {}, false
+	hud, pad, kills, spots, asked, mine_end, shown_map = nil, nil, {}, {}, false, nil, nil
 	if not M or not gre_coop or not clair_net then return end
 	M.announce()
 	calm()

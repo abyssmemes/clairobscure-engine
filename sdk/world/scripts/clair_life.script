@@ -432,7 +432,7 @@ local function npc_on_death(npc,who)
     end
 end
 local function npc_on_hit(npc,amount,_,who) if amount>0 and who and who:id()==AC_ID and IsStalker(npc) then remember(npc,"hit") end end
-local function actor_on_hit(amount) if amount and amount>0 then tension=tension+math.min(amount,.4)*.6 end end
+local function actor_on_hit(_,amount) if amount and amount>0 then tension=tension+math.min(amount,.4)*.6 end end
 local function actor_on_trade()
     local o=mob_trade and mob_trade.GetTalkingNpc and mob_trade.GetTalkingNpc() or get_speaker and get_speaker()
     if o then remember(o,"traded") end

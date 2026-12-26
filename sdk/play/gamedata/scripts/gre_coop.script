@@ -231,14 +231,43 @@ end)
 -- Nobody's death stops the world: the fallen one lies for a while and gets up near a living friend. A mod may choose the
 -- place and the wait: RegisterScriptCallback("coop_rise", function(t) t.place, t.health = ... end)
 local rising
+-- The eyes go down to the ground, then slowly turn to the one who did it. A mod may forbid it: t.look = false
+local function lie()
+	local me, t = db.actor, (time_global() - rising.from) / 1000
+	local a = math.min(t / .75, 1)
+	a = a * a
+	local feet, eye, way = me:position(), rising.eye, rising.way
+	local k = killer_of(rising)
+	if k and t > 1 then
+		local to = k:position():add(vector():set(0, 1, 0)):sub(vector():set(feet.x, feet.y + .35, feet.z)):normalize()
+		local b = math.min((t - 1) / 1.2, 1)
+		b = b * b * (3 - 2 * b)
+		way = vector():set(way.x + (to.x - way.x) * b, way.y + (to.y - way.y) * b, way.z + (to.z - way.z) * b)
+		if way:magnitude() < .05 then way = to end
+		way:normalize()
+	end
+	local at = vector():set(feet.x + (eye.x - feet.x) * (1 - a), eye.y + (feet.y + .35 - eye.y) * a, feet.z + (eye.z - feet.z) * (1 - a))
+	level.set_cam_custom_position_direction(at, vector():set(-math.atan2(way.x, way.z), math.asin(math.max(-1, math.min(1, way.y))), a * .6), 1, false)
+end
+function killer_of(r)
+	local k = r.killer and r.killer ~= 0 and r.killer ~= 65535 and level.object_by_id(r.killer)
+	return k or nil
+end
+-- How long the player will still lie; nothing: is on their feet
+function lying() return rising and math.max(0, (rising.at - time_global()) / 1000) or nil end
 local function fell(killer)
-	rising = {wait = rule("wait", 8), health = rule("health", .4), killer = killer}
+	rising = {wait = rule("wait", 8), health = rule("health", .4), effect = rule("effect", "clair_fell.ppe"), killer = killer, from = time_global()}
+	rising.eye, rising.way = vector():set(device().cam_pos), vector():set(device().cam_dir)
 	if SendScriptCallback then SendScriptCallback("coop_fell", rising) end
 	if rising.drop ~= false then drop() end
 	rising.at = time_global() + rising.wait * 1000
 	exec_console_cmd("ai_ignore_actor on")
 	level.disable_input()
-	level.add_pp_effector("blink.ppe", 88050, true)
+	if rising.effect ~= "" then
+		level.add_pp_effector(rising.effect, 88050, true)
+		level.set_pp_effector_factor(88050, .01)
+		level.set_pp_effector_factor(88050, 1, 4)
+	end
 end
 local function rise()
 	local me, best, near = db.actor, nil, nil
@@ -257,13 +286,14 @@ local function rise()
 	me.bleeding, me.radiation = 1, -1
 	rising = nil
 	level.remove_pp_effector(88050)
+	level.remove_cam_custom_position_direction()
 	level.enable_input()
 	exec_console_cmd("ai_ignore_actor off")
 	N.rise()
 end
 local looked = 0
 local function update()
-	if rising and time_global() > rising.at then rise() end
+	if rising and time_global() > rising.at then rise() elseif rising and rising.look ~= false then lie() end
 	if not active() then
 		if next(spots) then marks = {} draw_marks() end
 		return

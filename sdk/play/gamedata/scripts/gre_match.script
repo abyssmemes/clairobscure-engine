@@ -13,7 +13,7 @@ local function rules()
 	local function number(k, usual) return tonumber(text("rules", k)) or usual end
 	set = {auto = text("rules", "auto") == "true", size = number("size", 5), most = number("most", 15), minutes = number("minutes", 10), kills = number("kills", 75),
 		pause = number("pause", 10), rise = number("rise", 4), bot_rise = number("bot_rise", 4), body = number("body", 20), money = number("money", 800),
-		reward = number("reward", 300), most_money = number("most_money", 16000), keep = text("rules", "keep") == "true", ammo = number("ammo", 3),
+		reward = number("reward", 300), most_money = number("most_money", 16000), keep = text("rules", "keep") == "true", ammo = number("ammo", 3), found = text("rules", "found") ~= "false",
 		clear = number("clear", 12), sides = {}, kit = {}, shop = {}, prices = {}}
 	for i = 1, 2 do
 		local s = "side_" .. i
@@ -85,6 +85,7 @@ end
 
 -- --- what the player carries. Only the game of this player does it
 local wearing
+local stocked = {} -- weapons that have already come with their ammo
 local function stays(ini, s) return s:find("^bolt") or ini:line_exist(s, "quest_item") and ini:r_bool(s, "quest_item") end
 local function strip()
 	local ini, old = ini_file("system.ltx"), {}
@@ -92,6 +93,10 @@ local function strip()
 	for _, id in ipairs(old) do B.remove(id) end
 end
 local function slot_of(ini, s) return ini:line_exist(s, "slot") and ini:r_float(s, "slot") + 1 or nil end
+local function boxes(ini, section)
+	local ammo = parts(ini:r_string(section, "ammo_class"))[1]
+	if ammo and ini:section_exist(ammo) then for _ = 1, rules().ammo do alife_create_item(ammo, db.actor) end end
+end
 local function give(section, count)
 	local ini = ini_file("system.ltx")
 	if not ini:section_exist(section) then return end
@@ -99,14 +104,27 @@ local function give(section, count)
 	local gun = ini:line_exist(section, "ammo_class")
 	for _ = 1, count or 1 do
 		local o = alife_create_item(section, db.actor)
+		if o and gun then stocked[o.id] = now() + 10000 end
 		if o and slot and slot > 1 and (gun or slot >= 7) then
 			local old = db.actor:item_in_slot(slot)
 			wearing = wearing or {}
 			wearing[#wearing + 1] = {id = o.id, slot = slot, old = old and not stays(ini, old:section()) and old:id() or nil, gun = gun, till = now() + 8000}
 		end
 	end
-	local ammo = gun and parts(ini:r_string(section, "ammo_class"))[1]
-	if ammo and slot and slot > 1 and ini:section_exist(ammo) and not section:find("grenade") and not section:find("knife") then for _ = 1, rules().ammo do alife_create_item(ammo, db.actor) end end
+	if gun and slot and slot > 1 and not section:find("grenade") and not section:find("knife") then boxes(ini, section) end
+end
+-- As if it had been bought: what the enemy did not shoot is not counted
+local function took(it)
+	if not view or not rules().found or stocked[it:id()] then return end
+	local ini, s = ini_file("system.ltx"), it:section()
+	local slot = slot_of(ini, s)
+	if not (ini:line_exist(s, "ammo_class") and ini:line_exist(s, "ammo_mag_size") and slot and slot > 1) or s:find("grenade") or s:find("knife") then return end
+	stocked[it:id()] = 0
+	it:set_ammo_elapsed(ini:r_float(s, "ammo_mag_size"))
+	boxes(ini, s)
+end
+local function forget() -- a number of a thing that is gone goes to another one
+	for id, till in pairs(stocked) do if now() > till and not level.object_by_id(id) then stocked[id] = nil end end
 end
 local function wear()
 	for i = #wearing, 1, -1 do
@@ -299,9 +317,9 @@ local function fell(r, killer)
 		if by.money then by.money = math.min(by.money + rules().reward, rules().most_money) end
 		match.score[by.side] = match.score[by.side] + 1
 	end
-	local k = {who = r.name, side = r.side, by = by and by ~= r and by.name or nil, by_side = by and by.side, with = hands and hands:section() or nil}
+	local k = {who = r.name, side = r.side, by = by and by ~= r and by.name or nil, by_side = by and by.side, with = hands and hands:section() or nil, id = r.key}
 	C.send("match_kill", k)
-	tell("match_kill", k.by, k.who, k.by_side, k.side, k.with)
+	tell("match_kill", k.by, k.who, k.by_side, k.side, k.with, k.id)
 	match.dirty = true
 end
 local function person(key, name)
@@ -402,7 +420,7 @@ function left() return view and math.max(0, view.left - math.floor((now() - view
 if C then
 	C.on("match_side", function(t, from) if match then to_side(from, t.side) elseif view then appear(t.side) end end)
 	C.on("match_buy", function(t, from) if match then sell(from, t.section) elseif view then give(t.section) tell("match_bought", t.section) end end)
-	C.on("match_kill", function(t) if not match then tell("match_kill", t.by, t.who, t.by_side, t.side, t.with) end end)
+	C.on("match_kill", function(t) if not match then tell("match_kill", t.by, t.who, t.by_side, t.side, t.with, t.id) end end)
 	C.on("match", function(t)
 		if match or not C.guest() or type(t.rows) ~= "table" then return end
 		local first, seen = not view, view and view.round
@@ -472,6 +490,7 @@ local function update()
 		report()
 	elseif not C.guest() then finish() return end
 	bind()
+	forget()
 end
 local function death(who, killer)
 	if not match then return end
@@ -507,13 +526,14 @@ function announce()
 	for _, s in ipairs({"match_round", "match_over", "match_kill", "match_appear", "match_bought", "match_end"}) do AddScriptCallback(s) end
 end
 function on_game_start()
-	match, view, wearing, set, known = nil, nil, nil, nil, {}
+	match, view, wearing, set, known, stocked = nil, nil, nil, nil, {}, {}
 	if not (N and C and clair.points) then return end
 	announce()
 	RegisterScriptCallback("actor_on_update", update)
 	RegisterScriptCallback("npc_on_death_callback", death)
 	RegisterScriptCallback("coop_fell", i_fell)
 	RegisterScriptCallback("coop_rise", i_rise)
+	RegisterScriptCallback("actor_on_item_take", took)
 	RegisterScriptCallback("actor_on_first_update", function() if rules().auto and not C.guest() then begin(rules().size) end end)
 	-- Bots of a match that was saved are not those of the new one
 	RegisterScriptCallback("save_state", function(data)

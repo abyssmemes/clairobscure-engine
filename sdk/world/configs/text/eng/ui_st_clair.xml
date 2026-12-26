@@ -179,5 +179,9 @@
 	<string id="clair_side_bandit"><text>Bandits</text></string>
 	<string id="clair_side_army"><text>Military</text></string>
 	<string id="clair_match_hint"><text>The PDA has the choice of side, the shop and the bots.</text></string>
+	<string id="clair_match_fallen"><text>You were killed</text></string>
+	<string id="clair_match_back"><text>Back in %d</text></string>
+	<string id="clair_match_self"><text>You did it yourself</text></string>
+	<string id="clair_match_life"><text>Health left: %d%%</text></string>
 	<string id="clair_match_close_pda"><text>Close</text></string>
 </string_table>

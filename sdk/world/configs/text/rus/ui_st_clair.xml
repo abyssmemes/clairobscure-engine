@@ -179,5 +179,9 @@
 	<string id="clair_side_bandit"><text>Бандиты</text></string>
 	<string id="clair_side_army"><text>Военные</text></string>
 	<string id="clair_match_hint"><text>В КПК выбираются сторона и боты, там же закупка.</text></string>
+	<string id="clair_match_fallen"><text>Вас убили</text></string>
+	<string id="clair_match_back"><text>Возвращение через %d</text></string>
+	<string id="clair_match_self"><text>Вы погибли сами</text></string>
+	<string id="clair_match_life"><text>Осталось здоровья: %d%%</text></string>
 	<string id="clair_match_close_pda"><text>Закрыть</text></string>
 </string_table>

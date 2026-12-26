@@ -3,6 +3,7 @@
 // template and the way to open another. A project is prepared by tools/editor-project.ps1, the same script that starts
 // the editor by hand. The finished mod is made here too: the files of the project over the files of its extensions.
 #include "GammaExtensions.h"
+#include "GammaRadar.h"
 #include "GammaSetup.h"
 #include <atomic>
 #include <shlobj.h>
@@ -174,6 +175,7 @@ class Projects {
                 Projects::put(start,"[start]\nlevel = "+first+"\nx = 0\ny = 0\nz = 0\nyaw = 0\nground = false\n");
             }
         }
+        if (!check && Project::get().own()) for (auto& l:Project::get().levels()) Radar::put(here()/"gamedata",l);
         std::string levels;
         if (!wide) { levels=Project::get().own()?"":"fake_start"; for (auto& l:Project::get().levels()) levels+=","+l; }
         std::vector<std::pair<const wchar_t*,std::wstring>> words={{L"GRE_PACK",made.wstring()},{L"GRE_PACK_LEVELS",{levels.begin(),levels.end()}},
@@ -282,6 +284,7 @@ class Projects {
             if (ec) return false;
             fs::copy_file(from/"gamedata"/"spawns"/"all.spawn",world/"spawns"/(level+".spawn"),fs::copy_options::overwrite_existing,ec);
             if (ec || !merge(from/"gamedata"/"textures"/"imported",world/"textures"/"imported")) return false;
+            Radar::put(world,level);
             // Numbers of locations of the pack end at 36
             unsigned id=0;
             for (char c:level) id=id*31+(unsigned char)c;
