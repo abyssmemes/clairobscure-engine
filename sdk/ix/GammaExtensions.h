@@ -10,6 +10,7 @@
 #include "GammaMods.h"
 #include "GammaWorld.h"
 #include "GammaNature.h"
+#include "GammaLand.h"
 extern "C" {
 #include <lua.h>
 #include <lauxlib.h>

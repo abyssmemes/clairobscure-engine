@@ -504,6 +504,10 @@ public:
     }
     std::vector<std::string> names(bool land=false) { if (!opened) load(); std::vector<std::string> out; for (auto& r:list) if (!r->room && r->land==land) out.push_back(r->name); return out; }
     fs::path levels() { if (!opened) load(); return folder; }
+    // What is on the scene comes from the disk once more
+    void again() { for (auto& r:list) if (r->state==Here) { take(*r); ask(*r); } UI->RedrawScene(); }
+    void fly(float x,float z) { if (!opened) load(); go(x,z); }
+    bool arrived() const { return looked; }
     static IRenderVisual* still(const std::string& name,const std::string& texture,bool holes,const std::vector<Fvector>& p,const std::vector<Fvector>& n,const std::vector<Fvector2>& t,const std::vector<u16>& faces) {
         Region r;
         r.name=name;

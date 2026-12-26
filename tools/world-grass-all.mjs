@@ -5,7 +5,7 @@ import {spawn} from 'node:child_process';
 import {CELL,X0,Z0,NX,NZ} from './world-cut.mjs';
 import {biomes} from './world-biome.mjs';
 const [SRC,WORLD,TMP,OUT,ONE]=process.argv.slice(2),W=JSON.parse(fs.readFileSync(WORLD,'utf8')).locations,names=Object.keys(W);
-const list=fs.readdirSync(`${OUT}/levels`).filter(n=>/^land_\d/.test(n));
+const list=fs.readdirSync(`${OUT}/levels`).filter(n=>/^land_\d/.test(n)&&(!process.env.LAND_ONLY||process.env.LAND_ONLY.split(',').includes(n.slice(5))));
 if(!ONE){
     const queue=[...list],next=()=>new Promise(ok=>{const t=queue.shift();if(!t)return ok();const p=spawn(process.execPath,['--max-old-space-size=2500',...process.argv.slice(1,6),t],{stdio:'inherit'});p.on('exit',c=>{if(c){console.log('failed',t);process.exitCode=1;}next().then(ok);});});
     await Promise.all([1,2,3,4,5].map(next));process.exit();
