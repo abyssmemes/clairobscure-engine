@@ -16,11 +16,15 @@
 #include "../xrEngine/xr_input.h"
 #include "GammaTune.h"
 #include "../xrSound/GammaMixer.h"
+#include "../xrCore/GammaTables.h"
 
 using namespace luabind;
 
 namespace
 {
+void table(LPCSTR name, LPCSTR text) { GammaTables::put(name, text); }
+void table_set(LPCSTR name, LPCSTR section, LPCSTR key, LPCSTR value) { GammaTables::set(name, section, key, value); }
+void look(LPCSTR name) { GammaTables::look(name); }
 void mixer_load(LPCSTR text) { GammaMixer::load(text); }
 bool bus_volume(LPCSTR bus, float decibels, float seconds) { return GammaMixer::volume(bus, decibels, seconds); }
 bool bus_mute(LPCSTR bus, bool on) { return GammaMixer::mute(bus, on); }
@@ -419,6 +423,9 @@ void GammaStageScript::register_script(lua_State* L)
 		def("addons", addons),
 		def("held", held),
 		def("in_game", in_game),
+		def("table", table),
+		def("table_set", table_set),
+		def("look", look),
 		def("mixer_load", mixer_load),
 		def("mixer_state", mixer_state),
 		def("mixer_changed", mixer_changed),

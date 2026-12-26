@@ -22,6 +22,7 @@
 #include <string>
 #include <unordered_map>
 #include <vector>
+#include "../../xrCore/GammaTables.h"
 
 extern Fvector4 ps_ssfx_wind_grass;
 extern float ps_r2_sun_lumscale, ps_r2_sun_lumscale_hemi;
@@ -437,16 +438,15 @@ std::vector<Area> areas;
 
 void load()
 {
-	string_path path;
-	FS.update_path(path, "$game_config$", "gamma_ray\\air.ltx");
+	GammaTables::File file("air");
 	for (Rule& r : table) r = Rule();
 	areas.clear();
-	if (!FS.exist(path))
+	if (!file)
 	{
-		Msg("! GRE air: no table %s", path);
+		Msg("! GRE air: no table");
 		return;
 	}
-	CInifile ini(path);
+	CInifile& ini = *file.ini;
 	auto number = [&](LPCSTR s, LPCSTR k, float d) { return ini.line_exist(s, k) ? ini.r_float(s, k) : d; };
 	auto four = [&](LPCSTR s, LPCSTR k, float x, float y, float z, float w)
 	{
@@ -586,6 +586,8 @@ void clear()
 
 void step()
 {
+	static u32 seen = GammaTables::version;
+	if (GammaTables::again(seen)) load();
 	if (!on() || !create())
 	{
 		fresh = true;

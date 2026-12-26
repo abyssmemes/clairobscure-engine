@@ -12,6 +12,7 @@
 #include <d3dcompiler.h>
 #include <string>
 #include <vector>
+#include "../../xrCore/GammaTables.h"
 
 namespace GammaClouds
 {
@@ -89,15 +90,14 @@ bool cube(Map& m, u32 side)
 
 void load()
 {
-	string_path path;
-	FS.update_path(path, "$game_config$", "gamma_ray\\clouds.ltx");
+	GammaTables::File file("clouds");
 	sorts.clear();
-	if (!FS.exist(path))
+	if (!file)
 	{
-		Msg("! GRE clouds: no table %s", path);
+		Msg("! GRE clouds: no table");
 		return;
 	}
-	CInifile ini(path);
+	CInifile& ini = *file.ini;
 	for (const auto& line : ini.r_section("weathers").Data)
 	{
 		Sort s;
@@ -277,6 +277,8 @@ const Fvector4* numbers() { return active() ? &c.eye : nullptr; }
 
 void step()
 {
+	static u32 seen = GammaTables::version;
+	if (GammaTables::again(seen)) load();
 	if (amount <= 0 || !g_pGameLevel || !g_pGamePersistent || Device.m_SecondViewport.IsSVPFrame() || RImplementation.o.dx10_msaa || !create()) return;
 	const Fvector eye = Device.vCameraPosition;
 	if (eye.distance_to(lastEye) > 300) fresh = true;

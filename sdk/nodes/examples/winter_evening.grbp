@@ -1,0 +1,72 @@
+{
+	"about": "At seven in the evening frost comes with another look of the world",
+	"edges": [
+		[
+			1,
+			">",
+			2,
+			">"
+		],
+		[
+			2,
+			">",
+			3,
+			">"
+		],
+		[
+			3,
+			">",
+			4,
+			">"
+		]
+	],
+	"format": 2,
+	"id": "284e2d7a-3d8b-4599-a2c9-b4dcaec328a9",
+	"nodes": [
+		{
+			"id": 1,
+			"op": "clock",
+			"x": 60,
+			"y": 80,
+			"values": {
+				"hour": "19"
+			}
+		},
+		{
+			"id": 2,
+			"op": "weather_soft",
+			"x": 260,
+			"y": 80,
+			"values": {
+				"weather": "w_cloudy1"
+			}
+		},
+		{
+			"id": 3,
+			"op": "degrees",
+			"x": 540,
+			"y": 80,
+			"values": {
+				"degrees": "-6"
+			}
+		},
+		{
+			"id": 4,
+			"op": "look_value",
+			"x": 760,
+			"y": 80,
+			"values": {
+				"table": "mist",
+				"section": "mist",
+				"line": "low",
+				"value": "0.06"
+			}
+		}
+	],
+	"of": {
+		"kind": "world",
+		"name": ""
+	},
+	"serial": 4,
+	"vars": []
+}

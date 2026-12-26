@@ -53,6 +53,7 @@
 
 #include "../../trajectories.h"
 #include "script_hit.h"
+#include "../../GammaRanks.h"
 #include "../../xrServerEntities/script_engine.h"
 
 using namespace StalkerSpace;
@@ -74,7 +75,7 @@ float g_dispersion_factor = 1.0f;
 float CAI_Stalker::GetWeaponAccuracy() const
 {
 	float base = PI / 180.f;
-	base *= m_fRankDisperison;
+	base *= m_fRankDisperison * GammaRanks::of(*this).spread;
 	CWeapon* W = smart_cast<CWeapon*>(inventory().ActiveItem());
 
 	if (!movement().path_completed())
@@ -276,7 +277,7 @@ void CAI_Stalker::Hit(SHit* pHDS)
 	//}
 	//-AVO
 
-	float hit_power = HDS.power * m_fRankImmunity;
+	float hit_power = HDS.power * m_fRankImmunity * GammaRanks::of(*this).damage;
 
 	if (strstr(Core.Params, "-dbgbullet"))
 		Msg("CAI_Stalker::Hit hit_type=%d | hit_power(%f)*m_fRankImmunity(%f) = %f", (u32)HDS.hit_type, HDS.power,

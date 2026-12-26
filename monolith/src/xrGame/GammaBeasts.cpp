@@ -7,6 +7,7 @@
 #include "ai/monsters/basemonster/base_monster.h"
 #include "ai/monsters/ai_monster_squad.h"
 #include "ai/monsters/ai_monster_squad_manager.h"
+#include "../xrCore/GammaTables.h"
 
 namespace GammaBeasts
 {
@@ -25,10 +26,9 @@ namespace GammaBeasts
 
 		Table()
 		{
-			string_path path;
-			FS.update_path(path, "$game_config$", "gamma_ray\\beasts.ltx");
-			if (!FS.exist(path)) return;
-			CInifile ini(path);
+			GammaTables::File file("beasts");
+			if (!file) return;
+			CInifile& ini = *file.ini;
 			kinds = u32(MONSTER_COMMUNITY::GetMaxIndex() + 1);
 			power.assign(kinds, 0.f);
 			edge.assign(kinds * kinds, 1.f);
@@ -67,8 +67,10 @@ namespace GammaBeasts
 
 	static const Table& table()
 	{
-		static const Table t;
-		return t;
+		static const Table* t = nullptr;
+		static u32 seen = 0;
+		if (GammaTables::again(seen) || !t) t = xr_new<Table>(); // the old one stays: someone may still read it
+		return *t;
 	}
 
 	static u32 pack(CBaseMonster& beast)

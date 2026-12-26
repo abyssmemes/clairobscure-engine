@@ -17,6 +17,7 @@
 #include <d3dcompiler.h>
 #include <string>
 #include <vector>
+#include "../../xrCore/GammaTables.h"
 
 namespace GammaColdR4
 {
@@ -80,15 +81,13 @@ void load()
 {
 	table = Table();
 	table.loaded = true;
-	string_path path, map;
-	FS.update_path(path, "$game_config$", "gamma_ray\\cold.ltx");
-	FS.update_path(map, "$game_config$", "gamma_ray\\mist.ltx");
-	if (!FS.exist(path))
+	GammaTables::File file("cold"), map("mist");
+	if (!file || !map)
 	{
-		Msg("! GRE cold: no table %s", path);
+		Msg("! GRE cold: no table");
 		return;
 	}
-	CInifile ini(path), boxes(map);
+	CInifile &ini = *file.ini, &boxes = *map.ini;
 	auto number = [&](LPCSTR s, LPCSTR k, float& v) { if (ini.line_exist(s, k)) v = ini.r_float(s, k); };
 	auto two = [&](LPCSTR s, LPCSTR k, Fvector2& v) { if (ini.line_exist(s, k)) v = ini.r_fvector2(s, k); };
 	number("air", "coldest", table.coldest);
@@ -263,7 +262,8 @@ void adjust(CEnvironment& env)
 		first = true;
 		return;
 	}
-	if (!table.loaded) load();
+	static u32 seen = 0;
+	if (GammaTables::again(seen) || !table.loaded) load();
 	static u32 frame = 0;
 	if (frame == Device.dwFrame) return;
 	frame = Device.dwFrame;

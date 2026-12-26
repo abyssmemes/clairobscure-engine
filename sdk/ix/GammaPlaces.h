@@ -361,6 +361,49 @@ class Places {
     // The window ---------------------------------------------------------------------------------------------------------
     static ImU32 color(const std::string& kind) { const int k=kindOf(kind); return k==0?IM_COL32(240,176,84,255):k==1?IM_COL32(214,92,84,255):IM_COL32(110,190,214,255); }
     const std::string& value(const std::string& group,const std::string& key) { return common[group][key]; }
+    // Routes stand among the common sections: route_1 with a name and points x:z or x:y:z (the game drops spaces) ----------------------------
+    struct Spot { float x=0,z=0; std::string high; };
+    std::string way,ways; // the chosen route; and the one whose point is dragged
+    int wayPoint=-1;
+    static bool isWay(const std::string& s) { return !s.compare(0,6,"route_"); }
+    static std::vector<Spot> spots(const std::string& s) {
+        std::vector<Spot> out;
+        for (auto one:list(s)) { std::replace(one.begin(),one.end(),':',' '); std::istringstream in(one); std::vector<std::string> v; for (std::string w;in>>w;) v.push_back(w); if (v.size()==2 || v.size()==3) out.push_back({float(atof(v[0].c_str())),float(atof(v.back().c_str())),v.size()==3?v[1]:""}); }
+        return out;
+    }
+    static std::string text(const std::vector<Spot>& v) { std::string s; for (auto& p:v) s+=(s.empty()?"":", ")+n(p.x)+":"+(p.high.empty()?"":p.high+":")+n(p.z); return s; }
+    std::string addWay(const std::string& name,const std::vector<Spot>& at) {
+        const auto old=pack();
+        int i=1;
+        while (common.count("route_"+std::to_string(i))) ++i;
+        way="route_"+std::to_string(i);
+        common[way]={{"name",name.empty()?"route "+std::to_string(i):clean(name)},{"points",text(at)},{"round","true"}};
+        record(old);
+        return way;
+    }
+    void routes() {
+        if (ImGui::Button("New route")) { Fvector eye,look; std::vector<Spot> at; if (GameView::camera(eye,look)) at.push_back({eye.x,eye.z,n(eye.y-1.6f)}); else at.push_back({cx,cz}); addWay("",at); }
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Its points are put with the right button on the map or where the camera stands. A blueprint sends people along it: Walk a route");
+        for (auto& [key,r]:common) if (isWay(key)) if (ImGui::Selectable((r["name"]+"##"+key).c_str(),way==key)) { way=key; wayPoint=-1; if (const auto v=spots(r["points"]);!v.empty()) { cx=v[0].x; cz=v[0].z; } }
+        const auto it=common.find(way);
+        if (it==common.end()) return;
+        auto& r=it->second;
+        ImGui::SeparatorText("Route");
+        static char name[64];
+        static std::string of;
+        if (of!=way) { of=way; strncpy_s(name,r["name"].c_str(),_TRUNCATE); }
+        ImGui::SetNextItemWidth(200);
+        ImGui::InputText("name",name,sizeof(name));
+        if (ImGui::IsItemDeactivatedAfterEdit() && !clean(name).empty()) { const auto old=pack(); r["name"]=clean(name); record(old); }
+        bool round=r["round"]!="false";
+        if (ImGui::Checkbox("Round and round",&round)) { const auto old=pack(); r["round"]=round?"true":"false"; record(old); }
+        auto v=spots(r["points"]);
+        ImGui::Text("%d points",int(v.size()));
+        Fvector eye,look;
+        if (GameView::camera(eye,look) && ImGui::Button("Point where the camera stands")) { const auto old=pack(); v.push_back({eye.x,eye.z,n(eye.y-1.6f)}); r["points"]=text(v); record(old); }
+        if (wayPoint>=0 && wayPoint<int(v.size()) && ImGui::Button("Delete the point")) { const auto old=pack(); v.erase(v.begin()+wayPoint); wayPoint=-1; r["points"]=text(v); record(old); }
+        if (ImGui::Button("Delete the route")) { const auto old=pack(); common.erase(way); way.clear(); record(old); }
+    }
     void chart() {
         const auto from=ImGui::GetCursorScreenPos();
         const auto size=ImGui::GetContentRegionAvail();
@@ -395,6 +438,17 @@ class Places {
         int under=-1;
         float best=12;
         for (auto& p:all) { const auto s=screen(p.x,p.z); const float d=hypotf(s.x-io.MousePos.x,s.y-io.MousePos.y); if (over && d<best) { best=d; under=p.id; } }
+        bool overWay=false;
+        for (auto& [key,r]:common) if (isWay(key)) {
+            const auto v=spots(r["points"]);
+            const auto c=key==way?IM_COL32(255,206,96,255):IM_COL32(255,206,96,120);
+            for (size_t i=0;i<v.size();++i) {
+                const auto s=screen(v[i].x,v[i].z);
+                if (i || (r["round"]!="false" && v.size()>2)) { const auto& b=v[i?i-1:v.size()-1]; draw->AddLine(screen(b.x,b.z),s,c,2); }
+                draw->AddCircleFilled(s,key==way && int(i)==wayPoint?6.f:4.f,c);
+                if (over && hypotf(s.x-io.MousePos.x,s.y-io.MousePos.y)<8) { overWay=true; ImGui::SetTooltip("%s, %d",r["name"].c_str(),int(i)+1); if (ImGui::IsMouseClicked(0)) { way=ways=key; wayPoint=int(i); before=pack(); held=before; dragged=false; } }
+            }
+        }
         for (auto& p:all) {
             const auto s=screen(p.x,p.z);
             if (s.x<from.x-60 || s.y<from.y-60 || s.x>from.x+size.x+60 || s.y>from.y+size.y+60) continue;
@@ -424,8 +478,11 @@ class Places {
             scale=std::clamp(scale*powf(1.25f,io.MouseWheel),.01f,6.f);
             cx=mx-(mx-cx)*was/scale; cz=mz-(mz-cz)*was/scale;
         }
-        if (over && ImGui::IsMouseClicked(0)) { chosen=under; if (under>=0) { moving=under; before=pack(); held=before; dragged=false; } }
-        if (moving) {
+        if (!ways.empty()) {
+            if (auto r=common.find(ways);r!=common.end() && ImGui::IsMouseDragging(0,5)) { auto v=spots(r->second["points"]); if (wayPoint<int(v.size())) { v[wayPoint]={mx,mz}; r->second["points"]=text(v); dragged=true; } }
+            if (!ImGui::IsMouseDown(0)) { ways.clear(); if (dragged) record(held); }
+        } else if (over && !overWay && ImGui::IsMouseClicked(0)) { chosen=under; if (under>=0) { moving=under; before=pack(); held=before; dragged=false; } }
+        if (!ways.empty()) {} else if (moving) {
             auto* p=find(moving);
             if (p && ImGui::IsMouseDragging(0,5)) { p->x=mx; p->z=mz; p->high=false; dragged=true; }
             if (!ImGui::IsMouseDown(0)) { moving=0; if (dragged) { late=true; record(held); } }
@@ -437,7 +494,12 @@ class Places {
                 if (ImGui::MenuItem("Go there",nullptr,false,GameView::live())) go(chosen);
                 if (ImGui::MenuItem("Copy")) copy(chosen);
                 if (ImGui::MenuItem("Delete")) remove(chosen);
-            } else for (int i=0;i<3;++i) if (ImGui::MenuItem((std::string(titles[i])+" here").c_str())) add(kinds[i],menuX,menuZ);
+            } else {
+                for (int i=0;i<3;++i) if (ImGui::MenuItem((std::string(titles[i])+" here").c_str())) add(kinds[i],menuX,menuZ);
+                ImGui::Separator();
+                if (auto r=common.find(way);r!=common.end() && ImGui::MenuItem(("Next point of "+r->second["name"]).c_str())) { const auto old=pack(); auto v=spots(r->second["points"]); v.push_back({menuX,menuZ}); r->second["points"]=text(v); record(old); }
+                if (ImGui::MenuItem("New route from here")) addWay("",{{menuX,menuZ}});
+            }
             ImGui::EndPopup();
         }
     }
@@ -669,6 +731,7 @@ public:
             if (ImGui::BeginChild("##side",ImVec2(0,0)) && ImGui::BeginTabBar("##what")) {
                 if (ImGui::BeginTabItem("Place")) { if (ImGui::BeginChild("##place")) details(); ImGui::EndChild(); ImGui::EndTabItem(); }
                 if (ImGui::BeginTabItem("Life")) { if (ImGui::BeginChild("##life")) life(); ImGui::EndChild(); ImGui::EndTabItem(); }
+                if (ImGui::BeginTabItem("Routes")) { if (ImGui::BeginChild("##routes")) routes(); ImGui::EndChild(); ImGui::EndTabItem(); }
                 ImGui::EndTabBar();
             }
             ImGui::EndChild();
@@ -733,6 +796,7 @@ public:
         auto whole=[this](Json& reply) {
             reply={{"places",Json::array()},{"rules",told_rules()},{"live",GameView::live()},{"needs_ground",late && Project::get().world()}};
             for (auto& p:all) reply["places"].push_back(tell(p));
+            for (auto& [k,r]:common) if (isWay(k)) reply["routes"].push_back({{"route",r["name"]},{"points",r["points"]},{"round",r["round"]!="false"}});
             if (!note.empty()) reply["note"]=note;
         };
         auto settled=[this,since=GetTickCount64()](Json& reply) { return !GameView::live() || (!changed && !asking) || GetTickCount64()-since>15000; };
@@ -754,6 +818,30 @@ public:
             if (!error.empty()) { unpack(old); return once([error](Json&,std::string& e){ e=error; }); }
             record(old);
             return [this,settled](Json& reply,std::string&) mutable { if (!settled(reply)) return false; reply={{"rules",told_rules()}}; return true; };
+        }
+        // {"route":"name","points":[[x,z],[x,y,z]],"round":true} makes or changes one, with "delete" removes it
+        if (a.contains("route") && a["route"].is_string()) {
+            const auto name=clean(a["route"].get<std::string>());
+            std::string key,error;
+            for (auto& [k,r]:common) if (isWay(k) && r["name"]==name) key=k;
+            const auto old=pack();
+            std::vector<Spot> v;
+            if (a.contains("points") && a["points"].is_array()) for (auto& p:a["points"]) {
+                if (!p.is_array() || p.size()<2 || p.size()>3 || std::any_of(p.begin(),p.end(),[](auto& x){ return !x.is_number(); })) { error="points are [x, z] or [x, y, z]"; break; }
+                v.push_back({p[0].get<float>(),p.back().get<float>(),p.size()==3?n(p[1].get<float>()):""});
+            }
+            if (name.empty()) error="A route has a name";
+            else if (key.empty() && v.empty()) error="There is no such route, give points for a new one";
+            if (error.empty()) {
+                if (a.value("delete",Json(false))==Json(true)) common.erase(key);
+                else {
+                    if (key.empty()) key=addWay(name,v); else if (!v.empty()) common[key]["points"]=text(v);
+                    if (a.contains("round")) common[key]["round"]=a["round"]==Json(false)?"false":"true";
+                    way=key;
+                }
+                record(old);
+            }
+            return [settled,name,error](Json& reply,std::string& e) mutable { if (!error.empty()) { e=error; return true; } if (!settled(reply)) return false; reply={{"route",name}}; return true; };
         }
         if (a.contains("add") || a.contains("place")) {
             const auto old=pack();

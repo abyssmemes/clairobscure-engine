@@ -9,6 +9,7 @@
 #include "pch_script.h"
 #include "visual_memory_manager.h"
 #include "ai/stalker/ai_stalker.h"
+#include "GammaRanks.h"
 #include "memory_space_impl.h"
 #include "../Include/xrRender/Kinematics.h"
 #include "ai_object_location.h"
@@ -294,6 +295,7 @@ float CVisualMemoryManager::object_visible_distance(const CGameObject* game_obje
 
 	if (m_object)
 		m_object->update_range_fov(object_range, object_fov, m_object->eye_range, deg2rad(m_object->eye_fov));
+	if (m_stalker) object_range *= GammaRanks::of(*m_stalker).sight;
 
 	float fov = object_fov * .5f;
 	float cos_alpha = eye_direction.dotproduct(object_direction);
@@ -451,12 +453,13 @@ bool CVisualMemoryManager::visible(const CGameObject* game_object, float time_de
 		return (false);
 	}
 
+	const float quick = m_stalker ? GammaRanks::of(*m_stalker).reaction : 1.f;
 	if (!object)
 	{
 		CNotYetVisibleObject new_object;
 		new_object.m_object = game_object;
 		new_object.m_prev_time = 0;
-		new_object.m_value = get_visible_value(game_object, distance, object_distance, time_delta,
+		new_object.m_value = quick * get_visible_value(game_object, distance, object_distance, time_delta,
 		                                       get_object_velocity(game_object, new_object),
 		                                       object_luminocity(game_object));
 		clamp(new_object.m_value, 0.f, current_state().m_visibility_threshold + EPS_L);
@@ -480,7 +483,7 @@ bool CVisualMemoryManager::visible(const CGameObject* game_object, float time_de
 		}
 		m_seen.keep(game_object->ID(), 1.f, 8000); // the scripts still have to learn that it is seen
 	}
-	object->m_value += get_visible_value(game_object, distance, object_distance, time_delta,
+	object->m_value += quick * get_visible_value(game_object, distance, object_distance, time_delta,
 	                                     get_object_velocity(game_object, *object), object_luminocity(game_object));
 	clamp(object->m_value, 0.f, current_state().m_visibility_threshold + EPS_L);
 	object->m_prev_time = get_prev_time(game_object);

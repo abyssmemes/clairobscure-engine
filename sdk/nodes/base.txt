@@ -672,3 +672,234 @@ is: clair_places and clair_places.position($place)
 in: place:number=1
 out: people:number
 is: clair_places and clair_places.alive($place) or 0
+
+[arrived] Events / Person has arrived | go route walk npc
+about: Someone sent by a blueprint is at the place, or at a point of a route
+out: >, who:object, point:number, last:flag
+on: clair_person_arrived(who, point, last)
+of: 1
+
+[ai_go] People / Go to a place | npc walk run move order
+about: Persons still fight and hide on the way. The order holds until Let go
+in: >, who:object, place:place, !how:choice(walk|run|sprint)
+out: >
+run: gre_people.go($who, $place, $how)
+
+[ai_guard] People / Guard a place | npc stay post
+in: >, who:object, place:place, !pose:choice(guard|ward|hide|patrol|threat)
+out: >
+run: gre_people.guard($who, $place, $pose)
+
+[ai_follow] People / Follow | npc companion escort
+in: >, who:object, whom:object, near:number=3
+out: >
+run: gre_people.follow($who, $whom, $near)
+
+[ai_route] People / Walk a route | npc patrol path waypoints
+about: The route is drawn in the window Places
+in: >, who:object, !route:text, !how:choice(walk|run), rest:number=5
+out: >
+run: gre_people.route($who, $route, $how, $rest)
+
+[ai_attack] People / Attack | npc fight hunt kill
+in: >, who:object, whom:object
+out: >
+run: gre_people.attack($who, $whom)
+
+[ai_cover] People / Hide from | npc cover danger flee
+in: >, who:object, from:place
+out: >
+run: gre_people.cover($who, $from)
+
+[ai_pose] People / Stand and do | npc animation pose wait
+in: >, who:object, !pose:choice(guard|ward|hide|sit_ass|sit_knee|sleep|binocular|hello|caution|threat|hands_up|eat_bread|play_guitar)
+out: >
+run: gre_people.stay($who, $pose)
+
+[ai_free] People / Let go | npc release own mind
+about: The person or the beast lives by its own mind again
+in: >, who:object
+out: >
+run: gre_people.free($who)
+
+[ai_decide] People / Decide | utility ai think behaviour tree choose reason
+about: Goes to the strongest reason above zero. What is done now has a bonus, so nobody rushes about
+in: >, one:number, two:number, three:number, four:number, five:number, !stay:number=0.1, !only_new:flag=true
+out: >One, >Two, >Three, >Four, >Five, >None
+run: $keep.mind = $keep.mind or {} local n, fresh = gre_people.decide($keep.mind, {$one, $two, $three, $four, $five}, $stay) if fresh or not $only_new then if n == 1 then $>One elseif n == 2 then $>Two elseif n == 3 then $>Three elseif n == 4 then $>Four elseif n == 5 then $>Five else $>None end end
+
+[ai_reason] People / Reason | utility curve weight score map range
+about: A number between low and high becomes a reason from 0 to 1 times weight. Low above high turns it over
+in: value:number, low:number=0, high:number=1, weight:number=1
+out: reason:number
+is: clamp(B.div($value - $low, $high - $low), 0, 1) * $weight
+
+[ai_if] People / Reason if | utility condition weight score
+in: condition:flag, weight:number=1
+out: reason:number
+is: ($condition and $weight or 0)
+
+[ai_enemy] People / Enemy of | npc target best
+in: who:object
+out: enemy:object
+is: gre_people.enemy($who)
+
+[ai_sees] People / Sees | npc vision
+in: who:object, whom:object
+out: yes:flag
+is: gre_people.sees($who, $whom)
+
+[ai_danger] People / What alarms him | npc danger noise place
+in: who:object
+out: place:place
+is: gre_people.danger($who)
+
+[ai_wounded] People / Is wounded | npc
+in: who:object
+out: yes:flag
+is: gre_people.hurt($who)
+
+[ai_friends] People / How many friends near | npc allies count
+in: who:object, radius:number=20
+out: count:number
+is: gre_people.friends($who, $radius)
+
+[ai_rank] People / Experience | npc rank
+in: who:object
+out: rank:number
+is: gre_people.rank($who)
+
+[ai_doing] People / What he does | npc order state
+in: who:object, !what:choice(own|go|follow|stay|route|attack|waits)
+out: yes:flag
+is: gre_people.doing($who) == $what
+
+[route_point] Places / Point of a route | waypoint path
+in: !route:text, number:number=1
+out: place:place
+is: gre_people.route_point($route, $number)
+
+[squad_make] A-Life / Create a squad | spawn group faction
+about: A squad that then lives by itself in the world
+in: >, !squad:section=stalker_sim_squad_novice, place:place
+out: >, leader:object
+run: $out.leader = gre_people.squad($squad, $place)
+
+[squad_go] A-Life / Lead a squad to a place | go attack walk run group
+about: Everyone in the squad goes there and fights on the way
+in: >, who:object, place:place, !how:choice(walk|run|sprint)
+out: >
+run: gre_people.squad_go($who, $place, $how)
+
+[squad_let_go] A-Life / Let everyone in a squad go | release group
+in: >, who:object
+out: >
+run: gre_people.squad_let_go($who)
+
+[squad_send] A-Life / Send a squad to a camp | smart terrain target travel
+about: The number of a place of the window Places or the name of a camp of the pack
+in: >, who:object, !camp:text=1
+out: >
+run: gre_people.send($who, $camp)
+
+[squad_free] A-Life / Let a squad go | smart terrain release
+in: >, who:object
+out: >
+run: gre_people.recall($who)
+
+[side_count] A-Life / How many live in a faction | population count
+in: !faction:choice(stalker|bandit|dolg|freedom|csky|killer|army|ecolog|monolith|renegade|greh|isg|zombied)
+out: people:number
+is: gre_people.count($faction)
+
+[sides] A-Life / Relation of factions | goodwill war
+in: a:text=dolg, b:text=freedom
+out: relation:number
+is: gre_people.sides($a, $b)
+
+[set_sides] A-Life / Set the relation of factions | war peace alliance
+in: >, a:text=dolg, b:text=freedom, !how:choice(enemy|neutral|friend)
+out: >
+run: gre_people.set_sides($a, $b, $how)
+
+[look_set] Graphics / Take a look | tuning set preset mist clouds
+about: A set of the window Tuning. Empty is the usual look
+in: >, !set:text
+out: >
+run: gre_people.look($set)
+
+[look_value] Graphics / Change a value of the look | tuning mist clouds smoke cold air glow
+about: One line of a table of the window Tuning, for example mist / mist / low. Empty gives it back
+in: >, !table:choice(mist|clouds|cold|air|smoke|glow|beasts|people), !section:text=mist, !line:text=low, value:text=0.05
+out: >
+run: gre_people.tune($table, $section, $line, $value)
+
+[screen_effect] Graphics / Screen effect | postprocess ppe colour blur
+in: >, !effect:text=blink.ppe, number:number=8800, !forever:flag=false
+out: >
+run: level.add_pp_effector($effect, $number, $forever)
+
+[screen_over] Graphics / End a screen effect | postprocess ppe
+in: >, number:number=8800
+out: >
+run: level.remove_pp_effector($number)
+
+[shake] Graphics / Shake the camera | effect cam
+in: >, !effect:text=camera_effects\earthquake.anm, number:number=8801
+out: >
+run: level.add_cam_effector($effect, $number, false, "")
+
+[fov] Graphics / Angle of view | fov camera zoom
+in: >, degrees:number=75
+out: >
+run: gre_people.console("fov", $degrees)
+
+[game_speed] World / Speed of time | slow motion pause
+in: >, times:number=0.3
+out: >
+run: gre_people.console("time_factor", clamp($times, 0.05, 5))
+
+[rain] Weather / Rain now | wet storm
+out: strength:number
+is: level.rain_factor()
+
+[weather_soft] Weather / Change the weather slowly | fade
+in: >, !weather:weather=w_rain1
+out: >
+run: level.set_weather($weather, false)
+
+[degrees] Weather / Degrees outside | cold snow frost temperature
+about: Below zero the rain becomes snow. Under -90 the usual cold comes back
+in: >, degrees:number=-5
+out: >
+run: gre_people.console("gre_degrees", $degrees)
+
+[push] Physics / Push | force impulse throw
+in: >, who:object, x:number=0, up:number=1, z:number=0
+out: >
+run: gre_people.push($who, $x, $up, $z)
+
+[gravity] Physics / Gravity | fall weight
+in: >, force:number=19.62
+out: >
+run: gre_people.console("ph_gravity", $force)
+
+[blast] Physics / Explosion | explode grenade bomb
+in: >, place:place, !thing:section=grenade_rgd5
+out: >
+run: gre_people.blast($place, $thing)
+
+[speed_of] Physics / Speed | velocity moves
+in: who:object
+out: speed:number
+is: B.speed($who)
+
+[sound_loop] Sound / Play on and on | loop music ambient
+in: >, !name:text=loop, !sound:sound, place:place, volume:number=1
+out: >
+run: gre_people.loop($name, $sound, $place, $volume)
+
+[sound_hush] Sound / Stop playing | loop music silence
+in: >, !name:text=loop
+out: >
+run: gre_people.hush($name)

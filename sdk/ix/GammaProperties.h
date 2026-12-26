@@ -81,6 +81,18 @@ class Properties {
         CMemoryWriter out;
         out.w(all.data(),u32(all.size()));
         out.save_to(file().string().c_str());
+        // The scripts of the pack open this file by itself, there it has its own layer
+        static const std::set<std::string> apart={"communities_relations","communities_sympathy","game_relations","ranks_properties","rank_relations","reputation_relations"};
+        std::string some;
+        for (auto& [name,o]:own) if (apart.count(name) && !o.lines.empty()) { some+="\r\n!["+name+"]\r\n"; for (auto& [key,l]:o.lines) some+=key+" = "+l.value+"\r\n"; }
+        const auto second=file().parent_path()/"creatures"/"mod_game_relations_zzzzzzzzzzzz_clair_obscure.ltx";
+        if (!some.empty() || std::filesystem::exists(second,error)) {
+            std::filesystem::create_directories(second.parent_path(),error);
+            some="; Written by the editor together with "+file().filename().string()+"\r\n"+some;
+            CMemoryWriter more;
+            more.w(some.data(),u32(some.size()));
+            more.save_to(second.string().c_str());
+        }
         GameView::saved(file());
     }
     bool put(const std::string& name,const std::string& key,const std::string& value) {
@@ -304,6 +316,28 @@ class Properties {
     }
     std::string wantedBack;
 public:
+    static std::string human(const std::string& key) { return label(key); }
+    static std::string read8(const std::string& s) { return utf8(s); }
+    static std::string write8(const std::string& s) { return utf8(s,CP_UTF8,1251); }
+    std::string value(const std::string& name,const std::string& key) { if (!ready) read(); return state(name,key).value; }
+    struct Change { std::string section,key,value; };
+    // Several lines at once are one step of undo of the window that asked; without an owner there is no step
+    void change(void* owner,int field,const std::vector<Change>& list,bool drag,std::function<void()> then) {
+        if (!ready) read();
+        std::vector<State> was;
+        for (auto& c:list) { was.push_back(state(c.section,c.key)); put(c.section,c.key,c.value); }
+        if (!owner) return;
+        history.push({History::Kind::Property,owner,field,
+            [=] { for (size_t i=0;i<list.size();++i) if (was[i].has) put(list[i].section,list[i].key,was[i].value); else back(list[i].section,list[i].key); if (then) then(); return true; },
+            [=] { for (auto& c:list) put(c.section,c.key,c.value); if (then) then(); return true; }},drag);
+    }
+    // Sections with such a line, whose name has the part
+    static std::vector<std::string> having(const char* key,const std::string& value,const char* part) {
+        std::vector<std::string> out;
+        for (auto& s:const_cast<CInifile*>(static_cast<const CInifile*>(pSettings))->sections()) if (s.Name.size() && strstr(s.Name.c_str(),part))
+            if (auto* item=find(s,key)) if (item->second.size() && trim(item->second.c_str())==value) out.push_back(s.Name.c_str());
+        return out;
+    }
     std::function<void()> renewed; // there is a new thing, the library has to be read again
     static Properties& get() { static Properties one; return one; }
     bool shown() const { return !section.empty(); }
@@ -336,6 +370,16 @@ public:
         if (!at(name)) { error="The new thing did not come into the settings"; return false; }
         if (renewed) renewed();
         return true;
+    }
+    // Many things at once, the settings are read again only one time
+    int copies(const std::vector<std::pair<std::string,std::string>>& list,const std::string& key,const std::string& value) {
+        if (!ready) read();
+        int made=0;
+        for (auto& [name,from]:list) if (!at(name) && !own.count(name) && at(from)) { Own o; o.parent=from; o.lines[key]={value,"",!state(from,key).has}; own[name]=std::move(o); ++made; }
+        write();
+        ReloadSystemSettings();
+        if (renewed) renewed();
+        return made;
     }
     void tick() {
         if (dirty && GetTickCount64()>when && !ImGui::IsMouseDown(0)) write();

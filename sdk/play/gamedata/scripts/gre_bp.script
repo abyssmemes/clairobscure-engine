@@ -36,6 +36,16 @@ function where(who)
 	local se = who and alife_object(who)
 	return se and spot(se.position)
 end
+-- Metres a second. An object that is asked for the first time stands
+local went = {}
+function speed(who)
+	local o = object(who)
+	if not o then return 0 end
+	local w, now, p = went[who], time_global(), o:position()
+	if not w or now - w[1] > 2000 then went[who] = {now, vector():set(p), 0} return 0 end
+	if now - w[1] >= 100 then w[3] = p:distance_to(w[2]) / (now - w[1]) * 1000 w[1] = now w[2] = vector():set(p) end
+	return w[3]
+end
 function far(a, b)
 	if not (a and b) then return 100000 end
 	return math.sqrt((a[1] - b[1]) ^ 2 + (a[2] - b[2]) ^ 2 + (a[3] - b[3]) ^ 2)

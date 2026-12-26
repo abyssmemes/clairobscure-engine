@@ -193,8 +193,18 @@ export function registerEditor(server, root) {
     scatter:number.int().min(1).max(200).optional().describe('How many new places to put where one can walk'), apart:number.min(20).max(3000).optional(), around:z.array(number).length(2).optional().describe('x z of the middle'), within:number.positive().optional(),
     shares:z.array(number.int().min(0).max(10)).length(3).optional().describe('Camps, lairs, anomalies'),
     clearings:number.int().min(1).max(100).optional().describe('How many free clearings beside the roads of the whole world to find and fill'), ground:flag.optional().describe('Calculate the paths to all places of the whole world, half a minute, the game has to be stopped'),
+    route:word.optional().describe('Name of a route people walk by a blueprint; with points a new one or a change, with delete it goes away'), points:z.array(z.array(number).min(2).max(3)).max(200).optional().describe('[x,z] or [x,y,z] of a route'), round:flag.optional(),
     rules:z.record(z.enum(['events','population','home']),z.record(z.string(),z.union([number,flag]))).optional(), show:flag.optional()
   }, args => request('places',args,300000));
+  tool('editor_tuning','Tables of the engine and the pack: clouds, mist, glowing days, air, smoke, cold, experience of fighters, habits of people, beasts. Without arguments lists tables and sets. table tells the lines with what they mean, values changes them; our own tables are seen in the running game at once.',{
+    table:word.optional(), values:z.record(z.string(),z.record(z.string(),z.union([number,flag,z.string().max(300),z.array(number).max(8)]))).optional().describe('{section: {line: value}}'),
+    keep:word.optional().describe('Keep the whole look as a set with this name'), set:word.optional().describe('Take a set, Original is what was before the first change'), show:flag.optional()
+  }, args => request('tuning',args));
+  tool('editor_factions','Factions and their relations. Without arguments tells all of them. a and b with value change how a sees b, with the running game at once. new makes a faction like another one, with squads.',{
+    a:word.optional(), b:word.optional(), value:z.union([number.min(-2000).max(2000),z.enum(['enemy','neutral','friend'])]).optional(), both_ways:flag.optional(), player_too:flag.optional(),
+    rank:z.enum(['novice','trainee','experienced','professional','veteran','expert','master']).optional(), up_to:number.int().optional().describe('Points where this rank ends'),
+    new:word.optional().describe('Small Latin letters'), like:word.optional(), name:word.optional(), squads:word.optional().describe('Tells the squads of a faction'), show:flag.optional()
+  }, args => request('factions',args,60000));
   tool('editor_material','Surfaces of the opened model. Without arguments tells them, with surface changes one.',{
     surface:number.int().min(0).optional(), texture:word.optional(), shader:word.optional(), relief:number.optional(), shine:number.optional(),
     kind:number.int().optional(), bump:word.optional(), detail:word.optional(), repeat:number.optional()
