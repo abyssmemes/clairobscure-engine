@@ -32,6 +32,7 @@
 #include "../xrEngine/xr_input.h"
 //
 #include "Actor.h"
+#include "GammaCoop.h"
 #include "ActorAnimation.h"
 #include "actor_anim_defs.h"
 #include "HudItem.h"
@@ -108,7 +109,7 @@ static Fbox bbCrouchBox;
 static Fvector vFootCenter;
 static Fvector vFootExt;
 
-Flags32 psActorFlags = {AF_GODMODE_RT | AF_AUTOPICKUP | AF_RUN_BACKWARD | AF_IMPORTANT_SAVE | AF_USE_TRACERS};
+Flags32 psActorFlags = {AF_AUTOPICKUP | AF_RUN_BACKWARD | AF_IMPORTANT_SAVE | AF_USE_TRACERS};
 int psActorSleepTime = 1;
 
 
@@ -545,6 +546,7 @@ struct playing_pred
 
 void CActor::Hit(SHit* pHDS)
 {
+	if (GammaCoop::down()) return;
 	if (GammaFilm::patient) return; // the player only carries the camera of a film
 	bool b_initiated = pHDS->aim_bullet; // physics strike by poltergeist
 

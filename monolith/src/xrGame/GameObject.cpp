@@ -1,5 +1,6 @@
 #include "pch_script.h"
 #include "GameObject.h"
+#include "GammaCoop.h"
 //#include "../Include/xrRender/RenderVisual.h"
 #include "../Include/xrRender/RenderVisual.h"
 #include "../xrphysics/PhysicsShell.h"
@@ -1091,7 +1092,7 @@ void CGameObject::shedule_Update(u32 dt)
 	// Msg							("-SUB-:[%x][%s] CGameObject::shedule_Update",smart_cast<void*>(this),*cName());
 	inherited::shedule_Update(dt);
 
-	if (!g_dedicated_server)
+	if (!g_dedicated_server && !GammaCoop::follows(ID()))
 		CScriptBinder::shedule_Update(dt);
 }
 

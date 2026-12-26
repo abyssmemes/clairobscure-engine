@@ -590,7 +590,7 @@ void Startup()
 	// Initialize APP
 	extern u32 g_screenmode;
 	if (g_screenmode == 2) GammaThanks::close(); // nothing may lie over an exclusive screen
-	if (!GammaHost::owner()) ShowWindow(Device.m_hWnd, SW_SHOWNORMAL);
+	if (!GammaHost::owner()) ShowWindow(Device.m_hWnd, strstr(Core.Params, "-gre_quiet") ? SW_SHOWNOACTIVATE : SW_SHOWNORMAL);
 	Device.Create();
 	GammaHost::giveBack();
 
@@ -932,9 +932,9 @@ int APIENTRY WinMain_impl(HINSTANCE hInstance,
 
 	HANDLE hCheckPresenceMutex = INVALID_HANDLE_VALUE;
 	// Making a finished game does not disturb the one that runs
-	if (!getenv("GRE_PACK"))
+	if (!getenv("GRE_PACK") && !strstr(lpCmdLine, "-gre_second"))
 	hCheckPresenceMutex = OpenMutex(READ_CONTROL, FALSE, STALKER_PRESENCE_MUTEX);
-	if (getenv("GRE_PACK")) hCheckPresenceMutex = INVALID_HANDLE_VALUE;
+	if (getenv("GRE_PACK") || strstr(lpCmdLine, "-gre_second")) hCheckPresenceMutex = INVALID_HANDLE_VALUE;
 	else if (hCheckPresenceMutex == NULL)
 	{
 		// New mutex

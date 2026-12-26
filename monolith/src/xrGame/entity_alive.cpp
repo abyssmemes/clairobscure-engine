@@ -1,5 +1,6 @@
 ﻿#include "pch_script.h"
 #include "entity_alive.h"
+#include "GammaCoop.h"
 #include "GammaBeasts.h"
 #include "GammaGore.h"
 #include "inventoryowner.h"
@@ -324,6 +325,7 @@ void CEntityAlive::OnEvent(NET_Packet& P, u16 type)
 
 void CEntityAlive::Die(CObject* who)
 {
+	GammaCoop::died(*this, who ? who->ID() : u16(-1));
 	if (IsGameTypeSingle())
 		RELATION_REGISTRY().Action(smart_cast<CEntityAlive*>(who), this, RELATION_REGISTRY::KILL);
 	inherited::Die(who);

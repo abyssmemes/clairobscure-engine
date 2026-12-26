@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "base_monster.h"
+#include "../../../GammaCoop.h"
 #include "../../../../xrphysics/PhysicsShell.h"
 #include "../../../hit.h"
 #include "../../../PHDestroyable.h"
@@ -326,6 +327,7 @@ void CBaseMonster::update_enemy_accessible_and_at_home_info()
 
 void CBaseMonster::UpdateCL()
 {
+	if (GammaCoop::drive(*this)) return;
 #ifdef DEBUG
 	if ( Level().CurrentEntity() == this )
 	{
@@ -360,6 +362,7 @@ void CBaseMonster::UpdateCL()
 
 void CBaseMonster::shedule_Update(u32 dt)
 {
+	if (GammaCoop::rest(*this, dt)) return;
 #ifdef DEBUG
 	if ( is_paused () )
 	{
@@ -436,6 +439,7 @@ void CBaseMonster::Die(CObject* who)
 
 void CBaseMonster::Hit(SHit* pHDS)
 {
+	if (GammaCoop::hit(*this, *pHDS)) return;
 	if (ignore_collision_hit && (pHDS->hit_type == ALife::eHitTypeStrike))
 		return;
 

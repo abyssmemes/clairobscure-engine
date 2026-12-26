@@ -1,6 +1,7 @@
 #include "pch_script.h"
 #include "../xrCore/GammaSampler.h"
 #include "Level.h"
+#include "GammaCoop.h"
 #include "Level_Bullet_Manager.h"
 #include "xrserver.h"
 #include "xrmessages.h"
@@ -122,6 +123,7 @@ extern CUISequencer* g_tutorial2;
 void CLevel::net_Stop()
 {
 	Msg("- Disconnect");
+	GammaCoop::level_gone();
 
 	if (CurrentGameUI())
 	{

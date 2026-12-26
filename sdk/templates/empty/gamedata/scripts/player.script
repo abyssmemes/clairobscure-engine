@@ -24,7 +24,7 @@ function player_binder:update(delta)
 	object_binder.update(self, delta)
 	if not self.begun then
 		self.begun = true
-		level.hide_indicators_safe() -- no health, map and arms on the screen. Remove this line to see them
+		level.show_hud(false) -- no health, map and arms on the screen. Remove this line to see them
 		SendScriptCallback("actor_on_first_update", self.object, delta)
 	end
 	ProcessEventQueue()

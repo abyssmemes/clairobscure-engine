@@ -49,6 +49,7 @@
 #include "../../mt_config.h"
 #include "../../effectorshot.h"
 #include "../../visual_memory_manager.h"
+#include "../../GammaCoop.h"
 #include "../../enemy_manager.h"
 #include "../../../xrServerEntities/alife_human_brain.h"
 #include "profiler.h"
@@ -986,6 +987,7 @@ void CAI_Stalker::destroy_anim_mov_ctrl()
 
 void CAI_Stalker::UpdateCL()
 {
+	if (GammaCoop::drive(*this)) return;
 	START_PROFILE("stalker")
 		START_PROFILE("stalker/client_update")
 			VERIFY2(PPhysicsShell()||getEnabled(), *cName());
@@ -1085,10 +1087,12 @@ CPHDestroyable* CAI_Stalker::ph_destroyable()
 	return smart_cast<CPHDestroyable*>(character_physics_support());
 }
 
+#include "../../GammaCoop.h"
 #include "../../enemy_manager.h"
 
 void CAI_Stalker::shedule_Update(u32 DT)
 {
+	if (GammaCoop::rest(*this, DT)) return;
 	// Optimization update
 //	if (Device.dwFrame % 2) return;
 

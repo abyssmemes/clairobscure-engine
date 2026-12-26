@@ -1091,7 +1091,7 @@ BOOL CHW::support(D3DFORMAT fmt, DWORD type, DWORD usage)
 
 void CHW::updateWindowProps(HWND m_hWnd)
 {
-	if (GammaHost::owner()) return; // the editor keeps the window
+	if (GammaHost::owner() || strstr(Core.Params, "-gre_quiet")) return; // the editor keeps the window; a quiet copy stays aside
 	//	BOOL	bWindowed				= strstr(Core.Params,"-dedicated") ? TRUE : !psDeviceFlags.is	(rsFullscreen);
     BOOL bWindowed = (g_screenmode != 2);
 

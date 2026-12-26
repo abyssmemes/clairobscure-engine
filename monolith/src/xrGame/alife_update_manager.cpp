@@ -7,6 +7,7 @@
 ////////////////////////////////////////////////////////////////////////////
 
 #include "stdafx.h"
+#include "GammaCoop.h"
 #include "../xrCore/GammaSampler.h"
 #include "GammaMemo.h"
 #include "GammaPlace.h"
@@ -166,6 +167,7 @@ void CALifeUpdateManager::update_scheduled(bool init_ef)
 void CALifeUpdateManager::update()
 {
 	update_switch();
+	if (GammaCoop::guest()) return; // the host lives for all
 	if (GammaWorld::active())
 	{
 		// Squads keep their old pace, but a few come every time instead of all twenty at every eighth.

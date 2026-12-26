@@ -5,7 +5,7 @@
 import fs from 'fs'; import net from 'net'; import path from 'path'; import {fileURLToPath} from 'url';
 
 export const running = () => fs.readdirSync('\\\\.\\pipe\\').filter(n => n.startsWith('clair-live-'));
-export function connect(name = running()[0]) {
+export function connect(name = process.env.CLAIR_LIVE || running()[0]) {
 	if (!name) throw Error('No running game with a live link');
 	return new Promise((ready, fail) => {
 		const socket = net.connect('\\\\.\\pipe\\' + name), waiting = [];

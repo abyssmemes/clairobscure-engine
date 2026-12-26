@@ -1,0 +1,144 @@
+-- One world for friends, the part for scripts. The engine (GammaCoop.cpp) carries people, beasts, shots and wounds; here are
+-- the clock and the weather of the host and words between games: gre_coop.on("name", f), gre_coop.send("name", {...}, to).
+-- Without friends this file only waits for the first word.
+local handlers = {}
+local N = clair_net
+
+function active() return N ~= nil and N.state() > 0 end
+function host() return N ~= nil and N.state() == 1 end
+function guest() return N ~= nil and N.state() == 2 end
+
+-- Tables as a text. What comes from another computer is only read, never run
+local function pack(v, out)
+	local t = type(v)
+	if t == "number" then out[#out + 1] = string.format("n%.10g;", v)
+	elseif t == "boolean" then out[#out + 1] = v and "y" or "x"
+	elseif t == "string" then out[#out + 1] = "s" .. #v .. ":" .. v
+	elseif t == "table" then
+		out[#out + 1] = "t"
+		for k, x in pairs(v) do
+			if type(x) ~= "function" and type(x) ~= "userdata" then pack(k, out) pack(x, out) end
+		end
+		out[#out + 1] = "e"
+	else out[#out + 1] = "0" end
+	return out
+end
+local function unpack_one(s, i, deep)
+	local c = s:sub(i, i)
+	if c == "n" then
+		local e = s:find(";", i, true)
+		return e and tonumber(s:sub(i + 1, e - 1)), e and e + 1 or #s + 1
+	elseif c == "y" then return true, i + 1
+	elseif c == "x" then return false, i + 1
+	elseif c == "0" then return nil, i + 1
+	elseif c == "s" then
+		local e = s:find(":", i, true)
+		local n = e and tonumber(s:sub(i + 1, e - 1))
+		if not n or n < 0 or e + n > #s then return nil, #s + 1 end
+		return s:sub(e + 1, e + n), e + n + 1
+	elseif c == "t" and deep < 12 then
+		local t = {}
+		i = i + 1
+		while i <= #s and s:sub(i, i) ~= "e" do
+			local k, v
+			k, i = unpack_one(s, i, deep + 1)
+			v, i = unpack_one(s, i, deep + 1)
+			if k ~= nil then t[k] = v end
+		end
+		return t, i + 1
+	end
+	return nil, #s + 1
+end
+
+function on(name, f) handlers[name] = f end
+-- to: a number of friends() or nothing: the host tells everybody, a guest tells the host
+function send(name, t, to) if active() then N.say(to or 0, name, table.concat(pack(t or {}, {}))) end end
+function heard(from, name, text)
+	local f = handlers[name]
+	if not f then return end
+	local t = unpack_one(text, 1, 0)
+	local ok, why = pcall(f, type(t) == "table" and t or {}, from)
+	if not ok then printf("! coop %s: %s", name, why) end
+end
+
+function friends()
+	local list = {}
+	if host() then N.people(function(line, name, body, ping, ready) list[#list + 1] = {line = line, name = name, body = body, ping = ping, ready = ready} end) end
+	return list
+end
+-- Bodies of the other players near us
+function players()
+	local list = {}
+	if active() then N.persons(function(id, name) list[#list + 1] = {id = id, name = name} end) end
+	return list
+end
+function is_player(id) for _, p in ipairs(players()) do if p.id == id then return true end end return false end
+
+-- Nobody's death stops the world: the fallen one lies for a while and gets up near a living friend. A mod may choose the
+-- place and the wait: RegisterScriptCallback("coop_rise", function(t) t.place, t.wait, t.health = ... end)
+local rising
+local function fell()
+	rising = {wait = 8, health = .4}
+	if SendScriptCallback then SendScriptCallback("coop_fell", rising) end
+	rising.at = time_global() + rising.wait * 1000
+	exec_console_cmd("ai_ignore_actor on")
+	level.disable_input()
+	level.add_pp_effector("blink.ppe", 88050, true)
+end
+local function rise()
+	local me, best, near = db.actor, nil, nil
+	for _, p in ipairs(players()) do
+		local o = level.object_by_id(p.id)
+		if o and o:alive() then
+			local d = o:position():distance_to_sqr(me:position())
+			if not best or d < near then best, near = o, d end
+		end
+	end
+	rising.place = best and level.vertex_position(best:level_vertex_id()) or nil
+	if SendScriptCallback then SendScriptCallback("coop_rise", rising) end
+	if rising.place then me:set_actor_position(rising.place) end
+	me.health = rising.health
+	me.bleeding, me.radiation = 1, -1
+	rising = nil
+	level.remove_pp_effector(88050)
+	level.enable_input()
+	exec_console_cmd("ai_ignore_actor off")
+	N.rise()
+end
+local function update()
+	if rising and time_global() > rising.at then rise() end
+	if host() then clock() end
+end
+
+function event(what, who, text)
+	printf("* coop: %s %s %s", what, who, text)
+	if SendScriptCallback then SendScriptCallback("coop_event", what, who, text) end
+	if what == "fell" then fell() end
+	if what == "here" and host() then clock(true) end
+end
+
+-- The clock and the sky of the host
+local said = 0
+function clock(now)
+	local t = time_global()
+	if not now and t < said + 2000 then return end
+	said = t
+	local Y, M, D, h, m, s = 0, 0, 0, 0, 0, 0
+	Y, M, D, h, m, s = game.get_game_time():get(Y, M, D, h, m, s)
+	send("clock", {h = h, m = m, s = s, d = D, pace = level.get_time_factor(), sky = level.get_weather(), wfx = level.is_wfx_playing() and true or false})
+end
+on("clock", function(t)
+	if not guest() or not db.actor then return end
+	if level.get_time_factor() ~= t.pace then level.set_time_factor(t.pace) end
+	local Y, M, D, h, m, s = 0, 0, 0, 0, 0, 0
+	Y, M, D, h, m, s = game.get_game_time():get(Y, M, D, h, m, s)
+	local off = (t.h - h) * 60 + (t.m - m) + (t.d ~= D and (t.h < h and 1440 or t.h > h and -1440 or 0) or 0)
+	if off > 1 then level.change_game_time(0, math.floor(off / 60), off % 60) end
+	if t.sky ~= level.get_weather() and not level.is_wfx_playing() then level.set_weather(t.sky, false) end
+end)
+
+function on_game_start()
+	if not RegisterScriptCallback then return end
+	if AddScriptCallback then for _, s in ipairs({"coop_event", "coop_fell", "coop_rise"}) do AddScriptCallback(s) end end
+	RegisterScriptCallback("actor_on_update", update)
+end

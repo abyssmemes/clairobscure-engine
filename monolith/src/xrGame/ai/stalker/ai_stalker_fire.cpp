@@ -8,6 +8,7 @@
 
 #include "pch_script.h"
 #include "ai_stalker.h"
+#include "../../GammaCoop.h"
 #include "ai_stalker_impl.h"
 #include "../../script_entity_action.h"
 #include "../../inventory.h"
@@ -265,6 +266,7 @@ void CAI_Stalker::g_WeaponBones(int& L, int& R1, int& R2)
 
 void CAI_Stalker::Hit(SHit* pHDS)
 {
+	if (GammaCoop::hit(*this, *pHDS)) return;
 	//��� ����� �������� � ����������� �� ����� (������� �������� ������ ����, ��� ��������)
 	SHit HDS = *pHDS;
 	HDS.add_wound = true;
