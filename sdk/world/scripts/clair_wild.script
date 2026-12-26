@@ -1,0 +1,87 @@
+-- Things that happen between the locations. When the player walks near a clearing there, sometimes somebody
+-- is already busy: enemies met, a pack hunts people, robbers wait, a swarm passes. All of them are ordinary
+-- squads of A-Life and go on living after that.
+
+NEAR,FAR=180,420    -- metres from the player to the clearing
+REST=2.5            -- game hours between two of them
+SAME=30             -- game hours until the same clearing again
+CHANCE=.55          -- otherwise the clearing stays quiet
+CROWD=6             -- not where so many squads are already
+MOST=760            -- squads in the whole world
+count={}
+
+local SOUTH,MIDDLE={k00_marsh=1,l01_escape=1,y04_pole=1,k01_darkscape=1,l02_garbage=1,l03_agroprom=1,l04_darkvalley=1},{k02_trucks_cemetery=1,l05_bar=1,l06_rostok=1,l07_military=1,l08_yantar=1,l09_deadcity=1}
+local RANK={"novice","advanced","veteran"}
+local FOES={{{"stalker","bandit"}},{{"stalker","bandit"},{"duty","freedom"},{"stalker","merc"}},{{"stalker","monolith"},{"duty","monolith"},{"freedom","merc"}}}
+local PACKS={{"simulation_dog","simulation_boar","simulation_mix_boar_flesh"},{"simulation_mix_dogs","simulation_pseudodog","simulation_snork"},{"simulation_pseudodog","simulation_bloodsucker","simulation_snork"}}
+local SWARMS={"simulation_rats_7_10","simulation_tushkano_7_10","simulation_dog_5_7"}
+
+local last,places,next_look=-100,{},0
+
+local function any(list) return list[math.random(#list)] end
+local function people(who,north) return who.."_sim_squad_"..RANK[north] end
+local function hours() return game.get_game_time():diffSec(level.get_start_time())/3600 end
+
+local function north_of(camp)
+    local name=alife():level_name(game_graph():vertex(camp.m_game_vertex_id):level_id())
+    return SOUTH[name] and 1 or MIDDLE[name] and 2 or 3
+end
+
+local EVENTS={
+    fight=function(n) local f=any(FOES[n]) return people(f[1],n),people(f[2],n) end,
+    hunt=function(n) return any(PACKS[n]),people("stalker",n) end,
+    robbers=function(n) return people(n<3 and "bandit" or "merc",n) end,
+    swarm=function() return any(SWARMS) end,
+}
+local KINDS={"fight","fight","hunt","hunt","robbers","swarm"}
+
+function happen(camp,kind)
+    local made={}
+    for _,section in ipairs({EVENTS[kind](north_of(camp))}) do
+        local squad=ini_sys:section_exist(section) and SIMBOARD:create_squad(camp,section)
+        if squad then
+            squad.respawn_point_id=camp.id -- its home for the first hours, see gre_world
+            made[#made+1]=section
+        end
+    end
+    count[kind]=(count[kind] or 0)+1
+    return made
+end
+
+local function look()
+    local h=hours()
+    if h-last<REST or GetEvent and GetEvent("surge","state") or GetEvent and GetEvent("psi_storm","state") then return end
+    local me=db.actor:position()
+    for name,camp in pairs(SIMBOARD.smarts_by_names) do
+        if name:find("^wild_smart_terrain") and camp then
+            local away=camp.position:distance_to(me)
+            if away>NEAR and away<FAR and h-(places[name] or -100)>SAME then
+                places[name]=h
+                local all,here=0,0
+                for id in pairs(SIMBOARD.squads) do
+                    all=all+1
+                    local squad=alife_object(id)
+                    if squad and squad.position:distance_to(camp.position)<80 then here=here+1 end
+                end
+                if here<CROWD and all<MOST and math.random()<CHANCE then
+                    last=h
+                    happen(camp,any(KINDS))
+                    return
+                end
+            end
+        end
+    end
+end
+
+local function update()
+    if time_global()<next_look then return end
+    next_look=time_global()+4000
+    look()
+end
+
+function on_game_start()
+    if not sim_board or not smart_terrain then return end
+    RegisterScriptCallback("actor_on_update",update)
+    RegisterScriptCallback("save_state",function(m) m.clair_wild={last=last,places=places} end)
+    RegisterScriptCallback("load_state",function(m) local d=m.clair_wild if d then last,places=d.last or -100,d.places or {} end end)
+end
