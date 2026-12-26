@@ -205,7 +205,7 @@ int uninstall() {
         for (auto p=inner.parent_path();!p.empty();p=p.parent_path()) homes.push_back(p);
     }
     const auto saves=folder/"appdata";
-    for (auto own:{"logs","shaders_cache"}) fs::remove_all(saves/own,ec); // made by the game itself, not by the player
+    for (auto own:{"logs","shaders_cache","gre_sounds.bin","small_textures.bin","loading_time.ltx"}) fs::remove_all(saves/own,ec); // made by the game itself, not by the player
     RemoveDirectoryW(saves.c_str());
     if (fs::exists(saves,ec) && !fs::is_empty(saves,ec) && !silent && MessageBoxW(nullptr,say(L"Remove saved games and settings too?",L"Удалить также сохранения и настройки?"),wide(game).c_str(),MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2)==IDYES) fs::remove_all(saves,ec);
     std::sort(homes.begin(),homes.end(),[](auto& a,auto& b) { return a.native().size()>b.native().size(); });

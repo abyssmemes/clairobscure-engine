@@ -19,6 +19,7 @@
 #include "PHSimpleCalls.h"
 #include "../xrphysics/iphworld.h"
 #include "doors_manager.h"
+#include "Actor_Flags.h"
 
 void CScriptGameObject::SetTipText(LPCSTR tip_text)
 {
@@ -115,6 +116,9 @@ void CScriptGameObject::Kill(CScriptGameObject* who,
 		                                *object().cName());
 		return;
 	}
+	// "Immortal" of the editor holds against scripts too: psi, thirst and emissions kill by this call
+	if (object().ID() == 0 && psActorFlags.test(AF_GODMODE))
+		return;
 	if (!l_tpEntity->AlreadyDie())
 		l_tpEntity->KillEntity(who ? who->object().ID() : object().ID(), bypass_actor_check ? 1 : 0);
 	else
