@@ -1,0 +1,129 @@
+-- The Zone does not run empty. The pack fills a place again a day after its squad died, whoever is missing.
+-- Here kinds are counted: when few are left of one, some far places where it is born do not wait for that day.
+-- The birth itself, its chances and limits stay with the pack.
+
+FLOOR=.75           -- of the usual number of squads of a kind
+FAR=500             -- metres from the player, nobody sees a birth
+SETTLE=12           -- game hours of a new world while its usual numbers are learned
+AT_ONCE,OF_KIND=6,2 -- births in a game hour
+count={hours=0,births=0}
+
+local usual,age,next_hour={},0,nil
+local kinds,born={},nil
+local wanted={}         -- camp = the squad it was asked for
+
+local function kind_of(npc)
+    if kinds[npc]==nil then kinds[npc]=ini_sys:section_exist(npc) and (ini_sys:r_string_ex(npc,"species") or false) or false end
+    return kinds[npc]
+end
+
+local function kind_of_squad(squad)
+    if not is_squad_monster[squad.player_id] then return squad.player_id end
+    local o=squad:commander_id() and alife_object(squad:commander_id())
+    return o and kind_of(o:section_name())
+end
+
+-- What a line of the settings gives birth to
+local function kind_of_section(section)
+    if not ini_sys:section_exist(section) then return end
+    local people=ini_sys:r_string_ex(section,"faction")
+    if people and not is_squad_monster[people] then return people end
+    local list=ini_sys:r_string_ex(section,"npc") or ini_sys:r_string_ex(section,"npc_random")
+    return list and kind_of(list:match("[%w_%-]+"))
+end
+
+-- kind = {{camp, name of its list, squads of the kind},...}
+local function births()
+    born={}
+    for _,camp in pairs(SIMBOARD.smarts_by_names) do
+        for name,v in pairs(camp and camp.respawn_params or {}) do
+            local seen={}
+            for _,section in ipairs(v.squads or {}) do
+                local kind=kind_of_section(section)
+                if kind then
+                    if not seen[kind] then
+                        seen[kind]={}
+                        born[kind]=born[kind] or {}
+                        table.insert(born[kind],{camp.id,name,seen[kind]})
+                    end
+                    table.insert(seen[kind],section)
+                end
+            end
+        end
+    end
+end
+
+function numbers()
+    local now={}
+    for id in pairs(SIMBOARD.squads) do
+        local squad=alife_object(id)
+        if squad and squad.common and squad.npc_count and squad:npc_count()>0 then
+            local kind=kind_of_squad(squad)
+            if kind then now[kind]=(now[kind] or 0)+1 end
+        end
+    end
+    return now,usual
+end
+
+local function empty_place(one)
+    local camp=alife_object(one[1])
+    local spawned=camp and not camp.disabled and camp.already_spawned and camp.already_spawned[one[2]]
+    if not spawned or spawned.num>0 or not camp.last_respawn_update then return end
+    return camp.position:distance_to(db.actor:position())>FAR and camp
+end
+
+function look()
+    count.hours=count.hours+1
+    age=age+1
+    local now=numbers()
+    if age<=SETTLE then
+        for kind,n in pairs(now) do usual[kind]=math.max(usual[kind] or 0,n) end
+        return
+    end
+    if smr_amain_mcm and smr_amain_mcm.get_config("smr_enabled") and smr_amain_mcm.get_config("respawn_idle")==-1 then return end
+    if not born then births() end
+    local few={}
+    for kind,n in pairs(usual) do
+        if born[kind] and n>2 and (now[kind] or 0)<n*FLOOR then few[#few+1]={kind,(now[kind] or 0)/n} end
+    end
+    table.sort(few,function(a,b) return a[2]<b[2] end)
+    local left=AT_ONCE
+    for _,f in ipairs(few) do
+        local list,part=born[f[1]],0
+        local from=math.random(#list)
+        for i=1,#list do
+            if left==0 or part==OF_KIND then break end
+            local one=list[(from+i)%#list+1]
+            local camp=not wanted[one[1]] and empty_place(one)
+            if camp then
+                wanted[camp.id]=one[3][math.random(#one[3])]
+                camp.last_respawn_update=nil
+                left,part,count.births=left-1,part+1,count.births+1
+            end
+        end
+    end
+end
+
+local function hour() return game.get_game_time():diffSec(level.get_start_time())/3600 end
+local function update()
+    local h=hour()
+    if not next_hour then next_hour=h+.5 end
+    if h<next_hour then return end
+    next_hour=h+1
+    look()
+end
+
+function on_game_start()
+    if not sim_board or not smart_terrain then return end
+    local give=smr_pop and smr_pop.smr_handle_spawn
+    if give then
+        smr_pop.smr_handle_spawn=function(section,camp,...)
+            local own=wanted[camp.id]
+            wanted[camp.id]=nil
+            return give(own or section,camp,...)
+        end
+    end
+    RegisterScriptCallback("actor_on_update",update)
+    RegisterScriptCallback("save_state",function(m) m.clair_population={usual=usual,age=age} end)
+    RegisterScriptCallback("load_state",function(m) local d=m.clair_population if d then usual,age=d.usual or {},d.age or 0 end end)
+end
