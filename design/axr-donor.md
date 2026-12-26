@@ -13,7 +13,7 @@
 | № | Что | Зачем | Где смотреть | Статус |
 | --- | --- | --- | --- | --- |
 | 1 | Задержка звука по расстоянию | Далёкий выстрел сначала видно, потом слышно | `xrSound/SoundRender_Core.cpp`, `psUseDistDelay`, `psSoundSpeed` | перенесено: `sound_travel` в `monolith/src/xrSound/SoundRender_Core.cpp`, проверено в игре |
-| 2 | Стационарное оружие | Пулемёты, за которые можно встать. В Monolith только старый `WeaponStatMgun` | `xrGame/WeaponMounted.*`, `ActorMountedWeapon.cpp` | взять |
+| 2 | Стационарное оружие | Пулемёты, за которые можно встать. В Monolith только старый `WeaponStatMgun` | `xrGame/WeaponMounted.*`, `ActorMountedWeapon.cpp` | не берём: владелец отказался 26 декабря 2026 года |
 | 3 | Двустволки отдельным классом | Правильная логика двух стволов | `xrGame/WeaponDoubleBarrelShotgun.*` | не берём: двустволки GAMMA работают на `WP_BM16` из Monolith |
 | 4 | Подвижные детали оружия | Части модели двигаются из кода, например при смене режима огня | `xrGame/WeaponBonesController.*` | не берём: режим огня показывает `anm_switch_mode`, части навесного двигают скрипты |
 | 5 | Навесное оружия | Сравнить со Script Attachment в Monolith | `xrGame/WeaponAttaches.*` | не берём: Script Attachment умеет больше, им пользуется GAMMA |
