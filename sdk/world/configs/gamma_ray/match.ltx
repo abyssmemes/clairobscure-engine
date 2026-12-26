@@ -1,0 +1,81 @@
+; A match of two sides, see gre_match.script. Places to start from are set on the map in the editor
+[rules]
+; true: the match begins with the game itself, for a game of your own
+auto = false
+; people on every side when it begins by itself, bots and the player together
+size = 5
+; people on one side at most
+most = 15
+; a round ends after so many minutes or so many kills of one side, the next one comes after the pause
+minutes = 10
+kills = 75
+pause = 10
+; seconds before the fallen get up at a start
+rise = 4
+bot_rise = 4
+; seconds a body of a bot lies
+body = 20
+; money at the beginning, for one kill, at most
+money = 800
+reward = 300
+most_money = 16000
+; what was bought stays after death
+keep = false
+; boxes of ammo that come with a weapon
+ammo = 3
+; metres to an enemy at which a start is not good
+clear = 12
+
+[side_1]
+; community: whose the players of this side are for the bots, player: the same for the one at this computer
+; name: id of the text; people: who is made for bots; squad: the kind of squad they stand in; things: what is given to them
+name = clair_side_bandit
+people = sim_default_bandit_3, sim_default_bandit_4
+squad = bandit_sim_squad_novice
+community = bandit
+player = actor_bandit
+[side_2]
+name = clair_side_army
+people = sim_default_military_0, sim_default_military_1, sim_default_military_2
+squad = army_sim_squad_novice
+community = army
+player = actor_army
+
+; what a player has in every new life, and how many
+[kit]
+device_torch = 1
+wpn_knife = 1
+wpn_pm = 1
+bandage = 2
+
+; thing = price, group: pistol close rifle sniper armour other
+[shop]
+wpn_fort = 300, pistol
+wpn_beretta = 400, pistol
+wpn_glock = 500, pistol
+wpn_desert_eagle = 700, pistol
+wpn_bm16 = 900, close
+wpn_spas12 = 1700, close
+wpn_mp5 = 1500, close
+wpn_ump45 = 1700, close
+wpn_p90 = 2300, close
+wpn_galil = 2000, rifle
+wpn_ak74 = 2500, rifle
+wpn_ak103 = 2700, rifle
+wpn_famas3 = 2250, rifle
+wpn_m4a1 = 3100, rifle
+wpn_sig552 = 3500, rifle
+wpn_pkm = 5700, rifle
+wpn_mosin = 1700, sniper
+wpn_sks = 2200, sniper
+wpn_svd = 4500, sniper
+wpn_l96a1 = 4750, sniper
+helm_respirator = 350, armour
+novice_outfit = 650, armour
+stalker_outfit = 1500, armour
+specops_outfit = 3000, armour
+bandage = 100, other
+medkit = 300, other
+grenade_f1 = 300, other
+grenade_rgd5 = 250, other
+grenade_gd-05 = 200, other

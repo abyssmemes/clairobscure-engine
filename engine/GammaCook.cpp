@@ -19,6 +19,7 @@
 #include "GammaDatabase.h"
 #include "GammaObjectId.h"
 #include "GammaXRayLevel.h"
+#include "GammaPaths.h"
 #include <cmath>
 #pragma comment(lib,"bcrypt.lib")
 
@@ -69,9 +70,9 @@ void resizeThm(Bytes& thm,const Bytes& dds) {
         at+=length;
     }
 }
-void forge(const fs::path& exe,std::vector<fs::path> args,bool findings=false) {
+void forge(const fs::path& exe,std::vector<fs::path> args,bool findings=false,const char* group="level") {
     std::wstring line;
-    args.insert(args.begin(),{exe,"level"});
+    args.insert(args.begin(),{exe,group});
     // Written by the editor before a build: the sections of the project with their classes
     if (const auto sections=fs::absolute("cache/sections.txt");fs::exists(sections)) SetEnvironmentVariableW(L"XRF_SECTIONS",sections.c_str());
     for (const auto& arg:args) {
@@ -350,6 +351,65 @@ class Cook {
     }
     fs::path notes() const { return root/"cache"/"cook"/(level+".json"); }
     static Json traits(const fs::path& p) { return {fs::file_size(p),fs::last_write_time(p).time_since_epoch().count()}; }
+    // The editor writes the walking map in its own way, ai_map_ixray.part, where links take four bytes instead of three.
+    // X-Ray Forge reads only ai_map.part, so a newer map is written over there as well.
+    void walkingMap() {
+        const auto parts=root/"rawdata"/"levels"/level,own=parts/"ai_map_ixray.part",plain=parts/"ai_map.part";
+        if (!fs::exists(own) || (fs::exists(plain) && fs::last_write_time(plain)>=fs::last_write_time(own))) return;
+        const auto from=load(own,512u<<20);
+        auto word=[&](size_t at) { require(at+4<=from.size(),"Walking map of the editor"); uint32_t v; memcpy(&v,&from[at],4); return v; };
+        Bytes out;
+        auto put=[&](uint32_t v,int n=4) { for (int i=0;i<n;++i) out.push_back((unsigned char)(v>>i*8)); };
+        auto copy=[&](size_t at,size_t n) { require(at+n<=from.size(),"Walking map of the editor"); out.insert(out.end(),from.begin()+at,from.begin()+at+n); };
+        auto size=[&](size_t at) { const auto n=uint32_t(out.size()-at); memcpy(&out[at-4],&n,4); };
+        for (size_t at=0;at+8<=from.size();) {
+            const auto id=word(at),n=word(at+4);
+            put(id); put(n);
+            at+=8;
+            if (id!=0x7000+0x1000+13) { copy(at,n); at+=n; continue; }
+            const size_t data=out.size();
+            for (size_t end=at+n;at+8<=end;) {
+                const auto kind=word(at),bytes=word(at+4);
+                at+=8;
+                if (kind==0x10) { at+=bytes; continue; } // materials that the map was not spread over
+                put(kind==0x11?6:kind); put(bytes);
+                if (kind!=0x11) { copy(at,bytes); at+=bytes; continue; }
+                const size_t nodes=out.size();
+                const auto count=word(at);
+                require(bytes==4+size_t(count)*25,"Nodes of the walking map");
+                put(count);
+                for (size_t i=0,p=at+4;i<count;++i,p+=25) { for (int k=0;k<4;++k) put(std::min(word(p+k*4),0xffffffu),3); copy(p+16,9); }
+                size(nodes);
+                at+=bytes;
+            }
+            size(data);
+        }
+        const auto fresh=fs::path(plain.wstring()+L".new");
+        std::error_code ec;
+        fs::remove(fresh,ec);
+        store(fresh,out);
+        fs::rename(fresh,plain);
+        std::cout<<"GRE walking map: taken from the editor"<<std::endl;
+    }
+    // The game graph over the new map and the place where the player begins
+    void paths(const fs::path& dir) {
+        std::string section="level01";
+        if (std::ifstream in(game/"configs"/"game_levels.ltx");in) {
+            std::string line,now;
+            while (std::getline(in,line)) {
+                while (!line.empty() && (line.back()=='\r' || line.back()==' ')) line.pop_back();
+                if (line.size()>2 && line[0]=='[') now=line.substr(1,line.find(']')-1);
+                else if (line.rfind("name",0)==0 && line.size()>level.size() && line.compare(line.size()-level.size(),level.size(),level)==0 && line[line.size()-level.size()-1]==' ') section=now;
+            }
+        }
+        float begin[4]={0,0,0,0};
+        std::ifstream(root/"cache"/"start.txt")>>begin[0]>>begin[1]>>begin[2]>>begin[3];
+        fs::create_directories(dir);
+        const auto told=writePaths(load(output/"level.ai"),dir,level,section,begin);
+        forge(exe,{"pack",dir,"--dest",game/"spawns"/"all.spawn","-f"},false,"spawn");
+        forge(exe,{"verify",game/"spawns"/"all.spawn"},false,"spawn");
+        std::cout<<"GRE paths: "<<told<<std::endl;
+    }
 public:
     Cook(const fs::path& tool,const fs::path& data,const std::string& id):exe(tool),level(id),archives(data) {
         require(!level.empty() && level.size()<=63 && level.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789_-")==std::string::npos,"Region");
@@ -401,9 +461,12 @@ public:
         }
         // "graph" is a build after the navigation map was drawn anew: the game graph
         // and the spawn have to be made for it afterwards.
-        const bool graph=mode=="graph";
+        // "ways" makes them too, for a game of its own with one location.
+        const bool ways=mode=="ways",graph=ways || mode=="graph";
+        if (ways) require(project.value("own",false) && list.size()==1,"Paths and the start are made for a game of its own with one location");
         require(graph || mode=="build" || mode=="light" || mode=="check-build","Cook mode");
         validateOutput(output);
+        walkingMap();
         const auto inputsBefore=revision();
         Work stage;
         const fs::path deps=stage.dir/"gamedata",out=deps/"levels"/level;
@@ -479,6 +542,7 @@ public:
             fs::create_directories(notes().parent_path());
             std::ofstream(notes(),std::ios::binary|std::ios::trunc)<<keep.dump(1);
         }
+        if (ways) paths(stage.dir/"spawn");
         std::cout<<"GRE published "<<level<<std::endl;
     }
 };

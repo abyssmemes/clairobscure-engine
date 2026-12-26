@@ -304,8 +304,16 @@ bool CALifeUpdateManager::change_level(NET_Packet& net_packet)
 	{
 		const u32 start = net_packet.r_tell();
 		GameGraph::_GRAPH_ID game;
+		u32 where;
 		net_packet.r(&game, sizeof(game));
+		net_packet.r(&where, sizeof(where));
 		net_packet.r_seek(start);
+		const auto& map = ai().game_graph();
+		if (!map.valid_vertex_id(game) || !GammaWorld::active() && map.vertex(game)->level_id() == ai().level_graph().level_id() && !ai().level_graph().valid_vertex_id(where))
+		{
+			Msg("! GRE: this map has no place %u, the player stays", u32(game));
+			return false;
+		}
 		if (ai().game_graph().valid_vertex_id(game))
 		{
 			const auto& level = ai().game_graph().header().level(ai().game_graph().vertex(game)->level_id());

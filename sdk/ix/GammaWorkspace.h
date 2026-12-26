@@ -338,7 +338,18 @@ public:
             Scene->IsUnsaved() || !Project::get().currentRegion());
         if (ImGui::MenuItem("Build level")) compile("build");
         if (ImGui::MenuItem("Build with lighting")) compile("light");
+        if (ImGui::MenuItem("Build with new paths")) compile("ways");
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("For a game of your own, after the walking map was found anew: makes the graph of the location too");
         if (ImGui::MenuItem("Verify level")) compile("verify");
+        ImGui::EndDisabled();
+        ImGui::BeginDisabled(playing() || LTools->IsCompilerRunning() || LTools->IsGameRunning() || !Project::get().currentRegion());
+        if (ImGui::MenuItem("Find where people walk")) {
+            nlohmann::json reply;
+            std::string error;
+            Ways::find(reply,error);
+            Catalog::get().say(error.empty()?std::to_string(reply["cells"].get<size_t>())+" cells to walk on. Save the level and build it with new paths":error);
+        }
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("The walking map is made anew from the start points of players");
         ImGui::EndDisabled();
         ImGui::Separator();
     }

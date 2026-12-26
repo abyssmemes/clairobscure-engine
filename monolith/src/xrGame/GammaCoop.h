@@ -36,6 +36,7 @@ bool blast(CExplosive& what, const Fvector& at, const Fvector& up); // true: it 
 void died(CEntityAlive& who, u16 killer);
 bool fell(u16 killer); // the player does not die for good, the world goes on
 bool down(); // lies and waits
+bool mates(u16 a, u16 b); // of one side in a match, they do not hurt each other
 void used(const CGameObject& what, CObject* who); // a door
 bool visitor(bool keep); // a guest neither saves nor loads the world of the host; keep: the scripts write their character down
 void register_script(lua_State* L);

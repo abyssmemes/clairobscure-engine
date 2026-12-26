@@ -372,7 +372,11 @@ private:
             look.matter=matter(m,i<count?text(m,"name"):"",moves);
             bool used=false;
             for (auto& p:parts) used|=p.look==int(i);
-            if (used) paint(m,look);
+            // A picture that is in the game already, a property "game_texture" of the material
+            std::string ours;
+            if (const auto extra=m.find("extras");extra!=m.end() && extra->is_object()) ours=text(*extra,"game_texture");
+            if (string_path p;!ours.empty() && FS.exist(p,"$game_textures$",(ours+".dds").c_str())) look.texture=ours;
+            else if (used) paint(m,look);
             looks.push_back(std::move(look));
         }
     }
@@ -688,7 +692,7 @@ private:
         CMemoryWriter out;
         auto chunk=[&](u32 id,auto fill) { out.open_chunk(id); fill(); out.close_chunk(); };
         chunk(0x7777,[&]{
-            chunk(0x0900,[&]{ out.w_u32(0x0010); });
+            chunk(0x0900,[&]{ out.w_u16(0x0010); });
             chunk(0x0903,[&]{ out.w_u32(moves?u32(CEditableObject::eoDynamic|CEditableObject::eoHQExport):0); });
             // What moves by itself stays in its place and pushes others with its body
             if (moves && !clips.empty() && !weight) chunk(0x0912,[&]{ out.w_stringZ("[animated_object]\r\ncontroled_bones = all\r\n\r\n[collide]\r\nignore_static\r\n"); });
@@ -706,7 +710,7 @@ private:
                 }
             });
             chunk(0x0910,[&]{ chunk(0,[&]{
-                chunk(0x1000,[&]{ out.w_u32(0x0011); });
+                chunk(0x1000,[&]{ out.w_u16(0x0011); });
                 chunk(0x1001,[&]{ out.w_stringZ("mesh"); });
                 chunk(0x1004,[&]{ out.w(&box,sizeof(box)); });
                 chunk(0x1002,[&]{ out.w_u8(1); });
@@ -758,7 +762,7 @@ private:
     }
     std::string make(const Path& file) {
         open(file);
-        ref="imported\\"+plain(file.stem().string());
+        ref=called(file);
         tree();
         actions();
         const bool weight=ends(ref,"-rigid"),skinned=doc.contains("skins") && !doc["skins"].empty();
@@ -786,6 +790,7 @@ private:
         return ref;
     }
 public:
+    static std::string called(const Path& file) { return "imported\\"+plain(file.stem().string()); }
     static Path sources() { return std::filesystem::current_path()/"rawdata"/"import"; }
     // The name of the model in the library, or why it did not come
     static std::string import(const Path& file,std::string& error) {

@@ -469,10 +469,18 @@ function UIPeople:page_world()
 	end end
 	if #maps > 1 then y = self:choice(x, y, w, t("clair_start"), maps, at(maps, r.map), set("map")) end
 	local three = function(id) return {{t(id .. 1), 1}, {t(id .. 2), 2}, {t(id .. 3), 3}} end
+	local yes = {{t("clair_no"), nil}, {t("clair_yes"), true}}
+	if place.match then -- who fights is chosen here, the rest is in the PDA
+		y = self:choice(x, y, w, t("clair_match_with"), {{t("clair_match_alone"), nil}, {t("clair_match_online"), true}}, at({{0, nil}, {0, true}}, r.online), function(v) r.online = v self:go(self.page_world) end, t(r.online and "clair_match_online_text" or "clair_match_alone_text"))
+		r.bots = r.bots or 5
+		local sizes = {{"5x5", 5}, {"10x10", 10}, {"15x15", 15}}
+		if not r.online then y = self:choice(x, y, w, t("clair_match_size"), sizes, at(sizes, r.bots), set("bots"), t("clair_match_size_text")) end
+	end
 	y = self:choice(x, y, w, t("clair_difficulty"), three("st_diff_"), r.difficulty, set("difficulty"))
-	y = self:choice(x, y, w, t("clair_economy"), three("st_econ_"), r.economy, set("economy"))
+	if not place.match then y = self:choice(x, y, w, t("clair_economy"), three("st_econ_"), r.economy, set("economy")) end
 
 	y = 160
+	if not place.match then
 	local lives = {{t("clair_no_limit"), nil}}
 	for _, l in ipairs(lines(options, "new_game_hardcore_lives")) do lives[#lives + 1] = {l[2][1] .. " " .. t(l[2][2]), tonumber(l[2][1])} end
 	y = self:choice(rx, y, 250, t("clair_lives"), lives, at(lives, r.lives), set("lives"), strip(t("st_mm_ck_hardcore_desc")))
@@ -482,10 +490,10 @@ function UIPeople:page_world()
 	local timer = {{t("clair_no"), nil}}
 	for _, l in ipairs(lines(options, "new_game_timer")) do timer[#timer + 1] = {l[2][1] .. " " .. t(l[2][2]), tonumber(l[2][1])} end
 	y = self:choice(rx, y, 250, t("clair_timer"), timer, at(timer, r.timer), set("timer"))
-	local yes = {{t("clair_no"), nil}, {t("clair_yes"), true}}
 	for _, o in ipairs({{"campfire", "ck_campfire"}, {"conditions", "ck_conditions"}, {"routes", "ck_routes"}}) do
 		y = self:choice(rx, y, 250, t("clair_" .. o[1]), yes, at(yes, r[o[1]]), set(o[1]), strip(t("st_mm_" .. o[2] .. "_desc")))
 	end
+	else r.lives, r.regen, r.timer, r.campfire, r.conditions, r.routes = nil end
 	self.hinted, self.hint = "", u.label(page, "small", rx, y + 8, 250, 130, "")
 
 	self:word("menu", x, 590, 320, 40, t("clair_make_and_play"), function(z) z:make() end)
@@ -493,7 +501,7 @@ function UIPeople:page_world()
 		if r.name:gsub("%s", "") == "" then return end
 		z:go(function(q)
 			local map = r.map or #maps > 1 and maps[math.random(2, #maps)][2] or nil
-			local world = clair_worlds.make_world({name = r.name, rules = {place = r.place, mode = r.mode, difficulty = r.difficulty, economy = r.economy, map = map,
+			local world = clair_worlds.make_world({name = r.name, rules = {place = r.place, mode = r.mode, bots = place.match and r.bots or nil, online = place.match and r.online or nil, difficulty = r.difficulty, economy = r.economy, map = map,
 				story_mode = r.mode == "story", survival_mode = r.mode == "survival", azazel_mode = r.mode == "azazel", warfare = r.mode == "warfare",
 				hardcore_mode = r.lives ~= nil, hardcore_mode_lives = r.lives, hardcore_mode_regenerate = r.lives and r.regen, timer_mode = r.timer,
 				campfire_mode = r.campfire, conditions_mode = r.conditions, opened_routes = r.routes}})

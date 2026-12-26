@@ -132,6 +132,10 @@ std::string my_name = "friend", trouble, saving;
 u32 save_time = 0, looked = 0, spoken = 0;
 u32 waiting_world = 0;
 bool foes = false; // players hurt each other
+bool undying = false; // a match: the fallen player lies and gets up without friends too
+xr_map<u16, u8> sides; // bodies in a match by the numbers of this game
+int side_of(u16 id) { const auto i = sides.find(id); return i == sides.end() ? 0 : i->second; }
+bool rivals(u16 a, u16 b) { const int x = side_of(a), y = side_of(b); return x && y ? x != y : foes; }
 bool in_world = false, lying = false;
 About told_me;
 CTimer timer;
@@ -540,7 +544,7 @@ void hurt(In& r, u32 peer)
 		if (f == friends.end() || (from != f->second.body && from != Nobody)) return; // only for oneself
 		u32 to = 0;
 		if (victim == 0 || owner(victim, to))
-			if (!foes) return;
+			if (!rivals(known(victim), known(from))) return;
 		if (to) { Out o(Hurt); put_hit(o, victim, h, from); send(to, o, true); return; }
 	}
 	CEntityAlive* who = alive(known(victim));
@@ -929,7 +933,8 @@ void leave()
 }
 void level_gone()
 {
-	if (!on()) return;
+	undying = false, sides.clear();
+	if (!on()) { lying = false; return; }
 	if (role == Guest && in_world) // went away without a word
 	{
 		if (Actor()) event("leaving", 0, "");
@@ -1098,7 +1103,7 @@ bool hit(CEntityAlive& who, const SHit& h)
 	{
 		u32 peer = 0;
 		if (!owner(id, peer)) return false;
-		if (by == 0 && !foes) return true;
+		if (by == 0 && !rivals(id, by)) return true;
 		Out o(Hurt);
 		put_hit(o, id, h, by == 0 || alive(by) ? by : u16(Nobody));
 		send(peer, o, true);
@@ -1107,7 +1112,7 @@ bool hit(CEntityAlive& who, const SHit& h)
 	if (!bodies.count(id)) return false;
 	if (by != 0) return true; // what the others do is counted there
 	const u16 theirs = remote(id);
-	if (theirs == Nobody || mine == Nobody || (!foes && bodies[id].about.person)) return true;
+	if (theirs == Nobody || mine == Nobody || (bodies[id].about.person && !rivals(id, 0))) return true;
 	Out o(Hurt);
 	put_hit(o, theirs, h, mine);
 	send(the_host, o, true);
@@ -1154,10 +1159,11 @@ void died(CEntityAlive& who, u16 killer)
 	for (auto& e : friends) if (e.second.ready && e.second.told.erase(id)) e.second.sent.erase(id), send(e.first, Out(Died).put(id).put(killer), true);
 }
 
-bool down() { return lying && on(); }
+bool down() { return lying && (on() || undying); }
+bool mates(u16 a, u16 b) { return !sides.empty() && a != b && !foes && side_of(a) && side_of(a) == side_of(b); }
 bool fell(u16 killer)
 {
-	if (!on() || !playing()) return false;
+	if (!(on() || undying) || !playing()) return false;
 	CActor* me = Actor();
 	me->SetfHealth(.05f);
 	if (lying) return true;
@@ -1165,7 +1171,7 @@ bool fell(u16 killer)
 	me->conditions().ClearWounds();
 	if (role == Guest) { if (the_host) send(the_host, Out(Died).put(mine).put(remote(killer)), true); }
 	else for (auto& e : friends) if (e.second.ready && e.second.told.erase(0)) e.second.sent.erase(0), send(e.first, Out(Died).put(u16(0)).put(killer), true);
-	event("fell", 0, my_name.c_str());
+	event("fell", killer, my_name.c_str());
 	return true;
 }
 
@@ -1203,6 +1209,8 @@ LPCSTR paste()
 	os_clipboard::paste_from_clipboard(text, sizeof(text));
 	return text;
 }
+void set_side(int id, int n) { if (n) sides[u16(id)] = u8(n); else sides.erase(u16(id)); }
+void match(bool v) { undying = v, sides.clear(); if (!v && !on()) lying = false; }
 void rise() // where the script has put the player
 {
 	if (!lying) return;
@@ -1285,7 +1293,7 @@ void register_script(lua_State* L)
 	[
 		def("open", open), def("join", join), def("leave", leave), def("invite", invite_text), def("state", state),
 		def("friendly_fire", friendly_fire), def("say", say), def("people", people), def("persons", persons), def("here", here),
-		def("there", there), def("follower", follower), def("ping", ping), def("copy", copy), def("paste", paste), def("rise", rise), def("down", down), def("talk", talk), def("mute", mute), def("loud", loud), def("microphones", microphones), def("wide", wide), def("ask_router", ask_router), def("router", router_says)
+		def("there", there), def("follower", follower), def("ping", ping), def("copy", copy), def("paste", paste), def("rise", rise), def("down", down), def("match", match), def("side", set_side), def("talk", talk), def("mute", mute), def("loud", loud), def("microphones", microphones), def("wide", wide), def("ask_router", ask_router), def("router", router_says)
 	];
 }
 }

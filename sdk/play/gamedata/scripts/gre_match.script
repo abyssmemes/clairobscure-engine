@@ -1,0 +1,532 @@
+-- A match of two sides, players and bots. The game of the host, or of one who plays alone, keeps the score and lives for the
+-- bots; the games of the others show what it says and ask it. The rules stand in gamma_ray\match.ltx, the places to start
+-- from are set on the map in the editor. Until begin() is called nothing of this file works.
+local N, C, B, P = clair_net, gre_coop, gre_bp, gre_people
+local match, view -- match: only where the score is kept; view: what everybody sees
+local set
+
+local function parts(s) local r = {} for w in tostring(s or ""):gmatch("[^,%s]+") do r[#r + 1] = w end return r end
+local function rules()
+	if set then return set end
+	local ini = ini_file("gamma_ray\\match.ltx")
+	local function text(s, k) return ini:section_exist(s) and ini:line_exist(s, k) and ini:r_string(s, k) or nil end
+	local function number(k, usual) return tonumber(text("rules", k)) or usual end
+	set = {auto = text("rules", "auto") == "true", size = number("size", 5), most = number("most", 15), minutes = number("minutes", 10), kills = number("kills", 75),
+		pause = number("pause", 10), rise = number("rise", 4), bot_rise = number("bot_rise", 4), body = number("body", 20), money = number("money", 800),
+		reward = number("reward", 300), most_money = number("most_money", 16000), keep = text("rules", "keep") == "true", ammo = number("ammo", 3),
+		clear = number("clear", 12), sides = {}, kit = {}, shop = {}, prices = {}}
+	for i = 1, 2 do
+		local s = "side_" .. i
+		set.sides[i] = {name = text(s, "name") or tostring(i), people = parts(text(s, "people") or "person"), squad = text(s, "squad"), things = parts(text(s, "things")), rank = tonumber(text(s, "rank")), community = text(s, "community"), player = text(s, "player")}
+	end
+	local sys = ini_file("system.ltx")
+	local function lines(s, f)
+		for i = 0, (ini:section_exist(s) and ini:line_count(s) or 0) - 1 do
+			local _, k, v = ini:r_line(s, i, "", "")
+			if sys:section_exist(k) then f(k, v) end
+		end
+	end
+	lines("kit", function(k, v) set.kit[#set.kit + 1] = {k, tonumber(v) or 1} end)
+	lines("shop", function(k, v)
+		local p = parts(v)
+		set.shop[#set.shop + 1] = {section = k, price = tonumber(p[1]) or 0, group = p[2] or "other"}
+		set.prices[k] = tonumber(p[1]) or 0
+	end)
+	return set
+end
+
+function on() return view ~= nil end
+function keeper() return match ~= nil end -- the score is kept here
+function state() return view end
+function shop() return rules().shop end
+function is_bot(id)
+	for _, r in ipairs(match and match.rows or {}) do if r.bot and r.id == id then return true end end
+	return false
+end
+function most() return rules().most end
+function sides() return rules().sides end
+local function tell(name, ...) if SendScriptCallback then SendScriptCallback(name, ...) end end
+local function now() return time_global() end
+
+-- --- places to start from
+local starts, used = {}, {}
+local function places(side)
+	if not starts[side] then
+		local list = {}
+		clair.points(side, function(x, y, z, turn) list[#list + 1] = {x, y, z, turn = turn} end)
+		starts[side] = list
+	end
+	return starts[side]
+end
+local function start_of(side, rivals)
+	local best, most_
+	for i, p in ipairs(places(side)) do
+		local v = math.random() * 4
+		local again = used[side * 100 + i]
+		if again and now() - again < 3000 and now() >= again then v = v - 40 end
+		for _, r in ipairs(rivals) do
+			local d = r:distance_to(vector():set(p[1], p[2], p[3]))
+			if d < rules().clear then v = v - 20 + d end
+		end
+		if not best or v > most_ then best, most_ = i, v end
+	end
+	if not best then return end
+	used[side * 100 + best] = now()
+	return places(side)[best]
+end
+local function rivals_of(side)
+	local list = {}
+	for _, r in ipairs(view.rows) do
+		local o = r.side ~= side and r.here and level.object_by_id(r.here)
+		if o and o:alive() then list[#list + 1] = o:position() end
+	end
+	return list
+end
+
+-- --- what the player carries. Only the game of this player does it
+local wearing
+local function stays(ini, s) return s:find("^bolt") or ini:line_exist(s, "quest_item") and ini:r_bool(s, "quest_item") end
+local function strip()
+	local ini, old = ini_file("system.ltx"), {}
+	db.actor:iterate_inventory(function(_, it) if not stays(ini, it:section()) then old[#old + 1] = it:id() end end, db.actor)
+	for _, id in ipairs(old) do B.remove(id) end
+end
+local function slot_of(ini, s) return ini:line_exist(s, "slot") and ini:r_float(s, "slot") + 1 or nil end
+local function give(section, count)
+	local ini = ini_file("system.ltx")
+	if not ini:section_exist(section) then return end
+	local slot = slot_of(ini, section)
+	local gun = ini:line_exist(section, "ammo_class")
+	for _ = 1, count or 1 do
+		local o = alife_create_item(section, db.actor)
+		if o and slot and slot > 1 and (gun or slot >= 7) then
+			local old = db.actor:item_in_slot(slot)
+			wearing = wearing or {}
+			wearing[#wearing + 1] = {id = o.id, slot = slot, old = old and not stays(ini, old:section()) and old:id() or nil, gun = gun, till = now() + 8000}
+		end
+	end
+	local ammo = gun and parts(ini:r_string(section, "ammo_class"))[1]
+	if ammo and slot and slot > 1 and ini:section_exist(ammo) and not section:find("grenade") and not section:find("knife") then for _ = 1, rules().ammo do alife_create_item(ammo, db.actor) end end
+end
+local function wear()
+	for i = #wearing, 1, -1 do
+		local w = wearing[i]
+		local it = level.object_by_id(w.id)
+		if it and it:parent() and it:parent():id() == 0 then
+			if w.old then B.remove(w.old) w.old = nil return end
+			clair.wear(it, w.slot)
+			if w.gun then db.actor:activate_slot(w.slot) end
+			table.remove(wearing, i)
+		elseif now() > w.till then table.remove(wearing, i) end
+	end
+	if #wearing == 0 then wearing = nil end
+end
+local function dress()
+	wearing = nil
+	strip()
+	for _, k in ipairs(rules().kit) do give(k[1], k[2]) end
+end
+-- Whole and with the first things at a start of one's side
+local function appear(side, place)
+	local me = db.actor
+	place = place or start_of(side, rivals_of(side))
+	if place then
+		me:set_actor_position(vector():set(place[1], place[2], place[3]))
+		me:set_actor_direction(place.turn or 0)
+	end
+	me.health, me.power, me.bleeding, me.radiation = 1, 1, 1, -1
+	dress()
+	tell("match_appear", side)
+end
+
+-- --- who is friend to whom. Bodies change with every life, so it is looked at again and again
+local known, turn = {}, nil
+local function bind()
+	local seen = {}
+	for _, r in ipairs(view.rows) do
+		local id = r.here
+		local o = id and level.object_by_id(id)
+		if o and r.side then
+			seen[id] = r
+			if known[id] ~= r.side then
+				N.side(id, r.side)
+				known[id] = r.side
+				if not r.bot then -- what the side is for all the others
+					local c = rules().sides[r.side][id == 0 and "player" or "community"]
+					if c then o:set_character_community(c, 0, 0) end
+					if match then for _, f in pairs(match.friends) do f[id] = nil end end
+				end
+			end
+		end
+	end
+	for id in pairs(known) do
+		if not seen[id] then
+			N.side(id, 0)
+			known[id] = nil
+			if match then
+				match.friends[id] = nil
+				for _, f in pairs(match.friends) do f[id] = nil end
+			end
+		end
+	end
+	if not match then return end
+	-- A stray bullet or a script of the pack may turn friends into enemies: a few bots are looked at every time
+	turn = (turn or 0) % 6 + 1
+	local n = 0
+	for id, r in pairs(seen) do
+		if r.bot then
+			n = n + 1
+			local again = n % 6 + 1 == turn and level.object_by_id(id)
+			local mine = match.friends[id] or {}
+			match.friends[id] = mine
+			for other, q in pairs(seen) do
+				local o = again and other ~= id and level.object_by_id(other)
+				if other ~= id and (mine[other] ~= q.side or o and (again:relation(o) == game_object.enemy) == (q.side == r.side)) then
+					mine[other] = q.side
+					B.relate(id, other, q.side == r.side and "friend" or "enemy")
+				end
+			end
+		end
+	end
+end
+
+-- --- bots
+local function row(key) for _, r in ipairs(match.rows) do if r.key == key then return r end end end
+local function count(side, bots)
+	local n = 0
+	for _, r in ipairs(match.rows) do if r.side == side and (not bots or r.bot) then n = n + 1 end end
+	return n
+end
+local function born(side, i)
+	local s = rules().sides[side]
+	local p = start_of(side, rivals_of(side))
+	if not p then return end
+	local at = vector():set(p[1], p[2], p[3])
+	local v = level.vertex_id(at)
+	local gv, section, se = db.actor:game_vertex_id(), s.people[math.random(#s.people)], nil
+	if s.squad and SIMBOARD then -- five of them go together
+		local g = side * 10 + math.ceil(i / 5)
+		local team = match.squads[g] and alife_object(match.squads[g])
+		if not (team and team.add_squad_member and team:section_name() == s.squad) then
+			team = alife_create(s.squad, at, v, gv)
+			match.squads[g] = team.id
+			SIMBOARD:setup_squad_and_group(team)
+		end
+		se = alife_object(team:add_squad_member(section, at, v, gv))
+		if se then SIMBOARD:setup_squad_and_group(se) end
+	else se = alife_create(section, at, v, gv) end
+	if se and s.rank and se.set_rank then se:set_rank(s.rank) end
+	return se
+end
+local function drop_bot(r)
+	if r.id then P.free(r.id) B.remove(r.id) r.id, r.here = nil, nil end
+end
+local function take_bots(side, n)
+	n = math.max(0, math.min(n, rules().most - (count(side) - count(side, true))))
+	while count(side, true) > n do
+		for i = #match.rows, 1, -1 do
+			local r = match.rows[i]
+			if r.bot and r.side == side then drop_bot(r) table.remove(match.rows, i) break end
+		end
+	end
+	while count(side, true) < n do
+		match.number = match.number + 1
+		match.rows[#match.rows + 1] = {key = "b" .. match.number, bot = true, side = side, name = "", kills = 0, deaths = 0, at = now()}
+	end
+end
+-- What was chosen for a game without friends: so many on every side, the player is one of them
+local function fill()
+	if match.size then for i = 1, 2 do take_bots(i, match.size - (count(i) - count(i, true))) end end
+end
+local function hunt(r, i)
+	local g = match.goals[r.side * 10 + math.ceil(i / 5)]
+	if not g or now() > g.till then
+		local list = rivals_of(r.side)
+		local p = #list > 0 and list[math.random(#list)]
+		local far = places(3 - r.side)
+		p = p and {p.x, p.y, p.z} or far[1] and far[math.random(#far)]
+		if not p then return end
+		g = {p[1], p[2], p[3], till = now() + 15000 + math.random(10000)}
+		match.goals[r.side * 10 + math.ceil(i / 5)] = g
+	end
+	if r.goal == g and P.doing(r.id) == "go" then return end
+	if r.goal == g and r.stood and now() < r.stood then return end
+	if r.goal == g then g.till = math.min(g.till, now() + 3000) r.stood = now() + 3000 return end
+	r.goal, r.stood = g, nil
+	pcall(P.go, r.id, {g[1] + math.random(-2, 2), g[2], g[3] + math.random(-2, 2)}, "run")
+end
+local function bots()
+	local n, one = {0, 0}, false
+	for _, r in ipairs(match.rows) do
+		if r.bot then
+			n[r.side] = n[r.side] + 1
+			local o = r.id and level.object_by_id(r.id)
+			if not r.id then
+				if not one and not match.over and now() >= r.at then -- one at a time, so that no frame waits for all of them
+					one = true
+					local se = born(r.side, n[r.side])
+					r.at = now() + 1000
+					if se then r.id, r.here, r.goal, r.seen = se.id, se.id, nil, now() end
+				end
+			elseif not alife_object(r.id) then r.id, r.here, r.at = nil, nil, now() + 1000
+			elseif o and o:alive() then
+				if r.seen then
+					r.seen = nil
+					if r.name == "" then r.name = o:character_name() end
+					for _, t in ipairs(rules().sides[r.side].things) do alife_create_item(t, o) end
+				end
+				if not match.over then hunt(r, n[r.side]) end
+			end
+		end
+	end
+	for i = #match.bodies, 1, -1 do
+		if now() > match.bodies[i].till then B.remove(match.bodies[i].id) table.remove(match.bodies, i) end
+	end
+end
+
+-- --- the score
+local function who_is(id)
+	for _, r in ipairs(match.rows) do if r.here == id or r.last == id then return r end end
+end
+local function fell(r, killer)
+	if match.over then return end
+	local by = killer and who_is(killer)
+	local hands = by and by ~= r and level.object_by_id(killer)
+	hands = hands and hands:active_item()
+	r.deaths = r.deaths + 1
+	if by and by ~= r and by.side ~= r.side then
+		by.kills = by.kills + 1
+		if by.money then by.money = math.min(by.money + rules().reward, rules().most_money) end
+		match.score[by.side] = match.score[by.side] + 1
+	end
+	local k = {who = r.name, side = r.side, by = by and by ~= r and by.name or nil, by_side = by and by.side, with = hands and hands:section() or nil}
+	C.send("match_kill", k)
+	tell("match_kill", k.by, k.who, k.by_side, k.side, k.with)
+	match.dirty = true
+end
+local function person(key, name)
+	local r = {key = key, name = name, kills = 0, deaths = 0, money = rules().money}
+	r.side = count(1) - count(1, true) <= count(2) - count(2, true) and 1 or 2
+	table.insert(match.rows, 1, r)
+	match.dirty = true
+	return r
+end
+local function people()
+	local here = {me = true}
+	local me = row("me") or person("me", C.my_name())
+	me.here = 0
+	if C.host() then
+		for _, f in ipairs(C.friends()) do
+			if f.ready then
+				here[f.line] = true
+				local r = row(f.line) or person(f.line, f.name)
+				local id = f.body ~= 65535 and f.body or nil
+				if r.here and r.here ~= id then r.last = r.here end -- a wound may be counted after the body has gone
+				if r.here ~= id then r.here = id match.dirty = true end
+			end
+		end
+	end
+	for i = #match.rows, 1, -1 do
+		local r = match.rows[i]
+		if not r.bot and not here[r.key] then table.remove(match.rows, i) match.dirty = true end
+	end
+end
+local function report()
+	local rows = {}
+	for _, r in ipairs(match.rows) do
+		local o = r.here and level.object_by_id(r.here)
+		local health = r.key == "me" and N.down() and 0 or o and o:alive() and math.ceil(o.health * 10) / 10 or 0
+		if o and not r.icon then r.icon = o:character_icon() end
+		if (health > 0) ~= ((r.health or 0) > 0) then match.dirty = true end
+		r.health = health
+		rows[#rows + 1] = {key = r.key, name = r.name, side = r.side, kills = r.kills, deaths = r.deaths, money = r.money, bot = r.bot, id = r.here, here = r.here, health = r.health, icon = r.icon}
+	end
+	local left = math.max(0, math.floor((match.till - now()) / 1000))
+	local seen = view and view.round or 0
+	view = {rows = rows, score = match.score, left = left, at = now(), over = match.over, me = "me", round = match.round, goal = rules().kills}
+	if seen ~= match.round then tell("match_round", match.round) end
+	if C.host() and (match.dirty or now() > (match.told or 0) + 3000 or now() < (match.told or 0)) then
+		match.told, match.dirty = now(), nil
+		for _, f in ipairs(C.friends()) do
+			if row(f.line) then C.send("match", {rows = rows, score = match.score, left = left, over = match.over, me = f.line, round = match.round, goal = rules().kills}, f.line) end
+		end
+	end
+end
+local function fresh()
+	match.round, match.over, match.score, match.till = match.round + 1, nil, {0, 0}, now() + rules().minutes * 60000
+	match.goals, match.dirty = {}, true
+	for _, b in ipairs(match.bodies) do B.remove(b.id) end
+	match.bodies = {}
+	for _, r in ipairs(match.rows) do
+		r.kills, r.deaths = 0, 0
+		if r.money then r.money = rules().money end
+		if r.bot then drop_bot(r) r.at = now() end
+	end
+end
+
+-- --- wishes of the players. The one who keeps the score answers them
+local function to_side(key, side)
+	local r = row(key)
+	if not r or r.side == side or (side ~= 1 and side ~= 2) then return end
+	if count(side) - count(side, true) >= rules().most then return end
+	r.side = side
+	if count(side) > rules().most then take_bots(side, count(side, true) - 1) end
+	fill()
+	match.dirty = true
+	if key == "me" then report() bind() appear(side) else C.send("match_side", {side = side}, key) end
+end
+local function sell(key, section)
+	local r, price = row(key), rules().prices[section]
+	if not r or not price or r.money < price then return end
+	r.money = r.money - price
+	match.dirty = true
+	if key == "me" then report() give(section) tell("match_bought", section) else C.send("match_buy", {section = section}, key) end
+end
+function choose(side) if match then to_side("me", side) elseif view then C.send("match_side", {side = side}) end end
+function buy(section) if match then sell("me", section) elseif view then C.send("match_buy", {section = section}) end end
+-- Bots come only when somebody calls them, here or in the settings of a game without friends
+function call(side, n)
+	if not match then return end
+	match.size = nil
+	take_bots(side, n)
+	match.dirty = true
+	report()
+end
+function called(side)
+	local n = 0
+	for _, r in ipairs(view and view.rows or {}) do if r.bot and r.side == side then n = n + 1 end end
+	return n
+end
+function mine() for _, r in ipairs(view and view.rows or {}) do if r.key == view.me then return r end end end
+function left() return view and math.max(0, view.left - math.floor((now() - view.at) / 1000)) or 0 end
+if C then
+	C.on("match_side", function(t, from) if match then to_side(from, t.side) elseif view then appear(t.side) end end)
+	C.on("match_buy", function(t, from) if match then sell(from, t.section) elseif view then give(t.section) tell("match_bought", t.section) end end)
+	C.on("match_kill", function(t) if not match then tell("match_kill", t.by, t.who, t.by_side, t.side, t.with) end end)
+	C.on("match", function(t)
+		if match or not C.guest() or type(t.rows) ~= "table" then return end
+		local first, seen = not view, view and view.round
+		for _, r in ipairs(t.rows) do
+			local id = r.id and (r.key == t.me and 0 or N.here(r.id))
+			r.here = id ~= 65535 and id or nil
+		end
+		t.at = now()
+		view = t
+		if first then N.match(true) end
+		if seen ~= t.round and db.actor then
+			local r = mine()
+			if r and not N.down() then bind() appear(r.side) end
+			tell("match_round", t.round)
+		end
+	end)
+end
+
+-- size: so many on every side, bots among them; nothing: nobody is on the map
+function begin(size)
+	if match or C.guest() then return end
+	N.match(true)
+	known, used, starts = {}, {}, {}
+	match = {size = size, rows = {}, score = {0, 0}, round = 0, number = 0, bodies = {}, squads = {}, goals = {}, friends = {}, online = C.host()}
+	fresh()
+	people()
+	fill()
+	report()
+	bind()
+	appear(mine().side)
+end
+function finish()
+	if match then
+		for _, r in ipairs(match.rows) do if r.bot then drop_bot(r) end end
+		for _, b in ipairs(match.bodies) do B.remove(b.id) end
+	end
+	match, view, wearing, known = nil, nil, nil, {}
+	N.match(false)
+	tell("match_end")
+end
+
+local looked = 0
+local function update()
+	if not view then return end
+	if wearing then wear() end
+	if now() < looked + 300 and now() >= looked then return end
+	looked = now()
+	if match then
+		if C.host() and not match.online then -- opened for friends: the map is empty again
+			match.size = nil
+			for i = 1, 2 do take_bots(i, 0) end
+		end
+		match.online = C.host()
+		people()
+		if match.over then
+			if now() > match.over_till then
+				fresh()
+				report()
+				if not N.down() then appear(row("me").side) end
+			end
+		elseif now() > match.till or math.max(match.score[1], match.score[2]) >= rules().kills then
+			match.over = match.score[1] == match.score[2] and 0 or match.score[1] > match.score[2] and 1 or 2
+			match.over_till, match.dirty = now() + rules().pause * 1000, true
+			tell("match_over", match.over)
+		end
+		bots()
+		report()
+	elseif not C.guest() then finish() return end
+	bind()
+end
+local function death(who, killer)
+	if not match then return end
+	local id = who:id()
+	local r = who_is(id)
+	if not r or r.key == "me" or r.dead == id then return end
+	r.dead = id
+	fell(r, killer and killer:id())
+	if r.bot then
+		match.bodies[#match.bodies + 1] = {id = id, till = now() + rules().body * 1000}
+		r.id, r.here, r.at = nil, nil, now() + rules().bot_rise * 1000
+	end
+end
+local function i_fell(r)
+	if not view then return end
+	r.wait, r.health, r.drop = rules().rise, 1, false
+	if match then fell(row("me"), r.killer) end
+end
+local function i_rise(r)
+	local m = view and mine()
+	local p = m and start_of(m.side, rivals_of(m.side))
+	if not p then return end
+	r.place, r.turn = vector():set(p[1], p[2], p[3]), p.turn
+	if not rules().keep then dress() end
+	tell("match_appear", m.side)
+end
+
+local told
+function announce()
+	C.announce()
+	if told or not AddScriptCallback then return end
+	told = true
+	for _, s in ipairs({"match_round", "match_over", "match_kill", "match_appear", "match_bought", "match_end"}) do AddScriptCallback(s) end
+end
+function on_game_start()
+	match, view, wearing, set, known = nil, nil, nil, nil, {}
+	if not (N and C and clair.points) then return end
+	announce()
+	RegisterScriptCallback("actor_on_update", update)
+	RegisterScriptCallback("npc_on_death_callback", death)
+	RegisterScriptCallback("coop_fell", i_fell)
+	RegisterScriptCallback("coop_rise", i_rise)
+	RegisterScriptCallback("actor_on_first_update", function() if rules().auto and not C.guest() then begin(rules().size) end end)
+	-- Bots of a match that was saved are not those of the new one
+	RegisterScriptCallback("save_state", function(data)
+		local list = {}
+		if match then
+			for _, r in ipairs(match.rows) do if r.bot and r.id then list[#list + 1] = r.id end end
+			for _, b in ipairs(match.bodies) do list[#list + 1] = b.id end
+		end
+		data.gre_match = #list > 0 and list or nil
+	end)
+	RegisterScriptCallback("load_state", function(data)
+		local list = data.gre_match
+		data.gre_match = nil
+		if list then level.add_call(function() return db.actor ~= nil end, function() for _, id in ipairs(list) do B.remove(id) end end) end
+	end)
+end

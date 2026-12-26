@@ -414,6 +414,7 @@ local function hear(name)
 	-- our own events may be announced by a script that starts later than the graph
 	if name:find("^clair_") then event(name) end
 	if name:find("^coop_") then gre_coop.announce() end
+	if name:find("^match_") then gre_match.announce() end
 	RegisterScriptCallback(name, heard[name])
 end
 

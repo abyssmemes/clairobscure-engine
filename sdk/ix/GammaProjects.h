@@ -23,7 +23,7 @@ class Projects {
     std::vector<std::string> locations;
     int kind=0,level=0;
     bool shown=false,front=false;
-    char typed[64]{},folder[260]{},games[260]{}; // games: where finished games go, for all projects
+    char typed[64]{},called[41]{},folder[260]{},games[260]{}; // games: where finished games go, for all projects
     std::string note,good;
     // Work that goes on beside the editor
     HANDLE process=nullptr;
@@ -254,6 +254,44 @@ class Projects {
         good="The game is ready: "+name+".exe";
         if (!broken.empty()) good+=", "+std::to_string(broken.size())+" references lead nowhere";
     }
+    // The location of an own game as one more map for new worlds: its level, its spawn, its pictures and a line in the list of maps
+    bool share() {
+        if (note=locked();!note.empty()) return false;
+        Item item;
+        const auto from=here();
+        if (!read(from,item) || !item.own || item.levels.size()!=1) { note="A game of your own with one location becomes a map"; return false; }
+        if (Scene->IsUnsaved()) { note="Save the level first"; return false; }
+        string_path root;
+        std::error_code ec;
+        const auto level=item.levels.front();
+        const auto world=pSettings && FS.path_exist("$gre_world$")?fs::path(FS.update_path(root,"$gre_world$","")).parent_path().parent_path()/"gamedata":fs::path();
+        if (world.empty() || !fs::is_directory(world,ec)) { note="There is no big world on this computer"; return false; }
+        if (!fs::exists(from/"gamedata"/"levels"/level/"level.geom",ec)) { note="Build the level first"; return false; }
+        openAfter=false;
+        target.clear();
+        made=world/"levels"/level;
+        return beside("Giving the map to the world",[from,world,level,name=item.name] {
+            std::error_code ec;
+            const auto fresh=world/"levels"/(level+".new");
+            fs::remove_all(fresh,ec);
+            fs::create_directories(world/"levels",ec);
+            fs::create_directories(world/"spawns",ec);
+            if (!merge(from/"gamedata"/"levels"/level,fresh)) return false;
+            fs::remove_all(world/"levels"/level,ec);
+            fs::rename(fresh,world/"levels"/level,ec);
+            if (ec) return false;
+            fs::copy_file(from/"gamedata"/"spawns"/"all.spawn",world/"spawns"/(level+".spawn"),fs::copy_options::overwrite_existing,ec);
+            if (ec || !merge(from/"gamedata"/"textures"/"imported",world/"textures"/"imported")) return false;
+            // Numbers of locations of the pack end at 36
+            unsigned id=0;
+            for (char c:level) id=id*31+(unsigned char)c;
+            const auto table=world/"configs"/"gamma_ray"/("mod_maps_"+level+".ltx");
+            fs::create_directories(table.parent_path(),ec);
+            return put(world/"configs"/("mod_game_levels_"+level+".ltx"),"![levels]\r\n"+level+"\r\n\r\n["+level+"]\r\nname = "+level+"\r\ncaption = \""+level+"\"\r\noffset = 0, 0, 0\r\nweathers = [default]\r\nid = "+std::to_string(60+id%190)+"\r\n") &&
+                put(world/"configs"/("mod_game_maps_single_"+level+".ltx"),"![level_maps_single]\r\n"+level+" =\r\n\r\n["+level+"]\r\nglobal_rect = 500, 1300, 520, 1320\r\nweathers = atmosfear\r\ntexture = ui\\ui_nomap2\r\nbound_rect = -100, -100, 100, 100\r\n") &&
+                (fs::exists(table,ec) || put(table,"![maps]\r\n"+level+"\r\n\r\n["+level+"]\r\nname = "+name+"\r\ntext = clair_map_match_text\r\nspawn = "+level+"\r\nstarts = false\r\nmodes = deathmatch\r\nmatch = true\r\n"));
+        });
+    }
     bool busy() const { return process || working; }
     std::string locked() const {
         if (busy()) return "The work on a project still goes on";
@@ -288,7 +326,10 @@ class Projects {
             if (location.size()<1 || !isalpha((unsigned char)location[0])) { note="This location can not be taken"; return false; }
             return run(place+L" -Import "+std::wstring(location.begin(),location.end()),"Taking "+location+" apart, this takes some minutes");
         }
-        if (type=="empty" || type=="collect") return run(place+L" -Empty"+(type=="empty"?L"":L" -Example collect"),"Making "+name);
+        if (type=="empty" || type=="collect") {
+            if (type=="empty" && !location.empty() && (location.size()>40 || !islower((unsigned char)location[0]) || location.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789_-")!=std::string::npos)) { note="A location is called with small Latin letters and digits"; return false; }
+            return run(place+L" -Empty"+(type=="empty"?location.empty()?L"":L" -Location "+std::wstring(location.begin(),location.end()):L" -Example collect"),"Making "+name);
+        }
         if (type=="world") {
             if (!fs::create_directories(where,ec) || ec) { note="The folder can not be made"; return false; }
             return run(place+L" -World","Making "+name);
@@ -464,6 +505,11 @@ class Projects {
             ImGui::TextDisabled("%s",templates[kind].about);
             ImGui::SetNextItemWidth(200);
             ImGui::InputTextWithHint("##name","name",typed,sizeof(typed));
+            if (!strcmp(templates[kind].id,"empty")) {
+                ImGui::SameLine();
+                ImGui::SetNextItemWidth(220);
+                ImGui::InputTextWithHint("##called","name of the location: main",called,sizeof(called));
+            }
             if (!strcmp(templates[kind].id,"level")) {
                 findLocations();
                 ImGui::SameLine();
@@ -499,7 +545,7 @@ class Projects {
                 if (auto* picked=SHBrowseForFolderW(&ask)) { SHGetPathFromIDListW(picked,path); CoTaskMemFree(picked); }
                 if (*path) open(fs::path(path).string());
             }
-            if (make && create(typed,templates[kind].id,level<int(locations.size())?locations[level]:"",folder,true)) typed[0]=0;
+            if (make && create(typed,templates[kind].id,!strcmp(templates[kind].id,"empty")?std::string(called):level<int(locations.size())?locations[level]:"",folder,true)) typed[0]=0;
         }
         ImGui::End();
     }
@@ -517,6 +563,7 @@ class Projects {
             if (!open(path)) return fail(note);
             return [](Json& reply,std::string&) { reply={{"opening",true}}; return true; }; // this editor closes, the answer goes before
         } else if (flag("installer")) { if (const auto to=str("folder");!to.empty()) { strncpy_s(games,to.c_str(),_TRUNCATE); Projects::put(gamesFile(),games); } if (!installer()) return fail(note); begun=true; }
+        else if (flag("map")) { if (!share()) return fail(note); begun=true; }
         else if (flag("mod")) { if (!mod()) return fail(note); begun=true; }
         else if (flag("game") || flag("check")) {
             if (const auto to=str("folder");!to.empty()) { strncpy_s(games,to.c_str(),_TRUNCATE); Projects::put(gamesFile(),games); }
@@ -545,6 +592,8 @@ public:
         fileMenu=[this] {
             if (ImGui::MenuItem("Projects...")) { load(); shown=front=true; }
             if (ImGui::MenuItem("Make the mod",nullptr,false,!busy())) { mod(); shown=front=true; }
+            if (ImGui::MenuItem("Give the map to the world",nullptr,false,!busy())) { share(); shown=front=true; }
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("The location of an own game becomes one more map to choose when a new world is made");
             if (ImGui::MenuItem("Make the game",nullptr,false,!busy())) { pack(false); shown=front=true; }
             if (ImGui::MenuItem("Make the installer",nullptr,false,!busy())) { installer(); shown=front=true; }
             if (ImGui::MenuItem("Check references",nullptr,false,!busy())) { pack(true); shown=front=true; }

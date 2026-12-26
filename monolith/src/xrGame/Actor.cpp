@@ -546,7 +546,7 @@ struct playing_pred
 
 void CActor::Hit(SHit* pHDS)
 {
-	if (GammaCoop::down()) return;
+	if (GammaCoop::down() || GammaCoop::mates(ID(), pHDS->whoID)) return;
 	if (GammaFilm::patient) return; // the player only carries the camera of a film
 	bool b_initiated = pHDS->aim_bullet; // physics strike by poltergeist
 

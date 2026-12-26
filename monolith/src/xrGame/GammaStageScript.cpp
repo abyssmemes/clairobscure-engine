@@ -20,6 +20,9 @@
 #include "GammaRanks.h"
 #include "GammaGore.h"
 #include "entity_alive.h"
+#include "Level.h"
+#include "../xrServerEntities/xrServer_Objects_ALife_Monsters.h"
+#include "../xrServerEntities/LevelGameDef.h"
 
 using namespace luabind;
 
@@ -409,6 +412,25 @@ bool cut(CScriptGameObject* object, LPCSTR joint, float force)
 }
 bool held(int button) { return pInput && pInput->iGetAsyncBtnState(button); }
 bool in_game() { return !!g_pGameLevel; }
+// Places to start from, set in the editor: x, y, z and the turn of every one of the team
+void points(int team, luabind::functor<void> f) // a single game learns its level later than the server reads this file
+{
+	string_path name;
+	if (!g_pGameLevel || !FS.exist(name, "$level$", "level.game")) return;
+	IReader* file = FS.r_open(name);
+	if (IReader* all = file ? file->open_chunk(RPOINT_CHUNK) : nullptr)
+	{
+		for (int i = 0; all->find_chunk(i); ++i)
+		{
+			Fvector at, turn;
+			all->r_fvector3(at), all->r_fvector3(turn);
+			const int whose = all->r_u8(), kind = all->r_u8();
+			if (whose == team && kind == rptActorSpawn) f(at.x, at.y, at.z, turn.y);
+		}
+		all->close();
+	}
+	FS.r_close(file);
+}
 }
 
 void GammaStageScript::register_script(lua_State* L)
@@ -459,6 +481,7 @@ void GammaStageScript::register_script(lua_State* L)
 		def("addons", addons),
 		def("held", held),
 		def("in_game", in_game),
+		def("points", points),
 		def("table", table),
 		def("table_set", table_set),
 		def("look", look),

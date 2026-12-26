@@ -20,7 +20,7 @@ class Tuning {
             {"medkit","Healing themselves","People","ai_tweaks\\xr_eat_medkit.ltx",false},{"jam","Jammed weapons","People","ai_tweaks\\xr_weapon_jam.ltx",false},
             {"bodies","Searching bodies","People","ai_tweaks\\xr_corpse_detection.ltx",false},{"gather","Picking up things","People","ai_tweaks\\xr_gather_items.ltx",false},
             {"companions","Companions","People","ai_tweaks\\axr_companions.ltx",false},
-            {"coop","Playing with friends","Game","gamma_ray\\coop.ltx",true},{"maps","Maps for new worlds","Game","gamma_ray\\maps.ltx",true},{"life","Life without the player","Zone","gamma_ray\\life.ltx",true},{"gore","Limbs that come off","Zone","gamma_ray\\gore.ltx",true},{"beasts","Strength and hunts of beasts","Zone","gamma_ray\\beasts.ltx",true},{"relations","Relations that change in play","Zone","plugins\\dynamic_faction_relations.ltx",false},
+            {"coop","Playing with friends","Game","gamma_ray\\coop.ltx",true},{"match","Match of two sides","Game","gamma_ray\\match.ltx",true},{"maps","Maps for new worlds","Game","gamma_ray\\maps.ltx",true},{"life","Life without the player","Zone","gamma_ray\\life.ltx",true},{"gore","Limbs that come off","Zone","gamma_ray\\gore.ltx",true},{"beasts","Strength and hunts of beasts","Zone","gamma_ray\\beasts.ltx",true},{"relations","Relations that change in play","Zone","plugins\\dynamic_faction_relations.ltx",false},
             {"travel","Where squads travel","Zone","ai_tweaks\\simulation_objects.ltx",false}};
         return all;
     }

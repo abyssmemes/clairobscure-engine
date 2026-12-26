@@ -12,7 +12,7 @@ async function call(name,args={},reject=false){
 try{
   await client.connect(new StdioClientTransport({command:process.execPath,args:[join(import.meta.dirname,'server.mjs')]}));
   const {tools}=await client.listTools();
-  assert.equal(tools.length,39);
+  assert.equal(tools.length,40);
   const plan=await call('sdk_progress',{stage:0});
   assert.equal(plan.stages.length,11);
   assert.equal(plan.stages[0].items.length,plan.stages[0].total);

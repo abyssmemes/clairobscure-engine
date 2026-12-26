@@ -616,7 +616,7 @@ public:
         if (op=="capture") return capture(args);
         if (op=="compile") return scene([args](Json& reply,std::string& error) {
             const auto mode=text(args,"mode");
-            if (mode!="build" && mode!="light" && mode!="verify") error="mode must be build, light or verify";
+            if (mode!="build" && mode!="light" && mode!="verify" && mode!="ways") error="mode must be build, light, ways or verify";
             else if (Scene->IsUnsaved()) error="Save the level first";
             else if (playing()) error="Stop the game first";
             else if (!Workspace::get().compile(mode.c_str())) error="The build did not start";
@@ -679,8 +679,15 @@ public:
         if (op=="import") return once([args](Json& reply,std::string& error) {
             const std::filesystem::path file(reinterpret_cast<const char8_t*>(text(args,"file").c_str()));
             std::error_code bad;
-            if (!std::filesystem::is_regular_file(file,bad) || !Importer::get().drop(file)) error="Give a .glb or .blend file";
+            if (!std::filesystem::is_regular_file(file,bad) || !Importer::get().drop(file)) error="Give a .glb, .blend or .bsp file";
             else reply={{"importing",file.filename().string()}};
+        });
+        // {map} puts an imported map on the scene, {} finds where people walk from the start points
+        if (op=="ways") return scene([args](Json& reply,std::string& error) {
+            if (playing()) error="Stop the game first";
+            else if (const auto name=text(args,"map");!name.empty()) Importer::place(native(name),reply,error);
+            else Ways::find(reply,error);
+            return error.empty();
         });
         if (op=="stop") return once([](Json& reply,std::string&){ stopGame(); reply={{"playing",playing()}}; });
         return {};

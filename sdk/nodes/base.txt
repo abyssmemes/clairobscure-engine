@@ -1042,3 +1042,53 @@ is: #gre_coop.players() + 1
 in: place:place
 out: who:object
 is: gre_coop.nearest($place)
+
+# A match of two sides, its rules stand in gamma_ray\match.ltx
+[match_begin] Match / Begin a match | deathmatch team bots round game mode
+about: Two sides fight from the starts of the map. So many people on every side, bots among them; 0 for an empty map
+in: >, size:number=5
+out: >
+run: gre_match.begin($size > 0 and $size or nil)
+
+[match_finish] Match / End the match | deathmatch stop
+in: >
+out: >
+run: gre_match.finish()
+
+[match_side] Match / Choose a side | deathmatch team join
+in: >, side:number=1
+out: >
+run: gre_match.choose($side)
+
+[match_bots] Match / Call bots | deathmatch team add bot
+about: So many bots will be on this side. Only the host calls them
+in: >, side:number=1, count:number=5
+out: >
+run: gre_match.call($side, $count)
+
+[match_buy] Match / Buy | deathmatch shop weapon money
+in: >, !thing:section=medkit
+out: >
+run: gre_match.buy($thing)
+
+[match_score] Match / Score of a side | deathmatch kills points
+in: side:number=1
+out: score:number
+is: gre_match.state() and gre_match.state().score[$side] or 0
+
+[match_left] Match / Time left | deathmatch clock seconds round
+out: seconds:number
+is: gre_match.left()
+
+[match_killed] Match / Somebody is killed | deathmatch frag death score
+out: >, killer:text, who:text, killer_side:number, side:number
+on: match_kill(killer, who, killer_side, side)
+
+[match_round] Match / A round begins | deathmatch start
+out: >, round:number
+on: match_round(round)
+
+[match_over] Match / A round is over | deathmatch win winner
+about: The number of the side that won, 0 for a draw
+out: >, side:number
+on: match_over(side)

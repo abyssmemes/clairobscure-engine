@@ -155,8 +155,8 @@ export function registerEditor(server, root) {
   tool('editor_undo','Undo or redo the last editor step, including steps made by the user.',{redo:z.boolean().optional()},
     ({redo}) => request(redo?'redo':'undo'));
   tool('editor_save','Save the open document, or the level when its tab is active.',{}, () => request('save'), {destructiveHint:true});
-  tool('editor_compile','Start a level build: build, light (with lighting) or verify. Watch compiling and lastCompileExit in editor_status.',{
-    mode:z.enum(['build','light','verify'])
+  tool('editor_compile','Start a level build: build, light (with lighting), ways (after editor_ways, makes the game graph anew too) or verify. Watch compiling and lastCompileExit in editor_status.',{
+    mode:z.enum(['build','light','ways','verify'])
   }, args => request('compile',args));
   tool('editor_play','Start or stop the game from the editor.',{stop:z.boolean().optional()},
     ({stop}) => request(stop?'stop':'play'));
@@ -222,11 +222,14 @@ export function registerEditor(server, root) {
     surface:number.int().min(0).optional(), texture:word.optional(), shader:word.optional(), relief:number.optional(), shine:number.optional(),
     kind:number.int().optional(), bump:word.optional(), detail:word.optional(), repeat:number.optional()
   }, args => request('material',args));
-  tool('editor_import','Import a model of Blender, .glb or .blend, with its textures and animations.',{file:z.string().max(1000)}, args => request('import',args));
+  tool('editor_import','Import a model of Blender, .glb or .blend, with its textures and animations, or a map of Counter-Strike 1.6, .bsp. A map writes <map>.pictures.json and <map>.places.json into rawdata/import: the first says which picture of the game stands for each texture of a wad.',{file:z.string().max(1000)}, args => request('import',args));
+  tool('editor_ways','A new location. With map puts an imported map of Counter-Strike on the scene with the start points of its teams. Without arguments finds the ground where people walk from the start points; then save and compile with ways.',{
+    map:z.string().max(200).optional().describe('File name of the map without .bsp')
+  }, args => request('ways',args));
   tool('editor_projects','Projects of the author. Lists them, opens another one (this editor closes and the other starts), makes a new one from a template or packs the open one as a mod for Mod Organizer.',{
     open:z.union([word,flag]).optional().describe('Folder of a project; with create: true opens the new one'), create:word.optional().describe('Name of a new project'),
-    template:z.enum(['empty','collect','world','level','copy']).optional(), location:word.optional().describe('Location of the game for the template level'), folder:word.optional(),
-    locations:flag.optional().describe('Also list the locations'), mod:flag.optional(),
+    template:z.enum(['empty','collect','world','level','copy']).optional(), location:word.optional().describe('Location of the game for the template level, or the name of the new one for empty'), folder:word.optional(),
+    locations:flag.optional().describe('Also list the locations'), map:flag.optional().describe('Give the location of an own game to the big world as one more map to choose'), mod:flag.optional(),
     installer:flag.optional().describe('Make a finished game and one file that installs it; folder as for game'),
     game:flag.optional().describe('Make a finished game; folder says where finished games go'), check:flag.optional().describe('Look for files that the project names and that do not exist')
   }, args => request('projects',args,1800000));

@@ -231,10 +231,10 @@ end)
 -- Nobody's death stops the world: the fallen one lies for a while and gets up near a living friend. A mod may choose the
 -- place and the wait: RegisterScriptCallback("coop_rise", function(t) t.place, t.health = ... end)
 local rising
-local function fell()
-	rising = {wait = rule("wait", 8), health = rule("health", .4)}
-	drop()
+local function fell(killer)
+	rising = {wait = rule("wait", 8), health = rule("health", .4), killer = killer}
 	if SendScriptCallback then SendScriptCallback("coop_fell", rising) end
+	if rising.drop ~= false then drop() end
 	rising.at = time_global() + rising.wait * 1000
 	exec_console_cmd("ai_ignore_actor on")
 	level.disable_input()
@@ -252,6 +252,7 @@ local function rise()
 	rising.place = best and level.vertex_position(best:level_vertex_id()) or nil
 	if SendScriptCallback then SendScriptCallback("coop_rise", rising) end
 	if rising.place then me:set_actor_position(rising.place) end
+	if rising.turn then me:set_actor_direction(rising.turn) end
 	me.health = rising.health
 	me.bleeding, me.radiation = 1, -1
 	rising = nil
@@ -262,12 +263,12 @@ local function rise()
 end
 local looked = 0
 local function update()
+	if rising and time_global() > rising.at then rise() end
 	if not active() then
 		if next(spots) then marks = {} draw_marks() end
 		return
 	end
 	if bag then fill_bag() end
-	if rising and time_global() > rising.at then rise() end
 	if host() then clock() end
 	if time_global() > looked + 1000 or time_global() < looked then looked = time_global() tell_marks() N.router() end
 end
@@ -275,7 +276,7 @@ end
 function event(what, who, text)
 	printf("* coop: %s %s %s", what, who, text)
 	if SendScriptCallback then SendScriptCallback("coop_event", what, who, text) end
-	if what == "fell" then fell() end
+	if what == "fell" then fell(who) end
 	if what == "here" then told_show = nil told_marks = "" if host() then clock(true) end end
 	if what == "left" then show[who] = nil end
 	if what == "closed" and rising then

@@ -1,9 +1,11 @@
 #pragma once
 // Files of Blender in the project. What lies in rawdata\import is imported by itself: when the editor opens the project
 // and every time the file is saved. A file dropped on the window is copied there first. A .blend goes through Blender.
+#include "GammaBsp.h"
 #include "GammaCatalog.h"
 #include "GammaGltf.h"
 #include "GammaSceneSync.h"
+#include "GammaWays.h"
 
 namespace GammaSDK {
 class Importer {
@@ -18,7 +20,7 @@ class Importer {
     Seen working;
 
     static Path cache() { return std::filesystem::current_path()/"cache"/"import"; }
-    static bool suits(const Path& p) { return !_wcsicmp(p.extension().c_str(),L".glb") || !_wcsicmp(p.extension().c_str(),L".blend"); }
+    static bool suits(const Path& p) { return !_wcsicmp(p.extension().c_str(),L".glb") || !_wcsicmp(p.extension().c_str(),L".blend") || !_wcsicmp(p.extension().c_str(),L".bsp"); }
     void remember(const Path& file,long long time) {
         finished[file.filename()]=time;
         std::error_code error;
@@ -107,6 +109,14 @@ public:
         next=0;
         return true;
     }
+    // Puts an imported map with the starts of its teams on the scene
+    static bool place(const std::string& name,nlohmann::json& reply,std::string& error) {
+        std::error_code bad;
+        for (std::filesystem::directory_iterator it(Gltf::sources(),bad),end;!bad && it!=end;it.increment(bad))
+            if (it->path().stem().string()==name && !_wcsicmp(it->path().extension().c_str(),L".bsp")) return Ways::place(Gltf::called(it->path()),Bsp::beside(it->path(),".places.json"),reply,error);
+        error="There is no such map among the imported ones";
+        return false;
+    }
     bool busy() const { return blender!=nullptr; }
     void tick() {
         if (blender) {
@@ -126,6 +136,8 @@ public:
             if (!suits(it->path())) continue;
             std::error_code bad;
             Seen now{it->last_write_time(bad).time_since_epoch().count(),it->file_size(bad)};
+            const bool map=!_wcsicmp(it->path().extension().c_str(),L".bsp");
+            if (const auto words=Bsp::beside(it->path(),".pictures.json");map && !bad && std::filesystem::exists(words,error)) now.time=std::max<long long>(now.time,std::filesystem::last_write_time(words,error).time_since_epoch().count());
             if (bad) continue;
             auto& was=files[it->path()];
             const bool quiet=was.time==now.time && was.size==now.size; // nobody writes it any more
@@ -135,7 +147,14 @@ public:
             if (known!=finished.end() && known->second==now.time) { was.done=true; continue; }
             was.done=true;
             if (!_wcsicmp(it->path().extension().c_str(),L".glb")) take(it->path(),it->path(),now.time);
-            else { working=now; if (!ask(it->path())) remember(it->path(),now.time); }
+            else if (map) {
+                std::filesystem::create_directories(cache(),error);
+                const auto to=cache()/it->path().filename().replace_extension(".glb");
+                const auto why=Bsp::convert(it->path(),to);
+                if (const auto words=Bsp::beside(it->path(),".pictures.json");std::filesystem::exists(words,error)) now.time=std::max<long long>(now.time,std::filesystem::last_write_time(words,error).time_since_epoch().count());
+                was=now; was.done=true;
+                if (why.empty()) take(to,it->path(),now.time); else { remember(it->path(),now.time); say(it->path().filename().string()+": "+why); }
+            } else { working=now; if (!ask(it->path())) remember(it->path(),now.time); }
             return; // one in a step
         }
     }

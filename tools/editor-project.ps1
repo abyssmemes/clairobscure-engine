@@ -5,6 +5,7 @@ param([string]$Project="$PSScriptRoot/../.build/gre-gamma",
       [switch]$World,
       [switch]$Empty,
       [ValidateSet('collect')][string]$Example,
+      [ValidatePattern('^[a-z][a-z0-9_-]{0,62}$')][string]$Location, # how the place of an empty game is called
       [ValidatePattern('^[a-z0-9_-]{1,63}$')][string]$Initialize,
       [ValidatePattern('^[a-z][a-z0-9_-]{0,62}$')][string]$Import,
       [switch]$Open,[switch]$LoadStart,[switch]$VerifyActor,[switch]$VerifyBuild,[switch]$VerifySave,[switch]$VerifyHierarchy,[switch]$VerifyText,[switch]$VerifyCommands,[switch]$VerifyInspector,
@@ -26,6 +27,17 @@ if ($Empty) {
     # An example is an empty game with something over it
     if ($Example) {Copy-Item -Path "$PSScriptRoot/../sdk/templates/$Example/*" -Destination $Project -Recurse -Force}
     $Initialize='main'
+    if ($Location -and $Location -cne 'main') {
+        foreach($path in 'rawdata/levels/main','rawdata/objects/levels/main','gamedata/levels/main') {Rename-Item -LiteralPath "$Project/$path" -NewName $Location}
+        Rename-Item -LiteralPath "$Project/rawdata/levels/main.level" -NewName "$Location.level"
+        $plain=[Text.Encoding]::GetEncoding(1251)
+        foreach($file in @("$Project/rawdata/levels/$Location.level","$Project/gamedata/configs/game_levels.ltx")+@(Get-ChildItem -LiteralPath "$Project/rawdata/levels/$Location" -Filter '*.part' -Exclude 'ai_map.part').FullName) {
+            $text=[IO.File]::ReadAllText($file,$plain) -creplace '(?m)^(\s*(?:level_path|level_prefix|name|caption)\s*=\s*"?)main(?="?\s*$)',('${1}'+$Location) -creplace 'levels\\main\\',"levels\$Location\"
+            if($file -like '*game_levels.ltx') {$text=$text -creplace 'level01',$Location}
+            [IO.File]::WriteAllText($file,$text,$plain)
+        }
+        $Initialize=$Location
+    }
     # The game is called as its folder until the author names it
     $words="$Project/gamedata/configs/text/eng/game.xml"; $latin=[Text.Encoding]::GetEncoding(1251)
     $title=[Security.SecurityElement]::Escape((Split-Path -Leaf ([IO.Path]::GetFullPath($Project))))
