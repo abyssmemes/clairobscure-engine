@@ -7,6 +7,8 @@
 //     card  <seconds> <title ru> <title en> <words ru> <words en>        a title on a dark page
 //     say   <at> <seconds> <ru> <en>                                     a caption, time from the start of the part
 //     zoom  <at> <seconds> <centre x 0..1> <centre y 0..1> <how much>    looks closer, time from the start of the part
+//     even  <decibels> <times at most>                                   makes quiet places louder and loud ones quieter
+//   film level <film.mp4> <seconds>                                      loudness of every piece
 //   film sheet <film.mp4> <from> <every seconds> <out.jpg>               twelve pictures of a film on one page
 //     music <file> <loudness> <from second of the music>                 from the start of the last part to the end or the next music
 #define NOMINMAX
@@ -30,6 +32,9 @@ using std::min; using std::max;
 #include <winrt/Windows.Graphics.DirectX.Direct3D11.h>
 #include <windows.graphics.capture.interop.h>
 #include <windows.graphics.directx.direct3d11.interop.h>
+#include <mmdeviceapi.h>
+#include <audioclient.h>
+#include <audioclientactivationparams.h>
 #include <cmath>
 #include <cstdio>
 #include <fstream>
@@ -40,6 +45,7 @@ using std::min; using std::max;
 #include <thread>
 #include <vector>
 #pragma comment(lib,"d3d11.lib")
+#pragma comment(lib,"mmdevapi.lib")
 #pragma comment(lib,"dxgi.lib")
 #pragma comment(lib,"mfplat.lib")
 #pragma comment(lib,"mfreadwrite.lib")
@@ -103,12 +109,26 @@ struct Shot{ // the pictures of one window
         ctx->CopySubresourceRegion(copy.get(),0,0,0,0,t.get(),0,&box);D3D11_MAPPED_SUBRESOURCE m;if(FAILED(ctx->Map(copy.get(),0,D3D11_MAP_READ,0,&m)))return false;for(u32 y=0;y<H;y++)memcpy(&pic[y*(size_t)W*4],(u8*)m.pData+y*m.RowPitch,W*4);ctx->Unmap(copy.get(),0);any=true;return true;}
     void close(){if(session)session.Close();if(pool)pool.Close();session=nullptr;pool=nullptr;item=nullptr;copy=nullptr;any=false;window=nullptr;}
 };
+// The sound of one program and of all it has started, nobody else is heard
+struct Ear:winrt::implements<Ear,IActivateAudioInterfaceCompletionHandler>{HANDLE done=CreateEventW(0,0,0,0);HRESULT __stdcall ActivateCompleted(IActivateAudioInterfaceAsyncOperation*)noexcept override{SetEvent(done);return S_OK;}};
+struct Hears{
+    com_ptr<IAudioClient> client;com_ptr<IAudioCaptureClient> take;i64 written=0;
+    bool open(DWORD pid){AUDIOCLIENT_ACTIVATION_PARAMS a={};a.ActivationType=AUDIOCLIENT_ACTIVATION_TYPE_PROCESS_LOOPBACK;a.ProcessLoopbackParams.TargetProcessId=pid;a.ProcessLoopbackParams.ProcessLoopbackMode=PROCESS_LOOPBACK_MODE_INCLUDE_TARGET_PROCESS_TREE;
+        PROPVARIANT v={};v.vt=VT_BLOB;v.blob.cbSize=sizeof(a);v.blob.pBlobData=(BYTE*)&a;auto ear=winrt::make_self<Ear>();com_ptr<IActivateAudioInterfaceAsyncOperation> op;
+        if(FAILED(ActivateAudioInterfaceAsync(VIRTUAL_AUDIO_DEVICE_PROCESS_LOOPBACK,__uuidof(IAudioClient),&v,ear.get(),op.put()))||WaitForSingleObject(ear->done,3000))return false;
+        HRESULT hr=E_FAIL;com_ptr<::IUnknown> u;if(FAILED(op->GetActivateResult(&hr,u.put()))||FAILED(hr)||!u)return false;client=u.as<IAudioClient>();
+        WAVEFORMATEX w={WAVE_FORMAT_PCM,2,48000,192000,4,16,0};return SUCCEEDED(client->Initialize(AUDCLNT_SHAREMODE_SHARED,AUDCLNT_STREAMFLAGS_LOOPBACK,2000000,0,&w,nullptr))&&SUCCEEDED(client->GetService(IID_PPV_ARGS(take.put())))&&SUCCEEDED(client->Start());}
+    void write(Writer& w,i64 due){static const short nothing[9600*2]={};UINT32 n=0;if(take)while(SUCCEEDED(take->GetNextPacketSize(&n))&&n){BYTE* p;DWORD fl;if(FAILED(take->GetBuffer(&p,&n,&fl,0,0)))break;
+            if(written<due+9600){std::vector<short> q((short*)p,(short*)p+n*2);if(fl&AUDCLNT_BUFFERFLAGS_SILENT)std::fill(q.begin(),q.end(),0);w.voice(q.data(),n,written);written+=n;}take->ReleaseBuffer(n);}
+        while(written<due-9600){w.voice(nothing,4800,written);written+=4800;}} // a silent program sends nothing
+    void close(){if(client)client->Stop();}
+};
 static int record(DWORD pid,const std::wstring& out,u32 fps,const std::wstring& stop){
     EnumWindows(look,pid);if(!found){puts("no window");return 1;}
     com_ptr<ID3D11Device> dev;com_ptr<ID3D11DeviceContext> ctx;check_hresult(D3D11CreateDevice(nullptr,D3D_DRIVER_TYPE_HARDWARE,nullptr,D3D11_CREATE_DEVICE_BGRA_SUPPORT,nullptr,0,D3D11_SDK_VERSION,dev.put(),nullptr,ctx.put()));
     winrt::com_ptr<::IInspectable> insp;check_hresult(CreateDirect3D11DeviceFromDXGIDevice(dev.as<IDXGIDevice>().get(),insp.put()));auto device=insp.as<winrt::Windows::Graphics::DirectX::Direct3D11::IDirect3DDevice>();
     Shot main,game;if(!main.open(found,dev.get(),device)){puts("no window");return 1;}u32 W=main.W,H=main.H;
-    Writer w;w.open(out,W,H,fps,40,false);std::vector<u8> page;i64 n=0,fresh=0;auto t0=GetTickCount64(),looked=t0-1000;LARGE_INTEGER f,a,b;QueryPerformanceFrequency(&f);QueryPerformanceCounter(&a);
+    Hears ear;if(!ear.open(pid))puts("no sound");Writer w;w.open(out,W,H,fps,40,true);std::vector<u8> page;i64 n=0,fresh=0;auto t0=GetTickCount64(),looked=t0-1000;LARGE_INTEGER f,a,b;QueryPerformanceFrequency(&f);QueryPerformanceCounter(&a);
     printf("records %u x %u\n",W,H);fflush(stdout);timeBeginPeriod(1);
     auto frame=[](HWND h){RECT r;if(FAILED(DwmGetWindowAttribute(h,DWMWA_EXTENDED_FRAME_BOUNDS,&r,sizeof(r))))GetWindowRect(h,&r);return r;};
     for(;;){bool now=main.take(ctx.get());
@@ -119,10 +139,10 @@ static int record(DWORD pid,const std::wstring& out,u32 fps,const std::wstring& 
         if(!main.any){if(GetTickCount64()-t0>5000){puts("no picture");return 1;}Sleep(5);QueryPerformanceCounter(&a);continue;}
         if(now){fresh++;page=main.pic;if(game.any){RECT h=frame(found),g=frame(game.window);int ox=g.left-h.left,oy=g.top-h.top;
             for(u32 y=0;y<game.H;y++){int Y=int(y)+oy;if(Y<0||Y>=int(H))continue;const u32* q=(u32*)&game.pic[y*(size_t)game.W*4];u32* p=(u32*)&page[Y*(size_t)W*4];for(u32 x=0;x<game.W;x++){int X=int(x)+ox;if(X>=0&&X<int(W)&&q[x]>>24)p[X]=q[x];}}}}
-        QueryPerformanceCounter(&b);i64 due=(b.QuadPart-a.QuadPart)*fps/f.QuadPart;while(n<=due)w.frame(page.data(),W*4,n++);
+        QueryPerformanceCounter(&b);i64 due=(b.QuadPart-a.QuadPart)*fps/f.QuadPart;while(n<=due)w.frame(page.data(),W*4,n++);ear.write(w,n*48000/fps);
         if(!IsWindow(found)||GetFileAttributesW(stop.c_str())!=INVALID_FILE_ATTRIBUTES)break;
         QueryPerformanceCounter(&b);double wait=double(n)/fps-double(b.QuadPart-a.QuadPart)/f.QuadPart;if(wait>.001)Sleep(DWORD(wait*1000));}
-    main.close();game.close();w.close();DeleteFileW(stop.c_str());printf("frames %lld, new ones %lld\n",n,fresh);return 0;
+    ear.close();main.close();game.close();w.close();DeleteFileW(stop.c_str());printf("frames %lld, new ones %lld\n",n,fresh);return 0;
 }
 
 // --- films together
@@ -152,9 +172,10 @@ static void draw(std::vector<u8>& d,u32 W,u32 H,const u8* s,u32 w,u32 h,double c
     if(k==1&&w==W&&h==H){memcpy(d.data(),s,d.size());return;}double vw=W/fit,vh=H/fit,x0=vw>=w?(w-vw)/2:max(0.,min(w-vw,cx*w-vw/2)),y0=vh>=h?(h-vh)/2:max(0.,min(h-vh,cy*h-vh/2));u8* o=d.data();
     rows(H,[=](u32 a,u32 z){for(u32 y=a;y<z;y++){double fy=y0+(y+.5)/fit-.5;int Y=(int)floor(fy);u32 v=u32((fy-Y)*256);u8* q=o+y*(size_t)W*4;for(u32 x=0;x<W;x++,q+=4){double fx=x0+(x+.5)/fit-.5;int X=(int)floor(fx);u32 u=u32((fx-X)*256);if(fx<-.51||fy<-.51||fx>w-.49||fy>h-.49){q[0]=20;q[1]=17;q[2]=16;continue;}int X0=max(0,X),X1=min((int)w-1,X+1),Y0=max(0,Y),Y1=min((int)h-1,Y+1);const u8 *A=s+(Y0*(size_t)w+X0)*4,*B=s+(Y0*(size_t)w+X1)*4,*C=s+(Y1*(size_t)w+X0)*4,*D=s+(Y1*(size_t)w+X1)*4;for(int c=0;c<3;c++)q[c]=u8(((A[c]*(256-u)+B[c]*u)*(256-v)+(C[c]*(256-u)+D[c]*u)*v)>>16);}}});}
 static int edit(const std::wstring& list,bool ru,const std::wstring& out){
-    std::ifstream f(list,std::ios::binary);std::string line;std::vector<Part> P;std::vector<Music> M;u32 W=2560,H=1440,fps=60,mb=30;double T=0;
+    std::ifstream f(list,std::ios::binary);std::string line;std::vector<Part> P;std::vector<Music> M;u32 W=2560,H=1440,fps=60,mb=30;double T=0,even=0,most=1;
     while(std::getline(f,line)){if(!line.empty()&&line.back()=='\r')line.pop_back();if(line.empty()||line[0]=='#')continue;std::vector<std::string> v;std::stringstream ss(line);std::string c;while(std::getline(ss,c,'\t'))v.push_back(c);auto n=[&](size_t i,double e=0){return i<v.size()&&!v[i].empty()?atof(v[i].c_str()):e;};auto t=[&](size_t i){return wide(v.size()>i+1?v[ru?i:i+1]:v.size()>i?v[i]:"");};
         if(v[0]=="size"){W=u32(n(1));H=u32(n(2));fps=u32(n(3));mb=u32(n(4));continue;}
+        if(v[0]=="even"){even=pow(10,n(1,-20)/20)*32768;most=n(2,6);continue;}
         if(v[0]=="clip"||v[0]=="still"||v[0]=="card"){Part p;p.start=T;if(v[0]=="clip"){p.kind=0;p.file=wide(v[1]);p.from=n(2);p.len=n(3)-n(2);p.gain=n(4,1);p.in=n(5);p.out=n(6);}else if(v[0]=="still"){p.kind=1;p.file=wide(v[1]);p.len=n(2);p.in=n(3);p.out=n(4);}else{p.kind=2;p.len=n(1);p.title=t(2);p.words=t(4);p.in=p.out=.6;}T+=p.len;P.push_back(p);continue;}
         if(P.empty()){printf("a part must come before: %s\n",line.c_str());return 1;}Part& p=P.back();
         if(v[0]=="say")p.says.push_back({n(1),n(2),t(3)});else if(v[0]=="zoom")p.zooms.push_back({n(1),n(2),n(3,.5),n(4,.5),n(5,1.5)});else if(v[0]=="music")M.push_back({wide(v[1]),n(2,1),n(3),p.start});else{printf("unknown line: %s\n",line.c_str());return 1;}}
@@ -162,6 +183,10 @@ static int edit(const std::wstring& list,bool ru,const std::wstring& out){
     auto add=[&](const std::vector<short>& s,double at,double len,double gain,double in,double out){size_t o=size_t(at*48000)*2,c=min(s.size(),size_t(len*48000)*2);for(size_t i=0;i<c&&o+i<mix.size();i++){double t=i/2/48000.,g=gain;if(in>0)g*=min(1.,t/in);if(out>0)g*=max(0.,min(1.,(len-t)/out));mix[o+i]+=float(s[i]*g);}};
     for(auto& p:P)if(p.kind==0&&p.gain>0)add(sound(p.file,p.from,p.len),p.start,p.len,p.gain,max(.15,p.in),max(.15,p.out));
     for(size_t i=0;i<M.size();i++){double e=i+1<M.size()?M[i+1].at+1.5:T,len=min(e,T)-M[i].at;auto s=sound(M[i].file,M[i].from,len);add(s,M[i].at,min(len,s.size()/96000.),M[i].gain,1.5,3);if(s.empty())wprintf(L"no music %s\n",M[i].file.c_str());}
+    if(even>0){ // quiet places come closer to the loud ones: the loudness around every quarter of a second, about four seconds wide
+        size_t q=12000,c=N/q+1;std::vector<double> e(c,0.),g(c,1.);for(size_t i=0;i<mix.size();i++)e[i/2/q]+=double(mix[i])*mix[i];
+        for(size_t i=0;i<c;i++){double a=0,b=0;for(int d=-8;d<=8;d++)if(i+d<c){double k=1-abs(d)/9.;a+=e[i+d]*k;b+=q*2*k;}double r=sqrt(a/b);g[i]=r<20?1:max(.5,min(most,even/r));}
+        for(size_t i=0;i<N;i++){double x=max(0.,double(i)/q-.5);size_t j=min(size_t(x),c-1),n=min(j+1,c-1);float k=float(g[j]+(g[n]-g[j])*(x-j));mix[i*2]*=k;mix[i*2+1]*=k;}}
     std::vector<short> voice(N*2);for(size_t i=0;i<mix.size();i++){float x=mix[i]/32768.f;x=fabs(x)>.8f?(x<0?-1:1)*(.8f+.2f*tanh((fabs(x)-.8f)/.2f)):x;voice[i]=short(x*32767);}
     Writer w;w.open(out,W,H,fps,mb,true);std::vector<u8> page(W*(size_t)H*4);i64 total=i64(T*fps),heard=0;size_t cur=(size_t)-1;Reader rd;std::vector<u8> still;u32 sw=0,sh=0;auto t0=GetTickCount64();
     for(i64 i=0;i<total;i++){double t=double(i)/fps;size_t k=0;while(k+1<P.size()&&t>=P[k+1].start-1e-9)k++;Part& p=P[k];double s=t-p.start;
@@ -183,6 +208,8 @@ static int one(const std::wstring& in,double at,const std::wstring& out){Reader 
     Gdiplus::Bitmap p(r.W,r.H,r.W*4,PixelFormat32bppRGB,r.pic.data());CLSID c;CLSIDFromString(L"{557CF406-1A04-11D3-9A73-0000F81EF32E}",&c);return p.Save(out.c_str(),&c)==Gdiplus::Ok?0:1;}
 #pragma comment(lib,"winmm.lib")
 #pragma comment(lib,"dwmapi.lib")
+// How loud a film is: decibels of every piece of so many seconds
+static int level(const std::wstring& f,double step){auto s=sound(f,0,36000);if(s.empty()){puts("no sound");return 1;}size_t n=size_t(step*48000)*2;double all=0;for(size_t i=0;i<s.size();i+=n){double e=0;size_t m=min(n,s.size()-i);for(size_t j=0;j<m;j++)e+=double(s[i+j])*s[i+j];all+=e;printf("%.0f ",10*log10(e/m/1073741824.+1e-10));}printf("\nall %.1f dB\n",10*log10(all/s.size()/1073741824.+1e-10));return 0;}
 int wmain(int n,wchar_t** v){SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);winrt::init_apartment();MFStartup(MF_VERSION);ULONG_PTR g;Gdiplus::GdiplusStartupInput gi;Gdiplus::GdiplusStartup(&g,&gi,0);int r=2;
-    try{if(n==6&&!wcscmp(v[1],L"record"))r=record(_wtoi(v[2]),v[3],_wtoi(v[4]),v[5]);else if(n==5&&!wcscmp(v[1],L"edit"))r=edit(v[2],!wcscmp(v[3],L"ru"),v[4]);else if(n==6&&!wcscmp(v[1],L"sheet"))r=sheet(v[2],_wtof(v[3]),_wtof(v[4]),v[5]);else if(n==5&&!wcscmp(v[1],L"frame"))r=one(v[2],_wtof(v[3]),v[4]);else puts("film record|edit|sheet|frame, see film.cpp");}
+    try{if(n==6&&!wcscmp(v[1],L"record"))r=record(_wtoi(v[2]),v[3],_wtoi(v[4]),v[5]);else if(n==5&&!wcscmp(v[1],L"edit"))r=edit(v[2],!wcscmp(v[3],L"ru"),v[4]);else if(n==6&&!wcscmp(v[1],L"sheet"))r=sheet(v[2],_wtof(v[3]),_wtof(v[4]),v[5]);else if(n==5&&!wcscmp(v[1],L"frame"))r=one(v[2],_wtof(v[3]),v[4]);else if(n==4&&!wcscmp(v[1],L"level"))r=level(v[2],_wtof(v[3]));else puts("film record|edit|sheet|frame|level, see film.cpp");}
     catch(const winrt::hresult_error& e){wprintf(L"error %08X %s\n",(u32)e.code(),e.message().c_str());r=1;}fflush(stdout);TerminateProcess(GetCurrentProcess(),r);}

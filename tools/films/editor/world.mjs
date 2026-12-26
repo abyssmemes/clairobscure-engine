@@ -2,7 +2,7 @@
 import {to,w,click,eye,hidden} from './common.mjs';
 export const steps=[
   ...hidden(click(1034,1050,.1),eye([-150,170,-520],[-150,0,-150]),to(1300,500,{seconds:.1}),w(4)),
-  ['say',7,'Двадцать две локации и земля между ними собраны в один бесшовный мир','Twenty-two locations and the land between them are one seamless world'],
+  ['say',7,'Двадцать четыре локации и земля между ними собраны в один бесшовный мир','Twenty-four locations and the land between them are one seamless world'],
   eye([-420,90,-330],[-200,0,-120],6),w(1),
   ['say',7,'На карте регионов подгружаются только нужные места','The map of regions loads only the places you need'],
   ['zoom',6,770,1230,1.7],to(1000,1235,{seconds:1.5}),w(.8),to(836,1234,{seconds:1.2,click:2}),w(5),

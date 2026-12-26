@@ -43,6 +43,6 @@ try{
   await request('hand',{off:true}).catch(()=>{});
   if(rec){fs.writeFileSync(stop,'');await done}
 }
-const text=parts.filter(p=>p.to-p.from>.3).flatMap(p=>[['clip',film,p.from.toFixed(2),p.to.toFixed(2),0,.25,.25],...p.lines.map(([k,t,...r])=>[k,Math.max(0,t-p.from).toFixed(2),...r])]).map(l=>l.join('\t')).join('\n')+'\n';
+const text=parts.filter(p=>p.to-p.from>.3).flatMap(p=>[['clip',film,p.from.toFixed(2),p.to.toFixed(2),scene.loud??1,.25,.25],...p.lines.map(([k,t,...r])=>[k,Math.max(0,t-p.from).toFixed(2),...r])]).map(l=>l.join('\t')).join('\n')+'\n';
 if(!dry)fs.writeFileSync(path.resolve(out,name+'.txt'),text);
 console.log('ready',now().toFixed(1),'s');
