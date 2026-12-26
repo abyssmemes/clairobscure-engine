@@ -9,15 +9,14 @@ import {readdir, realpath, readFile, open, stat} from 'node:fs/promises';
 
 const run = promisify(execFile);
 const root = await realpath(join(import.meta.dirname, '../..'));
-const ix = '.build/ix', axr = 'Advanced-X-Ray', lab = '.build/gre-sdk';
+const ix = '.build/ix', lab = '.build/gre-sdk';
 const scopes = {
   ix: [ix, 'src/Editors', 'src/xrEngine', 'src/xrGame', 'src/utils/xrLevelBuilder'],
-  axr: [axr, 'SourcesAXR/xrEngine', 'SourcesAXR/xrGame', 'SourcesAXR/xrPhysics'],
   monolith: ['.', 'monolith/src'],
-  gamma: ['.', 'engine', 'sdk/ix'],
+  gamma: ['.', 'sdk/cook', 'sdk/ix'],
   design: ['.', 'design']
 };
-const sources = z.enum(['ix','monolith','axr','gamma','design']);
+const sources = z.enum(['ix','monolith','gamma','design']);
 const level = z.string().regex(/^[a-z][a-z0-9_]{0,63}$/);
 const server = new McpServer({name:'gamma-ray-sdk', version:'0.1.0'});
 function tool(name, description, inputSchema, operation) {
@@ -60,7 +59,7 @@ async function readSource(scope, file) {
 }
 tool('sdk_inventory','Inspect installed editor tools and Git revisions. Presence does not imply runtime integration.',{},async()=>{
   const repositories = {}, artifacts = {};
-  for (const dir of ['.',axr,ix,'.build/xrf-tools']) {
+  for (const dir of ['.',ix,'.build/xrf-tools']) {
     try {
       if (dir!=='.') await under(root,dir,'.git');
       repositories[dir]=await git(dir,['rev-parse','HEAD']);
@@ -89,9 +88,9 @@ tool('sdk_read','Read numbered lines of local source under a listed SDK scope. U
   const all=(await readSource(scope,file)).split(/\r?\n/);
   return {file,total:all.length,lines:all.slice(start-1,start-1+count).map((s,i)=>[start+i,s.slice(0,520)])};
 });
-tool('sdk_formats','Compare AXR and IX-Ray level and AI constants in the checked out headers.',{},async()=>{
+tool('sdk_formats','Compare Monolith and IX-Ray level and AI constants in the checked out headers.',{},async()=>{
   const versions={};
-  for (const [scope,file] of [['axr','SourcesAXR/xrEngine/xrLevel.h'],['ix','src/xrEngine/xrLevel.h']]){
+  for (const [scope,file] of [['monolith','monolith/src/xrEngine/xrLevel.h'],['ix','src/xrEngine/xrLevel.h']]){
     const src=await readSource(scope,file);
     versions[scope]={};
     for(const key of ['XRCL_CURRENT_VERSION','XRCL_PRODUCTION_VERSION','XRAI_CURRENT_VERSION']){
@@ -100,13 +99,13 @@ tool('sdk_formats','Compare AXR and IX-Ray level and AI constants in the checked
       versions[scope][key]=Number(match[1]);
     }
   }
-  return {versions,mismatches:Object.keys(versions.ix).filter(k=>versions.ix[k]!==versions.axr[k]),
+  return {versions,mismatches:Object.keys(versions.ix).filter(k=>versions.ix[k]!==versions.monolith[k]),
     scope:'Header comparison only. Check actual level, graph, cross table, GUIDs and spawn separately.'};
 });
 tool('sdk_weather','Read the authoritative GammaWeather.inc parameter ranges and five presets. No editor launch.',{
   filter:z.string().max(64).default('')
 },async({filter})=>{
-  const src=await readSource('gamma','engine/GammaWeather.inc');
+  const src=await readSource('gamma','sdk/ix/GammaWeather.inc');
   const fields=src.split(/\r?\n/).filter(s=>s.startsWith('FIELD(')).map(s=>{
     const [name,...v]=s.slice(6,s.indexOf(')')).split(',').map(x=>x.trim());
     if(v.length!==7 || v.some(x=>!x || !Number.isFinite(Number(x))))throw Error('Unknown field '+name);

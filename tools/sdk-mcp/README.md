@@ -28,7 +28,7 @@ codex mcp get gamma_ray_sdk
 | `sdk_level(level)` | Слои .part и заголовки локальных данных до и после сборки. |
 | `sdk_verify(level, dataset)` | Существующая команда XRF level verify. Возвращает результат и предупреждения. |
 
-Области поиска — `ix`, `monolith`, `axr`, `gamma`, `design`. Например, найти `CLSID_EDITOR_LEVEL` в `ix` и прочитать `src/Editors/LevelEditor/Editor/Scene/scene.cpp` с 748-й строки. Для локального стенда использовать `zaton` и `source` или `built`. Каталоги — `.build/gre-sdk/{source/gamedata,gamedata}/levels`. Не передавать путь вместо имени уровня. Для проверки всех восьми инструментов с подготовленными локальными данными запустить `node tools/sdk-mcp/check.mjs --local`. Тест включает отказы для выхода за разрешённые пути.
+Области поиска — `ix`, `monolith`, `gamma`, `design`. Например, найти `CLSID_EDITOR_LEVEL` в `ix` и прочитать `src/Editors/LevelEditor/Editor/Scene/scene.cpp` с 748-й строки. Для локального стенда использовать `zaton` и `source` или `built`. Каталоги — `.build/gre-sdk/{source/gamedata,gamedata}/levels`. Не передавать путь вместо имени уровня. Для проверки всех восьми инструментов с подготовленными локальными данными запустить `node tools/sdk-mcp/check.mjs --local`. Тест включает отказы для выхода за разрешённые пути.
 
 Инструменты `sdk_*` только читают.
 

@@ -5,7 +5,7 @@
 namespace GammaSDK {
 inline const char* fields[] = {
 #define FIELD(name, ...) #name,
-#include "../../engine/GammaWeather.inc"
+#include "GammaWeather.inc"
 #undef FIELD
 };
 static_assert(std::size(fields)==WeatherProfile::Count);
@@ -103,7 +103,7 @@ inline void drawWeatherProperties(){
             ImGui::BeginDisabled(!use);
             static constexpr const char* labels[]={
 #define WET_FIELD(name,label) label,
-#include "../../engine/GammaWetFields.inc"
+#include "GammaWetFields.inc"
 #undef WET_FIELD
             };
             static_assert(std::size(labels)==P::Count-P::WetMaterials);

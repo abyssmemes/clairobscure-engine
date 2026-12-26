@@ -135,26 +135,3 @@ function Get-GreGammaUserSettings($Profile){
         ForEach-Object {"$_\appdata\user.ltx"} | Where-Object {[IO.File]::Exists($_)} | Select-Object -First 1
     if($file){Get-Content -LiteralPath $file | Where-Object {$_ -notmatch '^\s*(vid_mode|rs_fullscreen|rs_screenmode|rs_v_sync|keypress_on_start|cl_|sv_|mm_|r3_msaa|snd_volume|bind|unbind)'}}
 }
-
-function New-GreGammaFileSystem($Profile,[string]$Workspace){
-    $workspaceRoot=(Resolve-Path -LiteralPath $Workspace -ErrorAction Stop).Path
-    if($workspaceRoot.StartsWith($Profile.Root+'\',[StringComparison]::OrdinalIgnoreCase) -or
-       $workspaceRoot -eq $Profile.Root){throw 'Use a separate GRE workspace'}
-    $i=0
-    $engineData=[IO.Path]::GetFullPath("$PSScriptRoot/../Advanced-X-Ray/Game/CallOfPripyat/gamedata")
-    if(![IO.File]::Exists("$engineData/configs/AdvancedXRay.ltx")){throw 'Missing AXR configuration'}
-    $mounts=@(
-        '$gre_axr_settings$ = true|false|'+$engineData+'\|'
-        foreach($path in $Profile.Archives){'$gre_pack_'+($i++)+'$ = false|false|'+$path+'|'}
-        foreach($path in $Profile.Loose){'$gre_layer_'+($i++)+'$ = true|false|'+$path+'|'}
-        '$gre_gamma$ = false|false|$fs_root$|gamedata\'
-    )
-    $descriptor=foreach($line in $Profile.Descriptor){
-        if($line -match '^\s*\$app_data_root\$'){'$app_data_root$ = true|false|$fs_root$|mfs_userdata\';continue}
-        if($line -match '^\s*\$game_data\$\s*='){$mounts}
-        if($line -match '^\s*\$' -and $line -notmatch '^\s*\$arch_dir'){$line}
-    }
-    if(!($descriptor -match '^\$gre_gamma\$')){throw 'Missing Anomaly game_data alias'}
-    ";GRE GAMMA $($Profile.Root)"
-    $descriptor
-}

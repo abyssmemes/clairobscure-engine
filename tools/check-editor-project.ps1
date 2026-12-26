@@ -73,7 +73,7 @@ Invoke-GreTestWorkspace sdk {
     $opts=@{Project=$root; VerifyTabs='levels\zaton\zaton_tree_9.object'; LoadStart=$true; VerifyActor=$true}
     if ($CookAndPlay) {
         $opts.VerifyTabs='levels\zaton\zaton_tree_0.object'
-        $cook=[IO.Path]::GetFullPath("$PSScriptRoot/../.build/gre-source/bin/GammaXR/GammaCook.exe")
+        $cook=[IO.Path]::GetFullPath("$PSScriptRoot/../.build/gre-cook/GammaCook.exe")
         $forge=[IO.Path]::GetFullPath("$PSScriptRoot/../.build/xrf-tools/target/release/xrf-cli.exe")
         $db=[IO.Path]::GetFullPath("$PSScriptRoot/../.build/gre-cop")
         $probe=@('378.883850','34.314880','-36.269924','2.5')
@@ -87,7 +87,7 @@ Invoke-GreTestWorkspace sdk {
         if ($Text) {
             $null=[IO.Directory]::CreateDirectory("$root/gamedata/scripts")
             $file="$root/gamedata/scripts/loadscreen.script"
-            $source=[IO.File]::ReadAllText("$PSScriptRoot/../Advanced-X-Ray/Game/CallOfPripyat/gamedata/scripts/loadscreen.script")
+            $source=[IO.File]::ReadAllText("$PSScriptRoot/../sdk/world/scripts/clair_coop_mcm.script")
             $source=$source.Replace("`r`n","`n")
             foreach ($format in 'windows-1251','utf-8') {
                 $encoding=if ($format -eq 'utf-8') {[Text.UTF8Encoding]::new($true)} else {[Text.Encoding]::GetEncoding(1251)}

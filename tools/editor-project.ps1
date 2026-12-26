@@ -73,7 +73,7 @@ if ($Open -and $VerifyTabs) {throw 'Choose either -Open or -VerifyTabs'}
 if ($VerifyActor -and !$VerifyTabs) {throw '-VerifyActor requires -VerifyTabs'}
 if ($Capture -and !$VerifyTabs) {throw '-Capture requires -VerifyTabs'}
 if ($VerifyBuild -and (!$VerifyTabs -or !$LoadStart)) {throw 'Build check requires -VerifyTabs and -LoadStart'}
-$runtime=[IO.Path]::GetFullPath("$PSScriptRoot/../.build/gre-source/bin/GammaXR")
+$runtime=[IO.Path]::GetFullPath("$PSScriptRoot/../.build/gre-cook")
 $forge=[IO.Path]::GetFullPath("$PSScriptRoot/../.build/xrf-tools/target/release")
 $marker=Join-Path $projectDir 'project.gamma.json'
 $mountFile=Join-Path $projectDir 'gre.mounts.ltx'

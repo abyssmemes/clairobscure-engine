@@ -70,7 +70,7 @@
 
 Всё пишется только в лог. `gre_frame_log 10` раз в 10 секунд записывает цену каждой части кадра. Переменная среды `GRE_SAMPLER=10` добавляет, где проводят время главный и второй потоки, какие кадры длиннее 50 мс и почему. Выключатели для сравнения: `gre_tree_batches`, `gre_texture_stream`, `gre_geometry_stream`. Лимит полных текстур в мегабайтах — `gre_texture_budget`.
 
-`GammaPostR4.bytecode.h` собран из `engine/GammaPostR4.hlsl` и `engine/GammaContactR4.hlsl` командой `./tools/build-r4-post.ps1`.
+`GammaPostR4.bytecode.h` собран из `GammaPostR4.hlsl` командой `./tools/post.ps1`.
 
 ## Обновление из исходного проекта
 
