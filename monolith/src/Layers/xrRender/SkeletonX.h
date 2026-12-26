@@ -128,6 +128,9 @@ public:
 	                          u16 bone_id) =0;
 
 #if defined(USE_DX10) || defined(USE_DX11)
+	const u16* faces() const { return m_Indices._get() ? &m_Indices[0] : nullptr; } // for rays, see GammaRaysBodies.inl
+	bool soft() const { return RenderMode == RM_SKINNING_SOFT; }
+	int oneBone() const { return RenderMode == RM_SINGLE ? int(RMS_boneid) : 0; }
 protected:
 	void _DuplicateIndices(const char* N, IReader* data);
 

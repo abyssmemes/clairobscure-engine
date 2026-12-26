@@ -11,6 +11,10 @@ extern ECORE_API float sun, light, mirrors; // strength of each part, 0 turns it
 extern ECORE_API float reach; // metres
 extern ECORE_API int able; // for the page of settings: 0 not known yet, 1 the card can, -1 it cannot
 
+extern bool recording; // the engine is asked what it would draw, nothing is drawn
+void record(dxRender_Visual* visual, const Fmatrix& place);
+ID3D11ShaderResourceView* water(); // what water mirrors, null when rays do not count it
+
 bool active(); // the light from surfaces is counted here
 void trace(); // the scene is in the buffers, no light yet
 void draw(); // the light is collected, before the frame is put together

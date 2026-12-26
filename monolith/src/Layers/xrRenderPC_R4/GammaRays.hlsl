@@ -22,6 +22,8 @@ StructuredBuffer<Lamp> lamps : register(t1);
 Texture2D<float4> atlas : register(t2);
 Texture2D<float4> sky : register(t3);
 RWTexture2D<float4> img[32] : register(u0);
+ByteAddressBuffer bones : register(t1);
+RWByteAddressBuffer bent : register(u0, space1);
 ByteAddressBuffer chunks[] : register(t0, space1); // of every chunk: a line for each part, indices, normals with places on the texture
 SamplerState smoothly : register(s0);
 
@@ -31,6 +33,10 @@ SamplerState smoothly : register(s0);
 #define SUN 3 // ready mask
 #define LIGHT 4 // ready light and corners, half size
 #define MIRROR 5 // ready reflections, half size
+// Who a ray may meet
+#define WORLD 1
+#define ALL 3 // with people, beasts and things
+#define WATER 4
 
 static uint seed;
 void start(uint2 p, uint salt) { seed = (p.x * 1973 + p.y * 9277 + (frame + salt * 101) * 26699) | 1; }
@@ -96,24 +102,24 @@ bool solid(uint chunk, uint part, uint prim, float2 bary)
 // The wrong side of a solid surface is not there for a ray, as it is not there in the picture: levels are full of
 // one-sided sheets that nobody was to see from behind. Trees are met from both sides.
 #define SIDES RAY_FLAG_CULL_BACK_FACING_TRIANGLES
-struct Hit { float3 at, normal, albedo, glow; float away; };
+struct Hit { float3 at, normal, albedo, glow; float away; bool water; };
 #define LOOK(q) while (q.Proceed()) if (q.CandidateType() == CANDIDATE_NON_OPAQUE_TRIANGLE && solid(q.CandidateInstanceID(), q.CandidateGeometryIndex(), q.CandidatePrimitiveIndex(), q.CandidateTriangleBarycentrics())) q.CommitNonOpaqueTriangleHit();
 
-float blocked(float3 from, float3 dir, float start1, float range) // metres to what is in the way, 0 if nothing
+float blocked(float3 from, float3 dir, float start1, float range, uint mask = ALL) // metres to what is in the way, 0 if nothing
 {
 	RayDesc r = {from, start1, dir, range};
 	RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | SIDES> q;
-	q.TraceRayInline(world, 0, 255, r);
+	q.TraceRayInline(world, 0, mask, r);
 	LOOK(q)
 	return q.CommittedStatus() == COMMITTED_TRIANGLE_HIT ? max(q.CommittedRayT(), .001) : 0;
 }
-bool meet(float3 from, float3 dir, float start1, float range, out Hit h)
+bool meet(float3 from, float3 dir, float start1, float range, out Hit h, uint mask = ALL)
 {
 	h = (Hit)0;
 	h.away = range;
 	RayDesc r = {from, start1, dir, range};
 	RayQuery<SIDES> q;
-	q.TraceRayInline(world, 0, 255, r);
+	q.TraceRayInline(world, 0, mask, r);
 	LOOK(q)
 	if (q.CommittedStatus() != COMMITTED_TRIANGLE_HIT) return false;
 	h.away = q.CommittedRayT();
@@ -126,6 +132,7 @@ bool meet(float3 from, float3 dir, float start1, float range, out Hit h)
 	n = normalize(mul((float3x3)q.CommittedObjectToWorld3x4(), n) + 1e-5);
 	h.normal = dot(n, dir) > 0 ? -n : n;
 	h.albedo = min(pow(max(skin(p.z & 0xffff, uv).rgb, 0), 2.2), .85);
+	h.water = (p.z & 0x20000) != 0;
 	h.glow = (p.z & 0x10000) ? h.albedo * 3 : 0;
 	return true;
 }
@@ -183,7 +190,7 @@ void raise(inout Point s)
 	if (s.z < .3 || s.z > 10) return;
 	float3 d = s.at - eye;
 	float far1 = length(d);
-	float met = blocked(eye, d / far1, max(far1 - .25, .05), far1);
+	float met = blocked(eye, d / far1, max(far1 - .25, .05), far1, WORLD);
 	if (met) s.at = eye + d * (met / far1);
 }
 
@@ -247,6 +254,13 @@ GROUP(8) void lightCS(uint2 p : SV_DispatchThreadID)
 	img[A][p] = float4(any(isnan(sum)) || any(isinf(sum)) ? 0 : sum, sqrt(corner));
 }
 
+float3 seen(Hit h, float3 dir) // how a met place looks from where the ray came
+{
+	float3 light = h.albedo * (direct(h) + heaven(h.normal) * .5) + h.glow;
+	if (h.water) light = lerp(light * .25, heaven(reflect(dir, h.normal)), .02 + .98 * pow(1 - saturate(-dot(dir, h.normal)), 5));
+	return light;
+}
+
 GROUP(8) void mirrorCS(uint2 p : SV_DispatchThreadID)
 {
 	if (any(p >= small)) return;
@@ -263,7 +277,7 @@ GROUP(8) void mirrorCS(uint2 p : SV_DispatchThreadID)
 		{
 			Hit h;
 			float3 light;
-			if (meet(s.at + s.normal * (.01 + s.z * .002), dir, .01, reach, h)) light = h.albedo * (direct(h) + heaven(h.normal) * .5) + h.glow;
+			if (meet(s.at + s.normal * (.01 + s.z * .002), dir, .01, reach, h, ALL | WATER)) light = seen(h, dir);
 			else h.away = reach, light = heaven(dir);
 			if (!whole) light -= heaven(dir); // the pack has already laid the sky there
 			float edge = 1 - saturate(-dot(v, s.normal));
@@ -271,6 +285,63 @@ GROUP(8) void mirrorCS(uint2 p : SV_DispatchThreadID)
 		}
 	}
 	img[A][p] = result;
+}
+
+// What water mirrors, in the colours of the ready picture: the shader of the pack takes it where the screen does not know
+GROUP(8) void waterCS(uint2 p : SV_DispatchThreadID)
+{
+	if (any(p >= small)) return;
+	float4 result = 0;
+	uint2 w = whole1(p);
+	float2 n = (float2(w) + .5) / size * float2(2, -2) + float2(-1, 1) + pixel;
+	float3 dir = front + right * (n.x * tanX) + up * (n.y * tanY);
+	float z = img[DEPTH][w].x, more = length(dir);
+	dir /= more;
+	RayDesc r = {eye, .05, dir, z > .05 ? min(z * more + .1, reach) : reach};
+	RayQuery<RAY_FLAG_FORCE_OPAQUE> q;
+	q.TraceRayInline(world, 0, WATER, r);
+	q.Proceed();
+	if (z >= 0 && q.CommittedStatus() == COMMITTED_TRIANGLE_HIT)
+	{
+		uint who = q.CommittedInstanceID();
+		ByteAddressBuffer b = chunks[NonUniformResourceIndex(who & 4095)];
+		float3 up1;
+		place(b, b.Load4(((who >> 12) + q.CommittedGeometryIndex()) * 16), q.CommittedPrimitiveIndex(), q.CommittedTriangleBarycentrics(), up1);
+		up1 = normalize(up1 + float3(0, 1e-4, 0));
+		if (dot(up1, dir) > 0) up1 = -up1;
+		start(p, 4);
+		dir = reflect(dir, up1);
+		Hit h;
+		if (meet(eye + r.Direction * q.CommittedRayT() + up1 * .02, dir, .01, reach, h))
+		{
+			float3 light = seen(h, dir);
+			light = any(isnan(light)) ? 0 : max(light, 0);
+			result = float4(pow(saturate(light / (light + 1) * 1.0893), 1 / 2.2), 1 - smoothstep(.45, 1, h.away / reach));
+		}
+	}
+	img[A][p] = result;
+}
+
+// A mesh as its bones hold it: A the mesh among the chunks, B its bones, C how many points, D where normals go, E where points go
+[numthreads(64, 1, 1)] void bendCS(uint id : SV_DispatchThreadID)
+{
+	if (id >= C) return;
+	ByteAddressBuffer b = chunks[A];
+	float3 at = asfloat(b.Load3(id * 32));
+	uint4 v = b.Load4(id * 32 + 12); // normal, place on the texture, weights, bones
+	float3 n = float3((v.x >> 16) & 255, (v.x >> 8) & 255, v.x & 255) / 127.5 - 1, to = 0, turned = 0;
+	for (uint i = 0; i < 4; i++)
+	{
+		float w = ((v.z >> i * 8) & 255) / 255.;
+		if (w <= 0) continue;
+		uint k = B + ((v.w >> i * 8) & 255) * 48;
+		float3x4 m = float3x4(asfloat(bones.Load4(k)), asfloat(bones.Load4(k + 16)), asfloat(bones.Load4(k + 32)));
+		to += mul(m, float4(at, 1)) * w;
+		turned += mul((float3x3)m, n) * w;
+	}
+	uint3 c = uint3(saturate(normalize(turned + 1e-6) * .5 + .5) * 255 + .5);
+	bent.Store2(D + id * 8, uint2(c.x << 16 | c.y << 8 | c.z, v.y));
+	bent.Store3(E + id * 12, asuint(to));
 }
 
 // The same place in the last frame, by four neighbours that still are the same surface.

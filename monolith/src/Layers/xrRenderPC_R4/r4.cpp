@@ -888,7 +888,11 @@ BOOL CRender::occ_visible(vis_data& P) { return HOM.visible(P); }
 BOOL CRender::occ_visible(sPoly& P) { return HOM.visible(P); }
 BOOL CRender::occ_visible(Fbox& P) { return HOM.visible(P); }
 
-void CRender::add_Visual(IRenderVisual* V) { add_leafs_Dynamic((dxRender_Visual*)V); }
+void CRender::add_Visual(IRenderVisual* V)
+{
+	if (GammaRays::recording) { if (!val_bHUD && val_pTransform) GammaRays::record((dxRender_Visual*)V, *val_pTransform); }
+	else add_leafs_Dynamic((dxRender_Visual*)V);
+}
 void CRender::add_Geometry(IRenderVisual* V) { add_Static((dxRender_Visual*)V, View->getMask()); }
 
 // demonized: add user defined rotation to wallmark

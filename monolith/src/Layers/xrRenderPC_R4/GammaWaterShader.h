@@ -5,7 +5,15 @@ Texture2D<float2> gammaTrail : register(t40);
 Buffer<float4> gammaWater : register(t41);
 Texture2D<float4> gammaDome : register(t42);
 Texture2D<float> gammaShade : register(t43);
+Texture2D<float4> gammaMirror : register(t44);
 
+// What rays have met, over the sky
+float3 gammaReal(float3 sky, float2 at)
+{
+	if (gammaWater[1].z <= 0) return sky;
+	float4 c = gammaMirror.SampleLevel(smp_nofilter, at, 0);
+	return lerp(sky, c.rgb, c.a);
+}
 // Slopes of the rings left by those who walk in the water
 float2 gammaRings(float3 at)
 {

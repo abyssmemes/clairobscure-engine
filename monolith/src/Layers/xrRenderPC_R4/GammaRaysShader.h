@@ -58,7 +58,10 @@ void gather(Pixel p, out float4 light, out float4 shine, out float3 albedo)
 	albedo = 0;
 	if (g.z < .001) discard;
 	float3 n = normalOf(g);
-	albedo = pow(saturate(paint.Load(at).rgb), 2.2);
+	albedo = saturate(paint.Load(at).rgb); // made lighter as the pack does it: calc_albedo of pbr_brdf.h
+	float more = lerp(0, 1 - 2 * dot(albedo, float3(.2126, .7152, .0722)), .45);
+	albedo += more > 0 ? more * (sqrt(albedo) - albedo) : more * albedo * (1 - albedo);
+	albedo = saturate(pow(albedo, 2.2) * 1.25);
 	float2 f = p.uv * size.zw - .5;
 	int2 low = floor(f);
 	float2 part = f - low;

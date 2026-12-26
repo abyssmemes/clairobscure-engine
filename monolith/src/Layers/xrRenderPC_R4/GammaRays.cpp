@@ -7,6 +7,9 @@
 #include "GammaFrameLog.h"
 #include "GammaGeometry.h"
 #include "GammaKeepState.h"
+#include "../xrRender/FSkinned.h"
+#include "../../xrCDB/ISpatial.h"
+#include "../../xrEngine/irenderable.h"
 #include "../../xrCore/GammaTables.h"
 #include "../../xrEngine/igame_level.h"
 #include "../../xrEngine/igame_persistent.h"
@@ -44,8 +47,11 @@ public:
 };
 extern Fvector4 ps_ssfx_sss_quality;
 
+void PoseForRays(CKinematics& body, const Fmatrix& place, float away);
+
 namespace GammaRays
 {
+bool recording = false;
 int mode = 0;
 int bounces = 2;
 float sun = 1.f, light = 1.f, mirrors = 1.f;
@@ -56,14 +62,15 @@ namespace
 {
 constexpr u32 Slots = 3, Images = 32, ChunkSlots = 4096, MostInstances = 16384, MostLamps = 48;
 constexpr u32 TilesX = 64, TilesY = 32, Tile = 64, SkySide = 64;
+enum Pass { RunSun, RunLight, RunMirror, Keep, Smooth, Soft, Remember, RunWater, Bend };
 constexpr u32 KeepFor = 15000; // ms without need before a chunk goes
 
-enum Image { Depth, Surface, Motion, Sun, Light, Mirror, SunRaw = 10, SunKept, SunCount = 13, LightRaw = 15, LightKept, LightCount = 18, Spare = 20,
+enum Image { Depth, Surface, Motion, Sun, Light, Mirror, Water, SunRaw = 10, SunKept, SunCount = 13, LightRaw = 15, LightKept, LightCount = 18, Spare = 20,
 	MirrorRaw, MirrorKept, OldSmall = 24, NowSmall, OldWhole, MirrorCount };
 
 // What the project says, gamma_ray\rays.ltx
-float TreeReach, SunSize, Strength;
-int forced = -1, paths = 0;
+float TreeReach, SunSize, Strength, BodyReach;
+int forced = -1, paths = 0, MostBodies;
 void rules()
 {
 	static u32 seen = u32(-1);
@@ -74,6 +81,8 @@ void rules()
 	forced = int(number("mode", -1));
 	paths = int(number("bounces", 0));
 	TreeReach = _max(number("tree_reach", 120.f), 0.f);
+	MostBodies = int(number("bodies", 48));
+	BodyReach = number("body_reach", 60.f);
 	SunSize = clampr(number("sun_size", .007f), 0.f, .2f);
 	Strength = _max(number("strength", 1.3f), 0.f); // the same as in GammaBounce: how bright the pack lights by the sun
 }
@@ -131,7 +140,7 @@ struct
 	ComPtr<ID3D11Device5> device11;
 	ComPtr<ID3D11DeviceContext4> context11;
 	ComPtr<ID3D12RootSignature> root;
-	ComPtr<ID3D12PipelineState> pass[7];
+	ComPtr<ID3D12PipelineState> pass[9];
 	ComPtr<ID3D12DescriptorHeap> heap;
 	ComPtr<ID3D12QueryHeap> times;
 	Buffer timesRead;
@@ -139,7 +148,7 @@ struct
 	u32 step = 0;
 	Slot slots[Slots];
 	u32 slot = 0;
-	Shared shared[6], atlas, sky;
+	Shared shared[7], atlas, sky;
 	ComPtr<ID3D12Resource> images[Images];
 	u32 width = 0, height = 0;
 	Buffer top, scratch;
@@ -151,7 +160,7 @@ struct
 	ComPtr<ID3D11BlendState> plain, add, times11, least;
 	ComPtr<ID3D11DepthStencilState> depth;
 	ComPtr<ID3D11RasterizerState> raster;
-	bool drawn = false, masked = false;
+	bool drawn = false, masked = false, wet = false;
 	u64 held = 0; // bytes of the world
 	float ms = 0;
 } gpu;
@@ -273,7 +282,7 @@ bool device()
 	gpu.step = d->GetDescriptorHandleIncrementSize(hd.Type);
 	D3D12_DESCRIPTOR_RANGE own[] = {{D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 2, 2, 0, 0}, {D3D12_DESCRIPTOR_RANGE_TYPE_UAV, Images, 0, 0, 2}};
 	D3D12_DESCRIPTOR_RANGE all = {D3D12_DESCRIPTOR_RANGE_TYPE_SRV, ChunkSlots, 0, 1, 0};
-	D3D12_ROOT_PARAMETER p[6] = {};
+	D3D12_ROOT_PARAMETER p[7] = {};
 	p[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_CBV;
 	p[1].ParameterType = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
 	p[1].Constants = {1, 0, 6};
@@ -282,17 +291,19 @@ bool device()
 	p[4].ParameterType = p[5].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
 	p[4].DescriptorTable = {2, own};
 	p[5].DescriptorTable = {1, &all};
+	p[6].ParameterType = D3D12_ROOT_PARAMETER_TYPE_UAV;
+	p[6].Descriptor.RegisterSpace = 1;
 	D3D12_STATIC_SAMPLER_DESC sampler = {};
 	sampler.Filter = D3D12_FILTER_MIN_MAG_MIP_LINEAR;
 	sampler.AddressU = sampler.AddressV = sampler.AddressW = D3D12_TEXTURE_ADDRESS_MODE_CLAMP;
 	sampler.MaxLOD = 16;
-	D3D12_ROOT_SIGNATURE_DESC rd = {6, p, 1, &sampler};
+	D3D12_ROOT_SIGNATURE_DESC rd = {7, p, 1, &sampler};
 	ComPtr<ID3DBlob> blob, error;
 	if (!good(pack(&rd, D3D_ROOT_SIGNATURE_VERSION_1, &blob, &error), error.Get() ? (LPCSTR)error->GetBufferPointer() : "signature")) return false;
 	if (!good(d->CreateRootSignature(0, blob->GetBufferPointer(), blob->GetBufferSize(), IID_PPV_ARGS(&gpu.root)), "no signature")) return false;
 	const D3D12_SHADER_BYTECODE code[] = {{ray_sunCS, sizeof(ray_sunCS)}, {ray_lightCS, sizeof(ray_lightCS)}, {ray_mirrorCS, sizeof(ray_mirrorCS)}, {ray_keepCS, sizeof(ray_keepCS)},
-		{ray_smoothCS, sizeof(ray_smoothCS)}, {ray_softCS, sizeof(ray_softCS)}, {ray_rememberCS, sizeof(ray_rememberCS)}};
-	for (int i = 0; i < 7; ++i)
+		{ray_smoothCS, sizeof(ray_smoothCS)}, {ray_softCS, sizeof(ray_softCS)}, {ray_rememberCS, sizeof(ray_rememberCS)}, {ray_waterCS, sizeof(ray_waterCS)}, {ray_bendCS, sizeof(ray_bendCS)}};
+	for (int i = 0; i < 9; ++i)
 	{
 		D3D12_COMPUTE_PIPELINE_STATE_DESC cs = {gpu.root.Get(), code[i]};
 		if (!good(d->CreateComputePipelineState(&cs, IID_PPV_ARGS(&gpu.pass[i])), "the shader is refused")) return false;
@@ -370,7 +381,8 @@ bool pictures(u32 w, u32 h)
 	const u32 a = (w + 1) / 2, b = (h + 1) / 2;
 	struct Need { int i; bool half; DXGI_FORMAT f; };
 	const Need both[] = {{Depth, false, DXGI_FORMAT_R32_FLOAT}, {Surface, false, DXGI_FORMAT_R16G16B16A16_FLOAT}, {Motion, false, DXGI_FORMAT_R16G16_FLOAT},
-		{Sun, false, DXGI_FORMAT_R8_UNORM}, {Light, true, DXGI_FORMAT_R16G16B16A16_FLOAT}, {Mirror, true, DXGI_FORMAT_R16G16B16A16_FLOAT}};
+		{Sun, false, DXGI_FORMAT_R8_UNORM}, {Light, true, DXGI_FORMAT_R16G16B16A16_FLOAT}, {Mirror, true, DXGI_FORMAT_R16G16B16A16_FLOAT},
+		{Water, true, DXGI_FORMAT_R16G16B16A16_FLOAT}};
 	for (auto& n : both) if (!share(gpu.shared[n.i], n.half ? a : w, n.half ? b : h, n.f, n.i)) return false;
 	constexpr auto F4 = DXGI_FORMAT_R16G16B16A16_FLOAT;
 	const Need own[] = {{SunRaw, false, DXGI_FORMAT_R16G16_FLOAT}, {SunKept, false, DXGI_FORMAT_R16G16_FLOAT}, {SunKept + 1, false, DXGI_FORMAT_R16G16_FLOAT},
@@ -398,7 +410,7 @@ bool pictures(u32 w, u32 h)
 }
 
 // --- what surfaces look like: a small square of each texture lies in one picture
-struct Skin { u32 tile = 0; bool leafy = false, glow = false, skip = false; };
+struct Skin { u32 tile = 0; bool leafy = false, glow = false, skip = false, water = false; };
 std::unordered_map<Shader*, Skin> skins;
 std::unordered_map<CTexture*, u32> tiles;
 std::vector<std::pair<ref_texture, u32>> toDraw;
@@ -408,6 +420,7 @@ Skin skinOf(Shader* shader)
 	if (found != skins.end()) return found->second;
 	Skin s;
 	ShaderElement* e = shader ? &*shader->E[SE_R2_NORMAL_HQ] : nullptr;
+	s.water = e && !e->passes.empty() && e->flags.isWater;
 	if (!e || e->passes.empty() || e->flags.bStrictB2F || e->flags.iPriority > 1 || e->flags.isWater) s.skip = true;
 	else
 	{
@@ -449,7 +462,7 @@ struct Chunk
 	int slot = -1;
 	std::unique_ptr<Read> read;
 	Buffer data, source; // source is needed only until the shapes are built
-	Buffer whole; // shape of a still chunk
+	Buffer whole, water; // shapes of a still chunk
 	std::vector<Buffer> parts; // shapes of trees
 	u32 used = 0, left = 0;
 };
@@ -539,7 +552,7 @@ float distance(const Fbox& box, const Fvector& eye)
 
 void drop(Chunk& k)
 {
-	for (Buffer* b : {&k.data, &k.source, &k.whole}) gpu.held -= b->size, later(*b);
+	for (Buffer* b : {&k.data, &k.source, &k.whole, &k.water}) gpu.held -= b->size, later(*b);
 	for (auto& p : k.parts) gpu.held -= p.size, later(p);
 	if (k.slot >= 0) gone.push_back({gpu.value + 2, nullptr, k.slot});
 	changed = true;
@@ -629,6 +642,12 @@ Buffer shape(const D3D12_RAYTRACING_GEOMETRY_DESC* list, u32 count)
 	return to;
 }
 
+void setPlace(D3D12_RAYTRACING_INSTANCE_DESC& i, const Fmatrix& m)
+{
+	const float all[3][4] = {{m._11, m._21, m._31, m._41}, {m._12, m._22, m._32, m._42}, {m._13, m._23, m._33, m._43}};
+	CopyMemory(i.Transform, all, sizeof(all));
+}
+
 D3D12_RAYTRACING_GEOMETRY_DESC geometry(const Chunk& k, const GammaGeometry::RayPart& p, const Skin& s)
 {
 	D3D12_RAYTRACING_GEOMETRY_DESC g = {};
@@ -671,7 +690,7 @@ void give() // to the card
 			const auto& p = (*about.parts)[i];
 			const Skin s = skinOf(p.shader);
 			const float scale = about.trees ? 1.f / 2048 : 1.f / 1024;
-			u32 line[4] = {r.indices + p.first * 2, r.normals + p.base * 8, s.tile | (s.glow ? 0x10000u : 0), *(const u32*)&scale};
+			u32 line[4] = {r.indices + p.first * 2, r.normals + p.base * 8, s.tile | (s.glow ? 0x10000u : 0) | (s.water ? 0x20000u : 0), *(const u32*)&scale};
 			CopyMemory(r.data.data() + i * 16, line, 16);
 		}
 		const u32 data = u32(r.data.size()), from = (data + 255) & ~255u, all = from + u32(r.points.size()) * 12;
@@ -700,6 +719,16 @@ void give() // to the card
 			std::vector<D3D12_RAYTRACING_GEOMETRY_DESC> g;
 			for (const auto& p : *about.parts) g.push_back(geometry(k, p, skinOf(p.shader)));
 			k.whole = shape(g.data(), u32(g.size()));
+			g.clear();
+			bool wet = false;
+			for (const auto& p : *about.parts)
+			{
+				Skin s = skinOf(p.shader);
+				s.skip = !s.water, s.leafy = false;
+				wet = wet || s.water;
+				g.push_back(geometry(k, p, s));
+			}
+			if (wet) k.water = shape(g.data(), u32(g.size())), Msg("* GRE rays: water near %.0f %.0f %.0f", (about.box.min.x + about.box.max.x) / 2, about.box.min.y, (about.box.min.z + about.box.max.z) / 2);
 			gpu.held -= k.source.size;
 			later(k.source);
 			k.read.reset();
@@ -731,31 +760,37 @@ void give() // to the card
 	}
 }
 
-u32 instances(Slot& s)
+#include "GammaRaysBodies.inl"
+
+std::vector<D3D12_RAYTRACING_INSTANCE_DESC> stands; // what does not move
+u32 instances()
 {
 	u32 n = 0;
+	stands.clear();
+	gpu.wet = false;
 	auto put = [&](const Buffer& shape1, int slot, u32 part, bool tree) -> D3D12_RAYTRACING_INSTANCE_DESC*
 	{
-		if (!shape1.gpu || n >= MostInstances) return nullptr;
+		if (!shape1.gpu || n >= MostInstances - 256) return nullptr;
 		D3D12_RAYTRACING_INSTANCE_DESC i = {};
 		i.InstanceID = u32(slot) | part << 12;
-		i.InstanceMask = 255;
+		i.InstanceMask = 1; // 1 the world, 2 what moves, 4 water
 		i.Flags = tree ? D3D12_RAYTRACING_INSTANCE_FLAG_TRIANGLE_CULL_DISABLE : D3D12_RAYTRACING_INSTANCE_FLAG_NONE;
 		i.AccelerationStructure = shape1.at();
-		s.list[n] = i;
-		return &s.list[n++];
+		stands.push_back(i);
+		return &stands[n++];
 	};
 	for (auto& [id, k] : chunks)
+	{
 		if (k.whole.gpu) if (auto* i = put(k.whole, k.slot, 0, false)) i->Transform[0][0] = i->Transform[1][1] = i->Transform[2][2] = 1;
+		if (k.water.gpu) if (auto* i = put(k.water, k.slot, 0, true)) i->Transform[0][0] = i->Transform[1][1] = i->Transform[2][2] = 1, i->InstanceMask = 4, gpu.wet = true;
+	}
 	for (const auto& t : near1)
 	{
 		auto it = chunks.find(t.chunk);
 		if (it == chunks.end() || it->second.slot < 0 || it->second.parts.empty()) continue;
 		if (auto* i = put(it->second.parts[t.part], it->second.slot, t.part, true))
 		{
-			const Fmatrix& m = *t.place;
-			const float all[3][4] = {{m._11, m._21, m._31, m._41}, {m._12, m._22, m._32, m._42}, {m._13, m._23, m._33, m._43}};
-			CopyMemory(i->Transform, all, sizeof(all));
+			setPlace(*i, *t.place);
 		}
 	}
 	return n;
@@ -764,9 +799,24 @@ u32 instances(Slot& s)
 bool raise(Slot& s) // the whole world out of its shapes
 {
 	static u32 count = 0;
-	if (!changed) return count > 0;
+	const bool had = living;
+	living = !met.empty() && !bodies.empty();
+	if (!changed && !living && !had) return count > 0;
+	if (changed) instances();
 	changed = false;
-	count = instances(s);
+	count = u32(stands.size());
+	CopyMemory(s.list, stands.data(), stands.size() * sizeof(stands[0]));
+	for (const Met& m : met)
+	{
+		auto it = bodies.find(m.who);
+		if (it == bodies.end() || !it->second.shape.gpu || count >= MostInstances) continue;
+		D3D12_RAYTRACING_INSTANCE_DESC i = {};
+		i.InstanceID = u32(it->second.slot);
+		i.InstanceMask = 2;
+		i.AccelerationStructure = it->second.shape.at();
+		setPlace(i, m.place);
+		s.list[count++] = i;
+	}
 	if (!count) return false;
 	D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_DESC b = {};
 	b.Inputs.Type = D3D12_RAYTRACING_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL;
@@ -867,6 +917,18 @@ void clearMask() // the pack clears its picture of shadows only when it is about
 }
 }
 
+void record(dxRender_Visual* v, const Fmatrix& place)
+{
+	if (v->Type != MT_SKELETON_ANIM && v->Type != MT_SKELETON_RIGID) return;
+	auto* body = (CKinematics*)v;
+	for (const Met& m : met) if (m.who == body) return;
+	if (met.size() >= 200) return;
+	PoseForRays(*body, place, awayNow);
+	met.push_back({body, place, awayNow});
+}
+
+ID3D11ShaderResourceView* water() { return chosen() > 0 && gpu.drawn && gpu.wet && mirrors > 0 ? gpu.shared[Water].view.Get() : nullptr; }
+
 bool active() { return chosen() > 0 && gpu.drawn; }
 
 void trace()
@@ -955,6 +1017,8 @@ void trace()
 		}
 	}
 
+	flesh = {MostBodies, BodyReach};
+	bend(s);
 	const bool there = raise(s);
 	auto* sunLight = (::light*)RImplementation.Lights.sun_adapted._get();
 	static Fvector eyeWas = eye, frontWas = Device.vCameraDirection;
@@ -1001,12 +1065,12 @@ void trace()
 			l->SetComputeRoot32BitConstants(1, 6, &k, 0);
 			l->Dispatch(((half ? f.small1[0] : w) + 7) / 8, ((half ? f.small1[1] : h) + 7) / 8, 1);
 		};
-		enum { RunSun, RunLight, RunMirror, Keep, Smooth, Soft, Remember };
 		const u32 now = Device.dwFrame & 1, was = 1 - now;
 		const bool bySun = sun > 0 && f.sunColour.magnitude() > .0001f, byLight = light > 0 || chosen() > 1, byMirror = mirrors > 0;
 		if (bySun) run(RunSun, false, {SunRaw}, 0);
 		run(RunLight, true, {LightRaw, 0, NowSmall}, 0);
 		if (byMirror) run(RunMirror, true, {MirrorRaw}, 0);
+		if (byMirror && gpu.wet) run(RunWater, true, {Water}, 0);
 		barrier();
 		if (bySun) run(Keep, false, {SunRaw, SunKept + was, SunCount + was, SunKept + now, SunCount + now}, 0);
 		if (byLight) run(Keep, true, {LightRaw, LightKept + was, LightCount + was, LightKept + now, LightCount + now}, 1);
@@ -1067,8 +1131,8 @@ void trace()
 			built += k.second.slot >= 0;
 			for (auto& p : k.second.parts) shapes += bool(p.gpu);
 		}
-		Msg("GRE rays: %.2f ms on the card, %u of %u chunks, %u trees of %u shapes, %u skins, %u lamps, world %u MB", gpu.ms, built, u32(chunks.size()), u32(near1.size()), shapes,
-			u32(tiles.size()), f.lamps, u32(gpu.held >> 20));
+		Msg("GRE rays: %.2f ms on the card, %u of %u chunks, %u trees of %u shapes, %u skins, %u lamps, %u bodies of %u meshes, world %u MB", gpu.ms, built, u32(chunks.size()), u32(near1.size()), shapes,
+			u32(tiles.size()), f.lamps, u32(bodies.size()), u32(meshes.size()), u32(gpu.held >> 20));
 	}
 }
 
@@ -1101,6 +1165,8 @@ void forget()
 	}
 	if (gpu.fence && gpu.fence->GetCompletedValue() < gpu.value) gpu.fence->SetEventOnCompletion(gpu.value, nullptr);
 	for (auto& k : chunks) if (k.second.slot >= 0) freeSlots.push_back(u32(k.second.slot));
+	forgetBodies();
+	stands.clear();
 	for (auto& g : gone) if (g.slot >= 0) freeSlots.push_back(u32(g.slot));
 	chunks.clear();
 	gone.clear();
@@ -1121,6 +1187,7 @@ void close()
 {
 	forget();
 	freeSlots.clear();
+	for (u32 i = 0; i < Slots; ++i) bonesOf[i] = {}, bonesMapped[i] = nullptr;
 	gpu = {};
 }
 }

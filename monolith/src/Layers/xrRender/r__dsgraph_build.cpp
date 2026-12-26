@@ -848,6 +848,13 @@ static void PoseFor(CKinematics& body, const Fmatrix& place)
 {
 	if (!PoseIsGood(body, place)) body.CalculateBones(TRUE);
 }
+// For rays: who is behind the back needs no pose of this very frame
+void PoseForRays(CKinematics& body, const Fmatrix& place, float away)
+{
+	const u32 now = RDEVICE.dwTimeGlobal, was = body.PoseTime();
+	if (was && was <= now && float(now - was) < _min(16.f + away * 4.f, 150.f)) return;
+	PoseFor(body, place);
+}
 
 // The bodies that were in the picture a moment ago get their poses on all free cores, before they are drawn one by one.
 int gre_poses_together = 1;
