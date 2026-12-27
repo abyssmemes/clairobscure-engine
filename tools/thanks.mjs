@@ -1,8 +1,9 @@
 // Lists everyone whose work the pack uses, for the screen shown while the game starts.
 // node tools/thanks.mjs [GAMMA folder]
+import {libraryRoot} from './library-root.mjs';
 import { readFileSync, writeFileSync } from 'node:fs';
 
-const pack = process.argv[2] ?? 'F:/Anomaly Gamma';
+const pack = libraryRoot(process.argv[2]);
 const lines = readFileSync(`${pack}/Gamma/profiles/G.A.M.M.A/modlist.txt`, 'utf8').split(/\r?\n/);
 // title | who | picture (a file in the game folder or a picture next to this list)
 const main = [

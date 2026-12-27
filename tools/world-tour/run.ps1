@@ -1,8 +1,10 @@
 # Starts the one world. With -Tour it visits every location by itself, takes pictures and writes the frame rate.
 #   pwsh tools/world-tour/run.ps1            play
 #   pwsh tools/world-tour/run.ps1 -Tour -Spawn <unpacked all.spawn>
-param([switch]$Tour,[string]$Spawn,[int]$Minutes=14,[string]$GammaRoot='F:\Anomaly Gamma')
+param([switch]$Tour,[string]$Spawn,[int]$Minutes=14,[string]$GammaRoot)
 $ErrorActionPreference='Stop'
+. "$PSScriptRoot/../library-root.ps1"
+$GammaRoot=Get-ClairLibrary $GammaRoot
 $root=(Resolve-Path "$PSScriptRoot/../..").Path; $world="$root\.build\gre-one"; $play="$world\play"; $scripts="$world\gamedata\scripts"
 $log="$play\appdata\logs\xray_$env:USERNAME.log"
 New-Item -ItemType Directory -Force $scripts | Out-Null

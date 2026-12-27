@@ -1,7 +1,9 @@
 # Makes pictures along the way or a whole film.
 #   pwsh tools/films/run.ps1 stills|draft|film tools/films/world.mjs [-Out film.mp4]
-param([Parameter(Mandatory)][ValidateSet('stills','draft','film')][string]$Mode,[Parameter(Mandatory)][string]$Scene,[string]$Out,[int]$Minutes=9,[string]$GammaRoot='F:\Anomaly Gamma')
+param([Parameter(Mandatory)][ValidateSet('stills','draft','film')][string]$Mode,[Parameter(Mandatory)][string]$Scene,[string]$Out,[int]$Minutes=9,[string]$GammaRoot)
 $ErrorActionPreference='Stop'
+. "$PSScriptRoot/../library-root.ps1"
+$GammaRoot=Get-ClairLibrary $GammaRoot
 $root=Split-Path (Split-Path $PSScriptRoot); $world="$root\.build\gre-one"; $play="$world\play"; $scripts="$world\gamedata\scripts"
 $bin="$root\monolith\_build\_game\bin_dbg"; $log="$play\appdata\logs\xray_$env:USERNAME.log"; $work="$root\.build\film\$Mode"
 New-Item -ItemType Directory -Force $work,$scripts | Out-Null

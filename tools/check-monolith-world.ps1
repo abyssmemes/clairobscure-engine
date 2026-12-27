@@ -1,7 +1,9 @@
 #requires -Version 7.0
 # Start the GAMMA world on our Modded Exes build. The installation is read-only.
-param([string]$GammaProfile='F:/Anomaly Gamma',[string]$Shots,[string]$Exe,[int]$Timeout=300)
+param([string]$GammaProfile,[string]$Shots,[string]$Exe,[int]$Timeout=300)
 $ErrorActionPreference='Stop'
+. "$PSScriptRoot/library-root.ps1"
+$GammaProfile=Get-ClairLibrary $GammaProfile
 $root=[IO.Path]::GetFullPath("$PSScriptRoot/..")
 if(!$Exe){$Exe=(Get-ChildItem "$root/monolith/_build/_game/bin_dbg/*DX11.exe" -ErrorAction SilentlyContinue | Select-Object -First 1).FullName}
 if(!$Exe){throw 'Build the engine first'}

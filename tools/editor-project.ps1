@@ -1,7 +1,7 @@
 #requires -Version 7.0
 [CmdletBinding()]
 param([string]$Project="$PSScriptRoot/../.build/gre-gamma",
-      [string]$GammaProfile="F:/Anomaly Gamma",
+      [string]$GammaProfile, # the asset library or a GAMMA installation, remembered after the first time
       [switch]$World,
       [switch]$Empty,
       [ValidateSet('collect')][string]$Example,
@@ -12,6 +12,8 @@ param([string]$Project="$PSScriptRoot/../.build/gre-gamma",
       [ValidateSet('create','update','reopen')][string]$VerifyPrefab,
       [ValidatePattern('^[\w.-]+(?:[\\/][\w.-]+)*\.object$')][string]$VerifyTabs, [switch]$Capture)
 $ErrorActionPreference='Stop'
+. "$PSScriptRoot/library-root.ps1"
+$GammaProfile=Get-ClairLibrary $GammaProfile
 [Console]::OutputEncoding=[Text.UTF8Encoding]::new($false) # the editor reads it
 # A world project has no level of its own: it changes the big seamless world.
 if ($World) {

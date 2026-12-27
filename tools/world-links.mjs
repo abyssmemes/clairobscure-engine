@@ -1,9 +1,10 @@
 // Where the global map draws every location and which passages lead between them.
 //   node tools/world-links.mjs <folder with game_maps_single.ltx and spawn, the unpacked all.spawn> [GAMMA folder]
 // Writes links.json there. The unpacker comes from tools/editor-forge.ps1.
+import {libraryRoot} from './library-root.mjs';
 import {readFileSync as R,writeFileSync as W,readdirSync} from 'node:fs';
 import {spawnSync} from 'node:child_process';
-const D=process.argv[2]+'/',A=(process.argv[3]??'F:/Anomaly Gamma')+'/Anomaly/db/levels';
+const D=process.argv[2]+'/',A=libraryRoot(process.argv[3])+'/Anomaly/db/levels';
 for(const f of readdirSync(A)){const n=f.match(/^level_(.+)\.db0$/)?.[1];if(n)spawnSync('.build/xrf-tools/target/release/xrf-cli.exe',['archive','extract',A,'--file','levels\\'+n+'\\level.ltx','--dest',D+'lv/'+n+'.ltx','-s','-f']);}
 const ini=t=>{const o={};let c;for(const l of t.split(/\r?\n/)){const s=l.replace(/;.*/,'').trim();let m;if(m=s.match(/^\[([^\]]+)\]/))c=o[m[1]]={};else if(c&&(m=s.match(/^([^=]+?)\s*=\s*(.*)$/)))c[m[1]]=m[2];}return o;};
 const maps=ini(R(D+'game_maps_single.ltx','latin1')),L={};
