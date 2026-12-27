@@ -92,7 +92,10 @@ bool open() {
     for (auto n=count();good && n;--n) { File f; f.name=text(); word(&f.group,4); word(&f.at,8); word(&f.size,8); if (f.name.empty() || f.name[0]=='/' || f.name.find("..")!=std::string::npos || f.name.find_first_of(":\\")!=std::string::npos || (f.at+f.size+Block-1)/Block>pieces.size()) good=false; files.push_back(std::move(f)); }
     return good;
 }
-bool taken(const File& f) { return !only || !f.group; }
+// Files under @ru go only to those who read Russian, to their places in the game
+bool local(const File& f) { return f.name.rfind("@ru/",0)==0; }
+std::string at(const File& f) { return local(f)?f.name.substr(4):f.name; }
+bool taken(const File& f) { return (!only || !f.group) && (russian || !local(f)); }
 unsigned long long needed() { unsigned long long n=0; for (auto& f:files) if (taken(f)) n+=f.size; return n; }
 std::vector<char> wanted() { // blocks that hold something of the files to install
     std::vector<char> w(pieces.size(),0);
@@ -192,7 +195,7 @@ bool install(bool desktop) {
     if (!GetDiskFreeSpaceExW(folder.c_str(),&room,nullptr,nullptr)) { trouble=say(L"The folder can not be made",L"Не удалось создать папку"); return false; }
     const auto need=needed();
     unsigned long long have=0,biggest=0;
-    for (auto& f:files) if (taken(f)) { const auto n=fs::file_size(folder/wide(f.name),ec); if (!ec) have+=n; }
+    for (auto& f:files) if (taken(f)) { const auto n=fs::file_size(folder/wide(at(f)),ec); if (!ec) have+=n; }
     if (toFetch()) for (auto& p:parts) biggest=std::max(biggest,p.size);
     if (room.QuadPart+have<need+biggest+(256ull<<20)) { trouble=say(L"Not enough room on this disk",L"На этом диске не хватает места"); return false; }
     // Parts that were installed before the work was stopped
@@ -206,8 +209,8 @@ bool install(bool desktop) {
     }
     {
         std::string list=game+"\n";
-        for (auto& f:files) if (taken(f)) list+=f.name+"\n";
-        list+="setup.state\n";
+        for (auto& f:files) if (taken(f)) list+=at(f)+"\n";
+        list+="setup.state\ngamedata/configs/axr_options.ltx\n"; // the second one is written by the game
         Handle out(CreateFileW((folder/"uninstall.list").c_str(),GENERIC_WRITE,0,nullptr,CREATE_ALWAYS,0,nullptr));
         DWORD n=0;
         if (!out.ok() || !WriteFile(out.h,list.data(),DWORD(list.size()),&n,nullptr)) { trouble=say(L"This folder can not be written",L"В эту папку нельзя записать"); return false; }
@@ -218,9 +221,9 @@ bool install(bool desktop) {
     for (size_t i=0;i<files.size();++i) {
         const auto& f=files[i];
         if (!taken(f)) continue;
-        const auto to=folder/wide(f.name);
+        const auto to=folder/wide(at(f));
         // Settings of the player stay as they are when the game is installed again
-        if (f.name.rfind("appdata",0)==0 && fs::exists(to,ec) && !again) { keep[i]=1; continue; }
+        if ((local(f) || f.name.rfind("appdata",0)==0) && fs::exists(to,ec) && !again) { keep[i]=1; continue; }
         if (homes.insert(to.parent_path()).second) fs::create_directories(to.parent_path(),ec);
         if (f.size) order.push_back(i);
         else Handle(CreateFileW(to.c_str(),GENERIC_WRITE,0,nullptr,CREATE_ALWAYS,0,nullptr));
@@ -274,7 +277,7 @@ bool install(bool desktop) {
                 for (;f!=order.end() && files[*f].at<z;++f) {
                     const auto& x=files[*f];
                     const auto l=std::max(a,x.at),r=std::min(z,x.at+x.size);
-                    Handle out(CreateFileW((folder/wide(x.name)).c_str(),GENERIC_WRITE,FILE_SHARE_READ|FILE_SHARE_WRITE,nullptr,OPEN_ALWAYS,0,nullptr));
+                    Handle out(CreateFileW((folder/wide(at(x))).c_str(),GENERIC_WRITE,FILE_SHARE_READ|FILE_SHARE_WRITE,nullptr,OPEN_ALWAYS,0,nullptr));
                     LARGE_INTEGER to; to.QuadPart=(long long)(l-x.at);
                     DWORD w=0;
                     if (!out.ok()) { fail(L"A file can not be written, close the game",L"Файл не записывается, закройте игру"); bad=true; break; }

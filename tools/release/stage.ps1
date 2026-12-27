@@ -3,7 +3,7 @@
 #   <Out>/assets  the asset library: only the files that win in the active GAMMA profile. It has the shape of a GAMMA
 #                 installation, so the editor and every script take it as -GammaProfile
 #   <Out>/game    the engine, the seamless world and the settings of a new player
-param([Parameter(Mandatory)][string]$GammaProfile,[Parameter(Mandatory)][string]$World,[Parameter(Mandatory)][string]$Out,
+param([Parameter(Mandatory)][string]$GammaProfile,[Parameter(Mandatory)][string[]]$World,[Parameter(Mandatory)][string]$Out,
       [string]$Engine="$PSScriptRoot/../../monolith/_build/_game/bin_dbg/AnomalyDX11.exe",[string]$Name='ClairObscure',
       [string[]]$Without=@(),[switch]$SkipAssets)
 $ErrorActionPreference='Stop'
@@ -47,7 +47,8 @@ if(!$SkipAssets){
     [IO.File]::WriteAllLines("$assets/CREDITS.txt",[string[]](@('S.T.A.L.K.E.R. Anomaly and the G.A.M.M.A. modpack. The library is made of the work of these mods and their authors:','')+@($from.Layers|Sort-Object)))
 }
 # --- the game
-$source=(Resolve-Path -LiteralPath $World).Path.TrimEnd('\')+'\'
+foreach($one in @("$PSScriptRoot/../../sdk/play/gamedata")+$World){ # the scripts of the engine first, the world over them
+$source=(Resolve-Path -LiteralPath $one).Path.TrimEnd("\")+"\"
 foreach($f in [IO.Directory]::EnumerateFiles($source,'*',[IO.SearchOption]::AllDirectories)){
     $inner=$f.Substring($source.Length)
     if($Without|Where-Object{$inner -like $_}){continue}
@@ -56,7 +57,7 @@ foreach($f in [IO.Directory]::EnumerateFiles($source,'*',[IO.SearchOption]::AllD
     if($t.Exists -and $t.Length -eq $s.Length -and $t.LastWriteTimeUtc -eq $s.LastWriteTimeUtc){continue}
     $null=[IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($to))
     [IO.File]::Copy($f,$to,$true)
-}
+}}
 Copy-Item -LiteralPath $Engine "$game/$Name.exe" -Force
 foreach($d in Get-ChildItem -LiteralPath "$($from.Root)/Anomaly/bin" -Filter *.dll){Copy-Item -LiteralPath $d.FullName $game -Force}
 Copy-Item -LiteralPath "$($from.Root)/Anomaly/bin/alsoft.ini" $game -Force
@@ -83,6 +84,14 @@ $fs=foreach($l in $lines){
 }
 [IO.File]::WriteAllLines("$game/fsgame.ltx",[string[]]$fs)
 $null=New-Item -ItemType Directory -Force -Path "$game/appdata"
-[IO.File]::WriteAllLines("$game/appdata/user.ltx",[string[]]@(Get-GreGammaUserSettings $from|Where-Object{$_ -notmatch '^\s*(load_last_save|g_god|g_unlimitedammo|time_factor|name|dsr_test\d?|discord_status)\b'}))
+[IO.File]::WriteAllLines("$game/appdata/user.ltx",[string[]](@(Get-GreGammaUserSettings $from|Where-Object{$_ -notmatch '^\s*(load_last_save|g_god|g_unlimitedammo|time_factor|name|dsr_test\d?|discord_status)\b'})+'keypress_on_start off','rs_screenmode borderless'))
+# Nobody sees the health of an enemy unless the player asks for it. The player's own choice lies over this file
+$options=@($from.Loose|ForEach-Object{$_+'configs\axr_options.ltx'}|Where-Object{[IO.File]::Exists($_)})[-1]
+$latin=[Text.Encoding]::Latin1
+$text=[IO.File]::ReadAllText($options,$latin) -replace '(?m)^(\s*video/hud/show_enemy_health\s*=).*?(\r?)$','$1 false$2'
+[IO.File]::WriteAllText("$game/world/gamedata/configs/axr_options.ltx",$text,$latin)
+# The game speaks the language that was chosen in the installer
+$null=New-Item -ItemType Directory -Force -Path "$game/@ru/gamedata/configs"
+[IO.File]::WriteAllText("$game/@ru/gamedata/configs/localization.ltx","[string_table]`r`n        font_prefix                      =`r`n        language                         = rus`r`n        no_native_input                  = true`r`n",$latin)
 if(Select-String -LiteralPath "$game/fsgame.ltx" -SimpleMatch $from.Root -Quiet){throw 'A path of this machine is left in fsgame.ltx'}
 "game: $([math]::Round((Get-ChildItem $game -Recurse -File|Measure-Object Length -Sum).Sum/1GB,2)) GB"
