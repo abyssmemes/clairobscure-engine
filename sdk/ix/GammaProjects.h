@@ -5,6 +5,7 @@
 #include "GammaExtensions.h"
 #include "GammaRadar.h"
 #include "GammaSetup.h"
+#include "GammaStart.h"
 #include <atomic>
 #include <shlobj.h>
 #include <thread>
@@ -42,19 +43,9 @@ class Projects {
 
     static fs::path here() { std::error_code ec; return fs::current_path(ec); }
     static fs::path tools() { string_path root; FS.update_path(root,"$gre_nodes$",""); std::error_code ec; return fs::weakly_canonical(fs::path(root)/".."/".."/"tools",ec); }
-    static fs::path program() { wchar_t path[1024]{}; GetModuleFileNameW(nullptr,path,1024); return path; }
+    static fs::path program() { return Start::program(); }
     static fs::path gamesFile() { return program().parent_path()/"games.txt"; }
     static fs::path list() { return program().parent_path()/"projects.json"; }
-    static fs::path shell() {
-        wchar_t path[1024]{};
-        if (SearchPathW(nullptr,L"pwsh.exe",nullptr,1024,path,nullptr)) return path;
-        for (auto place:{L"%ProgramFiles%\\PowerShell\\7\\pwsh.exe",L"%LOCALAPPDATA%\\Microsoft\\WindowsApps\\pwsh.exe",
-            L"%USERPROFILE%\\.cache\\codex-runtimes\\codex-primary-runtime\\dependencies\\native\\powershell\\pwsh.exe"}) {
-            ExpandEnvironmentStringsW(place,path,1024);
-            if (GetFileAttributesW(path)!=INVALID_FILE_ATTRIBUTES) return path;
-        }
-        return {};
-    }
     static bool put(const fs::path& to,const std::string& bytes) { std::ofstream out(to,std::ios::binary|std::ios::trunc); out.write(bytes.data(),bytes.size()); out.close(); return bool(out); }
     static bool identifier(const std::string& s) { return !s.empty() && s.size()<48 && isalnum((unsigned char)s[0]) && s.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789_-")==std::string::npos; }
     // The game and the editor know only such paths
@@ -111,21 +102,9 @@ class Projects {
         locations.erase(std::unique(locations.begin(),locations.end()),locations.end());
     }
     bool run(const std::wstring& arguments,const std::string& what) {
-        const auto pwsh=shell();
-        if (pwsh.empty()) { note="PowerShell 7 is not installed"; return false; }
         report=program().parent_path()/"project.txt";
-        SECURITY_ATTRIBUTES inherit{sizeof(inherit),nullptr,TRUE};
-        const HANDLE log=CreateFileW(report.c_str(),GENERIC_WRITE,FILE_SHARE_READ|FILE_SHARE_WRITE,&inherit,CREATE_ALWAYS,0,nullptr);
-        STARTUPINFOW si{sizeof(si)};
-        si.dwFlags=STARTF_USESTDHANDLES;
-        si.hStdOutput=si.hStdError=log;
-        PROCESS_INFORMATION pi{};
-        auto line=L"\""+pwsh.wstring()+L"\" -NoProfile -NonInteractive -File \""+(tools()/"editor-project.ps1").wstring()+L"\" "+arguments;
-        const BOOL begun=CreateProcessW(pwsh.c_str(),line.data(),nullptr,nullptr,TRUE,CREATE_NO_WINDOW,nullptr,nullptr,&si,&pi);
-        if (log!=INVALID_HANDLE_VALUE) CloseHandle(log);
-        if (!begun) { note="PowerShell did not start"; return false; }
-        CloseHandle(pi.hThread);
-        process=pi.hProcess;
+        process=Start::launch(tools()/"editor-project.ps1",arguments,report);
+        if (!process) { note="PowerShell did not start"; return false; }
         job=Job::script;
         doing=what;
         note.clear(); good.clear();
@@ -225,14 +204,16 @@ class Projects {
         FS.update_path(engine,"$gre_engine$","");
         FS.update_path(libraries,"$gre_libraries$","");
         std::error_code ec;
+        wchar_t windows[MAX_PATH]{};
+        GetSystemDirectoryW(windows,MAX_PATH);
+        // An installed editor brings these along, Windows itself may not have them
+        const auto system=[&](const char* dll) { const auto mine=program().parent_path()/dll; return fs::exists(mine,ec)?mine:fs::path(windows)/dll; };
         const auto put=[&](const fs::path& from,const fs::path& to) { fs::copy_file(from,to,fs::copy_options::overwrite_existing,ec); return !ec; };
         // The program and everything that Windows may not have
         bool right=put(fs::path(engine)/"AnomalyDX11.exe",made/(name+".exe"));
         for (auto* dll:{"discord_game_sdk.dll","icudt65.dll","icuuc65.dll","soft_oal.dll","alsoft.ini","tbb.dll"}) right=put(fs::path(libraries)/dll,made/dll) && right;
         put(fs::path(engine)/"nvngx_dlss.dll",made/"nvngx_dlss.dll");
-        wchar_t windows[MAX_PATH]{};
-        GetSystemDirectoryW(windows,MAX_PATH);
-        for (auto* dll:{"msvcp140.dll","vcruntime140.dll","vcruntime140_1.dll","d3dx9_43.dll","d3dx11_43.dll","d3dcompiler_47.dll"}) right=put(fs::path(windows)/dll,made/dll) && right;
+        for (auto* dll:{"msvcp140.dll","vcruntime140.dll","vcruntime140_1.dll","d3dx9_43.dll","d3dx11_43.dll","d3dcompiler_47.dll"}) right=put(system(dll),made/dll) && right;
         std::istringstream mounts(BP::contents(target/"fsgame.ltx"));
         std::string files,settings;
         for (std::string line;std::getline(mounts,line);) {
@@ -453,13 +434,7 @@ class Projects {
         if (!well) {
             note=fault.empty()?"It did not work":fault;
             fault.clear();
-            if (process) { // the last words of the script say why
-                std::istringstream in(BP::contents(report));
-                std::string line,last;
-                while (std::getline(in,line)) { line.erase(line.find_last_not_of(" \r\t")+1); if (!line.empty()) last=line; }
-                const auto text=last.find("| ");
-                if (!last.empty()) note=Bridge::utf8(last.substr(text==std::string::npos?0:text+2).c_str());
-            }
+            if (process) if (const auto why=Start::reason(report);!why.empty()) note=Bridge::utf8(why.c_str());
             Msg("! GRE projects: %s",note.c_str());
             return;
         }

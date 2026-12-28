@@ -53,7 +53,9 @@
 
 | Что видно | Что делать |
 | --- | --- |
-| PowerShell 7 is not installed | Установите PowerShell 7 |
+| The project can not be prepared, see … | Причина в файле `project.txt`, путь к нему в сообщении |
+| Node did not start | Окнам Land и Places нужен Node.js. У установленного редактора он свой, для редактора из исходников его ставят отдельно |
+| The whole world is not prepared | Запустите установщик ещё раз и отметьте «Данные, чтобы переделывать землю мира» |
 | Проекты не создаются, неверен путь к GAMMA | [Укажите путь явно](build.md#первый-проект) |
 | `Missing project.gamma.json` | Папка не является проектом, создайте его с `-Empty`, `-Import` или `-World` |
 | `Absent MO2 layer …` | У включённого в профиле мода нет папки. Почините GAMMA в Mod Organizer |

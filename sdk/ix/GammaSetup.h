@@ -21,7 +21,36 @@ namespace GammaSDK::Setup {
 namespace fs=std::filesystem;
 constexpr unsigned long long Block=32ull<<20,Part=1900ull<<20;
 struct Group { std::string name; fs::path from; std::string under; }; // what the player may take apart, its folder and where it lies in the game
-struct Order { std::string name,program,source; std::vector<Group> groups; unsigned cores=0; bool beside=false; };
+struct File { std::string name; fs::path from; unsigned group=0; unsigned long long at=0,size=0; };
+struct Piece { unsigned part=0,packed=0,raw=0,crc=0; unsigned long long at=0; };
+// A group that players have already: its parts stay where they were given away, only the table takes them over
+struct Old { std::string group; std::vector<File> files; std::vector<Piece> pieces; std::vector<std::pair<std::string,unsigned long long>> parts; };
+struct Order { std::string name,program,source; std::vector<Group> groups; unsigned cores=0; bool beside=false; std::string folder; Old old; }; // folder: where the parts lie after the address
+
+// The first group of an installer that was made before
+inline bool former(const fs::path& exe,const std::string& folder,Old& out) {
+    std::ifstream in(exe,std::ios::binary);
+    unsigned long long foot[3]{};
+    if (!in.seekg(-24,std::ios::end) || !in.read(reinterpret_cast<char*>(foot),24) || memcmp(foot,"COESETU2",8) || foot[2]>1ull<<28) return false;
+    std::string t(size_t(foot[2]),0);
+    if (!in.seekg(std::streamoff(foot[1])) || !in.read(t.data(),std::streamsize(t.size()))) return false;
+    size_t p=0;
+    bool good=true;
+    auto word=[&](auto& v) { v={}; if (p+sizeof(v)>t.size()) { good=false; return; } memcpy(&v,&t[p],sizeof(v)); p+=sizeof(v); };
+    auto text=[&] { unsigned short n; word(n); if (p+n>t.size()) { good=false; return std::string(); } p+=n; return t.substr(p-n,n); };
+    unsigned n=0;
+    for (int i=0;i<3;++i) text();
+    word(n); for (unsigned i=0;good && i<n;++i) { const auto s=text(); if (!i) out.group=s; }
+    word(n); for (unsigned i=0;good && i<n;++i) { auto s=text(); unsigned long long v; word(v); out.parts.emplace_back(folder+s,v); }
+    word(n); for (unsigned i=0;good && i<n;++i) { Piece x; word(x.part); word(x.at); word(x.packed); word(x.raw); word(x.crc); out.pieces.push_back(x); }
+    word(n); for (unsigned i=0;good && i<n;++i) { File x; x.name=text(); word(x.group); word(x.at); word(x.size); if (!x.group) out.files.push_back(std::move(x)); }
+    if (!good || out.files.empty()) return false;
+    unsigned long long end=0;
+    for (auto& f:out.files) end=std::max(end,f.at+f.size);
+    out.pieces.resize(size_t((end+Block-1)/Block));
+    out.parts.resize(out.pieces.back().part+1);
+    return true;
+}
 
 inline unsigned sum(unsigned c,const unsigned char* p,size_t n) {
     static const auto table=[] { std::array<unsigned,256> t{}; for (unsigned i=0;i<256;++i) { unsigned v=i; for (int k=0;k<8;++k) v=v&1?0xedb88320u^(v>>1):v>>1; t[i]=v; } return t; }();
@@ -46,10 +75,10 @@ inline std::vector<char> squeeze(const std::vector<char>& raw) {
 // Says what went wrong, or nothing. Works beside the editor
 inline std::string make(const fs::path& stub,const Order& order,const fs::path& to,std::atomic<int>& percent) {
     std::error_code ec;
-    struct File { std::string name; fs::path from; unsigned group=0; unsigned long long at=0,size=0; };
-    struct Piece { unsigned part=0,packed=0,raw=0,crc=0; unsigned long long at=0; };
     std::vector<File> files;
-    unsigned long long whole=0,stream=0;
+    const auto& old=order.old;
+    const unsigned shift=old.files.empty()?0:1; // the old group is the first one
+    unsigned long long whole=0,stream=old.pieces.size()*Block;
     for (unsigned g=0;g<order.groups.size();++g) {
         const auto& group=order.groups[g];
         const auto first=files.size();
@@ -57,7 +86,7 @@ inline std::string make(const fs::path& stub,const Order& order,const fs::path& 
             std::error_code one;
             if (!it->is_regular_file(one)) continue;
             File f;
-            f.from=it->path(); f.group=g;
+            f.from=it->path(); f.group=g+shift;
             const auto inner=f.from.lexically_relative(group.from).generic_u8string();
             f.name=group.under+std::string(inner.begin(),inner.end());
             // What a game that was started here has left behind does not go to the players
@@ -78,7 +107,7 @@ inline std::string make(const fs::path& stub,const Order& order,const fs::path& 
     fs::copy_file(stub,to,fs::copy_options::overwrite_existing,ec);
     if (ec) return "The installer can not be written";
     const auto stem=to.stem().u8string();
-    auto called=[&](size_t n) { return std::string(stem.begin(),stem.end())+"-"+std::to_string(n+1)+".bin"; };
+    auto called=[&](size_t n) { return std::string(stem.begin(),stem.end())+"-"+std::to_string(old.parts.size()+n+1)+".bin"; };
     auto lies=[&](size_t n) { const auto s=called(n); return to.parent_path()/fs::path(std::u8string(s.begin(),s.end())); };
     for (size_t i=0;fs::remove(lies(i),ec);++i);
     std::vector<unsigned long long> parts;
@@ -100,7 +129,7 @@ inline std::string make(const fs::path& stub,const Order& order,const fs::path& 
             parts.push_back(0);
             lastGroup=group;
         }
-        pieces.push_back({unsigned(parts.size()-1),unsigned(w.body.size()),w.raw,w.crc,parts.back()});
+        pieces.push_back({unsigned(old.parts.size()+parts.size()-1),unsigned(w.body.size()),w.raw,w.crc,parts.back()});
         if (!out.write(w.body.data(),std::streamsize(w.body.size()))) bad="The disk is full";
         parts.back()+=w.body.size();
         done+=w.raw;
@@ -136,7 +165,7 @@ inline std::string make(const fs::path& stub,const Order& order,const fs::path& 
     // A small game goes into the program itself
     unsigned long long packed=0,before=0;
     for (auto n:parts) packed+=n;
-    const bool one=!order.beside && packed<3900ull<<20;
+    const bool one=!order.beside && !shift && packed<3900ull<<20;
     if (one) {
         std::vector<char> b(8<<20);
         const unsigned long long base=(unsigned long long)head.tellp();
@@ -155,10 +184,10 @@ inline std::string make(const fs::path& stub,const Order& order,const fs::path& 
     auto text=[&](const std::string& s) { const auto n=(unsigned short)s.size(); table.append(reinterpret_cast<const char*>(&n),2); table+=s; };
     auto number=[&](auto v) { table.append(reinterpret_cast<const char*>(&v),sizeof(v)); };
     text(order.name); text(order.program); text(order.source);
-    number(unsigned(order.groups.size())); for (auto& g:order.groups) text(g.name);
-    number(unsigned(parts.size())); for (size_t i=0;i<parts.size();++i) { text(one?"":called(i)); number(parts[i]); }
-    number(unsigned(pieces.size())); for (auto& p:pieces) { number(p.part); number(p.at); number(p.packed); number(p.raw); number(p.crc); }
-    number(unsigned(files.size())); for (auto& x:files) { text(x.name); number(x.group); number(x.at); number(x.size); }
+    number(unsigned(order.groups.size()+shift)); if (shift) text(old.group); for (auto& g:order.groups) text(g.name);
+    number(unsigned(old.parts.size()+parts.size())); for (auto& [n,size]:old.parts) { text(n); number(size); } for (size_t i=0;i<parts.size();++i) { text(one?"":order.folder+called(i)); number(parts[i]); }
+    number(unsigned(old.pieces.size()+pieces.size())); for (const auto* list:{&old.pieces,static_cast<const std::vector<Piece>*>(&pieces)}) for (auto& p:*list) { number(p.part); number(p.at); number(p.packed); number(p.raw); number(p.crc); }
+    number(unsigned(old.files.size()+files.size())); for (const auto* list:{&old.files,static_cast<const std::vector<File>*>(&files)}) for (auto& x:*list) { text(x.name); number(x.group); number(x.at); number(x.size); }
     const unsigned long long from=(unsigned long long)head.tellp(),size=table.size();
     head.write(table.data(),std::streamsize(size));
     head.write("COESETU2",8);

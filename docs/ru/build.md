@@ -10,7 +10,7 @@
 | --- | --- |
 | Windows x64 | всё |
 | Visual Studio 2022 Build Tools: C++ x64, набор v143, Windows SDK, CMake | движок и редактор |
-| PowerShell 7 (`pwsh`) | скрипты; его запускает и сам редактор |
+| PowerShell 7 (`pwsh`) | скрипты сборки. Самому редактору хватает PowerShell из Windows |
 | Git | скачивание IX-Ray и X-Ray Forge |
 | Node.js 22.15 или новее | правки редактора, инструменты мира, MCP-сервер |
 | [rustup](https://rustup.rs) | X-Ray Forge; закреплённый Rust скрипт скачает сам |

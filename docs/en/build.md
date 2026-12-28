@@ -10,7 +10,7 @@ You need this to change the engine or the editor. To play, read [installation](i
 | --- | --- |
 | Windows x64 | everything |
 | Visual Studio 2022 Build Tools: C++ x64, toolset v143, Windows SDK, CMake | engine and editor |
-| PowerShell 7 (`pwsh`) | scripts; the editor starts it too |
+| PowerShell 7 (`pwsh`) | build scripts. The editor itself needs only the PowerShell of Windows |
 | Git | fetching IX-Ray and X-Ray Forge |
 | Node.js 22.15 or newer | patches of the editor, world tools, MCP server |
 | [rustup](https://rustup.rs) | X-Ray Forge; the script fetches the pinned Rust itself |

@@ -4,6 +4,7 @@ import {connect} from 'node:net';
 import {spawn} from 'node:child_process';
 import {join, resolve} from 'node:path';
 import {mkdtemp, readFile, readdir, rm, stat} from 'node:fs/promises';
+import {existsSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {z} from 'zod';
 
@@ -72,17 +73,20 @@ export function registerEditor(server, root) {
   }
   const read = {readOnlyHint:true};
   tool('editor_start','Start the Gamma Ray Editor with the project start level, or return the state of the one already running.',{
-    project:z.string().min(1).max(250).optional().describe('Project folder. Default: .build/gre-gamma')
+    project:z.string().min(1).max(250).optional().describe('Project folder. Default: .build/gre-gamma, for an installed editor projects/Zone')
   }, async ({project}) => {
     try {return await request('status',{},10000);} catch (e) {if (!/not running/.test(e.message)) throw e;}
-    const args = ['-NoProfile','-File',join(root,'tools/editor-project.ps1'),'-Open'];
-    if (project) args.push('-Project',project);
+    const args = ['-NoProfile','-ExecutionPolicy','Bypass','-File',join(root,'tools/editor-project.ps1'),'-Open'];
+    // An installed editor keeps projects beside itself
+    const own = existsSync(join(root,'../world/gamedata')) ? '../projects/Zone' : '.build/gre-gamma', folder = resolve(root,project ?? own);
+    args.push('-Project',folder);
+    if (!project && own.startsWith('..')) args.push('-World');
     let output = '', code = null;
-    const shell = spawn('pwsh',args,{cwd:root,windowsHide:true,stdio:['ignore','pipe','pipe']});
+    const shell = spawn('powershell.exe',args,{cwd:root,windowsHide:true,stdio:['ignore','pipe','pipe']});
     for (const stream of [shell.stdout,shell.stderr]) stream.on('data', d => {output=(output+d).slice(-3000);});
     shell.on('error', e => {code=-1; output=e.message;});
     shell.on('exit', value => {code=value;});
-    const folder = resolve(root,project ?? '.build/gre-gamma'), begun = Date.now();
+    const begun = Date.now();
     const end = begun+120000;
     while (Date.now()<end) {
       await new Promise(r => setTimeout(r,1000));

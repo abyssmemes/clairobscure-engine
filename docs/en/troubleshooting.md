@@ -53,7 +53,9 @@ Not tested with live people yet.
 
 | Symptom | What to do |
 | --- | --- |
-| PowerShell 7 is not installed | Install PowerShell 7 |
+| The project can not be prepared, see … | The reason is in `project.txt`, the message shows its path |
+| Node did not start | The windows Land and Places need Node.js. An installed editor brings its own, for an editor from source it is installed apart |
+| The whole world is not prepared | Run the installer again and tick "Data for making the ground of the world anew" |
 | Projects are not created, the path to GAMMA is wrong | [Give the path explicitly](build.md#first-project) |
 | `Missing project.gamma.json` | The folder is not a project, make one with `-Empty`, `-Import` or `-World` |
 | `Absent MO2 layer …` | A mod enabled in the profile has no folder. Repair GAMMA in Mod Organizer |

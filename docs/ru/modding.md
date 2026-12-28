@@ -63,7 +63,7 @@
 | Пункт | Результат | Кому подходит |
 | --- | --- | --- |
 | Check references | список имён, которые никуда не ведут | вам, перед публикацией |
-| Make the mod | `build/<имя>.zip` с `gamedata` проекта | игрокам с GAMMA, через Mod Organizer 2 |
+| Make the mod | `build/<имя>.zip` с `gamedata` проекта | игрокам Clair Obscure: распакуйте папку `gamedata` из архива рядом с `ClairObscure.exe`. С GAMMA — через Mod Organizer 2 |
 | Make the game | папка `build/game` со своим exe и архивами | всем, GAMMA не нужна |
 | Make the installer | установщик готовой игры | всем |
 | Give the map to the world | локация становится картой для новых миров | вашему собранному миру |

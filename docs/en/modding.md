@@ -63,7 +63,7 @@ Save the scene and stop the game first. All items are in the **File** menu.
 | Item | Result | Who can use it |
 | --- | --- | --- |
 | Check references | list of names that lead nowhere | you, before publishing |
-| Make the mod | `build/<name>.zip` with `gamedata` of the project | players with GAMMA, through Mod Organizer 2 |
+| Make the mod | `build/<name>.zip` with `gamedata` of the project | players of Clair Obscure: unpack the folder `gamedata` of the archive beside `ClairObscure.exe`. With GAMMA, through Mod Organizer 2 |
 | Make the game | folder `build/game` with its own exe and archives | anyone, GAMMA is not needed |
 | Make the installer | an installer of the finished game | anyone |
 | Give the map to the world | the location becomes a map for new worlds | your own built world |

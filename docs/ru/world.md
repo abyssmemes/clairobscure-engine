@@ -90,7 +90,6 @@
 
 ## Известные пробелы
 
-- `.build/gre-one/play` (`fsgame.ltx`, `axr_options.ltx`, `user.ltx`) не создаёт ни один скрипт. `fsgame.ltx` имеет вид, который выдаёт `Get-GreMonolithFileSystem` из `tools/gre-gamma-profile.ps1`.
 - `materials.json` в папке земли, который читают `world-cut.mjs`, `world-fences.mjs`, `world-tiles.mjs` и `world-trees.mjs`, — таблица «номер игрового материала: его имя». Скрипта, который её пишет, нет.
 - `world-land.mjs` берёт образец `.thm` из `.build/gre-world`, результата прежнего опыта с двумя локациями.
 - `world-links.mjs` ждёт `game_maps_single.ltx` и распакованный спавн в папке карты, `world-ground.mjs` — глобальную карту в несжатом RGBA `.dds`.

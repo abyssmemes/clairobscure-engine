@@ -264,6 +264,18 @@ hook('LevelEditor.cpp', [
   ['Extensions::get().start();','$& GammaSDK::Projects::get().start();'],
   ['Extensions::get().pump();','$& GammaSDK::Projects::get().pump();'],
   ['GammaSDK::Extensions::get().close();','GammaSDK::Projects::get().close();\n\t$&'],
+  null,
+  // Started by its icon: the last project is prepared and opened
+  ['if (!check) s = std::jthread(splash::Show);',`$&
+	if (!check && !strstr(pCmdLine, "-fsltx ")) {
+		splash::SetProgressStatus(3, "Preparing the project");
+		const auto why = GammaSDK::Start::open();
+		splash::Close();
+		if (s.joinable()) s.join();
+		if (!why.empty()) MessageBoxA(nullptr, why.c_str(), "Clair Obscure Editor", MB_ICONWARNING);
+		SDL_Quit();
+		return why.empty() ? 0 : 52;
+	}`],
 ]);
 hook('UI/UIMainMenuForm.cpp', [
   ['#include "IconsFontAwesome6.h"','$&\n'+include],

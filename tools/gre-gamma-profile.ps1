@@ -1,4 +1,4 @@
-#requires -Version 7.0
+#requires -Version 5.1
 # Emit native VFS mount instructions in the calling project's filesystem
 # descriptor. Never merge or copy the installation into the project.
 function Get-GreGammaProfile([string]$ProfileRoot){
@@ -88,7 +88,7 @@ function Get-GreGammaViewCommands($Profile){
 function Set-GreGammaCharacter($Profile,[string]$Workspace,[Collections.IDictionary]$Choice){
     $source=@($Profile.Loose | ForEach-Object {$_+'configs\axr_options.ltx'} | Where-Object {[IO.File]::Exists($_)})
     if(!$source.Count){throw 'Missing Anomaly axr_options.ltx'}
-    $latin=[Text.Encoding]::Latin1
+    $latin=[Text.Encoding]::GetEncoding(28591)
     $lines=[Collections.Generic.List[string]]::new([IO.File]::ReadAllLines($source[-1],$latin))
     $from=$lines.FindIndex({param($line) $line.Trim() -eq '[character_creation]'})
     if($from -lt 0){$lines.Add('[character_creation]');$from=$lines.Count-1}
@@ -131,7 +131,8 @@ function Get-GreMonolithFileSystem($Profile,[string[]]$Above=@(),[switch]$Librar
 
 # The player's own graphics settings without window, network and key binds.
 function Get-GreGammaUserSettings($Profile){
-    $file=@("$($Profile.Root)\Gamma\overwrite")+@($Profile.Layers|ForEach-Object {"$($Profile.Root)\Gamma\mods\$_"})+"$($Profile.Root)\Anomaly" |
-        ForEach-Object {"$_\appdata\user.ltx"} | Where-Object {[IO.File]::Exists($_)} | Select-Object -First 1
-    if($file){Get-Content -LiteralPath $file | Where-Object {$_ -notmatch '^\s*(vid_mode|rs_fullscreen|rs_screenmode|rs_v_sync|keypress_on_start|cl_|sv_|mm_|r3_msaa|snd_volume|bind|unbind)'}}
+    # The library of a release has no settings of a player, the editor brings those of the released game
+    $file=@("$PSScriptRoot/../sdk/play/user.ltx")+@(@("$($Profile.Root)\Gamma\overwrite")+@($Profile.Layers|ForEach-Object {"$($Profile.Root)\Gamma\mods\$_"})+"$($Profile.Root)\Anomaly" |
+        ForEach-Object {"$_\appdata\user.ltx"}) | Where-Object {[IO.File]::Exists($_)} | Select-Object -First 1
+    if($file){Get-Content -LiteralPath $file | Where-Object {$_ -notmatch '^\s*(vid_mode|rs_fullscreen|rs_screenmode|rs_v_sync|keypress_on_start|cl_|sv_|mm_|r3_msaa|snd_volume|bind|unbind|load_last_save)'}}
 }

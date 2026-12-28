@@ -18,7 +18,7 @@ Co-op, voice and network matches have not been tested with live people.
 
 | I want to | Read |
 | --- | --- |
-| play or get the asset library | [Installation](docs/en/install.md) |
+| play, or get the editor | [Installation](docs/en/install.md) |
 | make a mod or a game | [First steps](docs/en/editor.md), [Making a mod](docs/en/modding.md) |
 | understand how it works | [Architecture](docs/en/architecture.md), [Engine](docs/en/engine.md), [World](docs/en/world.md), [Editor](docs/en/sdk.md) |
 | build from source | [Building](docs/en/build.md) |
@@ -41,7 +41,7 @@ The former name is Gamma-Ray; it survives in folders, files and commands.
 
 | Хочу | Читать |
 | --- | --- |
-| играть или взять библиотеку ассетов | [Установка](docs/ru/install.md) |
+| играть или поставить редактор | [Установка](docs/ru/install.md) |
 | сделать мод или игру | [Первые шаги](docs/ru/editor.md), [Как сделать мод](docs/ru/modding.md) |
 | понять, как всё устроено | [Архитектура](docs/ru/architecture.md), [Движок](docs/ru/engine.md), [Мир](docs/ru/world.md), [Редактор](docs/ru/sdk.md) |
 | собрать из исходников | [Сборка](docs/ru/build.md) |

@@ -90,7 +90,6 @@ The first command copies `sdk/world` into the built world and starts it. The sec
 
 ## Known gaps
 
-- `.build/gre-one/play` (`fsgame.ltx`, `axr_options.ltx`, `user.ltx`) has no script that creates it. `fsgame.ltx` has the form that `Get-GreMonolithFileSystem` in `tools/gre-gamma-profile.ps1` produces.
 - `materials.json` in the land folder, read by `world-cut.mjs`, `world-fences.mjs`, `world-tiles.mjs` and `world-trees.mjs`, is a table "number of a game material: its name". No script writes it.
 - `world-land.mjs` takes its sample `.thm` from `.build/gre-world`, a result of the earlier two-location experiment.
 - `world-links.mjs` expects `game_maps_single.ltx` and the unpacked spawn in the map folder, `world-ground.mjs` needs the global map as an uncompressed RGBA `.dds`.
